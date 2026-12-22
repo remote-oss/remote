@@ -27,8 +27,12 @@ describe('the recent folders under a host (card coverage-102, part 1)', function
     const names = [...Array(122).keys()].map(
       position => `c102-m${String(position).padStart(3, '0')}`,
     );
-    for (const name of names) {
+    for (const [position, name] of names.entries()) {
       await visit(HOST_B, name);
+      // The launch ends a run that prints nothing for 1200 s, and 122 visits take longer than that on macOS.
+      if (position % 10 === 9) {
+        process.stderr.write(`many-folders: ${String(position + 1)} visits\n`);
+      }
     }
     const stored = await ownPathsOf(HOST_B, scope);
     await refreshed();

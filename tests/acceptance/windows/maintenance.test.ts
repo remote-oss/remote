@@ -20,6 +20,7 @@ import {
   userSettings,
   variable,
   waitFor,
+  windowNames,
   windowState,
 } from './harness.ts';
 import {
@@ -270,6 +271,41 @@ describe('Add New SSH Host and the server maintenance commands (card coverage-30
     deepStrictEqual(
       results,
       HOST_COMMANDS.map(command => [command, false, true]),
+    );
+  });
+
+  it('F-2201 AC-32 (connect-commands): with a configuration file that does not parse, Connect to Host and Connect Current Window to Host, run by id as the remote indicator menu and a keybinding run them, ask no host pick, write no file, open no window and leave the window usable', async () => {
+    const file = runFile('broken_config');
+    const before = readFileSync(file, 'utf8');
+    const windows = windowNames();
+    const picks: Array<[string, boolean]> = [];
+    for (const command of [
+      'opensshremotes.openEmptyWindow',
+      'opensshremotes.openEmptyWindowInCurrentWindow',
+    ]) {
+      const mark = recordLines().length;
+      await failureOf('local', command);
+      picks.push([
+        command,
+        linesSince(mark, 'local').some(line => line.surface === 'hostPick'),
+      ]);
+    }
+    deepStrictEqual(
+      [
+        picks,
+        readFileSync(file, 'utf8'),
+        windowNames(),
+        (await windowState('local')).remoteName,
+      ],
+      [
+        [
+          ['opensshremotes.openEmptyWindow', false],
+          ['opensshremotes.openEmptyWindowInCurrentWindow', false],
+        ],
+        before,
+        windows,
+        null,
+      ],
     );
   });
 

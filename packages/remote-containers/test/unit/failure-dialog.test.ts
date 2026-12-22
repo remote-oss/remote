@@ -192,7 +192,7 @@ describe('the failure dialog (card containers-11)', () => {
     );
   });
 
-  it('F-0503 7.E3: an unsupported machine names its architecture, in the Alpine text or the other', () => {
+  it('F-0503 AC-31, AC-32: an unsupported machine names its architecture, in the Alpine text or the other', () => {
     deepStrictEqual(
       [
         failed('unsupportedPlatform', {id: 'S031', values: ['armv7l']}),

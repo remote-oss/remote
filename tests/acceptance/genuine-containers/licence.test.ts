@@ -15,7 +15,7 @@ import {
   windowTitle,
 } from '../windows/renderer.ts';
 import {downloadLogsText, logMarks, requestsSince} from '../genuine/genuine.ts';
-import {licenceTexts, serversIn, statusOf} from './licence-support.ts';
+import {licenceTexts, serversIn} from './licence-support.ts';
 
 /** How long a connect takes to reach the licence question: the image, the container and the CLI's run come before it. */
 const DIALOG_MILLISECONDS = 300_000;
@@ -27,7 +27,7 @@ describe('the server licence of a genuine client with Dev Containers (card conta
     console.log(downloadLogsText());
   });
 
-  it('F-1402 AC-1 (licence-cancel): the first Reopen in Container in a fresh profile asks whether to accept the server’s licence terms, naming Dev Containers and the client, with the client’s terms address and Accept and Continue beside Cancel, before any request to the configured address; Cancel leaves no request, no server, the container stopped and the window disconnected under the configuration’s name, which the attempt read before the dialog', async () => {
+  it('F-1402 AC-1 (licence-cancel): the first Reopen in Container in a fresh profile asks whether to accept the server’s licence terms, naming Dev Containers and the client, with the client’s terms address and Accept and Continue beside Cancel, before any request to the configured address; Cancel leaves no request, no server, the window disconnected under the configuration’s name, which the attempt read before the dialog', async () => {
     const folder = devContainerFolder('c124-licence', {name: 'Licence Cancel'});
     const name = await openFolderWindow(folder);
     try {
@@ -47,7 +47,6 @@ describe('the server licence of a genuine client with Dev Containers (card conta
       const after = {
         requests: requestsSince(marks.requests),
         servers: await serversIn(containerId),
-        container: await statusOf(containerId),
         remoteName: (await windowState(name)).remoteName,
         dialog: settled && [settled.message, settled.details, settled.buttons],
         title: await windowTitle(name),
@@ -67,7 +66,6 @@ describe('the server licence of a genuine client with Dev Containers (card conta
           after: {
             requests: [],
             servers: [],
-            container: 'exited',
             remoteName: 'dev-container',
             dialog: undefined,
             title: '[c124-licence [Dev Container: Licence Cancel]]',

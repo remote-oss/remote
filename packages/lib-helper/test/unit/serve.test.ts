@@ -63,6 +63,7 @@ describe('serve', () => {
   let clock: FakeClock;
   let files: MemoryFilePort;
   let logged: string[];
+  let traced: string[];
   let actions: string[];
   let ending: Promise<ServeEnd>;
   let handler: MessageHandler;
@@ -81,6 +82,7 @@ describe('serve', () => {
       scheduler: clock.scheduler(),
       helloLimitMilliseconds: 500,
       logLine: line => logged.push(line),
+      traceLine: line => traced.push(line),
     });
   }
 
@@ -108,6 +110,7 @@ describe('serve', () => {
     files = new MemoryFilePort();
     files.files.set(RECORD_FILE, recordWith(NONCE));
     logged = [];
+    traced = [];
     actions = [];
     handler = {
       onRequest: (body, context) => {
@@ -248,6 +251,48 @@ describe('serve', () => {
     deepStrictEqual(
       [client.received.length, logged],
       [1, ['a message that is not a request was ignored']],
+    );
+  });
+
+  it('#3440: traces each lease that opens and closes, with the leases still live', async () => {
+    start();
+    await connect();
+    const second = await connect();
+    second.connection.close();
+    await settled();
+    deepStrictEqual(traced, [
+      'lease 1 opened; 1 live',
+      'lease 2 opened; 2 live',
+      'lease 2 closed; 1 live',
+    ]);
+  });
+
+  it('#3440: traces its end, by a stop or by its policy, and a hello refused while it ends', async () => {
+    start();
+    const client = await connect();
+    client.connection.send({type: 'stop'});
+    await ending;
+    const stopped = traced.filter(line => !line.startsWith('lease'));
+    port = new FakeEndpointPort();
+    files.files.set(RECORD_FILE, recordWith(NONCE));
+    traced = [];
+    start();
+    const waiting = await waitingAtTheFire();
+    waiting.connection.send({
+      type: 'hello',
+      nonce: NONCE,
+      understands: ['ending'],
+    });
+    await ending;
+    deepStrictEqual(
+      [stopped, traced.filter(line => !line.startsWith('lease'))],
+      [
+        ['the helper ends: a stop came'],
+        [
+          'the helper ends: no lease opened within its end policy',
+          'a hello was refused: the helper is ending',
+        ],
+      ],
     );
   });
 

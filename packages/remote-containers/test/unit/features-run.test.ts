@@ -201,11 +201,14 @@ describe('the pick and write of Configure Container Features (card containers-15
     });
   });
 
-  it('F-0807 AC-46, BR-18: unchecking the preselected Feature leaves an other-version entry as it is, and writes nothing', async () => {
+  it('F-0807 AC-46, BR-18: unchecking the preselected Feature leaves an other-version entry as it is, and writes the file again', async () => {
     const scene = sceneOf();
     const text = `{"features": {"${COMMON}:3": {"x": 1}}}`;
     const outcome = await scene.runWith(text, [finishWith([])]);
-    deepStrictEqual([outcome, scene.written], [{kind: 'unchanged'}, []]);
+    deepStrictEqual(
+      [outcome, scene.written.map(withoutFile)],
+      [{kind: 'written', file: FILE}, [text]],
+    );
   });
 
   it('F-0807 AC-16, BR-3: unchecking a Feature whose catalogue key is in the file removes it', async () => {
@@ -355,6 +358,22 @@ describe('the pick and write of Configure Container Features (card containers-15
         failed.versionChecks,
       ],
       [['.devcontainer/devcontainer.json'], true, [], [], [], []],
+    );
+  });
+
+  it('F-0807 AC-25, 5.0 step 8: an identical selection writes and is followed by the version check', async () => {
+    const scene = sceneOf();
+    const text = `{"features": {"${COMMON}:2": {}}}`;
+    const outcome = await scene.runWith(text, [
+      finishWith(['Common Utilities']),
+    ]);
+    deepStrictEqual(
+      [
+        outcome,
+        scene.written.map(withoutFile),
+        scene.versionChecks.map(withoutFile),
+      ],
+      [{kind: 'written', file: FILE}, [text], [text]],
     );
   });
 

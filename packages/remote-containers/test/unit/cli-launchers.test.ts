@@ -16,6 +16,7 @@ import {
   POSIX_LAUNCHER,
   WINDOWS_LAUNCHER,
 } from '../../src/cli-bin/launcher-scripts.ts';
+import {describePosixClientPaths} from '../../../../tools/platform-scope.ts';
 
 describe('the launchers of cli-bin (card containers-211)', () => {
   let root = '';
@@ -55,40 +56,80 @@ describe('the launchers of cli-bin (card containers-211)', () => {
   }
 
   function output(command: string): string[] {
-    return execFileSync(command, ARGUMENTS, {encoding: 'utf8'})
+    return execFileSync('sh', [command, ...ARGUMENTS], {encoding: 'utf8'})
       .split('\n')
       .slice(0, -1);
   }
 
-  it('F-1201 BR-15, BR-16: the POSIX launcher runs the editor’s program as a Node on the launcher program with every argument as it came', () => {
-    deepStrictEqual(output(launcher), expected());
-  });
-
-  it('F-1201 AC-29: a link to the launcher, absolute or relative, in a folder of its own or a chain of links, finds the data files beside the launcher', () => {
-    const links = path.join(root, 'links');
-    mkdirSync(links);
-    symlinkSync(launcher, path.join(links, 'absolute'));
-    symlinkSync(path.relative(links, launcher), path.join(links, 'relative'));
-    symlinkSync('absolute', path.join(links, 'chain'));
-    deepStrictEqual(
-      ['absolute', 'relative', 'chain'].map(name =>
-        output(path.join(links, name)),
-      ),
-      [expected(), expected(), expected()],
-    );
-  });
-
-  it('F-1201 AC-29: a link that points at itself ends the search after a bounded number of hops instead of looping', () => {
-    const loop = path.join(root, 'loop');
-    symlinkSync('loop', loop);
-    const result = spawnSync(launcher, ['open'], {encoding: 'utf8'});
-    const looped = spawnSync(loop, ['open'], {
-      encoding: 'utf8',
-      timeout: 20_000,
+  describePosixClientPaths('the POSIX launcher, run by sh', () => {
+    it('F-1201 BR-15, BR-16: the POSIX launcher runs the editor’s program as a Node on the launcher program with every argument as it came', () => {
+      deepStrictEqual(output(launcher), expected());
     });
+
+    it('F-1201 AC-29: a link to the launcher, absolute or relative, in a folder of its own or a chain of links, finds the data files beside the launcher', () => {
+      const links = path.join(root, 'links');
+      mkdirSync(links);
+      symlinkSync(launcher, path.join(links, 'absolute'));
+      symlinkSync(path.relative(links, launcher), path.join(links, 'relative'));
+      symlinkSync('absolute', path.join(links, 'chain'));
+      deepStrictEqual(
+        ['absolute', 'relative', 'chain'].map(name =>
+          output(path.join(links, name)),
+        ),
+        [expected(), expected(), expected()],
+      );
+    });
+
+    it('F-1201 AC-29: a link that points at itself ends the search after a bounded number of hops instead of looping', () => {
+      const loop = path.join(root, 'loop');
+      symlinkSync('loop', loop);
+      const result = spawnSync('sh', [launcher, 'open'], {encoding: 'utf8'});
+      const looped = spawnSync('sh', [loop, 'open'], {
+        encoding: 'utf8',
+        timeout: 20_000,
+      });
+      deepStrictEqual(
+        [result.status, looped.signal, looped.status !== 0],
+        [0, null, true],
+      );
+    });
+  });
+
+  it('F-1201 BR-15, BR-16: the Windows launcher, run by cmd, runs the editor’s program as a Node on the launcher program with every argument as cmd gave it', function () {
+    if (process.platform !== 'win32') {
+      this.skip();
+    }
+    const folder = path.join(root, 'cli bin');
+    const extension = path.join(root, 'ext folder');
+    const recorder = path.join(extension, 'dist', 'cli-launcher.js');
+    mkdirSync(path.dirname(recorder), {recursive: true});
+    writeFileSync(
+      recorder,
+      'process.stdout.write(JSON.stringify({program: process.env.REMOTE_OSS_EDITOR_PROGRAM, node: process.env.ELECTRON_RUN_AS_NODE, argv: process.argv.slice(2)}));',
+    );
+    const launcherCmd = path.join(folder, 'devcontainer.cmd');
+    writeFileSync(launcherCmd, WINDOWS_LAUNCHER);
+    writeFileSync(path.join(folder, EDITOR_PATH_FILE), process.execPath);
+    writeFileSync(path.join(folder, EXTENSION_PATH_FILE), extension);
+    function viaCmd(line: string): string {
+      return spawnSync('cmd.exe', ['/d', '/s', '/c', `"${line}"`], {
+        encoding: 'utf8',
+        windowsVerbatimArguments: true,
+      }).stdout;
+    }
+    const text = 'open "a b" "x%y" "c^d" "q\\"uote"';
+    const launched = JSON.parse(viaCmd(`"${launcherCmd}" ${text}`)) as unknown;
+    const direct = (
+      JSON.parse(viaCmd(`"${process.execPath}" "${recorder}" ${text}`)) as {
+        argv: string[];
+      }
+    ).argv;
     deepStrictEqual(
-      [result.status, looped.signal, looped.status !== 0],
-      [0, null, true],
+      [launched, direct],
+      [
+        {program: process.execPath, node: '1', argv: direct},
+        ['open', 'a b', 'x%y', 'c^d', 'q"uote'],
+      ],
     );
   });
 

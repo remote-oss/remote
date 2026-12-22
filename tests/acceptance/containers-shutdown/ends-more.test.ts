@@ -12,7 +12,12 @@ import {
   reopenInContainer,
   startInWindow,
   variable,
+  windowNames,
 } from '../windows/harness.ts';
+import {
+  attachedWindowOpening,
+  closedWindowsBut,
+} from '../windows/attach-support.ts';
 import {openFolderWindow, setUserSetting} from '../windows/folder-windows.ts';
 import {
   answerDialog,
@@ -184,6 +189,27 @@ describe('more of what ends a window decides when its container stops (card cont
     }
   });
 
+  it('F-0417 AC-14 (m14-attach-stays): with an attach window connected to the container of a dev container window, closing the dev container window leaves the container Up, and closing the attach window afterwards leaves it Up for 100 s', async () => {
+    await closedWindowsBut(['local']);
+    const connected = await connectedWindow('c69-m14');
+    const name = 'c69-m14-shared';
+    try {
+      await execFileAsync('docker', ['rename', connected.containerId, name]);
+      const attached = await attachedWindowOpening(name, windowNames());
+      await closeWindow(connected.window);
+      const afterOwner = await watched(connected.containerId, 40, Date.now());
+      await closeWindow(attached);
+      const afterAttach = await watched(connected.containerId, 105, Date.now());
+      deepStrictEqual(
+        [stayedRunning(afterOwner), stayedRunning(afterAttach)],
+        [true, true],
+        JSON.stringify([afterOwner, afterAttach]),
+      );
+    } finally {
+      await removeContainersOf(connected.folder);
+    }
+  });
+
   it('F-0417 AC-46 (m46): a container stopped by hand during the delay gets no further start, kill, stop or die for 40 s', async () => {
     const connected = await connectedWindow('c69-m46');
     try {
@@ -351,6 +377,81 @@ describe('more of what ends a window decides when its container stops (card cont
     }
   });
 
+  it('F-0417 AC-60 (m60-paused): the same reload of a container paused first shows the failure dialog, and the container is still paused 15 s after the reload began, with no kill, stop or die', async () => {
+    const connected = await connectedWindow('c69-m60-paused');
+    try {
+      writeFileSync(
+        path.join(connected.folder, '.devcontainer', 'devcontainer.json'),
+        JSON.stringify({
+          image: variable('HARNESS_DEVCONTAINER_IMAGE'),
+          name: 'Shutdown',
+          remoteUser: 'no-such-account',
+        }),
+      );
+      await execFileAsync('docker', ['pause', connected.containerId]);
+      const from = Date.now();
+      await reloadWindow(connected.window);
+      const shown = await waitForDialog(connected.window, 180_000);
+      await new Promise(resolve =>
+        setTimeout(resolve, Math.max(0, from + 15_000 - Date.now())),
+      );
+      deepStrictEqual(
+        {
+          dialog: shown.details,
+          state: await stateOf(connected.containerId),
+          events: lifecycleEvents(
+            await eventsSince(connected.containerId, from),
+          ),
+        },
+        {
+          dialog: 'An error occurred setting up the container.',
+          state: {status: 'paused', exitCode: 0},
+          events: [],
+        },
+      );
+    } finally {
+      await execFileAsync('docker', ['unpause', connected.containerId]).catch(
+        () => undefined,
+      );
+      await closeWindow(connected.window).catch(() => undefined);
+      await removeContainersOf(connected.folder);
+    }
+  });
+
+  it('F-0417 AC-72 (e72-paused-close): a container paused from outside while its window is connected is still paused 30 s after the window is closed, and nothing is shown', async () => {
+    // Another window, on a plain folder of its own, shows whatever the close would show; its page is found alone.
+    const watchFolder = inRun('c69-e72-watch');
+    mkdirSync(watchFolder, {recursive: true});
+    const watching = await openFolderWindow(watchFolder);
+    const connected = await connectedWindow('c69-e72');
+    try {
+      await execFileAsync('docker', ['pause', connected.containerId]);
+      const outcome = await closedAndWatched(connected, 30);
+      deepStrictEqual(
+        {
+          states: [
+            ...new Set(
+              outcome.states.map(state =>
+                state === 'gone' ? state : state.status,
+              ),
+            ),
+          ],
+          notifications: (await notificationCentre(watching)).filter(text =>
+            /stop|shut|container|paus/i.test(text),
+          ),
+          dialog: await dialogOf(watching),
+        },
+        {states: ['paused'], notifications: [], dialog: undefined},
+      );
+    } finally {
+      await execFileAsync('docker', ['unpause', connected.containerId]).catch(
+        () => undefined,
+      );
+      await closeWindow(watching).catch(() => undefined);
+      await removeContainersOf(connected.folder);
+    }
+  });
+
   it('F-0417 AC-61 (m61): a window closed and the same folder reopened from a second window within five seconds sees no kill, stop, die or start for 40 s', async () => {
     const first = await connectedWindow('c69-m61');
     try {
@@ -360,6 +461,34 @@ describe('more of what ends a window decides when its container stops (card cont
       const closing = closeWindow(first.window);
       const opening = openFolderWindow(first.folder);
       await Promise.all([closing, opening]);
+      await reopenInContainer(first.window);
+      await new Promise(resolve => setTimeout(resolve, 40_000));
+      deepStrictEqual(
+        [
+          lifecycleEvents(await eventsSince(first.containerId, since)),
+          (await devContainersOf(first.folder))[0] === first.containerId,
+        ],
+        [[], true],
+      );
+    } finally {
+      await closeWindow(first.window).catch(() => undefined);
+      await removeContainersOf(first.folder);
+    }
+  });
+
+  it('F-0417 AC-61 (m61-late): a window closed and the same folder reopened from a second window 8 s later, reaching the container only after the delay, sees no kill, stop, die or start for 40 s', async () => {
+    const first = await connectedWindow('c69-m61-late');
+    try {
+      const since = Date.now();
+      // The second window opens on the folder as the first closes, and waits until 8 s after the close to reopen it, so
+      // its connect reaches the container only after the first window's 10 s check.
+      await Promise.all([
+        closeWindow(first.window),
+        openFolderWindow(first.folder),
+      ]);
+      await new Promise(resolve =>
+        setTimeout(resolve, Math.max(0, since + 8000 - Date.now())),
+      );
       await reopenInContainer(first.window);
       await new Promise(resolve => setTimeout(resolve, 40_000));
       deepStrictEqual(

@@ -25,7 +25,9 @@ export interface RecordingResolverEditor {
  */
 export function recordingResolverEditor(
   events: string[],
-  window: {windowId: string; workspace?: string} = {windowId: 'window-1'},
+  window: {windowId: string; workspace?: string; authority?: string} = {
+    windowId: 'window-1',
+  },
 ): RecordingResolverEditor {
   let resolver: EditorResolver | undefined;
   let cancel: (() => void) | undefined;
@@ -76,6 +78,7 @@ export function recordingResolverEditor(
     },
     windowId: () => window.windowId,
     windowWorkspace: () => window.workspace,
+    windowAuthority: () => window.authority,
     reloadWindow: () => {
       events.push('reload');
       return Promise.resolve();

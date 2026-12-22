@@ -7,7 +7,7 @@
   "id": "F-2201",
   "issue": 28,
   "title": "Which SSH configuration files are read; remote.SSH.configFile; parse errors",
-  "acCount": 44,
+  "acCount": 46,
   "surfaces": {
    "commands": [
     "opensshremotes.openConfigFile (shared picker)"
@@ -162,7 +162,7 @@
   "id": "F-2203",
   "issue": 30,
   "title": "Open SSH Configuration File...",
-  "acCount": 31,
+  "acCount": 33,
   "surfaces": {
    "commands": [
     "opensshremotes.openConfigFile",
@@ -236,7 +236,7 @@
   "id": "F-2204",
   "issue": 31,
   "title": "Add New SSH Host...",
-  "acCount": 40,
+  "acCount": 41,
   "surfaces": {
    "commands": [
     "opensshremotes.addNewSshHost",
@@ -314,7 +314,7 @@
   "id": "F-2205",
   "issue": 32,
   "title": "Host and user name validation",
-  "acCount": 36,
+  "acCount": 37,
   "surfaces": {
    "commands": [
     "opensshremotes.openEmptyWindow",

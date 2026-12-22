@@ -6,12 +6,16 @@ import {
   closeWindow,
   connectedWithin,
   extensionActive,
+  hostAliases,
   inWindow,
   isTrusted,
+  nextEmptyWindow,
   openWindow,
   recordLines,
   variable,
   waitFor,
+  windowState,
+  withoutActivity,
 } from '../windows/harness.ts';
 import {
   CONNECTED_ENTRIES,
@@ -169,6 +173,46 @@ describe('Remote - SSH in Restricted Mode (card coverage-95)', function () {
       ],
       [[HOST_QUESTION], true, ['onCommand:opensshremotes.openEmptyWindow']],
     );
+  });
+
+  it('F-2301 AC-27 (c3861-restricted-pick): in Restricted Mode Connect to Host... from the palette shows the pick of AC-4, and a host picked opens a new window with no folder on ssh-remote+<alias> while the restricted window stays as it was', async () => {
+    const before = withoutActivity(await windowState(name));
+    appendScript([
+      {
+        surface: 'hostPick',
+        match: HOST_QUESTION,
+        answer: {label: 'harness'},
+        window: name,
+      },
+    ]);
+    const opened = await nextEmptyWindow(() =>
+      runFromPalette(name, 'Remote-SSH: Connect to Host...'),
+    );
+    try {
+      const pick = recordLines('hostPick', name).at(-1);
+      deepStrictEqual(
+        [
+          await isTrusted(name),
+          pick?.question,
+          pick?.items?.slice(0, -2),
+          pick?.items?.slice(-2),
+          (await windowState(opened)).remoteAuthority,
+          (await windowState(opened)).folders,
+          withoutActivity(await windowState(name)),
+        ],
+        [
+          false,
+          HOST_QUESTION,
+          hostAliases(),
+          ['$(plus) Add New SSH Host...', 'Configure SSH Hosts...'],
+          'ssh-remote+harness',
+          [],
+          before,
+        ],
+      );
+    } finally {
+      await closeWindow(opened).catch(() => undefined);
+    }
   });
 
   it('F-2001 AC-16 (c95-connected-restricted): a connected SSH window in Restricted Mode lists the 15 Remote-SSH commands in the palette and keeps the Remote-SSH group of the indicator menu', async () => {

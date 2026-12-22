@@ -311,3 +311,14 @@ export function windowOriginOf(
   const file = workspaceFileOf(target.hostPath, platform, workspaceFile);
   return file === undefined ? origin : {...origin, workspaceFile: file};
 }
+
+/** The payload of a target: its JSON text, the `members` in the order given, as lowercase hex. */
+export function memberPayloadOf<Target extends object>(
+  target: Target,
+  members: ReadonlyArray<keyof Target & string>,
+): string {
+  const text = JSON.stringify(
+    Object.fromEntries(members.map(member => [member, target[member]])),
+  );
+  return Buffer.from(text, 'utf8').toString('hex');
+}

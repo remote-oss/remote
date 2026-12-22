@@ -27,6 +27,11 @@ export type PromptSurface =
       title: PromptText;
       placeholder: PromptText;
       items: PickItem[];
+      /**
+       * Whether the pick stays open when the focus moves away, as the masked box it stands in for does: the pick for the
+       * wording of OpenSSH 10, which has a colon after "is". The classic wording's pick closes then, as a cancel.
+       */
+      staysOpen: boolean;
     }
   | {surface: 'maskedInput'; placeholder: PromptText};
 
@@ -43,7 +48,7 @@ export const CONTINUE_QUESTION =
  * OpenSSH 10.3 writes `ED25519 key fingerprint is: SHA256:...` with no full stop. Either form makes a pick when the
  * continue-connecting question follows it.
  */
-const FINGERPRINT_LINE = /^\S+ key fingerprint is:? (\S+?)\.?$/;
+const FINGERPRINT_LINE = /^\S+ key fingerprint is(:)? (\S+?)\.?$/;
 
 /** The two lines of an address key that differs from the host key. */
 const OFFENDING_LINE = /^Offending key for IP in .+:\d+$/;
@@ -74,9 +79,10 @@ export function classifyPrompt(
     if (fingerprint !== undefined) {
       return {
         surface: 'fingerprintPick',
-        title: {id: 'S001', values: [displayHost, fingerprint]},
+        title: {id: 'S001', values: [displayHost, fingerprint.value]},
         placeholder: {id: 'S013', values: []},
         items: [...PICK_ITEMS],
+        staysOpen: fingerprint.colon,
       };
     }
     if (
@@ -88,6 +94,7 @@ export function classifyPrompt(
         title: {text: before.join('\n').trim()},
         placeholder: {id: 'S012', values: []},
         items: [...PICK_ITEMS],
+        staysOpen: false,
       };
     }
   }
@@ -97,12 +104,14 @@ export function classifyPrompt(
   };
 }
 
-/** The fingerprint of the host-key line before the question. */
-function fingerprintOf(linesBeforeQuestion: string[]): string | undefined {
+/** The fingerprint of the host-key line before the question, and whether the line has the colon of OpenSSH 10. */
+function fingerprintOf(
+  linesBeforeQuestion: string[],
+): {value: string; colon: boolean} | undefined {
   for (const line of linesBeforeQuestion) {
     const found = FINGERPRINT_LINE.exec(line);
-    if (found !== null) {
-      return found[1];
+    if (found?.[2] !== undefined) {
+      return {value: found[2], colon: found[1] !== undefined};
     }
   }
   return undefined;

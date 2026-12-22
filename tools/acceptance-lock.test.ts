@@ -10,7 +10,11 @@ import {
   nodeProcessAlive,
 } from './acceptance-lock.ts';
 import {RUN_LABEL} from './acceptance-run.ts';
-import {type CommandResult, runCommand} from './command-runner.ts';
+import {
+  type CommandResult,
+  linuxDaemonAnswers,
+  runCommand,
+} from './command-runner.ts';
 
 /** The scripted clock's start, in milliseconds. */
 const START = 1_000_000_000_000;
@@ -252,7 +256,7 @@ describe("the Docker daemon's dev container lock", () => {
   it('the holder format is one the daemon formats, and its line reads back as the lock it made', function () {
     // A real daemon's first calls can take seconds on a busy hosted runner, past mocha's 10 s.
     this.timeout(60_000);
-    if (runCommand('docker', ['info', '--format', '{{.ID}}']).status !== 0) {
+    if (!linuxDaemonAnswers()) {
       this.skip();
     }
     const name = `remote-oss-acceptance-holder-format-${String(process.pid)}`;

@@ -6,10 +6,19 @@
 import type {AttachedCliTarget, CliTarget} from '../cli/cli-arguments.ts';
 import type {CliBridge} from '../cli/cli-bridge.ts';
 
-/** The bridge whose `runUserCommands` runs on the attached container `base` names, in the terminal size it is given. */
+/** Runs a lifecycle run with the configuration copy it reads in the attach file's place, or with none. */
+export type RunWithCopy = <T>(
+  run: (overrideConfigFile: string | undefined) => Promise<T>,
+) => Promise<T>;
+
+/**
+ * The bridge whose `runUserCommands` runs on the attached container `base` names, in the terminal size it is given;
+ * with `withCopy`, each run reads the copy it is given in place of the attach file.
+ */
 export function attachedRunsBridge(
   bridge: CliBridge,
   base: AttachedCliTarget,
+  withCopy?: RunWithCopy,
 ): CliBridge {
   return {
     ...bridge,
@@ -20,20 +29,27 @@ export function attachedRunsBridge(
       cancellation,
       onStdin,
       options,
-    ) =>
-      bridge.runAttachedUserCommands(
-        {
-          ...base,
-          containerId,
-          ...(target.terminalSize === undefined
-            ? {}
-            : {terminalSize: target.terminalSize}),
-        },
-        options ?? {},
-        onEvent,
-        cancellation,
-        onStdin,
-      ),
+    ) => {
+      function runOn(
+        overrideConfigFile: string | undefined,
+      ): ReturnType<CliBridge['runAttachedUserCommands']> {
+        return bridge.runAttachedUserCommands(
+          {
+            ...base,
+            containerId,
+            ...(overrideConfigFile === undefined ? {} : {overrideConfigFile}),
+            ...(target.terminalSize === undefined
+              ? {}
+              : {terminalSize: target.terminalSize}),
+          },
+          options ?? {},
+          onEvent,
+          cancellation,
+          onStdin,
+        );
+      }
+      return withCopy === undefined ? runOn(undefined) : withCopy(runOn);
+    },
   };
 }
 

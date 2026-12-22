@@ -12,6 +12,7 @@ import {
   waitFor,
 } from '../windows/harness.ts';
 import {closeAllButLocal} from '../windows/maintenance.ts';
+import {workbenchSettled} from '../windows/workbench-settle.ts';
 import {
   chooseQuickPickRow,
   inputBoxOf,
@@ -64,7 +65,11 @@ describe('the user’s own askpass program at a reconnection (card #2596, F-2309
   this.timeout(300_000);
   let saved: string | undefined;
 
-  before(() => {
+  before(function () {
+    // On a Windows client ssh asks no askpass and the setting has no effect for now (limitation #3943).
+    if (process.platform === 'win32') {
+      this.skip();
+    }
     saved = readUserSettings();
     writeStandIns();
   });
@@ -112,6 +117,8 @@ describe('the user’s own askpass program at a reconnection (card #2596, F-2309
     await withSettings({[EXTERNAL]: true, ...PLATFORMS});
     answering([passwordRule()]);
     await watchedConnect('password', 'as1', 120_000);
+    // Core shows "Cannot reconnect" only when the connection ends after its last workbench phase (card #3762).
+    await workbenchSettled();
     answering([{match: 'password', answer: '', status: 1}]);
     await killLocalServer('as1', 'password');
     await waitFor(

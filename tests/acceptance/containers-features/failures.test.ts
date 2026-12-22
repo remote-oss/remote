@@ -33,20 +33,24 @@ import {
   type DialogKind,
   dialogKindOf,
   dialogOf,
+  notificationCentre,
   notifications,
   pressEscape,
   primaryButtonOf,
   type ShownDialog,
   waitForDialog,
+  waitForDialogReading,
 } from '../windows/renderer.ts';
 import {runTemplatesReady} from '../windows/run-templates.ts';
 import {installBrowser, openedUrls} from '../windows/web-ui-support.ts';
 import {
+  centreWithoutActivation,
   featureBuilds,
   imagesOf,
   runFeature,
   writeLocalFeature,
 } from './features-support.ts';
+import {type DialogReading, recoveryDialog} from '../windows/dialog-reading.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -106,19 +110,26 @@ const LEGACY =
 const NOT_FOUND =
   'The feature was not found either because it is no longer available or because of insufficient permissions to access it.';
 
-/** The buttons of the dialog of a failed build, as the page holds them: Retry is the primary one, the last. */
-const BUILD_BUTTONS = [
-  'Edit devcontainer.json Locally',
-  'More Actions...',
-  'Retry',
-];
-
 /** The buttons of the dialog about a disallowed Feature caught by the build step, with an address. */
 const STEP_BUTTONS = [
   'Edit devcontainer.json Locally',
   'More Actions...',
   'Learn More',
 ];
+
+/**
+ * The progress of the attempt (S087). F-0408 ends it when a failure dialog appears, and it stays behind the dialog until
+ * card #5473: a known difference from the spec, tolerated here in AC-12 alone and removed with that card.
+ */
+const ATTEMPT_PROGRESS = 'Connecting to Dev Container (show log)';
+
+/** What the Notification Center holds besides the attempt's own progress, at most one entry of which is dropped. */
+function centreWithoutProgress(centre: readonly string[]): string[] {
+  const index = centre.indexOf(ATTEMPT_PROGRESS);
+  return centre.filter(
+    (entry, place) => entry !== ATTEMPT_PROGRESS || place !== index,
+  );
+}
 
 /** How long a build with Features may take before its dialog, in milliseconds. */
 const DIALOG_MILLISECONDS = 600_000;
@@ -127,6 +138,7 @@ const DIALOG_MILLISECONDS = 600_000;
 interface Failure extends ShownDialog {
   primary: string | undefined;
   kind: DialogKind | undefined;
+  reading: DialogReading;
   window: string;
   folder: string;
   toasts: string[];
@@ -137,7 +149,7 @@ describe('what a failed build with Features says (card containers-94)', function
 
   const {build, closeNow} = featureBuilds();
 
-  before(seedControlManifest);
+  beforeEach(seedControlManifest);
   after(removeControlManifest);
 
   const windows: string[] = [];
@@ -196,6 +208,7 @@ describe('what a failed build with Features says (card containers-94)', function
       ...dialog,
       primary: await primaryButtonOf(window),
       kind: await dialogKindOf(window),
+      reading: await waitForDialogReading(window, DIALOG_MILLISECONDS),
       window,
       folder,
       toasts: (await notifications(window)).filter(
@@ -208,13 +221,26 @@ describe('what a failed build with Features says (card containers-94)', function
   async function failedWith(
     name: string,
     key: string,
-  ): Promise<Failure & {left: {containers: string[]; images: string[]}}> {
+  ): Promise<
+    Failure & {left: {containers: string[]; images: string[]}; centre: string[]}
+  > {
     const seen = await failed(name, {features: {[key]: {}}});
     const left = await leftBy(seen.folder, name);
+    const centre = centreWithoutProgress(await notificationCentre(seen.window));
     windows.splice(windows.indexOf(seen.window), 1);
     await release(seen.window);
-    return {...seen, left};
+    return {...seen, left, centre};
   }
+
+  /** The detail each of AC-12's keys ends in, in the order the row tries them. */
+  const UNRESOLVABLE_DETAILS = [
+    NOT_FOUND,
+    NOT_FOUND,
+    NOT_FOUND,
+    NOT_FOUND,
+    NOT_FOUND,
+    NOT_FOUND,
+  ];
 
   it('F-0414 AC-12 (unresolvable-keys): each key that cannot be resolved ends Reopen in Container with an error modal with Edit, More Actions and Retry (primary), no notification, and no container or image', async () => {
     const keys = [
@@ -228,20 +254,13 @@ describe('what a failed build with Features says (card containers-94)', function
     const seen: unknown[] = [];
     for (const [index, key] of keys.entries()) {
       const dialog = await failedWith(`c94-ac12-${String(index)}`, key);
-      seen.push([
-        dialog.kind,
-        dialog.buttons,
-        dialog.primary,
-        dialog.toasts,
-        dialog.left,
-      ]);
+      seen.push([dialog.reading, dialog.toasts, dialog.centre, dialog.left]);
     }
     deepStrictEqual(
       seen,
-      keys.map(() => [
-        'error',
-        BUILD_BUTTONS,
-        'Retry',
+      UNRESOLVABLE_DETAILS.map(details => [
+        recoveryDialog(details),
+        [],
         [],
         {containers: [], images: []},
       ]),
@@ -425,8 +444,9 @@ describe('what a failed build with Features says (card containers-94)', function
           ).length,
           await dialogOf(built.window),
           await notifications(built.window),
+          await centreWithoutActivation(built.window),
         ],
-        [1, undefined, []],
+        [1, undefined, [], []],
       );
     } finally {
       await writeFile(served, text);
@@ -470,15 +490,17 @@ describe('what a failed build with Features says (card containers-94)', function
       built.window,
       'remote-containers.rebuildContainerNoCache',
     );
-    const dialog = await waitForDialog(built.window, DIALOG_MILLISECONDS);
+    const dialog = await waitForDialogReading(
+      built.window,
+      DIALOG_MILLISECONDS,
+    );
     deepStrictEqual(
       [
-        dialog.details,
-        dialog.buttons,
+        dialog,
         readFileSync(file, 'utf8') === pinned,
         await devContainersOf(built.folder),
       ],
-      [NOT_FOUND, BUILD_BUTTONS, true, []],
+      [recoveryDialog(NOT_FOUND), true, []],
     );
   });
 
@@ -516,16 +538,16 @@ describe('what a failed build with Features says (card containers-94)', function
       },
     );
     deepStrictEqual(
-      [dialog.details, await leftBy(dialog.folder, 'c94-ac26')],
-      [GENERIC, {containers: [], images: []}],
+      [dialog.reading, await leftBy(dialog.folder, 'c94-ac26')],
+      [recoveryDialog(GENERIC), {containers: [], images: []}],
     );
   });
 
   it('F-0414 AC-38 (github-release-key): octocat/Hello-World/foo ends a build attempt with the 7.E6 dialog and no container or image', async () => {
     const dialog = await failedWith('c94-ac38', 'octocat/Hello-World/foo');
     deepStrictEqual(
-      [dialog.details, dialog.buttons, dialog.left],
-      [NOT_FOUND, BUILD_BUTTONS, {containers: [], images: []}],
+      [dialog.reading, dialog.left],
+      [recoveryDialog(NOT_FOUND), {containers: [], images: []}],
     );
   });
 
@@ -544,13 +566,21 @@ describe('what a failed build with Features says (card containers-94)', function
     const logged = containersLogSince(mark).join('\n');
     deepStrictEqual(
       [
-        dialog.details,
+        dialog.reading,
         dialog.toasts,
+        await notificationCentre(dialog.window),
         logged.includes('fexit'),
         logged.includes('https://example.org/fexit'),
         await leftBy(dialog.folder, 'c94-ac39'),
       ],
-      [GENERIC, [], true, true, {containers: [], images: []}],
+      [
+        recoveryDialog(GENERIC),
+        [],
+        [],
+        true,
+        true,
+        {containers: [], images: []},
+      ],
     );
   });
 
@@ -566,8 +596,8 @@ describe('what a failed build with Features says (card containers-94)', function
       },
     );
     deepStrictEqual(
-      [dialog.details, await devContainersOf(dialog.folder)],
-      [GENERIC, []],
+      [dialog.reading, await devContainersOf(dialog.folder)],
+      [recoveryDialog(GENERIC), []],
     );
   });
 

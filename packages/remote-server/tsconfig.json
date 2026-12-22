@@ -1,3 +1,14 @@
 {
-  "extends": "../../tsconfig.base.json"
+  "extends": "../../tsconfig.base.json",
+  "references": [
+    {
+      "path": "../lib-helper"
+    },
+    {
+      "path": "../lib-standdown"
+    },
+    {
+      "path": "../lib-tunnels"
+    }
+  ]
 }

@@ -1,4 +1,10 @@
-import {appendFileSync, existsSync, mkdirSync, readFileSync} from 'node:fs';
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  writeFileSync,
+} from 'node:fs';
 import path from 'node:path';
 import * as vscode from 'vscode';
 import {MEMORY_SCHEME, MemoryFileSystem} from './memory-file-system.ts';
@@ -8,9 +14,11 @@ import {
   processRuns,
   recordedWindowNames,
   recordWindowName,
+  releaseWindowName,
   windowNameOf,
 } from './window-name.ts';
 import {readSelection} from './terminal-selection.ts';
+import {windowFileKey} from '../../../../tools/window-file-key.ts';
 
 /** How often the agent looks for a new command, in milliseconds. */
 const POLL_MILLISECONDS = 200;
@@ -95,7 +103,7 @@ function agentFile(
   kind: 'events' | 'commands',
 ): string {
   mkdirSync(agentFolder, {recursive: true});
-  return path.join(agentFolder, `${name}.${kind}.jsonl`);
+  return path.join(agentFolder, `${windowFileKey(name)}.${kind}.jsonl`);
 }
 
 /** Appends one event as a single write, so that two windows never split a line. */
@@ -241,6 +249,11 @@ export function activate(context: vscode.ExtensionContext): void {
   );
   const name = activationName(agentFolder);
   windowName = name;
+  // A window whose name does not fit a file name keeps the full one beside its files, so the harness reads it back.
+  const key = windowFileKey(name);
+  if (key !== name) {
+    writeFileSync(path.join(agentFolder, `${key}.name`), name);
+  }
   report(agentFolder, name, {
     event: 'activated',
     logFolder: context.logUri.fsPath,
@@ -308,6 +321,31 @@ export function activate(context: vscode.ExtensionContext): void {
           setTimeout(resolve, milliseconds);
         }),
     ),
+    vscode.commands.registerCommand(
+      'acceptance.agent.probeNotices',
+      async (title: string, milliseconds: number) => {
+        function held(): Promise<void> {
+          return new Promise<void>(resolve => {
+            setTimeout(resolve, milliseconds);
+          });
+        }
+        void vscode.window.showInformationMessage(`${title} toast`);
+        await vscode.window.withProgress(
+          {
+            location: vscode.ProgressLocation.Notification,
+            title: `${title} notification progress`,
+          },
+          held,
+        );
+        await vscode.window.withProgress(
+          {
+            location: vscode.ProgressLocation.Window,
+            title: `${title} window progress`,
+          },
+          held,
+        );
+      },
+    ),
     vscode.commands.registerCommand('acceptance.agent.state', () => {
       report(agentFolder, name, {
         event: 'state',
@@ -360,6 +398,34 @@ export function activate(context: vscode.ExtensionContext): void {
       },
     ),
     vscode.commands.registerCommand(
+      'acceptance.agent.launchConfigurations',
+      () => {
+        report(agentFolder, name, {
+          event: 'launch',
+          launchConfigurations: (vscode.workspace.workspaceFolders ?? []).map(
+            folder => ({
+              folder: folder.uri.toString(),
+              names: (
+                vscode.workspace
+                  .getConfiguration('launch', folder.uri)
+                  .get<Array<{name?: unknown}>>('configurations') ?? []
+              ).map(each => (typeof each.name === 'string' ? each.name : null)),
+            }),
+          ),
+        });
+      },
+    ),
+    vscode.commands.registerCommand(
+      'acceptance.agent.startDebugging',
+      async (folderIndex: number, configurationName: string) => {
+        const started = await vscode.debug.startDebugging(
+          vscode.workspace.workspaceFolders?.[folderIndex],
+          configurationName,
+        );
+        report(agentFolder, name, {event: 'debugStarted', started});
+      },
+    ),
+    vscode.commands.registerCommand(
       'acceptance.agent.commands',
       async (prefix: string) => {
         report(agentFolder, name, {
@@ -394,6 +460,24 @@ export function activate(context: vscode.ExtensionContext): void {
         });
       },
     ),
+    vscode.commands.registerCommand('acceptance.agent.remoteHelp', () => {
+      report(agentFolder, name, {
+        event: 'remoteHelp',
+        contributors: vscode.extensions.all
+          .filter(extension => {
+            const manifest = extension.packageJSON as {
+              contributes?: {remoteHelp?: unknown};
+              enabledApiProposals?: string[];
+            };
+            return (
+              manifest.contributes?.remoteHelp !== undefined &&
+              (manifest.enabledApiProposals ?? []).includes('contribRemoteHelp')
+            );
+          })
+          .map(extension => extension.id)
+          .sort(),
+      });
+    }),
     vscode.commands.registerCommand(
       'acceptance.agent.extensionPresent',
       (extensionId: string) => {
@@ -775,6 +859,15 @@ export function activate(context: vscode.ExtensionContext): void {
         message: vscode.window.activeTextEditor?.document.getText() ?? null,
       });
     }),
+    vscode.commands.registerCommand(
+      'acceptance.agent.clipboardText',
+      async () => {
+        report(agentFolder, name, {
+          event: 'clipboardText',
+          message: await vscode.env.clipboard.readText(),
+        });
+      },
+    ),
     vscode.commands.registerCommand('acceptance.agent.statFolder', async () => {
       const folder = vscode.workspace.workspaceFolders?.[0]?.uri;
       if (folder === undefined) {
@@ -818,7 +911,11 @@ export function activate(context: vscode.ExtensionContext): void {
   });
 }
 
-/** Reports the window's deactivation once, from whatever path of the host's end reaches it first. */
+/**
+ * Reports the window's deactivation once, from whatever path of the host's end reaches it first, and releases the name
+ * its pid file holds, so that the window that reloads into the same folder gets the name back while this process is
+ * still ending (card #4624).
+ */
 function reportDeactivated(): void {
   const agentFolder = agentFolderOf();
   if (
@@ -830,6 +927,11 @@ function reportDeactivated(): void {
   }
   deactivatedReported = true;
   report(agentFolder, windowName, {event: 'deactivated'});
+  if (!releaseWindowName(path.join(agentFolder, 'pids'), process.pid)) {
+    process.stderr.write(
+      `window ${windowName}: its pid file could not be removed; its name stays held while the process runs\n`,
+    );
+  }
 }
 
 /** Reports the window's deactivation when the extension host asks the extension to. */

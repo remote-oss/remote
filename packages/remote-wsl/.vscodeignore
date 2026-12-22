@@ -2,6 +2,9 @@
 !package.json
 !package.nls*.json
 !LICENSE
+!README.md
 !l10n/**
 !dist/extension.js
+!dist/proxy-helper.js
 !dist/web/extension.js
+!icon.png

@@ -161,6 +161,29 @@ async function heldByAnother() {
 }
 
 describe('the client install lock of a connect (card #2844, F-2408 BR-6 to BR-8, 7.E2)', () => {
+  it('F-2408 AC-35 (ruling-2824-takeover-own-connection): the hold says it was taken over for a stale file, and not for a free lock', async () => {
+    async function takenOverOf(stale: boolean): Promise<boolean | undefined> {
+      const clock = steppingClock();
+      const port = new MemoryLockPort(clock);
+      const {step} = stepOver(port, clock);
+      const input = inputFor('dev');
+      if (stale) {
+        await port.createExclusive(pathOf(input));
+        port.setAge(pathOf(input), 240000);
+      }
+      const result = await step(
+        input,
+        () => undefined,
+        new AbortController().signal,
+      );
+      return result.kind === 'done' ? result.value.takenOver : undefined;
+    }
+    deepStrictEqual(
+      {free: await takenOverOf(false), stale: await takenOverOf(true)},
+      {free: false, stale: true},
+    );
+  });
+
   it('BR-6: a free lock is held at once, without a wait, and its release removes the file; a second release does nothing', async () => {
     const clock = steppingClock();
     const port = new MemoryLockPort(clock);

@@ -6,7 +6,12 @@ import path from 'node:path';
 import {probe, runStep, startOrReuse, type StartOutcome} from 'lib-server';
 import {createLogger} from 'lib-log';
 import {startHost, type RunningHost} from './host-fixture.ts';
-import {openSharedSession, type SharedSession} from './shared-session.ts';
+import {
+  openSharedSession,
+  platformOfShell,
+  type SharedSession,
+} from './shared-session.ts';
+import {shellVariantOf} from '../../../tools/host-variants.ts';
 import {
   dataFolderOf,
   lockLoop,
@@ -26,11 +31,15 @@ describe('F-2102 the lifecycle through the one login of the shared ssh session',
     host = await startHost();
     placeStandInArchive(host);
     loginsBefore = host.logins();
-    session = await openSharedSession(host);
+    session = await openSharedSession(
+      host,
+      platformOfShell(shellVariantOf(process.env)),
+    );
   });
 
   after(async () => {
-    await session.stop();
+    // The hook above may have ended before it opened the session.
+    await (session as SharedSession | undefined)?.stop();
     host.stop();
   });
 

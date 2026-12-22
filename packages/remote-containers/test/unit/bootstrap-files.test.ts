@@ -18,7 +18,6 @@ function recording(outcome: EngineRunOutcome): EngineStepPorts & {
   return {
     seen,
     engine: {
-      // eslint-disable-next-line id-length -- the port's method is named run
       run: (argv, input) => {
         seen.push({argv, input});
         return Promise.resolve(outcome);

@@ -98,8 +98,13 @@ function editorResolverOf(
       if (uri.scheme !== 'vscode-remote') {
         return undefined;
       }
-      const local = await canonicalPath(uri.authority, uri.path);
-      return local === undefined ? undefined : editor.Uri.file(local);
+      const answer = await canonicalPath(uri.authority, uri.path);
+      if (answer === undefined) {
+        return undefined;
+      }
+      return typeof answer === 'string'
+        ? editor.Uri.file(answer)
+        : editor.Uri.from(answer);
     };
   }
   return editorResolver;
@@ -179,6 +184,7 @@ export function resolverEditorOf(
       editor.RemoteAuthorityResolverError.TemporarilyNotAvailable(message),
     windowId: () => editor.env.sessionId,
     windowWorkspace: () => workspaceOf(editor),
+    windowAuthority: () => editor.env.remoteAuthority,
     reloadWindow: () =>
       editor.commands.executeCommand('workbench.action.reloadWindow'),
     closeRemote: () =>

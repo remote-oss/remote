@@ -18,8 +18,9 @@ run next to the code run on the host. Start with [Getting started](getting-start
 
 - An OpenSSH client. The extension uses the `ssh` it finds on your `PATH`, or the one named by `remote.SSH.path`. It
   checks that the program is OpenSSH before it connects; any recent version works.
-- The editor you run supplies the rest. Extensions that provide the same remote connection cannot run alongside this
-  one; if one is installed, Remote - SSH tells you and does not start.
+- The editor you run supplies the rest. Another publisher's Remote - SSH extension cannot run alongside this one: when
+  it is enabled, Remote - SSH tells you and steps aside. An extension of another name for the `ssh-remote` connection
+  isn't detected, and running one beside this extension isn't supported.
 
 **On the host**
 

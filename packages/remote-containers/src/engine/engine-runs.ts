@@ -43,6 +43,7 @@ export function spawnedEngineHost(
     if (spawned.kind === 'failed') {
       return spawned;
     }
+    options.started?.();
     const {process} = spawned;
     const printed: Buffer[] = [];
     const complaints: Buffer[] = [];
@@ -62,6 +63,5 @@ export function spawnedEngineHost(
     };
   }
 
-  // eslint-disable-next-line id-length -- the port's method is named run
   return {run: runOnce, spawn};
 }

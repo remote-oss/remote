@@ -14,6 +14,7 @@ import {
   dockerWith,
   SSH_DEAD,
   sshClientEnvironment,
+  sshClientInvocation,
   sshEngine,
   type EngineAccount,
   type SshEngine,
@@ -37,16 +38,18 @@ async function loggedIn(
 ): Promise<string> {
   const {port} = new URL(engine.address(account));
   try {
+    const client = sshClientInvocation();
     const {stdout} = await execFileAsync(
-      'ssh',
+      client.program,
       [
+        ...client.leading,
         ...(Object.keys(answers).length === 0 ? ['-o', 'BatchMode=yes'] : []),
         '-p',
         port,
         `${account}@127.0.0.1`,
         'id -un',
       ],
-      {env: {...process.env, ...sshClientEnvironment(), ...answers}},
+      {env: {...process.env, ...answers}},
     );
     return stdout.trim();
   } catch (error) {
@@ -85,10 +88,19 @@ async function refusedWith(
   account: EngineAccount,
 ): Promise<string> {
   const {port} = new URL(engine.address(account));
+  const client = sshClientInvocation();
   return execFileAsync(
-    'ssh',
-    ['-o', 'BatchMode=yes', '-p', port, `${account}@127.0.0.1`, 'true'],
-    {env: {...process.env, ...sshClientEnvironment()}},
+    client.program,
+    [
+      ...client.leading,
+      '-o',
+      'BatchMode=yes',
+      '-p',
+      port,
+      `${account}@127.0.0.1`,
+      'true',
+    ],
+    {env: process.env},
   ).then(
     () => '',
     (error: unknown) => (error as {stderr?: string}).stderr ?? '',

@@ -1,6 +1,6 @@
 import {deepStrictEqual} from 'node:assert';
 import type {ProposalName} from 'lib-authority';
-import {createLogger} from 'lib-log';
+import {createLogger, defaultFormat} from 'lib-log';
 import {recordingSetupPorts} from 'lib-authority/testing/recording-setup-ports';
 import type {CommandEntry} from 'lib-identifiers';
 import type {StandDownHost} from 'lib-standdown';
@@ -23,12 +23,15 @@ function command(name: string): CommandEntry {
 /** A stand-in for the surroundings of the Docker checks, made once per serving window. */
 function preflightOf(label: string): PreflightDependencies {
   return {
+    platform: 'linux',
     engineFor: () => {
       throw new Error(label);
     },
     dockerPath: () => label,
     dialogs: {
+      installInWSL: () => Promise.resolve(),
       showError: () => Promise.resolve(undefined),
+      showModal: () => Promise.resolve(undefined),
       openExternal: () => Promise.resolve(undefined),
       revealLog: () => undefined,
     },
@@ -76,6 +79,8 @@ interface Options {
   warningAnswer?: string;
   /** Whether the user dismissed the setup notice before. */
   dismissed?: boolean;
+  /** The value of `dev.containers.logLevel`, which changes between lines when it is a function. */
+  logLevel?: () => unknown;
 }
 
 function surroundings(options: Options): {
@@ -109,6 +114,7 @@ function surroundings(options: Options): {
     deferred: DEFERRED,
     standDownTexts: {warning: 'Another one runs', button: 'Show it'},
     standDown,
+    logLevelSetting: options.logLevel ?? (() => 'info'),
     alsoLogTo: {write: () => undefined},
     commands: {
       registerCommand: commandId => {
@@ -124,19 +130,13 @@ function surroundings(options: Options): {
       },
       showOutOfContext: () => undefined,
     },
-    channels: {
-      createOutputChannel: name => {
-        seen.events.push(`channel ${name}`);
-        return {
-          appendLine: text => {
-            seen.channelLines.push(text);
-          },
-          dispose: () => {
-            seen.events.push('channel disposed');
-          },
-        };
+    sinks: [
+      {
+        write: line => {
+          seen.channelLines.push(defaultFormat(line));
+        },
       },
-    },
+    ],
     clock: () => new Date(2026, 9, 14, 0, 0, 0, 0).getTime(),
     banner: BANNER,
     preflight: () => {
@@ -210,7 +210,7 @@ describe('the activation', () => {
     deepStrictEqual(seen.revealed, [OTHER]);
   });
 
-  it('F-0101.BR-10: the other extension does not run: the key is cleared, then the channel, the setup and the commands, in that order', async () => {
+  it('F-0101.BR-10: the other extension does not run: the key is cleared, then the setup and the commands, in that order', async () => {
     const {inputs, seen} = surroundings({otherRuns: false});
     const result = await activateContainers(inputs);
     deepStrictEqual(
@@ -219,7 +219,6 @@ describe('the activation', () => {
         'serving',
         [
           'context remote-containers:standingDown=false',
-          'channel Dev Containers',
           'gate',
           'probe',
           'preflight',
@@ -231,17 +230,20 @@ describe('the activation', () => {
     );
   });
 
-  it('containers-03: the served window carries the surroundings of the Docker checks, made once', async () => {
+  it('containers-03: the served window carries the surroundings of the Docker checks, made once for each mode', async () => {
     const {inputs, seen} = surroundings({otherRuns: false});
     const result = await activateContainers(inputs);
     deepStrictEqual(
       [
         result.kind === 'serving'
-          ? result.served.preflight.dockerPath()
+          ? result.served.preflightIn('command').dockerPath()
           : undefined,
+        result.kind === 'serving' &&
+          result.served.preflightIn('command') ===
+            result.served.preflightIn('command'),
         seen.events.filter(event => event === 'preflight'),
       ],
-      ['window', ['preflight']],
+      ['window', true, ['preflight', 'preflight']],
     );
   });
 
@@ -270,7 +272,7 @@ describe('the activation', () => {
     );
   });
 
-  it('F-0410 5.0: the second sink gets the lines of the log the channel gets, in the same order', async () => {
+  it('F-0410 5.0: the second sink gets the lines of the log the first sink gets, in the same order', async () => {
     const {inputs, seen} = surroundings({otherRuns: false});
     const also: string[] = [];
     await activateContainers({
@@ -394,7 +396,7 @@ describe('the activation', () => {
     );
   });
 
-  it('F-0101.BR-9: a gate that throws fails the activation, closes the channel and registers nothing', async () => {
+  it('F-0101.BR-9: a gate that throws fails the activation and registers nothing', async () => {
     const {inputs, seen} = surroundings({otherRuns: false, gateThrows: true});
     const failure = await activateContainers(inputs).catch(
       (caught: unknown) => (caught as Error).message,
@@ -405,24 +407,15 @@ describe('the activation', () => {
     );
   });
 
-  it('F-0101.BR-9: a gate that throws closes the channel', async () => {
-    const {inputs, seen} = surroundings({otherRuns: false, gateThrows: true});
-    await activateContainers(inputs).catch(() => undefined);
-    deepStrictEqual(seen.events.at(-1), 'channel disposed');
-  });
-
-  it('F-0101.BR-10: a registration that throws fails the activation and closes the channel', async () => {
-    const {inputs, seen} = surroundings({
+  it('F-0101.BR-10: a registration that throws fails the activation', async () => {
+    const {inputs} = surroundings({
       otherRuns: false,
       registerThrows: true,
     });
     const failure = await activateContainers(inputs).catch(
       (caught: unknown) => (caught as Error).message,
     );
-    deepStrictEqual(
-      [failure, seen.events.at(-1)],
-      ['cannot register', 'channel disposed'],
-    );
+    deepStrictEqual(failure, 'cannot register');
   });
 
   it('F-0101.BR-2: activation is silent: no notice of its own is shown', async () => {
@@ -434,7 +427,7 @@ describe('the activation', () => {
     );
   });
 
-  it('containers-01: the served window gives the handlers a logger that writes to the channel', async () => {
+  it('containers-01: the served window gives the handlers a logger that writes to the sinks', async () => {
     const {inputs, seen} = surroundings({otherRuns: false});
     await activateContainers({
       ...inputs,
@@ -478,13 +471,12 @@ describe('the activation', () => {
           'unregister remote-containers.alpha',
           'unregister remote-containers.beta',
           'unregister remote-containers.gamma',
-          'channel disposed',
         ],
       ],
     );
   });
 
-  it('containers-01: disposing the result unregisters every command once, then closes the channel once', async () => {
+  it('containers-01: disposing the result unregisters every command once, ', async () => {
     const {inputs, seen} = surroundings({otherRuns: false});
     const result = await activateContainers(inputs);
     seen.events.length = 0;
@@ -494,7 +486,59 @@ describe('the activation', () => {
     deepStrictEqual(seen.events, [
       'unregister remote-containers.alpha',
       'unregister remote-containers.beta',
-      'channel disposed',
+    ]);
+  });
+});
+
+describe('the level of the log follows dev.containers.logLevel at every line (F-0104 AC-18, AC-25, BR-7a, card #4817)', () => {
+  /** The lines a served window's logger writes at each level, in order, for the setting's values `values`. */
+  async function levelsWritten(values: readonly unknown[]): Promise<string[]> {
+    const value = {current: values[0]};
+    const {inputs, seen} = surroundings({
+      otherRuns: false,
+      logLevel: () => value.current,
+    });
+    const result = await activateContainers(inputs);
+    if (result.kind !== 'serving') {
+      return [];
+    }
+    const written: string[] = [];
+    for (const each of values) {
+      value.current = each;
+      const before = seen.channelLines.length;
+      result.served.logger.trace('t');
+      result.served.logger.debug('d');
+      result.served.logger.info('i');
+      written.push(
+        seen.channelLines
+          .slice(before)
+          .map(line => line.replace(/^\S+ \[(\w+)\].*/, '$1'))
+          .join('+'),
+      );
+    }
+    return written;
+  }
+
+  it('F-0104 AC-18: with no value the log writes debug and above, and the default of the manifest is debug', async () => {
+    deepStrictEqual(await levelsWritten([undefined, null, '']), [
+      'debug+info',
+      'debug+info',
+      'debug+info',
+    ]);
+  });
+
+  it('F-0104 AC-25, BR-7a: info, debug and trace are the levels they name, and any other value acts as info', async () => {
+    deepStrictEqual(
+      await levelsWritten(['info', 'debug', 'trace', 'INFO', 'verbose', 5]),
+      ['info', 'debug+info', 'trace+debug+info', 'info', 'info', 'info'],
+    );
+  });
+
+  it('F-0104 AC-25: a change of the value is read at the next line, with no reload', async () => {
+    deepStrictEqual(await levelsWritten(['trace', 'info', 'trace']), [
+      'trace+debug+info',
+      'info',
+      'trace+debug+info',
     ]);
   });
 });

@@ -219,7 +219,7 @@ describe('a dev container on ubuntu:26.04 (card containers-100)', function () {
     });
   });
 
-  it('F-0416 AC-28 (ubuntu-26-04): userEnvProbe loginInteractiveShell hands a task the variable the image user’s .profile exports', async () => {
+  it('F-0416 AC-27 (ubuntu-26-04): userEnvProbe loginInteractiveShell hands a task the variable the image user’s .profile exports', async () => {
     const folder = devContainerFolder('u100-env', {
       name: 'u100-env',
       image: undefined,

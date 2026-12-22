@@ -253,6 +253,16 @@
       "invented": true
     },
     {
+      "key": "remote.SSH.serverDownloadRedirectHosts",
+      "type": "array",
+      "default": [],
+      "scope": "application",
+      "items": "string (a lower-case host name)",
+      "description": "Host names that a VS Code Server download may also be redirected to, besides the hosts the editor's product allows. Each entry is an exact host name in lower case, such as `downloads.example.com`, with no scheme, port, path or wildcard. A download from `#remote.SSH.serverDownloadUrlTemplate#` may already be redirected to any host.",
+      "descriptionForm": "markdownDescription",
+      "invented": true
+    },
+    {
       "key": "remote.SSH.serverInstallPath",
       "type": "object",
       "scope": "application",
@@ -575,9 +585,9 @@
   },
   "counts": {
     "commands": 17,
-    "settingsListed": 36,
+    "settingsListed": 37,
     "settingsDeclared": 35,
-    "settingsInvented": 1,
+    "settingsInvented": 2,
     "menus": 8,
     "activationEvents": 7,
     "internalCommandsServed": 5

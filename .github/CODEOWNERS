@@ -1,0 +1,24 @@
+# The publishing paths (ADR-0017, decision 9): the workflows, the publisher, the pre-release tools, the packer, the
+# publication check, the helper the publishing jobs load and this file. The ruleset on main requires a code owner's
+# review for a change to any of them, and check-workflow-tokens fails a publishing job that loads a file none owns.
+.github/workflows/** @bot-athena @bot-proteus
+tools/publish/** @bot-athena @bot-proteus
+.github/CODEOWNERS @bot-athena @bot-proteus
+tools/prerelease*.ts @bot-athena @bot-proteus
+tools/package-extensions.ts @bot-athena @bot-proteus
+tools/check-workflow-tokens.ts @bot-athena @bot-proteus
+tools/repository.ts @bot-athena @bot-proteus
+# What the pre-release plan decides with (ADR-0017, decisions 2 and 9; #4883). The modules it loads to judge the night
+# are its outcomes and their download (#5058), the known reds and their check, the reads of GitHub, and the jobs the
+# nightly needs, and check-workflow-tokens fails the plan when it loads a module none owns. The two data files it
+# reads, the known reds and the released packages, aren't imports, so their lines are kept by hand.
+tools/night-outcomes.ts @bot-athena @bot-proteus
+tools/night-downloads.ts @bot-athena @bot-proteus
+tools/known-reds.ts @bot-athena @bot-proteus
+tools/check-known-reds.ts @bot-athena @bot-proteus
+tools/github-read.ts @bot-athena @bot-proteus
+tools/nightly-jobs.ts @bot-athena @bot-proteus
+tools/known-reds.json @bot-athena @bot-proteus
+tools/release-packages.json @bot-athena @bot-proteus
+# The sample forks' sync (#3971): its tools, which hold the App's key, are reviewed as its workflow is.
+tools/sample-forks/** @bot-athena @bot-proteus

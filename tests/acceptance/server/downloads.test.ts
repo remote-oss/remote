@@ -46,7 +46,9 @@ describe('the download host as the harness host reaches it (tooling-27)', functi
   let folder = '';
   let logFile = '';
   let downloads: DownloadHost;
+  let downloadsStarted = false;
   let host: RunningHost;
+  let hostStarted = false;
 
   before(async () => {
     folder = mkdtempSync(path.join(tmpdir(), 'downloads-host-'));
@@ -61,16 +63,27 @@ describe('the download host as the harness host reaches it (tooling-27)', functi
       templatesFolder: path.join(folder, 'templates'),
       controlFolder: path.join(folder, 'control'),
       featuresFolder: path.join(folder, 'features'),
+      githubFolder: path.join(folder, 'github'),
+      gitFolder: path.join(folder, 'git'),
       logFile,
       tlsLogFile: path.join(folder, 'tls.log'),
     });
+    downloadsStarted = true;
     host = await startHost({downloads: true});
+    hostStarted = true;
   });
 
   after(async () => {
-    host.stop();
-    await downloads.stop();
-    rmSync(folder, {recursive: true, force: true});
+    try {
+      if (hostStarted) {
+        host.stop();
+      }
+    } finally {
+      if (downloadsStarted) {
+        await downloads.stop();
+      }
+      rmSync(folder, {recursive: true, force: true});
+    }
   });
 
   it('tooling-27: the host downloads the archive from the download host', async () => {

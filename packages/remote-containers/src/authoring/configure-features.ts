@@ -152,9 +152,13 @@ export async function foundInWindow(
         root.scheme === 'file' && ports.window.remoteName() === undefined;
       const stored = onHost ? await ports.stored?.(folder) : undefined;
       // A multi-root window looks nowhere outside its folders (BR-12).
+      // This pick shows a mirrored file by its absolute path, where the configuration picker shows it ~-relative (AC-68).
       const mirrored =
         onHost && externalSourcesApply(ports.window.folders().length)
-          ? ((await ports.mirrored?.(folder)) ?? [])
+          ? ((await ports.mirrored?.(folder)) ?? []).map(candidate => ({
+              ...candidate,
+              relative: candidate.file,
+            }))
           : [];
       return {
         candidates,

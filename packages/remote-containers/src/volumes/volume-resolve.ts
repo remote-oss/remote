@@ -1,12 +1,13 @@
 /**
  * @fileoverview The resolve of a clone in a volume, up to its dev container: the source read again from the payload,
- * as one from a link unless our record says it was typed; the volume and a checked bootstrap container; the clone; and
- * `up` with the CLI inside the bootstrap. A failure removes the bootstrap at once; a container that is ready leaves it
+ * as one from a link unless our record says it was typed; the volume and a checked bootstrap container; the CLI placed
+ * in it when its image is a custom one; the clone; and `up` with the CLI inside the bootstrap. A failure removes the bootstrap at once; a container that is ready leaves it
  * to the caller, who removes it once connected.
  */
 
 import type {Failed} from 'lib-authority';
-import type {Logger} from 'lib-log';
+import type {BootstrapCli} from '../cli/bootstrap-cli.ts';
+import {BUILT_IN_BOOTSTRAP_CLI, type PlacedCli} from '../cli/cli-paths.ts';
 import type {VolumeWorkspace} from '../cli/override-pre-pass.ts';
 import {
   bootstrapToolMissing,
@@ -16,19 +17,36 @@ import {
   volumeLeft,
 } from '../connect/failures.ts';
 import type {ContainerOutcome} from '../lifecycle/container-lifecycle.ts';
-import {volumeIdLabels} from '../lifecycle/labels.ts';
+import {formerVolumeIdLabels, volumeIdLabels} from '../lifecycle/labels.ts';
 import {
   type BootstrapSettings,
   bootstrapRemoveArguments,
   mountFieldOf,
 } from './bootstrap.ts';
-import {type BuildContext, startBootstrap} from './bootstrap-start.ts';
+import {
+  type BuildContext,
+  startBootstrap,
+  type VolumeRequest,
+} from './bootstrap-start.ts';
+import type {BootstrapRelay} from './bootstrap-relay.ts';
 import {bootstrapFilesOf} from './bootstrap-files.ts';
-import {cloneSourceOf} from './clone-source.ts';
-import {cloneIntoVolume, configurationIn, VOLUME_ROOT} from './clone-steps.ts';
-import {uniqueVolumeLabelsOf} from './clone-volume.ts';
-import {type EngineStepPorts, stepOf} from './engine-step.ts';
-import {type DevContainerVolume, UNIQUE_VOLUME} from './volume-payload.ts';
+import {type CloneSource, sourceOfTarget} from './clone-source.ts';
+import {
+  type CloneStepPorts,
+  cloneIntoVolume,
+  configurationIn,
+  folderHoldsArguments,
+  VOLUME_ROOT,
+} from './clone-steps.ts';
+import type {ExternalConfiguration} from './external-configuration.ts';
+import {namedVolumeLabelsOf, uniqueVolumeLabelsOf} from './clone-volume.ts';
+import {stepOf} from './engine-step.ts';
+import {PULL_REQUESTS_EXTENSION} from './pull-request-head.ts';
+import {
+  type DevContainerVolume,
+  holdsTemplate,
+  UNIQUE_VOLUME,
+} from './volume-payload.ts';
 import {uniqueVolumeName} from './volume-name.ts';
 
 /** What `up` in the bootstrap is asked for. */
@@ -39,18 +57,46 @@ export interface VolumeContainerRequest {
   folder: string;
   configFile: string;
   idLabels: readonly string[];
+  /** The configuration file is a file of the host, which the CLI on the host is given as it is. */
+  hostConfigFile?: true;
+  /** The labels Dev Containers 0.1.0 found the same container by; none for a container that never had them. */
+  formerIdLabels?: readonly string[];
   workspace: VolumeWorkspace;
 }
 
+/** The bootstrap container `up` runs in, and the CLI placed there. */
+export interface BootstrapPass {
+  container: string;
+  placedCli: PlacedCli;
+}
+
 /** What the resolve needs of the engine, the editor and the lifecycle. */
-export interface VolumeResolvePorts extends EngineStepPorts {
-  logger: Logger;
+export interface VolumeResolvePorts extends CloneStepPorts {
   /** The bootstrap settings, read for this start. */
   settings(): BootstrapSettings;
   buildContext(): Promise<BuildContext>;
+  /**
+   * Starts the credential relay in the bootstrap container `bootstrap` for the clone's git calls, run on the program
+   * `node` there; none when it did not start, which the port has logged.
+   */
+  startRelay(
+    bootstrap: string,
+    node: string,
+  ): Promise<BootstrapRelay | undefined>;
+  /**
+   * Stages the host's Git configuration into the bootstrap container `bootstrap`, as `root`, before the clone, as
+   * `dev.containers.copyGitConfig` allows. It never rejects: a step that fails is logged, and the clone goes on.
+   */
+  stageGitConfig(bootstrap: string): Promise<void>;
   /** Whether our record says the source of `payload` was typed. */
   typed(payload: string): boolean;
+  /** The text of the editor's file URI of the POSIX path `posixPath`. */
+  fileUriText(posixPath: string): string;
   clearTyped(payload: string): Promise<void>;
+  /** Whether our record says the command made the volume of `payload` and filled it with a template. */
+  template(payload: string): boolean;
+  /** Drops that record, for a volume whose folder is gone or empty. */
+  clearTemplate(payload: string): Promise<void>;
   /** Told when the volume and the clone begin. */
   onCloning(): void;
   /**
@@ -61,9 +107,28 @@ export interface VolumeResolvePorts extends EngineStepPorts {
     bootstrap: string,
     folder: string,
   ): Promise<'written' | 'left'>;
-  /** Finds or creates the dev container, with the CLI in the bootstrap container `bootstrap`; `configText` is the file's. */
+  /**
+   * Places the CLI in the bootstrap container `bootstrap` of a custom image, whose tool check found a `node` or not,
+   * before the clone.
+   */
+  bootstrapCli(bootstrap: string, nodeFound: boolean): Promise<BootstrapCli>;
+  /**
+   * The configuration the user's current `repositoryConfigurationPaths` give for the clone of `url`, none when they give
+   * none. The payload's own file is never read: only this derivation is trusted.
+   */
+  externalConfiguration(
+    url: string,
+  ): Promise<ExternalConfiguration | undefined>;
+  /** The neutral folder on the host that the CLI is given as its workspace folder. */
+  standInFolder: string;
+  /** Finds or creates the dev container with the CLI on the host; `configText` is the external file's. */
+  prepareOnHost(
+    request: VolumeContainerRequest,
+    configText: string,
+  ): Promise<ContainerOutcome>;
+  /** Finds or creates the dev container, with `bootstrap.placedCli` in its bootstrap container; `configText` is the file's. */
   prepare(
-    bootstrap: string,
+    bootstrap: BootstrapPass,
     request: VolumeContainerRequest,
     configText: string,
   ): Promise<ContainerOutcome>;
@@ -99,6 +164,14 @@ export function plainFolder(folder: string): boolean {
   return !['', '.', '..'].includes(folder) && !FOLDER_REFUSED.test(folder);
 }
 
+/**
+ * Whether `folder` can be resolved: for a unique volume its name is derived and plain, while a named volume's
+ * folder is used verbatim, traversal and all, and only an empty one is refused.
+ */
+function resolvableFolder(folder: string, unique: boolean): boolean {
+  return unique ? plainFolder(folder) : folder !== '';
+}
+
 /** Removes the bootstrap container; the outcome is only logged. */
 async function removeBootstrap(
   ports: VolumeResolvePorts,
@@ -127,6 +200,207 @@ async function addedConfiguration(
   );
 }
 
+/**
+ * The container of a clone whose configuration is the file `external` under a root of the user's: the bootstrap is
+ * removed, the volume stays, and the CLI on the host builds from the file where it is, with the volume as the
+ * workspace mount.
+ */
+async function externalContainer(
+  ports: VolumeResolvePorts,
+  bootstrap: string,
+  external: ExternalConfiguration,
+  clone: {
+    volumeName: string;
+    source: CloneSource;
+    folder: string;
+    shallow: boolean;
+  },
+): Promise<VolumeResolution> {
+  ports.logger.info(
+    `the clone holds no dev container configuration: building from ${external.file}`,
+  );
+  await removeBootstrap(ports, bootstrap);
+  const folder = `${VOLUME_ROOT}/${clone.folder}`;
+  const identity = {
+    repositoryPath: clone.source.repositoryPath,
+    volumeName: clone.volumeName,
+    folder: clone.folder,
+    configFile: external.file,
+  };
+  const request: VolumeContainerRequest = {
+    volumeName: clone.volumeName,
+    folder: ports.standInFolder,
+    configFile: external.file,
+    hostConfigFile: true,
+    idLabels: volumeIdLabels(identity, ports.fileUriText(external.file)),
+    formerIdLabels: formerVolumeIdLabels(identity),
+    workspace: {
+      workspaceMount: `type=volume,${mountFieldOf('source', clone.volumeName)},target=${VOLUME_ROOT}`,
+      workspaceFolder: folder,
+    },
+  };
+  const outcome = await ports.prepareOnHost(request, external.text);
+  if (outcome.kind !== 'ready') {
+    return {kind: 'notReady', outcome};
+  }
+  return {
+    kind: 'prepared',
+    outcome,
+    bootstrap: undefined,
+    volumeName: clone.volumeName,
+    request,
+    configText: external.text,
+    shallow: clone.shallow,
+  };
+}
+
+/** A bootstrap container that is running, with the CLI placed in it, or why there is none. */
+type RunningBootstrap =
+  | {kind: 'running'; bootstrap: string; placedCli: PlacedCli}
+  | {kind: 'failed'; failure: Failed};
+
+/** Starts the checked bootstrap container on `volume` and has the CLI placed in it; a failure leaves no container. */
+async function runningBootstrap(
+  ports: VolumeResolvePorts,
+  volume: VolumeRequest,
+): Promise<RunningBootstrap> {
+  const settings = ports.settings();
+  const started = await startBootstrap(ports, volume, settings);
+  if (started.kind === 'missingTool') {
+    return {kind: 'failed', failure: bootstrapToolMissing(started.reason)};
+  }
+  if (started.kind === 'engineFailed') {
+    ports.logger.info(
+      `the bootstrap container could not start: ${started.detail}`,
+    );
+    return {kind: 'failed', failure: containerSetupFailed()};
+  }
+  const bootstrap = started.container;
+  const placed: BootstrapCli =
+    settings.image === ''
+      ? {kind: 'placed', placedCli: BUILT_IN_BOOTSTRAP_CLI}
+      : await ports.bootstrapCli(bootstrap, started.found.has('node'));
+  if (placed.kind === 'failed') {
+    await removeBootstrap(ports, bootstrap);
+    return {kind: 'failed', failure: placed.failure};
+  }
+  return {kind: 'running', bootstrap, placedCli: placed.placedCli};
+}
+
+/** What the folder of a volume holds, once it is in place: where it came from, and what the clone found in it. */
+interface VolumeContent {
+  repositoryPath: string;
+  volumeName: string;
+  folder: string;
+  /** The configuration file the folder holds, relative to it; none when it holds none. */
+  configuration: string | undefined;
+  shallow: boolean;
+  /** The folder is a pull request's checkout, which forces the pull requests extension. */
+  pullRequest: boolean;
+}
+
+/**
+ * The dev container of the folder of `content`, with `up` run by the CLI in the bootstrap: the user adds a configuration
+ * to a folder that holds none, and the bootstrap goes at once if that, or `up`, does not end in a container.
+ */
+async function preparedVolume(
+  ports: VolumeResolvePorts,
+  running: {bootstrap: string; placedCli: PlacedCli},
+  content: VolumeContent,
+): Promise<VolumeResolution> {
+  const {bootstrap, placedCli} = running;
+  const folder = `${VOLUME_ROOT}/${content.folder}`;
+  const configuration =
+    content.configuration ??
+    (await addedConfiguration(ports, bootstrap, folder));
+  if (typeof configuration !== 'string') {
+    await removeBootstrap(ports, bootstrap);
+    return {kind: 'failed', failure: configuration};
+  }
+  const configFile = `${folder}/${configuration}`;
+  const identity = {
+    repositoryPath: content.repositoryPath,
+    volumeName: content.volumeName,
+    folder: content.folder,
+    configFile,
+  };
+  const request: VolumeContainerRequest = {
+    volumeName: content.volumeName,
+    folder,
+    configFile,
+    idLabels: volumeIdLabels(identity, ports.fileUriText(configFile)),
+    formerIdLabels: formerVolumeIdLabels(identity),
+    workspace: {
+      workspaceMount: `type=volume,${mountFieldOf('source', content.volumeName)},target=${VOLUME_ROOT}`,
+      workspaceFolder: folder,
+      ...(content.pullRequest
+        ? {forcedExtensions: [PULL_REQUESTS_EXTENSION]}
+        : {}),
+    },
+  };
+  const configText = await bootstrapFilesOf(ports, bootstrap)
+    .readText(configFile)
+    .catch(() => '');
+  const outcome = await ports.prepare(
+    {container: bootstrap, placedCli},
+    request,
+    configText,
+  );
+  if (outcome.kind !== 'ready') {
+    await removeBootstrap(ports, bootstrap);
+    return {kind: 'notReady', outcome};
+  }
+  return {
+    kind: 'prepared',
+    outcome,
+    bootstrap,
+    volumeName: content.volumeName,
+    request,
+    configText,
+    shallow: content.shallow,
+  };
+}
+
+/**
+ * Resolves a volume that holds an applied template: the folder `/workspaces/<folder>` is opened as it is, with no
+ * clone, and a folder that is missing or empty is a setup failure.
+ */
+async function resolveTemplate(
+  ports: VolumeResolvePorts,
+  payload: string,
+  target: DevContainerVolume,
+): Promise<VolumeResolution> {
+  const folder = `${VOLUME_ROOT}/${target.folder}`;
+  if (!plainFolder(target.folder)) {
+    ports.logger.info(`the template's folder ${target.folder} is not a name`);
+    return {kind: 'failed', failure: containerSetupFailed()};
+  }
+  const running = await runningBootstrap(ports, {
+    name: target.volumeName,
+    labels: [],
+  });
+  if (running.kind === 'failed') {
+    return running;
+  }
+  const {bootstrap} = running;
+  if (
+    !(await stepOf(ports, folderHoldsArguments(bootstrap, folder))).succeeded
+  ) {
+    ports.logger.info(`the template's folder ${folder} is missing or empty`);
+    await removeBootstrap(ports, bootstrap);
+    await ports.clearTemplate(payload);
+    return {kind: 'failed', failure: containerSetupFailed()};
+  }
+  return preparedVolume(ports, running, {
+    repositoryPath: target.repositoryPath,
+    volumeName: target.volumeName,
+    folder: target.folder,
+    configuration: await configurationIn(ports, bootstrap, folder),
+    shallow: false,
+    pullRequest: false,
+  });
+}
+
 /** Resolves the volume target `target` of `payload` up to a ready dev container, or why it can't be. */
 export async function resolveVolume(
   ports: VolumeResolvePorts,
@@ -139,39 +413,46 @@ export async function resolveVolume(
     );
     return {kind: 'failed', failure: containerSetupFailed()};
   }
-  const origin = ports.typed(payload) ? 'typed' : 'link';
-  const source = cloneSourceOf(target.repositoryPath, origin);
-  if ('refused' in source || !plainFolder(target.folder)) {
+  if (holdsTemplate(target) && ports.template(payload)) {
+    return resolveTemplate(ports, payload, target);
+  }
+  const origin =
+    target.cloneInfo?.pullRequestId === undefined && ports.typed(payload)
+      ? 'typed'
+      : 'link';
+  const source = sourceOfTarget(target, origin);
+  const unique = target.volumeName === UNIQUE_VOLUME;
+  if ('refused' in source || !resolvableFolder(target.folder, unique)) {
     ports.logger.info(
       `the window's source can't be cloned: ${'refused' in source ? source.refused : 'folder'}`,
     );
     return {kind: 'failed', failure: containerSetupFailed()};
   }
-  const unique = target.volumeName === UNIQUE_VOLUME;
   const volumeName = unique ? uniqueVolumeName(source) : target.volumeName;
   ports.onCloning();
-  const started = await startBootstrap(
-    ports,
-    {name: volumeName, labels: unique ? uniqueVolumeLabelsOf(source) : []},
-    ports.settings(),
-  );
-  if (started.kind === 'missingTool') {
-    return {kind: 'failed', failure: bootstrapToolMissing(started.reason)};
+  const running = await runningBootstrap(ports, {
+    name: volumeName,
+    labels: unique ? uniqueVolumeLabelsOf(source) : namedVolumeLabelsOf(source),
+  });
+  if (running.kind === 'failed') {
+    return running;
   }
-  if (started.kind === 'engineFailed') {
-    ports.logger.info(
-      `the bootstrap container could not start: ${started.detail}`,
+  const {bootstrap} = running;
+  await ports.stageGitConfig(bootstrap);
+  const relay = await ports.startRelay(bootstrap, running.placedCli.node);
+  let cloned: Awaited<ReturnType<typeof cloneIntoVolume>>;
+  try {
+    cloned = await cloneIntoVolume(
+      ports,
+      bootstrap,
+      source,
+      origin,
+      target.folder,
+      relay,
     );
-    return {kind: 'failed', failure: containerSetupFailed()};
+  } finally {
+    relay?.dispose();
   }
-  const bootstrap = started.container;
-  const cloned = await cloneIntoVolume(
-    ports,
-    bootstrap,
-    source,
-    origin,
-    target.folder,
-  );
   if (cloned.kind !== 'ready') {
     await removeBootstrap(ports, bootstrap);
     return {
@@ -183,45 +464,29 @@ export async function resolveVolume(
     };
   }
   await ports.clearTyped(payload);
-  const folder = `${VOLUME_ROOT}/${target.folder}`;
-  const configuration =
-    cloned.configuration ??
-    (await addedConfiguration(ports, bootstrap, folder));
-  if (typeof configuration !== 'string') {
-    await removeBootstrap(ports, bootstrap);
-    return {kind: 'failed', failure: configuration};
+  if (
+    cloned.configuration === undefined &&
+    target.externalConfiguration !== undefined
+  ) {
+    const derived = await ports.externalConfiguration(source.urlToClone);
+    if (derived?.file === target.externalConfiguration) {
+      return externalContainer(ports, bootstrap, derived, {
+        volumeName,
+        source,
+        folder: target.folder,
+        shallow: cloned.shallow,
+      });
+    }
+    ports.logger.info(
+      'the clone holds no dev container configuration, and the settings give no matching external one: none is used',
+    );
   }
-  const configFile = `${folder}/${configuration}`;
-  const request: VolumeContainerRequest = {
+  return preparedVolume(ports, running, {
+    repositoryPath: source.repositoryPath,
     volumeName,
-    folder,
-    configFile,
-    idLabels: volumeIdLabels({
-      repositoryPath: source.repositoryPath,
-      volumeName,
-      folder: target.folder,
-      configFile,
-    }),
-    workspace: {
-      workspaceMount: `type=volume,${mountFieldOf('source', volumeName)},target=${VOLUME_ROOT}`,
-      workspaceFolder: folder,
-    },
-  };
-  const configText = await bootstrapFilesOf(ports, bootstrap)
-    .readText(configFile)
-    .catch(() => '');
-  const outcome = await ports.prepare(bootstrap, request, configText);
-  if (outcome.kind !== 'ready') {
-    await removeBootstrap(ports, bootstrap);
-    return {kind: 'notReady', outcome};
-  }
-  return {
-    kind: 'prepared',
-    outcome,
-    bootstrap,
-    volumeName,
-    request,
-    configText,
-    shallow: cloned.cloned && !cloned.deepened,
-  };
+    folder: target.folder,
+    configuration: cloned.configuration,
+    shallow: cloned.shallow,
+    pullRequest: source.pullRequestId !== undefined,
+  });
 }

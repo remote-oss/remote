@@ -1,4 +1,5 @@
 import {deepStrictEqual} from 'node:assert';
+import path from 'node:path';
 import {
   storeRootOf,
   type StoreFiles,
@@ -12,9 +13,20 @@ import {
 const ROOT = storeRootOf('/home/u/.store');
 const FOLDER = '/work/app';
 const MARKER = `// Maintained by the Dev Container extension\n${JSON.stringify({rootFolder: FOLDER})}\n`;
-const SLOT_MARKER =
-  '/home/u/.store/configs/app/.devcontainer/.devcontainer-internal.json';
-const SLOT_FILE = '/home/u/.store/configs/app/.devcontainer/devcontainer.json';
+/** The configs folder of the store and the files of the slot `app`, as the client's path module writes them. */
+const CONFIGS = path.join('/home/u/.store', 'configs');
+const SLOT_MARKER = path.join(
+  CONFIGS,
+  'app',
+  '.devcontainer',
+  '.devcontainer-internal.json',
+);
+const SLOT_FILE = path.join(
+  CONFIGS,
+  'app',
+  '.devcontainer',
+  'devcontainer.json',
+);
 
 /** A store of the files in `files`, with one slot folder per first segment under the root. */
 function storeOf(files: Readonly<Record<string, string>>): StoreFiles {
@@ -23,7 +35,10 @@ function storeOf(files: Readonly<Record<string, string>>): StoreFiles {
       Promise.resolve([
         ...new Set(
           Object.keys(files).map(file =>
-            file.slice('/home/u/.store/configs/'.length).split('/', 1).join(''),
+            file
+              .slice(CONFIGS.length + 1)
+              .split(path.sep, 1)
+              .join(''),
           ),
         ),
       ]),
@@ -44,7 +59,14 @@ describe('the stored configuration as a candidate (card containers-92)', () => {
       ),
       {
         file: SLOT_FILE,
-        relative: '~/.store/configs/app/.devcontainer/devcontainer.json',
+        relative: path.join(
+          '~',
+          '.store',
+          'configs',
+          'app',
+          '.devcontainer',
+          'devcontainer.json',
+        ),
         place: {kind: 'stored', slot: 'app'},
       },
     );

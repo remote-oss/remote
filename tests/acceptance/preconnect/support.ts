@@ -1,3 +1,4 @@
+import {execFileSync} from 'node:child_process';
 import {
   chmodSync,
   existsSync,
@@ -39,18 +40,57 @@ export function fixtureFolder(): string {
  */
 export function writeScript(name: string, body: string, mode = 0o755): string {
   const file = path.join(fixtureFolder(), name);
-  writeFileSync(
-    file,
-    `#!/bin/sh\nMARKER=${JSON.stringify(`${file}.marker`)}\n${body}\n`,
-  );
+  const marker = `${file}.marker`;
+  if (name.endsWith('.ps1')) {
+    writeFileSync(
+      file,
+      `$MARKER = '${marker.replaceAll("'", "''")}'\n${body}\n`,
+    );
+    return file;
+  }
+  writeFileSync(file, `#!/bin/sh\nMARKER=${JSON.stringify(marker)}\n${body}\n`);
   chmodSync(file, mode);
   return file;
 }
 
-/** What the script wrote to its marker, or nothing when it did not run. */
+/** The row's script: `<base>.sh` with `posix` as its body, or on Windows `<base>.ps1` with `powershell`. */
+export function platformScript(
+  base: string,
+  posix: string,
+  powershell: string,
+): string {
+  return process.platform === 'win32'
+    ? writeScript(`${base}.ps1`, powershell)
+    : writeScript(`${base}.sh`, posix);
+}
+
+/**
+ * Takes the read permission away from `file`: its mode on POSIX, and on Windows, whose modes do not stop a read, an entry
+ * that denies Everyone reading it.
+ */
+export function denyRead(file: string): void {
+  if (process.platform === 'win32') {
+    execFileSync('icacls', [file, '/deny', '*S-1-1-0:(R)'], {stdio: 'ignore'});
+  } else {
+    chmodSync(file, 0o000);
+  }
+}
+
+/** Gives `file` back the read permission `denyRead` took. */
+export function allowRead(file: string): void {
+  if (process.platform === 'win32') {
+    execFileSync('icacls', [file, '/remove:d', '*S-1-1-0'], {stdio: 'ignore'});
+  } else {
+    chmodSync(file, 0o755);
+  }
+}
+
+/** What the script wrote to its marker, with line ends as `\n`, or nothing when it did not run. */
 export function markerOf(file: string): string | undefined {
   const marker = `${file}.marker`;
-  return existsSync(marker) ? readFileSync(marker, 'utf8') : undefined;
+  return existsSync(marker)
+    ? readFileSync(marker, 'utf8').replaceAll('\r\n', '\n')
+    : undefined;
 }
 
 /** The entry that answers the dialog of window `window` with `button`, or dismisses it. */

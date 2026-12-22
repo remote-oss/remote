@@ -73,6 +73,17 @@ function closingDialogs<Dialogs extends Pick<EngineDialogPort, 'showError'>>(
   };
 }
 
+/** The check's dialogs, each of which closes `progress` before it shows. */
+function closingCheckDialogs(
+  dialogs: EngineDialogPort,
+  progress: PreReloadProgress,
+): EngineDialogPort {
+  return {
+    ...closingDialogs(dialogs, progress),
+    showModal: closing(progress, dialogs.showModal.bind(dialogs)),
+  };
+}
+
 /** The surfaces, each of which closes `progress` before it shows. */
 function closingSurfaces(
   surfaces: ConfigSurfaces,
@@ -145,7 +156,7 @@ export async function beforeReload(
       ports
         .firstCheck(
           request.folder,
-          closingDialogs(ports.dialogs, {close: noticeOver}),
+          closingCheckDialogs(ports.dialogs, {close: noticeOver}),
           signal,
         )
         .catch((caught: unknown): FirstCheckResult => {
@@ -164,9 +175,13 @@ export async function beforeReload(
   if (available.result === 'stopped') {
     return {choice: {kind: 'stopped'}, progress: NO_PROGRESS, cancellation};
   }
-  const progress = startPreReloadProgress(ports.progress, () => {
-    controller.abort();
-  });
+  const progress = startPreReloadProgress(
+    ports.progress,
+    () => {
+      controller.abort();
+    },
+    {clock: () => ports.clock(), logger},
+  );
   const engineCheck = Promise.resolve<FirstCheckResult>('proceed');
   logger.info('Reading configuration');
   const began = ports.clock();
@@ -208,10 +223,23 @@ export interface CommandChecksPorts {
   dialogs: EngineDialogPort;
   config: Omit<ConfigurationPorts, 'cli' | 'logger'>;
   bridge: Pick<CliBridge, 'readConfiguration'>;
+  /**
+   * The bridge that reads the configuration of `folder` for this run, which is the distro's where the first check ran
+   * in one; without it the read goes through `bridge`.
+   */
+  readBridge?(
+    folder: string,
+    cancellation: AbortSignal,
+  ): Promise<Pick<CliBridge, 'readConfiguration'>>;
   progress: PreReloadProgressPorts;
   clock(): number;
   /** The control manifest check of the Features, made once a configuration is chosen. */
   problematic: ProblematicPorts;
+  /**
+   * Hands the container of `configFile` over to the shutdown helper the moment it is chosen, before the checks after the
+   * choice; the command takes it back if it ends without the reload.
+   */
+  handOverChosen?(folder: string, configFile: string): Promise<void>;
   logger: Logger;
 }
 
@@ -234,8 +262,31 @@ export async function commandBeforeReload(
     {
       firstCheck,
       dialogs: ports.dialogs,
-      // eslint-disable-next-line id-length -- the choice's dependency is named cli
-      config: {...ports.config, cli: ports.bridge, logger: ports.logger},
+      config: {
+        ...ports.config,
+        // eslint-disable-next-line id-length -- the choice's dependency is named cli
+        cli: {
+          readConfiguration: async (
+            target,
+            containerId,
+            onEvent,
+            cancellation,
+            onStdin,
+            includeMerged,
+          ) =>
+            (
+              (await ports.readBridge?.(folder, cancellation)) ?? ports.bridge
+            ).readConfiguration(
+              target,
+              containerId,
+              onEvent,
+              cancellation,
+              onStdin,
+              includeMerged,
+            ),
+        },
+        logger: ports.logger,
+      },
       progress: ports.progress,
       clock: () => ports.clock(),
     },
@@ -258,6 +309,7 @@ export async function commandBeforeReload(
   if (result.choice.kind !== 'chosen') {
     return result;
   }
+  await ports.handOverChosen?.(folder, result.choice.configFile);
   const requested = [
     ...new Set([
       ...result.choice.features,

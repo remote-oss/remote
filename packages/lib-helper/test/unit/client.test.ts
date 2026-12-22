@@ -20,11 +20,10 @@ import {clientEnvironment} from '../../src/testing/client-environment.ts';
 import {drive as driveClock} from '../../src/testing/drive.ts';
 import {FakeClock} from '../../src/testing/fake-clock.ts';
 import {FakeEndpointPort} from '../../src/testing/fake-endpoint.ts';
+import {serveInProcess} from '../../src/testing/in-process-helper.ts';
 import type {EndpointConnection} from '../../src/endpoint/protocol.ts';
 import {MemoryFilePort} from '../../src/testing/memory-file-port.ts';
 import {helperParameters} from '../../src/runtime/helper-main.ts';
-
-const PARAMETERS = 'REMOTE_OSS_HELPER_PARAMETERS';
 
 async function settled(rounds = 20): Promise<void> {
   for (let round = 0; round < rounds; round++) {
@@ -177,18 +176,11 @@ describe('helper client', () => {
             return Promise.reject(new Error('no such file'));
           }
           if (helperListens) {
-            // The fake helper reads its parameters as a real one does.
-            const parameters = JSON.parse(
-              specification.environment[PARAMETERS] ?? '',
-            ) as HelperParameters;
-            void serve({
-              ...parameters,
+            serveInProcess(specification, {
               files,
+              endpoints,
               handler,
-              port: endpoints,
-              clock: () => clock.now(),
-              scheduler: clock.scheduler(),
-              helloLimitMilliseconds: 500,
+              clock,
               logLine: () => undefined,
             });
           }
@@ -381,6 +373,33 @@ describe('helper client', () => {
       deepStrictEqual(
         [record?.startedByProcessId, record?.endpoint.startsWith('/run/rh-')],
         [777, true],
+      );
+    });
+
+    it("names the endpoint by the request's own prefix when it gives one", async () => {
+      await drive(
+        acquire(environment, request({endpointPrefix: 'vscode-tunneling-'})),
+      );
+      const record = parseRecord(files.files.get(RECORD_PATH) ?? '');
+      strictEqual(
+        /^\/run\/vscode-tunneling-[0-9a-f]{16}\.sock$/.test(
+          record?.endpoint ?? '',
+        ),
+        true,
+      );
+    });
+
+    it('refuses a prefix that is no endpoint prefix before it claims or prepares anything', async () => {
+      const refused = await acquire(
+        environment,
+        request({endpointPrefix: '../x-'}),
+      ).then(
+        () => 'acquired',
+        (error: unknown) => String(error),
+      );
+      deepStrictEqual(
+        [refused, files.files.has(RECORD_PATH), prepares],
+        ['Error: not an endpoint prefix: ../x-', false, 0],
       );
     });
 

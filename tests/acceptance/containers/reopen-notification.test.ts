@@ -1,7 +1,6 @@
 import {deepStrictEqual} from 'node:assert';
-import {chmodSync, mkdirSync, rmSync, writeFileSync} from 'node:fs';
+import {mkdirSync, rmSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
-import {execFileSync} from 'node:child_process';
 import {
   closeWindow,
   connectedToContainer,
@@ -12,15 +11,21 @@ import {
   windowState,
 } from '../windows/harness.ts';
 import {
+  answerDialog,
   answerNotification,
   dialogOf,
   notificationButtons,
   notificationCentre,
   notificationLinks,
+  paletteRun,
   quickPickFacts,
+  settingsTabs,
   toastFacts,
+  waitForDialog,
 } from '../windows/renderer.ts';
 import {openFolderWindow, setUserSetting} from '../windows/folder-windows.ts';
+import {dockerWrapper} from '../windows/dev-containers-view.ts';
+import {editorFolderOf} from '../windows/editor-folder.ts';
 import {
   docker,
   NOTICE_START,
@@ -59,25 +64,36 @@ async function containersOf(folder: string): Promise<string> {
     '-a',
     '-q',
     '--filter',
-    `label=devcontainer.local_folder=${folder}`,
+    `label=devcontainer.local_folder=${editorFolderOf(folder)}`,
   );
 }
 
 /** A `docker` program for `dev.containers.dockerPath` that waits `seconds` before it runs the real one; its path. */
 function slowDocker(seconds: number): string {
-  const wrapper = path.join(variable('HARNESS_RUN_FOLDER'), 'docker-slow');
-  writeFileSync(
-    wrapper,
-    `#!/bin/sh\nsleep ${String(seconds)}\nexec ${execFileSync('sh', ['-c', 'command -v docker']).toString().trim()} "$@"\n`,
+  return dockerWrapper('docker-slow', `sleep ${String(seconds)}`);
+}
+
+/** What two palette commands do in window `name` while the Docker CLI is slow: the attach warning comes and the Settings editor opens, each within 5 s. */
+async function commandsWhileSlow(name: string): Promise<{
+  settings: boolean;
+  warning: string[];
+}> {
+  await paletteRun(name, 'Dev Containers: Attach to Running Container...');
+  const warning = [...(await waitForDialog(name, 5000)).buttons].sort();
+  await answerDialog(name, 'Cancel');
+  await paletteRun(name, 'Dev Containers: Settings');
+  await waitFor(
+    'the Settings editor',
+    async () => (await settingsTabs(name)).length > 0,
+    5000,
   );
-  chmodSync(wrapper, 0o755);
-  return wrapper;
+  return {settings: true, warning};
 }
 
 describe('the reopen notification (card containers-23, F-0402)', function () {
   this.timeout(600_000);
 
-  it('F-0402 AC-1, AC-2, F-0101 AC-3, F-0301 AC-18 (reading-1808-own-link): a folder with a configuration shows the notification with its link and buttons, and Reopen in Container reconnects the window to its container', async () => {
+  it('F-0402 AC-1, AC-2, F-0101 AC-3, F-0301 AC-18, F-0801 AC-4 (reading-1808-own-link): a folder with a configuration shows the notification with its link and buttons, and Reopen in Container reconnects the window to its container', async () => {
     const folder = devContainerFolder('notice-shown', {name: 'Notice'});
     const name = await openFolderWindow(folder);
     await showsNotice(name);
@@ -238,9 +254,10 @@ describe('the reopen notification (card containers-23, F-0402)', function () {
     }
   });
 
-  it('F-0101 AC-20 (ruling-1808-no-docker-wait): a Docker CLI that answers after 12 s, a missing CLI and a daemon that is not there each leave the notification to appear within 5 s of the window, with no Docker error', async () => {
+  it('F-0101 AC-20 (ruling-1808-no-docker-wait-part): a Docker CLI that answers after 12 s, a missing CLI and a daemon that is not there each leave the notification to appear within 5 s of the window, with no Docker error; with the slow CLI, the attach warning and the Settings editor each come within 5 s', async () => {
     const times: number[] = [];
     const errors: unknown[] = [];
+    let commands: unknown;
     try {
       for (const [label, dockerPath] of [
         ['slow', slowDocker(12)],
@@ -257,16 +274,23 @@ describe('the reopen notification (card containers-23, F-0402)', function () {
         await showsNotice(name, 60_000);
         times.push(Date.now() - began);
         errors.push(await dialogOf(name));
+        if (label === 'slow') {
+          commands = await commandsWhileSlow(name);
+        }
         await closeWindow(name);
       }
     } finally {
       await setUserSetting('dev.containers.dockerPath', undefined);
     }
     deepStrictEqual(
-      [times.map(each => each < 5000), errors],
+      [times.map(each => each < 5000), errors, commands],
       [
         [true, true, true],
         [undefined, undefined, undefined],
+        {
+          settings: true,
+          warning: ['Cancel', 'Got It', 'Learn More'],
+        },
       ],
     );
   });

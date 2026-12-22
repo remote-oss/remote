@@ -8,7 +8,8 @@ import {
   probeScriptOf,
 } from '../connect/remote-environment.ts';
 import {type K8sPod, podsOf} from '../attach/k8s-pods.ts';
-import type {EngineHost} from './engine-host.ts';
+import {definedEntries, type EngineHost} from './engine-host.ts';
+import {notOnPathDetail} from './missing-program.ts';
 
 /**
  * How long a pod listing may take before it ends as the listing's failure: above the 160 s `kubectl` itself took to
@@ -110,16 +111,6 @@ function boundedSignal(
   };
 }
 
-/** The PATH of `environment`, under the name the platform gives it. */
-function pathOf(
-  environment: Readonly<Record<string, string | undefined>>,
-): string {
-  const name = Object.keys(environment).find(
-    key => key.toLowerCase() === 'path',
-  );
-  return name === undefined ? '' : (environment[name] ?? '');
-}
-
 /** The detail of a program that could not start: Node's message, or the sentence the Kubernetes explorer shows for a missing program on native Windows. */
 function startFailureOf(
   detail: string,
@@ -127,19 +118,8 @@ function startFailureOf(
   environment: Readonly<Record<string, string | undefined>>,
 ): string {
   return ports.platform === 'win32' && detail.includes('ENOENT')
-    ? `Exectuable 'kubectl' not found on PATH '${pathOf(environment)}'.`
+    ? notOnPathDetail('kubectl', environment)
     : detail;
-}
-
-/** The entries of `environment` that have a value. */
-function definedEntries(
-  environment: Readonly<Record<string, string | undefined>>,
-): Record<string, string> {
-  return Object.fromEntries(
-    Object.entries(environment).filter(
-      (entry): entry is [string, string] => entry[1] !== undefined,
-    ),
-  );
 }
 
 /** The kubectl host of one window: its environment is probed once, and its listings are bounded. */
@@ -268,7 +248,6 @@ export function kubectlHostOf(ports: KubectlPorts): {
   }
 
   const engine: EngineHost = {
-    // eslint-disable-next-line id-length -- the port's method is named run
     run: async (argv, input, options) =>
       ports.kubectl.run(argv, input, {
         ...options,

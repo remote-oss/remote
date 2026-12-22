@@ -17,6 +17,8 @@ packages/remote-ssh-edit/package.nls.*.json
 packages/remote-ssh-edit/l10n/bundle.l10n.*.json
 packages/remote-wsl/package.nls.*.json
 packages/remote-wsl/l10n/bundle.l10n.*.json
+packages/remote-server/package.nls.*.json
+packages/remote-server/l10n/bundle.l10n.*.json
 tests/acceptance/dist/
 tests/acceptance/dist-*/
 tests/acceptance/slow-remote/extension.cjs

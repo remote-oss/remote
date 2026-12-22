@@ -10,6 +10,23 @@ import {
   windowNames,
 } from '../windows/harness.ts';
 import {openFolderWindow} from '../windows/folder-windows.ts';
+import {
+  chainIn,
+  describedIn,
+  editorMainIdsIn,
+  helperIdsIn,
+  hostProcessTableCommand,
+  lineOf,
+  parseProcessTable,
+  pgrepFoundNone,
+  type HostProcess,
+} from '../windows/process-table.ts';
+import {
+  engineMillisecondsOf,
+  isLifecycleAction,
+  type TimedEvent,
+  timedEventsOf,
+} from './stop-order.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -155,62 +172,115 @@ export function stoppedWithin(
   );
 }
 
-/** The actions Docker's events name for container `containerId` from `sinceMilliseconds` (epoch) until now. */
-export async function eventsSince(
+/** The engine's clock now, in milliseconds, as Docker's `SystemTime` gives it. */
+export async function engineNow(): Promise<number> {
+  const {stdout} = await execFileAsync('docker', [
+    'system',
+    'info',
+    '--format',
+    '{{.SystemTime}}',
+  ]);
+  return engineMillisecondsOf(stdout);
+}
+
+/**
+ * The events Docker gives container `containerId` from about `sinceMilliseconds` until now, both in the engine's clock,
+ * each with its time in that clock. Docker takes the start in whole seconds, so up to a second before it is included.
+ */
+export async function timedEventsSince(
   containerId: string,
   sinceMilliseconds: number,
-): Promise<string[]> {
+): Promise<TimedEvent[]> {
+  const until = await engineNow();
   const {stdout} = await execFileAsync('docker', [
     'events',
     '--since',
     String(Math.floor(sinceMilliseconds / 1000)),
     '--until',
-    String(Math.ceil(Date.now() / 1000) + 1),
+    String(Math.ceil(until / 1000) + 1),
     '--filter',
     `container=${containerId}`,
     '--format',
-    '{{.Action}}',
+    '{{.TimeNano}} {{.Action}}',
   ]);
-  return stdout.split('\n').filter(line => line !== '');
+  return timedEventsOf(stdout);
+}
+
+/** The actions Docker's events name for container `containerId` from `sinceMilliseconds` (epoch) until now. */
+export async function eventsSince(
+  containerId: string,
+  sinceMilliseconds: number,
+): Promise<string[]> {
+  return (await timedEventsSince(containerId, sinceMilliseconds)).map(
+    each => each.action,
+  );
 }
 
 /** The events that end or start a container: the kill, the stop, the die and the start. */
 export function lifecycleEvents(actions: readonly string[]): string[] {
-  return actions.filter(action =>
-    ['kill', 'stop', 'die', 'start'].includes(action),
-  );
+  return actions.filter(isLifecycleAction);
+}
+
+/** Whether the rows run on Windows, which reads the processes from its table: it has neither `pgrep` nor `/proc`. */
+const ON_WINDOWS = process.platform === 'win32';
+
+/** The host's process table with the command lines, read on Windows; a read that fails throws, naming the command. */
+async function processTable(): Promise<HostProcess[]> {
+  const command = hostProcessTableCommand();
+  const {stdout} = await execFileAsync(
+    command.program,
+    command.programArguments,
+    {maxBuffer: 64 * 1024 * 1024},
+  ).catch((caught: unknown) => {
+    throw new Error(`\`${lineOf(command)}\` failed: ${String(caught)}`, {
+      cause: caught,
+    });
+  });
+  return parseProcessTable(stdout, command);
+}
+
+/** The ids `pgrep` prints for `pgrepArguments`: none when it says no process matched, a thrown error when it fails. */
+async function pgrepIds(pgrepArguments: string[]): Promise<string[]> {
+  try {
+    const {stdout} = await execFileAsync('pgrep', pgrepArguments);
+    return stdout.split('\n').filter(line => line !== '');
+  } catch (caught) {
+    if (pgrepFoundNone(caught)) {
+      return [];
+    }
+    throw new Error(
+      `\`pgrep ${pgrepArguments.join(' ')}\` failed: ${String(caught)}`,
+      {cause: caught},
+    );
+  }
 }
 
 /** The process ids of the run's user's shutdown helpers: none once the last window's check has run. */
 export async function helperProcesses(): Promise<string[]> {
-  try {
-    const {stdout} = await execFileAsync('pgrep', [
-      '-f',
-      'shutdown-helper[.]js',
-    ]);
-    return stdout.split('\n').filter(line => line !== '');
-  } catch {
-    return [];
-  }
+  return ON_WINDOWS
+    ? helperIdsIn(await processTable())
+    : pgrepIds(['-f', 'shutdown-helper[.]js']);
 }
 
 /**
- * What the helpers `processIds` are, read from `ps`, and how many more seconds they stay, up to `milliseconds`: said
- * when a row finds one that should be gone.
+ * What the helpers `processIds` are, read from the host's processes, and how many more seconds they stay, up to
+ * `milliseconds`: said when a row finds one that should be gone.
  */
 export async function helperDetails(
   processIds: readonly string[],
   milliseconds: number,
 ): Promise<string> {
-  const listing = await execFileAsync('ps', [
-    '-o',
-    'pid,ppid,etimes,args',
-    '-p',
-    processIds.join(','),
-  ]).then(
-    ({stdout}) => stdout.trim(),
-    (caught: unknown) => String(caught),
-  );
+  const listing = ON_WINDOWS
+    ? describedIn(await processTable(), processIds)
+    : await execFileAsync('ps', [
+        '-o',
+        'pid,ppid,etimes,args',
+        '-p',
+        processIds.join(','),
+      ]).then(
+        ({stdout}) => stdout.trim(),
+        (caught: unknown) => String(caught),
+      );
   const from = Date.now();
   let remaining = await helperProcesses();
   while (remaining.length > 0 && Date.now() - from < milliseconds) {
@@ -231,35 +301,39 @@ function parentOf(processId: string): string {
   }
 }
 
-/** The process ids from `processId` up through its parents to the first process, `processId` first. */
-export function chainOf(processId: string): string[] {
+/**
+ * The process ids from `processId` up through its parents to the first process, `processId` first, and on Windows
+ * the ids the walk stopped at because the host has used them again for another process.
+ */
+export async function chainOf(
+  processId: string,
+): Promise<{chain: string[]; reused: string[]}> {
+  if (ON_WINDOWS) {
+    return chainIn(await processTable(), processId);
+  }
   const chain: string[] = [];
   let current = processId;
   while (current !== '0' && current !== '1' && !chain.includes(current)) {
     chain.push(current);
     current = parentOf(current);
   }
-  return chain;
+  return {chain, reused: []};
 }
 
 /** The id of the launch's editor's main process: the one on its user data folder that is no helper of the editor. */
 export async function editorMainProcess(userData: string): Promise<string[]> {
-  try {
-    const {stdout} = await execFileAsync('pgrep', [
-      '-f',
-      '--',
-      `--user-data-dir=${userData}`,
-    ]);
-    return stdout
-      .split('\n')
-      .filter(line => line !== '')
-      .filter(processId => {
-        const command = readFileSync(`/proc/${processId}/cmdline`, 'utf8');
-        return !command.includes('--type=');
-      });
-  } catch {
-    return [];
+  if (ON_WINDOWS) {
+    return editorMainIdsIn(await processTable(), userData);
   }
+  const processIds = await pgrepIds([
+    '-f',
+    '--',
+    `--user-data-dir=${userData}`,
+  ]);
+  return processIds.filter(processId => {
+    const command = readFileSync(`/proc/${processId}/cmdline`, 'utf8');
+    return !command.includes('--type=');
+  });
 }
 
 /** Closes every open window but `local`, which earlier rows may have left, so that the rows after them read their own. */

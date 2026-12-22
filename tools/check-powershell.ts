@@ -1,7 +1,9 @@
 /**
- * @fileoverview check-powershell: the syntax check of the PowerShell the editor sends to a host (ADR-0013 decision 5).
- * Every rendered step in lib-server's golden folder and the reader in lib-ssh's, which the golden rows keep equal to
- * their renderers, are analysed by PSScriptAnalyzer for Windows PowerShell 5.1 compatibility. It needs `pwsh` and the module (`tools/install-pwsh`).
+ * @fileoverview check-powershell: the syntax check of the PowerShell the editor sends to a host (ADR-0013 decision 5),
+ * and of remote-target's Windows side. Every rendered step in lib-server's golden folder and the reader in lib-ssh's,
+ * which the golden rows keep equal to their renderers, and `tools/remote-target/windows.ps1` are analysed by
+ * PSScriptAnalyzer for Windows PowerShell 5.1 compatibility; a script that does not parse is a finding too. It needs
+ * `pwsh` and the module (`tools/install-pwsh`).
  *
  *     node tools/check-powershell.ts
  */
@@ -11,10 +13,14 @@ import {readFileSync} from 'node:fs';
 import path from 'node:path';
 import {isMainModule, messageOf, REPOSITORY_ROOT} from './repository.ts';
 
-/** The folders of the rendered PowerShell, from the repository root: lib-server's steps and lib-ssh's reader. */
-export const GOLDEN_POWERSHELL_FOLDERS: readonly string[] = [
+/**
+ * The folders of the PowerShell, from the repository root: lib-server's rendered steps, lib-ssh's reader, and
+ * remote-target's Windows side.
+ */
+export const POWERSHELL_FOLDERS: readonly string[] = [
   path.join('packages', 'lib-server', 'test', 'unit', 'golden', 'powershell'),
   path.join('packages', 'lib-ssh', 'test', 'unit', 'golden', 'powershell'),
+  path.join('tools', 'remote-target'),
 ];
 
 /** The PSScriptAnalyzer version `tools/install-pwsh` pins, from its `PSSA_VERSION=` line; throws when there is none. */
@@ -78,9 +84,7 @@ if (isMainModule(import.meta.url)) {
     const analysis = spawnSync(
       'pwsh',
       analyzerArguments(
-        GOLDEN_POWERSHELL_FOLDERS.map(folder =>
-          path.join(REPOSITORY_ROOT, folder),
-        ),
+        POWERSHELL_FOLDERS.map(folder => path.join(REPOSITORY_ROOT, folder)),
         pinnedAnalyzerVersion(
           readFileSync(
             path.join(REPOSITORY_ROOT, 'tools', 'install-pwsh'),

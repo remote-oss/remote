@@ -104,6 +104,19 @@ describe('a program of a clone’s check (card containers-151)', () => {
     );
   });
 
+  it('on Windows, a program that no folder of the PATH holds does not start and gives null', async () => {
+    deepStrictEqual(
+      await runHostProgram(
+        'git',
+        [],
+        {PATH: 'C:\\G'},
+        new AbortController().signal,
+        {windows: true, isFile: () => false},
+      ),
+      null,
+    );
+  });
+
   it('a cancelled run ends the program', async () => {
     const cancellation = new AbortController();
     const running = runHostProgram(

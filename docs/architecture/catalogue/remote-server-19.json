@@ -4,10 +4,10 @@
   "issue": 17,
   "repo": "remote-server",
   "kind": "feature",
-  "label": "spec:needs-revision",
+  "label": "spec:reviewed",
   "title": "Continue Working in VS Code Desktop",
   "epic": "E83",
-  "acCount": 14,
+  "acCount": 18,
   "surfaces": {
    "commands": [
     "remote-tunnels.openOnDesktop"
@@ -83,10 +83,10 @@
   "issue": 18,
   "repo": "remote-server",
   "kind": "feature",
-  "label": "spec:needs-revision",
+  "label": "spec:reviewed",
   "title": "Web entry: Explorer welcome and the vscode-remote web opener",
   "epic": "E83",
-  "acCount": 12,
+  "acCount": 14,
   "surfaces": {
    "commands": [
     "remote-tunnels.connectCurrentWindowToTunnel"
@@ -273,10 +273,10 @@
   "issue": 19,
   "repo": "remote-server",
   "kind": "decision",
-  "label": "spec:draft",
+  "label": "spec:reviewed",
   "title": "Decision: tunnel service, accounts and host side for Code-OSS builds",
   "epic": "E89",
-  "acCount": 8,
+  "acCount": 17,
   "surfaces": {
    "commands": [],
    "settings": [],

@@ -4,6 +4,7 @@ import {
   linkTerminalsOf,
   terminalEnvironmentOf,
 } from '../../src/surfaces/window-forwarding.ts';
+import {LINK_COMMAND} from '../../src/pipeline/forwarding-step.ts';
 
 /** A terminal the fake editor made: the options it was given and its disposals. */
 interface FakeTerminal {
@@ -57,7 +58,7 @@ function runIn(fake: ReturnType<typeof fakeEditor>): Promise<void> {
     '/bin/sh',
     [
       '-c',
-      'ln -sfn -- "$1" "$2" 2>/dev/null; exit 0',
+      LINK_COMMAND,
       'sh',
       '/tmp/ssh-x/agent.1',
       '/tmp/vscode-ssh-auth-sock-42',
@@ -77,7 +78,7 @@ describe('the link terminals in the editor', () => {
           shellPath: '/bin/sh',
           shellArgs: [
             '-c',
-            'ln -sfn -- "$1" "$2" 2>/dev/null; exit 0',
+            LINK_COMMAND,
             'sh',
             '/tmp/ssh-x/agent.1',
             '/tmp/vscode-ssh-auth-sock-42',

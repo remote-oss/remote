@@ -5,13 +5,13 @@
  *
  *   node tools/engine-stand-in.ts --engine tcp://<address>:<port> --address-file <file>
  *       listen on 127.0.0.1 at a free port, write `tcp://127.0.0.1:<port>` to <file> once listening, forward every
- *       request to the engine, and print a line for each bind source it rewrites
+ *       request to the engine, and print a line for each bind source it rewrites and one for each create it relays
  *
  * Only a container create's body changes: a bind source on a Windows drive becomes the distro's `/mnt/<drive>/…` path
  * of its long form. Every other request, and the upgraded streams of attach, exec and BuildKit, pass through unchanged.
  */
 
-import {realpathSync, writeFileSync} from 'node:fs';
+import {writeFileSync} from 'node:fs';
 import {
   createServer,
   type IncomingMessage,
@@ -21,10 +21,13 @@ import {
 import {type AddressInfo, connect, type Socket} from 'node:net';
 import {pipeline} from 'node:stream';
 import {buffer} from 'node:stream/consumers';
+import {
+  DRIVE_PATH,
+  distroPathOf,
+  longPath,
+  longPathOfDrive,
+} from './engine-paths.ts';
 import {isMainModule, messageOf} from './repository.ts';
-
-/** A path on a Windows drive, `C:\…` or `c:/…`. */
-const DRIVE_PATH = /^[A-Za-z]:[\\/]/;
 
 /** The engine API's container create, with or without a version prefix. */
 const CREATE_PATH = /^\/(v[0-9.]+\/)?containers\/create(\?|$)/;
@@ -47,6 +50,8 @@ export type CreateReading =
       readonly kind: 'read';
       readonly body: Buffer;
       readonly rewrites: readonly string[];
+      /** What names the create in the log, as it is relayed: its local folder label, binds and mounts. */
+      readonly relayed: string;
     }
   | {readonly kind: 'unparsed'; readonly reason: string};
 
@@ -54,34 +59,6 @@ export type CreateReading =
 export interface StandIn {
   readonly address: string;
   close(): Promise<void>;
-}
-
-/** The long form of `source` on this machine (`RUNNER~1` spelled out), or `source` itself when it does not exist. */
-export function longPath(source: string): string {
-  try {
-    return realpathSync.native(source);
-  } catch {
-    return source;
-  }
-}
-
-/** The distro's `/mnt/<drive>/…` path of the long form of `source`, a Windows drive path. */
-function longPathOfDrive(
-  source: string,
-  longPathOf: (source: string) => string,
-): string {
-  const long = longPathOf(source);
-  return `/mnt/${long.charAt(0).toLowerCase()}${long.slice(2).replaceAll('\\', '/')}`;
-}
-
-/** The distro's `/mnt/<drive>/…` path of a Windows drive path's long form, or undefined for any other path. */
-export function distroPathOf(
-  source: string,
-  longPathOf: (source: string) => string,
-): string | undefined {
-  return DRIVE_PATH.test(source)
-    ? longPathOfDrive(source, longPathOf)
-    : undefined;
 }
 
 /**
@@ -158,7 +135,49 @@ export function rewriteCreate(
     kind: 'read',
     body: rewrites.length === 0 ? body : Buffer.from(JSON.stringify(parsed)),
     rewrites,
+    relayed: relayedOf(parsed),
   };
+}
+
+/**
+ * A create's `Binds` sources and its `Mounts` entries as `<type>:<source>`, from its host configuration once its drive
+ * paths are rewritten, so that a source ends at the first colon.
+ */
+function sourcesOf(hostConfig: unknown): {binds: string[]; mounts: string[]} {
+  if (!isRecord(hostConfig)) {
+    return {binds: [], mounts: []};
+  }
+  const binds = Array.isArray(hostConfig.Binds) ? hostConfig.Binds : [];
+  const mounts = Array.isArray(hostConfig.Mounts) ? hostConfig.Mounts : [];
+  return {
+    binds: binds.flatMap((entry: unknown) =>
+      typeof entry === 'string' ? [entry.split(':', 1).join('')] : [],
+    ),
+    mounts: mounts.flatMap((mount: unknown) =>
+      isRecord(mount) && typeof mount.Source === 'string'
+        ? [`${String(mount.Type)}:${mount.Source}`]
+        : [],
+    ),
+  };
+}
+
+/**
+ * What names a relayed create in the log: its `devcontainer.local_folder` label, its `Binds` sources and its `Mounts`
+ * sources, rewritten or not, so a create made on the client side is seen whatever its sources are.
+ */
+function relayedOf(parsed: unknown): string {
+  const labels = isRecord(parsed) ? parsed.Labels : undefined;
+  const folder = isRecord(labels)
+    ? labels['devcontainer.local_folder']
+    : undefined;
+  const {binds, mounts} = sourcesOf(
+    isRecord(parsed) ? parsed.HostConfig : undefined,
+  );
+  /** The entries of `list` one space apart, or `none`. */
+  function listed(list: readonly string[]): string {
+    return list.length === 0 ? 'none' : list.join(' ');
+  }
+  return `relayed, devcontainer.local_folder ${typeof folder === 'string' ? folder : 'none'}, binds ${listed(binds)}, mounts ${listed(mounts)}`;
 }
 
 /** The request line and headers of `incoming` as the client sent them. */
@@ -235,6 +254,7 @@ export async function startStandIn(
     for (const rewrite of reading.rewrites) {
       options.report(`${named}: ${rewrite}`);
     }
+    options.report(`${named}: ${reading.relayed}`);
     relay(incoming, outgoing, reading.body);
   }
 

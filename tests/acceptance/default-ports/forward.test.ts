@@ -1,7 +1,6 @@
 import {deepStrictEqual} from 'node:assert';
 import {closeWindow, onHost, openWindow} from '../windows/harness.ts';
-import {answering} from '../windows/forward-support.ts';
-import {greetingOf} from './greeting.ts';
+import {answering, greetingOf} from '../windows/forward-support.ts';
 
 /** The port the host listener answers on, and the greeting it gives. */
 const HOST_PORT = 8632;

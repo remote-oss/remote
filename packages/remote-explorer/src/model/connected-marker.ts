@@ -11,10 +11,11 @@ export interface ActivePull {
   hostKey?: string;
 }
 
-/** What the view applies to a marked row: the string id of its description and the name of its icon. */
+/** What the view applies to a marked row: the string id of its description, the name of its icon and the theme color of the icon. */
 export const CONNECTED_MARKER = {
   descriptionId: 'S003',
   icon: 'vm-active',
+  colour: 'charts.green',
 } as const;
 
 /**

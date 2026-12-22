@@ -20,7 +20,7 @@ import {openFolderWindow} from './folder-windows.ts';
 const execFileAsync = promisify(execFile);
 
 /** Where the compose file lies, below the workspace folder. */
-export type ComposePlace = 'workspace' | 'devcontainer' | 'nested';
+export type ComposePlace = 'workspace' | 'devcontainer' | 'nested' | 'root';
 
 /** What a Compose folder is made of. */
 export interface ComposeFolderOptions {
@@ -58,6 +58,8 @@ const PLACES: Readonly<
     reference: 'app/docker-compose.yml',
     workspace: '../..',
   },
+  // The configuration is the root `.devcontainer.json`, so the compose file named from it has no `../`.
+  root: {folder: '.', reference: 'docker-compose.yml', workspace: '.'},
 };
 
 /** The labels that make the run's clean-up find a service's container. */
@@ -107,8 +109,12 @@ export function composeFolder(options: ComposeFolderOptions): string {
   const folder = path.join(variable('HARNESS_RUN_FOLDER'), options.name);
   const place = PLACES[options.place];
   const composeFolder = path.join(folder, place.folder);
+  const configFile =
+    options.place === 'root'
+      ? path.join(folder, '.devcontainer.json')
+      : path.join(folder, '.devcontainer', 'devcontainer.json');
   mkdirSync(composeFolder, {recursive: true});
-  mkdirSync(path.join(folder, '.devcontainer'), {recursive: true});
+  mkdirSync(path.dirname(configFile), {recursive: true});
   writeFileSync(
     path.join(composeFolder, 'docker-compose.yml'),
     options.composeText ??
@@ -142,7 +148,7 @@ export function composeFolder(options: ComposeFolderOptions): string {
     writeFileSync(path.join(composeFolder, '.env'), options.composeEnv);
   }
   writeFileSync(
-    path.join(folder, '.devcontainer', 'devcontainer.json'),
+    configFile,
     JSON.stringify({
       name: options.name,
       dockerComposeFile:

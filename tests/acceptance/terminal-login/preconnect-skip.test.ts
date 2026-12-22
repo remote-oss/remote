@@ -19,6 +19,15 @@ import {forbiddenAmong} from '../../../tools/forbidden-texts.ts';
 import {closeAllButLocal} from '../windows/maintenance.ts';
 import {answerDialog, waitForDialog} from '../windows/renderer.ts';
 
+/**
+ * The buttons of the pre-connection dialog in the order the platform lays them out: core puts the primary button last
+ * on Linux, with Skip left-most; on Windows it lays them out as the Windows job showed (card #3856, #2828's form).
+ */
+const DIALOG_BUTTONS =
+  process.platform === 'win32'
+    ? ['Allow', "Allow and Don't Ask Again", 'Skip', 'Cancel']
+    : ['Skip', "Allow and Don't Ask Again", 'Cancel', 'Allow'];
+
 describe('Skip in the pre-connection dialog (card #2700)', function () {
   this.timeout(600_000);
   let saved: string | undefined;
@@ -70,8 +79,8 @@ describe('Skip in the pre-connection dialog (card #2700)', function () {
         ),
       },
       {
-        buttons: ['Skip', "Allow and Don't Ask Again", 'Cancel', 'Allow'],
-        again: ['Skip', "Allow and Don't Ask Again", 'Cancel', 'Allow'],
+        buttons: DIALOG_BUTTONS,
+        again: DIALOG_BUTTONS,
         marker: false,
         settingsUnchanged: true,
         offered: [],

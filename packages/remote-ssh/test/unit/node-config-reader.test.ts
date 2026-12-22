@@ -1,13 +1,8 @@
 import {deepStrictEqual, strictEqual} from 'node:assert';
-import {
-  chmodSync,
-  mkdirSync,
-  mkdtempSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
+import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
+import {makeUnreadable} from '../../../../tests/acceptance/windows/unreadable.ts';
 import {nodeConfigReader} from '../../src/connect/node-config-reader.ts';
 
 describe('the client files of the host list (card connect-21)', () => {
@@ -46,8 +41,12 @@ describe('the client files of the host list (card connect-21)', () => {
     }
     const file = path.join(root, 'locked');
     writeFileSync(file, 'Host dev\n');
-    chmodSync(file, 0o000);
-    strictEqual(nodeConfigReader.readText(file), undefined);
+    const restore = makeUnreadable(file);
+    try {
+      strictEqual(nodeConfigReader.readText(file), undefined);
+    } finally {
+      restore();
+    }
   });
 
   it('connect-21: the entries of a readable folder are listed', () => {

@@ -10,6 +10,7 @@
   "Quit {1}": "Quit {1}",
   "Cancel": "Cancel",
   "Close Remote": "Close Remote",
+  "Connect to VS Code Server - retry {0}": "Connect to VS Code Server - retry {0}",
   "Connecting was canceled": "Connecting was canceled",
   "Copying VS Code Server to host with scp": "Copying VS Code Server to host with scp",
   "Could not establish connection to \"{0}\"": "Could not establish connection to \"{0}\"",
@@ -82,6 +83,7 @@
   "Open Logs": "Open Logs",
   "You selected \"{0}\" as the remote platform - this will be stored in the setting \"remote.SSH.remotePlatform\" and can be changed there if needed.": "You selected \"{0}\" as the remote platform - this will be stored in the setting \"remote.SSH.remotePlatform\" and can be changed there if needed.",
   "Don't Show Again": "Don't Show Again",
+  "Failed to find a non-Windows SSH installed. Password prompts may not be displayed properly! Disable `remote.SSH.useLocalServer` if needed.": "Failed to find a non-Windows SSH installed. Password prompts may not be displayed properly! Disable `remote.SSH.useLocalServer` if needed.",
   "Connect": "Connect",
   "Enter SSH Connection Command": "Enter SSH Connection Command",
   "Host added!": "Host added!",
@@ -168,5 +170,6 @@
   "Message": "Message",
   "Mitigations": "Mitigations",
   "Resources": "Resources",
-  "TCP port forwarding appears to be disabled on the remote host. Ensure that the sshd_config has `AllowTcpForwarding yes`. Contact your system administrator if needed.": "TCP port forwarding appears to be disabled on the remote host. Ensure that the sshd_config has `AllowTcpForwarding yes`. Contact your system administrator if needed."
+  "TCP port forwarding appears to be disabled on the remote host. Ensure that the sshd_config has `AllowTcpForwarding yes`. Contact your system administrator if needed.": "TCP port forwarding appears to be disabled on the remote host. Ensure that the sshd_config has `AllowTcpForwarding yes`. Contact your system administrator if needed.",
+  "Unsupported script type. Provide a .ps1 script on Windows.": "Unsupported script type. Provide a .ps1 script on Windows."
 }

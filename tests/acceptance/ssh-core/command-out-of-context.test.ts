@@ -43,8 +43,14 @@ import {
   platformAnswer,
   serverMainProcesses,
 } from '../windows/maintenance.ts';
+import {openMemoryWindow} from '../windows/folder-windows.ts';
 import {runFromPalette} from '../windows/palette.ts';
 import {
+  resetTrustedDomains,
+  trustedThrough,
+} from '../windows/trusted-domains.ts';
+import {
+  connectedIndicator,
   dialogOf,
   notifications,
   pressControlAlt,
@@ -259,7 +265,7 @@ async function connectedEnd(name: string): Promise<{
   return {
     remoteName: (await windowState(name)).remoteName,
     connected: await connected(name),
-    indicator: await statusBarText(name, 'status.host').catch(() => ''),
+    indicator: await connectedIndicator(name),
     failures: recordLines('failureDialog', name).length,
   };
 }
@@ -317,15 +323,18 @@ describe('Remote-SSH commands run where they do not apply (F-2006, card #2817)',
         command: 'workbench.action.showCommands',
       },
     ]);
+    // The help links' domain is trusted, so core's link prompt (Editor limitation #5073) is not a change the rows read.
+    await trustedThrough('local', 'Remote-SSH: Help', 'https://github.com');
   });
 
   afterEach(async () => {
     await closeAllButLocal();
   });
 
-  after(() => {
+  after(async () => {
     unbind?.();
     restoreUserSettings(saved);
+    await resetTrustedDomains('local');
   });
 
   it('F-2006 AC-14 (c2817-empty-window): in an empty local window, New Window on Active Host, Provide Feedback, Kill Current VS Code Server and Open Web UI run by keybinding open no window, start no connection, change no settings or configuration file, leave the window usable, and show at most R-46’s notice', async () => {
@@ -367,6 +376,90 @@ describe('Remote-SSH commands run where they do not apply (F-2006, card #2817)',
         activations: [`onCommand:${NEW_WINDOW.id}`],
         active: true,
       },
+    );
+  });
+
+  it('F-2001 AC-23 (c3869-command-events): each command the palette hides in a local window, run by keybinding where it is hidden, activates the extension with the event of its own command and leaves the R-46 contract whole: no window, file, picker, dialog or connection changes, no notice but the optional one, and the window stays usable', async () => {
+    /** The window and settings in which the palette hides a command: an empty window, or one of its own. */
+    const contexts: Array<{
+      command: PressedCommand;
+      settings?: Record<string, unknown>;
+      open?: () => Promise<string>;
+    }> = [
+      {command: NEW_WINDOW},
+      {command: FEEDBACK},
+      {command: KILL_CURRENT},
+      {command: WEB_UI},
+      // Hidden when the extension does not run a local connection server.
+      {command: KILL_LOCAL, settings: {'remote.SSH.useLocalServer': false}},
+      // Hidden in a virtual workspace.
+      {command: GET_STARTED, open: openMemoryWindow},
+    ];
+    const results: Array<{
+      command: string;
+      events: string[];
+      changed: string[];
+      unexpected: string[];
+      connecting: string[];
+      usable: boolean;
+    }> = [];
+    for (const {command, settings, open} of contexts) {
+      if (settings !== undefined) {
+        await userSettings(settings);
+      }
+      try {
+        const {name, logFile} = await windowWithLog(open ?? emptyLocalWindow);
+        await bindingsAreLive(name);
+        if (command === KILL_LOCAL) {
+          appendScript([
+            {
+              surface: 'hostPick',
+              match: 'Select configured SSH host',
+              answer: 'dismiss',
+              window: name,
+            },
+          ]);
+        }
+        const logBefore = connectionLog().length;
+        const {before, after} = await pressed(name, command);
+        // Only the host pick of Kill Local Connection Server is sanctioned (F-2006 AC-17); a picker of any other is a change.
+        let done = after;
+        if (command === KILL_LOCAL && after.picker) {
+          await pressEscape(name);
+          await settle(1000);
+          done = await effectsOf(name);
+        }
+        results.push({
+          command: command.title,
+          events: sshActivations(logFile),
+          changed: changes(before, done),
+          unexpected: unexpectedToasts(before, done, [outOfContext(command)]),
+          connecting: connectionLog()
+            .slice(logBefore)
+            .filter(line => CONNECTION_LINE.test(line)),
+          usable: await usable(name),
+        });
+        await closeAllButLocal();
+      } finally {
+        if (settings !== undefined) {
+          await userSettings(
+            Object.fromEntries(
+              Object.keys(settings).map(key => [key, undefined]),
+            ),
+          );
+        }
+      }
+    }
+    deepStrictEqual(
+      results,
+      contexts.map(({command}) => ({
+        command: command.title,
+        events: [`onCommand:${command.id}`],
+        changed: [],
+        unexpected: [],
+        connecting: [],
+        usable: true,
+      })),
     );
   });
 

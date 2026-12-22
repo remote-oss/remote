@@ -19,6 +19,7 @@ import {
   importedNames,
   stringConstants,
   translatedStrings,
+  type TranslatedString,
 } from './translated-strings.ts';
 import {
   isMainModule,
@@ -34,6 +35,12 @@ interface FileProblem {
 }
 
 type StringTable = Map<string, unknown>;
+
+/**
+ * The strings each source file translates, by the file's absolute path. Checks of several packages that share one map
+ * parse each file once, though every package that depends on a library reads the library's files (#4392).
+ */
+export type TranslatedFiles = Map<string, TranslatedString[]>;
 
 const NLS_SOURCE = 'package.nls.json';
 const NLS_PATTERN = /^package\.nls\.(.+)\.json$/;
@@ -209,52 +216,69 @@ export function shippedSources(directory: string, relative = 'src'): string[] {
   });
 }
 
-/**
- * A shipped source of the closure: its package, its path below the package, its text, and the text each name it
- * imports from another file holds when that constant is a string.
- */
+/** A shipped source of the closure: its package, its path below the package, and the strings it translates. */
 interface ClosureSource {
   member: string;
   relative: string;
-  source: string;
-  imported: Map<string, string>;
+  found: TranslatedString[];
 }
 
-/** The shipped sources of the closure, each with the string constants the names it imports hold. */
-function closureSources(root: string, folder: string): ClosureSource[] {
-  const byPath = new Map<
-    string,
-    {member: string; relative: string; source: string}
-  >();
-  for (const member of closureFolders(root, folder)) {
+/**
+ * The shipped sources of the closure, each with the strings it translates: those `parsed` holds for its file, and
+ * otherwise those read with the text of the string constants its relative imports name, which `parsed` then holds.
+ */
+function closureSources(
+  root: string,
+  folder: string,
+  parsed: TranslatedFiles,
+): ClosureSource[] {
+  const located = closureFolders(root, folder).flatMap(member => {
     const directory = path.join(root, 'packages', member);
-    for (const relative of shippedSources(directory)) {
-      const where = path.join(directory, relative);
-      byPath.set(where, {
-        member,
-        relative,
-        source: readFileSync(where, 'utf8'),
-      });
-    }
+    return shippedSources(directory).map(relative => ({
+      member,
+      relative,
+      where: path.join(directory, relative),
+    }));
+  });
+  const known = new Set(located.map(entry => entry.where));
+  const texts = new Map<string, string>();
+  const constants = new Map<string, Map<string, string>>();
+  function textOf(where: string): string {
+    const text = texts.get(where) ?? readFileSync(where, 'utf8');
+    texts.set(where, text);
+    return text;
   }
-  const constants = new Map(
-    [...byPath].map(([where, entry]) => [where, stringConstants(entry.source)]),
-  );
-  return [...byPath].map(([where, entry]) => {
+  function constantsOf(where: string): Map<string, string> {
+    const held = constants.get(where) ?? stringConstants(textOf(where));
+    constants.set(where, held);
+    return held;
+  }
+  function importedBy(where: string): Map<string, string> {
     const imported = new Map<string, string>();
-    for (const [name, specifier] of importedNames(entry.source)) {
+    for (const [name, specifier] of importedNames(textOf(where))) {
       if (!specifier.startsWith('./') && !specifier.startsWith('../')) {
         continue;
       }
       const modulePath = path.resolve(path.dirname(where), specifier);
-      const text = (
-        constants.get(modulePath) ?? constants.get(`${modulePath}.ts`)
-      )?.get(name);
+      const target = [modulePath, `${modulePath}.ts`].find(candidate =>
+        known.has(candidate),
+      );
+      const text =
+        target === undefined ? undefined : constantsOf(target).get(name);
       if (text !== undefined) {
         imported.set(name, text);
       }
     }
-    return {...entry, imported};
+    return imported;
+  }
+  return located.map(({member, relative, where}) => {
+    const cached = parsed.get(where);
+    if (cached !== undefined) {
+      return {member, relative, found: cached};
+    }
+    const found = translatedStrings(relative, textOf(where), importedBy(where));
+    parsed.set(where, found);
+    return {member, relative, found};
   });
 }
 
@@ -267,7 +291,7 @@ function untranslatedProblems(
   return sources
     .filter(source => source.member === folder)
     .flatMap(source =>
-      translatedStrings(source.relative, source.source, source.imported)
+      source.found
         .filter(found => !keys.has(found.text))
         .map(found => ({
           file: `${source.relative}:${String(found.line)}`,
@@ -314,11 +338,7 @@ function unusedKeyProblems(
     return [];
   }
   const translated = new Set(
-    sources
-      .flatMap(source =>
-        translatedStrings(source.relative, source.source, source.imported),
-      )
-      .map(found => found.text),
+    sources.flatMap(source => source.found).map(found => found.text),
   );
   return [...keys]
     .filter(key => !translated.has(key))
@@ -333,6 +353,7 @@ function bundleProblems(
   folder: string,
   locales: readonly string[],
   problems: FileProblem[],
+  parsed: TranslatedFiles,
 ): void {
   const directory = path.join(root, 'packages', folder);
   const bundles = path.join(directory, BUNDLE_FOLDER);
@@ -356,7 +377,7 @@ function bundleProblems(
     }
     return;
   }
-  const sources = closureSources(root, folder);
+  const sources = closureSources(root, folder, parsed);
   problems.push(...emptyTextProblems(BUNDLE_SOURCE, source));
   const sourceKeys = new Set(source.keys());
   problems.push(...untranslatedProblems(sources, folder, sourceKeys));
@@ -371,9 +392,13 @@ function bundleProblems(
 
 /**
  * The string-table problems of `packages/<folder>`, each as `packages/<folder>/<file>: <problem>`, ordered by
- * file; an empty list means the tables pass.
+ * file; an empty list means the tables pass. The source files' strings come from `parsed` when it has them.
  */
-export function checkStringTables(root: string, folder: string): string[] {
+export function checkStringTables(
+  root: string,
+  folder: string,
+  parsed: TranslatedFiles = new Map(),
+): string[] {
   const directory = path.join(root, 'packages', folder);
   const problems: FileProblem[] = [];
   const sources = readPackageSources(root, folder);
@@ -398,7 +423,7 @@ export function checkStringTables(root: string, folder: string): string[] {
     }
   }
   nlsProblems(directory, sources.manifest.stringReferences, locales, problems);
-  bundleProblems(root, folder, locales, problems);
+  bundleProblems(root, folder, locales, problems, parsed);
   return problems
     .map((problem, position) => ({...problem, position}))
     .sort((left, right) =>
@@ -414,9 +439,10 @@ export function checkStringTables(root: string, folder: string): string[] {
 if (isMainModule(import.meta.url)) {
   try {
     const folders = process.argv.slice(2);
+    const parsed: TranslatedFiles = new Map();
     const problems = (
       folders.length > 0 ? folders : packageFolders(REPOSITORY_ROOT)
-    ).flatMap(folder => checkStringTables(REPOSITORY_ROOT, folder));
+    ).flatMap(folder => checkStringTables(REPOSITORY_ROOT, folder, parsed));
     for (const problem of problems) {
       console.error(`string-tables: ${problem}`);
     }

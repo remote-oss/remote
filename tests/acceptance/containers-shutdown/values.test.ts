@@ -48,7 +48,7 @@ async function reopened(folder: string): Promise<string> {
 describe('the effective shutdownAction decides what the close does (card containers-69)', function () {
   this.timeout(900_000);
 
-  it('F-0417 AC-1 (v1): an image configuration with no shutdownAction is stopped, Exited (0), 10 to 15 s after the window closes', async () => {
+  it('F-0417 AC-1, F-0501 AC-12 (v1): an image configuration with no shutdownAction is stopped, Exited (0), 10 to 15 s after the window closes', async () => {
     const connected = await connectedWindow('c69-v1');
     try {
       const outcome = await closedAndWatched(connected, 20);
@@ -58,7 +58,7 @@ describe('the effective shutdownAction decides what the close does (card contain
     }
   });
 
-  it('F-0417 AC-2, AC-9 (v2): stopContainer, and stopCompose on an image configuration, give the same result as no value', async () => {
+  it('F-0417 AC-2 (v2): stopContainer, and stopCompose on an image configuration, give the same result as no value', async () => {
     const results = [];
     for (const value of ['stopContainer', 'stopCompose']) {
       const connected = await connectedWindow(`c69-v2-${value}`, {
@@ -91,7 +91,7 @@ describe('the effective shutdownAction decides what the close does (card contain
     }
   });
 
-  it('F-0417 AC-4, AC-65 (v4): none and a value that is no stop value, keepRunning, leave the container running for 60 s after the close', async () => {
+  it('F-0417 AC-4, AC-65, F-0501 AC-12 (v4): none and a value that is no stop value, keepRunning, leave the container running for 60 s after the close', async () => {
     const results = [];
     for (const value of ['none', 'keepRunning']) {
       const connected = await connectedWindow(`c69-v4-${value}`, {

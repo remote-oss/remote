@@ -3,7 +3,7 @@ import type {PhaseName} from 'lib-authority';
 import {phaseTitleOf, startTitleOf} from '../../src/connect/progress-titles.ts';
 
 const START =
-  '[Connecting to Dev Container (show log)](command:remote-containers.revealLogTerminal)';
+  '[Connecting to Dev Container (show log)](command:remote-containers.revealLogTerminal "Show details in terminal")';
 
 const OTHER_PHASES: readonly PhaseName[] = [
   'initializing',
@@ -16,7 +16,7 @@ const OTHER_PHASES: readonly PhaseName[] = [
 ];
 
 describe('the titles of the connect progress (card containers-08)', () => {
-  it('F-0408 3.4 S087: the start title is the link to the log', () => {
+  it('F-0104 AC-17: the start title (F-0408 3.4 S087) is the link to the log, whose command is revealLogTerminal and whose title text is Show details in terminal', () => {
     deepStrictEqual(
       startTitleOf(template => template),
       START,

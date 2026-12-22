@@ -5,6 +5,7 @@
  */
 
 import {createHash} from 'node:crypto';
+import {systemProgramPath} from 'lib-host';
 import type {
   StartError,
   WslFiles,
@@ -24,6 +25,9 @@ export function utf16Output(text: string): Uint8Array {
 export function utf8Output(text: string): Uint8Array {
   return new TextEncoder().encode(text);
 }
+
+/** The size of the pieces the fake reads a local file in, as a disk stream gives them. */
+const CHUNK = 64 * 1024;
 
 /** What the fake does for one started process. */
 export type FakeRun =
@@ -67,11 +71,10 @@ export function fakeWsl(
   const written = new Map<string, Uint8Array>();
   const local = new Map<string, Uint8Array>();
   const base: WslSession = {
-    systemRoot: 'C:\\Windows',
-    environment: {PATH: 'C:\\Windows\\System32'},
+    environment: {PATH: 'C:\\Windows\\System32', SystemRoot: 'C:\\Windows'},
     ...session,
   };
-  local.set(`${base.systemRoot ?? ''}\\System32\\wsl.exe`, new Uint8Array(0));
+  local.set(systemProgramPath('wsl.exe', base.environment), new Uint8Array(0));
 
   /** The number of bytes of the `sh -c` prelude, from the command `preludeCommand` makes. */
   function preludeBytes(specification: WslProcessSpecification): number {
@@ -187,7 +190,13 @@ export function fakeWsl(
       read: (file: string) => {
         const bytes = local.get(file) ?? new Uint8Array(0);
         return (async function* () {
-          yield await Promise.resolve(bytes);
+          for (
+            let start = 0;
+            start === 0 || start < bytes.length;
+            start += CHUNK
+          ) {
+            yield await Promise.resolve(bytes.subarray(start, start + CHUNK));
+          }
         })();
       },
     },

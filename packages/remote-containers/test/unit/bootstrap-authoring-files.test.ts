@@ -21,7 +21,6 @@ function filesOver(
   const files = bootstrapAuthoringFiles(
     {
       engine: {
-        // eslint-disable-next-line id-length -- the port's method is named run
         run: (argv, input) => {
           const script = String(argv.at(-2));
           const place = String(argv.at(-1));
@@ -96,7 +95,7 @@ describe('the authoring files of a clone in a volume (card containers-151)', () 
       [
         [0, 1, 255, 10, 13],
         {
-          script: 'base64 -d > "$0"',
+          script: 'umask 022 && base64 -d > "$0"',
           place: '/w/r/bin',
           input: {kind: 'text', text: encoded},
         },
@@ -120,7 +119,7 @@ describe('the authoring files of a clone in a volume (card containers-151)', () 
       ],
       [
         [
-          'mkdir -p -- "$0" /w/r/a/b',
+          'umask 022 && mkdir -p -- "$0" /w/r/a/b',
           'rm -f -- "$0" /w/r/f',
           'rm -rf -- "$0" /w/r/a',
         ],

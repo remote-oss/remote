@@ -16,7 +16,7 @@ carries the record's nonce. A wrong nonce, or no hello in time, closes the conne
 the live leases and the record's payload. Requests reach the consumer's handler, which can also broadcast to every
 lease. Every change of the live leases reaches every lease. A closed connection is a released lease. The helper ends
 by its end policy, after the policy's action where it names one, or when a client sends stop. Messages are one JSON
-object per line. The Windows named pipe is not available yet: on Windows, listening and connecting are refused.
+object per line. On Windows the endpoint is a named pipe (`nodeEndpointPort(platform)`).
 
 ## Registries and starts
 

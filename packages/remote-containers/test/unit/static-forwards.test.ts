@@ -66,23 +66,22 @@ describe('the Statically Forwarded rows of appPort (card containers-74)', () => 
     );
   });
 
-  it('F-1101 AC-23: the engine is local with no context and with DOCKER_HOST unset, empty or a unix socket', () => {
+  it('F-1101 AC-41: the engine is local when DOCKER_HOST is unset or empty', () => {
     deepStrictEqual(
-      [undefined, '', 'unix:///var/run/docker.sock'].map(dockerHost =>
-        engineIsLocal({context: undefined, dockerHost}),
-      ),
-      [true, true, true],
+      [undefined, ''].map(dockerHost => engineIsLocal({dockerHost})),
+      [true, true],
     );
   });
 
-  it('F-1101 AC-23: the engine is not local with a DOCKER_HOST that is not a socket, or with a named context', () => {
+  it("F-1101 AC-41: any DOCKER_HOST is remote, the engine's own unix socket and Docker Desktop's pipe included", () => {
     deepStrictEqual(
       [
-        engineIsLocal({context: undefined, dockerHost: 'tcp://10.0.0.5:2375'}),
-        engineIsLocal({context: undefined, dockerHost: 'ssh://user@box'}),
-        engineIsLocal({context: 'desktop-linux', dockerHost: undefined}),
-      ],
-      [false, false, false],
+        'unix:///var/run/docker.sock',
+        'npipe:////./pipe/docker_engine',
+        'tcp://10.0.0.5:2375',
+        'ssh://user@box',
+      ].map(dockerHost => engineIsLocal({dockerHost})),
+      [false, false, false, false],
     );
   });
 });

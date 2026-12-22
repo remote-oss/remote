@@ -14,6 +14,7 @@ import {
 } from './harness.ts';
 import {REQUEST} from './forward-support.ts';
 import {password} from './maintenance.ts';
+import {connectedIndicator, rendererAvailable} from './renderer.ts';
 
 /** A listening socket of the runner, with the program that holds it. */
 export interface Listener {
@@ -73,6 +74,7 @@ export interface Connected {
 /** The hosts whose platform the rows store, so that terminal mode asks no pick. */
 const LINUX_ALIASES = [
   'harness',
+  'held',
   'password',
   'password-retry',
   'noforward',
@@ -93,6 +95,8 @@ const LINUX_ALIASES = [
   'fwd-exit',
   'fwd-busy-exit',
   'fwd-dynamic-exit',
+  'fwd-bind-wait',
+  'fwd-bind-host',
 ];
 
 /** The settings of the rows: the platform of the hosts is stored, so that terminal mode asks no pick. */
@@ -117,6 +121,9 @@ export async function connectedWith(
   appendScript([1, 2, 3].map(() => ({...password(), window: name})));
   await openWindow(alias, name);
   await connectedWithin(name, 90_000);
+  if (rendererAvailable()) {
+    await connectedIndicator(name);
+  }
   await new Promise(resolve => setTimeout(resolve, 2000));
   return {
     prompts: recordLines('maskedInput', name).filter(

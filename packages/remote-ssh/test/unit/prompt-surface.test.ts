@@ -158,7 +158,21 @@ describe('the prompt surface: a host key (F-2305)', () => {
         {label: '<Continue>', answer: 'yes'},
         {label: '<Cancel>', answer: 'no'},
       ],
+      staysOpen: true,
     });
+  });
+
+  it('F-2305 Q3: the pick for the classic wording, with no colon, closes when the focus moves away', async () => {
+    const context = setup();
+    await question(
+      context,
+      1,
+      FINGERPRINT_TEXT.replace('key fingerprint is:', 'key fingerprint is'),
+    );
+    deepStrictEqual(
+      (context.editor.last().request as PickRequest).staysOpen,
+      false,
+    );
   });
 
   it('F-2305: choosing Continue answers yes to that question', async () => {

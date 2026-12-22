@@ -93,6 +93,55 @@ describe('the environment of an account whose login shell is bash (card connect-
     await removeHomeFiles(USER, '.profile', '.bashrc', 'f2508-injection');
   });
 
+  it("#3368 (alpine-profile): on the Alpine host, whose login bash reads no startup file on a connect with no command, the default mode's connect runs no .bash_profile and still connects, and the profile's export reaches a terminal and a task through the editor's shell environment", async () => {
+    const runs = `/home/${USER}/c3368-runs`;
+    await freshServer(USER);
+    await removeHomeFiles(
+      USER,
+      '.bash_login',
+      '.profile',
+      '.bashrc',
+      'c3368-runs',
+    );
+    // Each run of the file records whether its shell is interactive: the connect's is not, the editor's probe of the
+    // shell environment is.
+    await writeHomeFile(
+      USER,
+      '.bash_profile',
+      `case $- in *i*) echo interactive ;; *) echo connect ;; esac >> ${runs}\nexport C3368_PROFILE=present\n`,
+    );
+    await openAccountWindow('c3368-profile');
+    try {
+      const terminal = await terminalEnvironment('c3368-profile', 'c3368');
+      const task = await taskEnvironment('c3368-profile', USER, 'c3368');
+      const recorded = (await onHostAs(USER, 'cat', runs)).split('\n');
+      deepStrictEqual(
+        {
+          connectRuns: recorded.filter(line => line === 'connect').length,
+          probed: recorded.includes('interactive'),
+          terminal: terminal.C3368_PROFILE,
+          task: task.C3368_PROFILE,
+        },
+        {connectRuns: 0, probed: true, terminal: 'present', task: 'present'},
+      );
+    } finally {
+      await closeWindow('c3368-profile').catch(() => undefined);
+      await removeHomeFiles(USER, '.bash_profile', 'c3368-runs');
+    }
+  });
+
+  it("#3368 (alpine-read): on the Alpine host, whose login bash reads no startup file on a connect with no command, a .bash_profile that reads a line doesn't run on the connect, so the window connects", async () => {
+    await freshServer(USER);
+    await removeHomeFiles(USER, '.bash_login', '.profile', '.bashrc');
+    await writeHomeFile(USER, '.bash_profile', 'read answer\n');
+    try {
+      await openAccountWindow('c3368-read');
+    } finally {
+      await closeWindow('c3368-read').catch(() => undefined);
+      await removeHomeFiles(USER, '.bash_profile');
+    }
+  });
+
   it('F-2508 AC-7 (c125-injection): the documented VSCODE_INJECTION condition of ~/.bashrc matches while a VS Code terminal starts', async () => {
     await freshServer(USER);
     await removeHomeFiles(USER, '.bash_profile', '.bash_login', '.profile');

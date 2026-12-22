@@ -18,7 +18,18 @@
 # Rootless Podman then needs newuidmap and newgidmap setuid and subordinate ids for the user. On Ubuntu, the job lifts
 # the restriction on unprivileged user namespaces first (the workflow's AppArmor step). A pin change here is the only way
 # the installed Podman moves.
+# shellcheck disable=SC2034 # the apt step of tools/apt-install.sh reads the settings below
 set -euo pipefail
+
+# The apt step of the build's packages: the runner's Ubuntu sources alone, each download tried three times, and three
+# attempts within a time budget, as tools/start-display installs its own (tools/apt-install.sh). The rows of
+# tools/install-podman.test.ts point the folders elsewhere.
+APT_TOOL=install-podman
+APT_SOURCES=${INSTALL_PODMAN_APT_SOURCES:-/etc/apt}
+OS_RELEASE=${INSTALL_PODMAN_OS_RELEASE:-/etc/os-release}
+LOGS=${RUNNER_TEMP:-/tmp}
+# shellcheck source=tools/apt-install.sh
+source "${BASH_SOURCE[0]%/*}/apt-install.sh"
 
 PODMAN_VERSION=6.1.4
 PODMAN_SHA256_AMD64=9dd51073fac5a1742f88cf3caff5554615cb4d67ba554d25e8807be635547af5
@@ -37,8 +48,18 @@ podman_release() {
 # whether the podman on the PATH is the pinned release and dynamically linked, as the source build is: its ELF names a
 # program interpreter, which readelf reads without running it
 pinned_build_installed() {
-  [ "$(podman_release)" = "$PODMAN_VERSION" ] &&
-    readelf --program-headers "$(command -v podman)" 2>/dev/null | grep -q 'Requesting program interpreter'
+  local headers
+  [ "$(podman_release)" = "$PODMAN_VERSION" ] || return 1
+  # read whole, then tested: a reader that stops at the first match would end readelf with SIGPIPE, which pipefail
+  # reports as a failure of the whole pipe
+  headers=$(readelf --program-headers "$(command -v podman)" 2>/dev/null) || return 1
+  [[ $headers == *'Requesting program interpreter'* ]]
+}
+
+# whether the file $2 has the sha256 $1: the sum is given in a file, not through a pipe whose reader could end before
+# its writer
+checksum_matches() {
+  printf '%s  %s\n' "$1" "$2" >"$work/checksum" && sha256sum -c "$work/checksum" >/dev/null
 }
 
 if ! pinned_build_installed; then
@@ -53,9 +74,9 @@ if ! pinned_build_installed; then
   work=$(mktemp -d)
   trap 'rm -rf "$work"' EXIT
   archive="$work/podman-linux-$arch.tar.gz"
-  curl -fsSL -o "$archive" \
+  curl -fsSL --retry 6 --retry-all-errors -o "$archive" \
     "https://github.com/mgoltzsche/podman-static/releases/download/v$PODMAN_VERSION/podman-linux-$arch.tar.gz"
-  echo "$sha256  $archive" | sha256sum -c - >/dev/null || {
+  checksum_matches "$sha256" "$archive" || {
     echo "install-podman: podman-static $PODMAN_VERSION ($arch) does not match its pinned sha256 $sha256" >&2
     exit 1
   }
@@ -66,19 +87,19 @@ if ! pinned_build_installed; then
   # runtime spec Podman 6 writes ("crun: unknown version specified"), and a podman built from source searches its own
   # list of folders for conmon and the network helpers, where Ubuntu's own come first
   sudo mkdir -p /etc/containers/containers.conf.d
-  printf '[engine]\nconmon_path = ["/usr/local/lib/podman/conmon"]\nhelper_binaries_dir = ["/usr/local/lib/podman", "/usr/local/bin"]\n\n[engine.runtimes]\ncrun = ["/usr/local/bin/crun"]\n' |
-    sudo tee /etc/containers/containers.conf.d/50-install-podman-crun.conf >/dev/null
+  printf '[engine]\nconmon_path = ["/usr/local/lib/podman/conmon"]\nhelper_binaries_dir = ["/usr/local/lib/podman", "/usr/local/bin"]\n\n[engine.runtimes]\ncrun = ["/usr/local/bin/crun"]\n' >"$work/crun.conf"
+  sudo cp "$work/crun.conf" /etc/containers/containers.conf.d/50-install-podman-crun.conf
 
   # the podman binary itself, from source
   go_archive="$work/$GO_VERSION.linux-$arch.tar.gz"
-  curl -fsSL -o "$go_archive" "https://go.dev/dl/$GO_VERSION.linux-$arch.tar.gz"
-  echo "$go_sha256  $go_archive" | sha256sum -c - >/dev/null || {
+  curl -fsSL --retry 6 --retry-all-errors -o "$go_archive" "https://go.dev/dl/$GO_VERSION.linux-$arch.tar.gz"
+  checksum_matches "$go_sha256" "$go_archive" || {
     echo "install-podman: $GO_VERSION ($arch) does not match its pinned sha256 $go_sha256" >&2
     exit 1
   }
   tar -xzf "$go_archive" -C "$work"
-  sudo DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=300 install -y -qq \
-    libseccomp-dev libgpgme-dev pkg-config >/dev/null
+  isolated_sources
+  apt_install libseccomp-dev libgpgme-dev pkg-config
   source_folder="$work/podman-source"
   git init -q "$source_folder"
   git -C "$source_folder" fetch -q --depth 1 https://github.com/containers/podman "$PODMAN_COMMIT"

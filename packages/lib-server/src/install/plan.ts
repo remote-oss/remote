@@ -1,4 +1,9 @@
-import type {RedirectRule, TemplateProblem} from 'lib-product';
+import {ABSOLUTE_HOST_PATH} from 'lib-host';
+import type {
+  ArchiveResolution,
+  RedirectRule,
+  TemplateProblem,
+} from 'lib-product';
 import {
   type CliModeInput,
   decideCliMode,
@@ -118,18 +123,16 @@ export function plan(input: PlanInput): {plan: Plan} | {failure: PlanFailure} {
       return {failure: {kind: 'invalidInstallPath', reason: 'containsNewline'}};
     }
     const absolute =
-      trimmed.startsWith('/') ||
-      trimmed.startsWith('~') ||
-      /^[A-Za-z]:/.test(trimmed);
+      trimmed.startsWith('~') || ABSOLUTE_HOST_PATH.test(trimmed);
     if (!absolute) {
       return {failure: {kind: 'invalidInstallPath', reason: 'relative'}};
     }
   }
-  const root =
-    setting === undefined
-      ? input.facts.homeFolder
-      : expandHome(setting, input.facts.homeFolder);
-  const dataFolder = `${root}/${input.serverDataFolderName}`;
+  const dataFolder = serverDataFolderOf(
+    setting ?? '',
+    input.facts.homeFolder,
+    input.serverDataFolderName,
+  );
   // The host lock lives in a folder, <dataFolder>/bin/<commit>, the same as the install folder;
   // the lock file's own name is composed by V1's script, not here.
   const lockPlace = `${dataFolder}/bin/${input.commit}`;
@@ -215,6 +218,20 @@ function notesOf(reason: DirectReason): readonly PlanNote[] {
     : [{kind: 'cliNotUsed', reason}];
 }
 
+/**
+ * The server's data folder under `installRoot`: the folder `remote.SSH.serverInstallPath` names, or the home folder
+ * when it is empty, joined with the data folder name by `/`.
+ */
+export function serverDataFolderOf(
+  installRoot: string,
+  homeFolder: string,
+  dataFolderName: string,
+): string {
+  const root =
+    installRoot === '' ? homeFolder : expandHome(installRoot, homeFolder);
+  return `${root}/${dataFolderName}`;
+}
+
 /** `~` and `~/x` expand against the home folder; everything else is used as written. */
 function expandHome(path: string, homeFolder: string): string {
   if (path === '~') {
@@ -282,4 +299,22 @@ function reuseBeforeSource(
     return undefined;
   }
   return {kind: 'reuse', layout, dataFolder, launcher, lockPlace, notes};
+}
+
+/** The archive source the planner reads, from what the resolution found. */
+export function planSourceOf(
+  resolution: ArchiveResolution,
+): PlanInput['source'] {
+  switch (resolution.kind) {
+    case 'resolved':
+      return {
+        kind: 'resolved',
+        address: resolution.address,
+        redirect: resolution.redirect,
+      };
+    case 'noSource':
+      return {kind: 'noSource'};
+    default:
+      return {kind: 'invalidOverride', problem: resolution.problem};
+  }
 }

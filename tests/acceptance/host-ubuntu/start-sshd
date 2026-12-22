@@ -1,7 +1,7 @@
 #!/bin/sh
 # Installs the run's public key, given in AUTHORIZED_KEY, and the further keys of AUTHORIZED_KEYS_FURTHER (one per line,
-# may be empty) for the users harness and harness-mute (and harness-notmp where the image has it, with its ACL entry
-# on /tmp that allows no write), and writes CA_PUBLIC_KEY (may be empty) to /etc/ssh/ca.pub. On an
+# may be empty) for the users harness and harness-mute (and harness-notmp and harness-bash where the image has them,
+# harness-notmp with its ACL entry on /tmp that allows no write), and writes CA_PUBLIC_KEY (may be empty) to /etc/ssh/ca.pub. On an
 # image with the keyboard-interactive accounts, it gives the three HOST_PASSWORD, marks harness-expired's expired and writes
 # harness-2fa's one-time-code file from HOST_TOTP_SECRET; then it forgets both variables. It leaves the host with the
 # download tool HOST_FETCH names (gnu-wget, the default; curl; none; BusyBox's wget is the Alpine host's), sets
@@ -9,10 +9,13 @@
 # for the accounts this image has.
 set -eu
 accounts='harness harness-mute'
-# Only the Ubuntu 26.04 image has harness-notmp; the images that share this script have none.
+# Only the Ubuntu 26.04 image has harness-notmp and harness-bash; the images that share this script have neither.
 if id harness-notmp >/dev/null 2>&1; then
   accounts="$accounts harness-notmp"
   setfacl -m u:harness-notmp:r-x /tmp
+fi
+if id harness-bash >/dev/null 2>&1; then
+  accounts="$accounts harness-bash"
 fi
 for account in $accounts; do
   install -d -m 700 -o "$account" -g "$account" "/home/$account/.ssh"
@@ -31,6 +34,9 @@ if id harness-2fa >/dev/null 2>&1; then
   chmod 400 /home/harness-2fa/.google_authenticator
 fi
 unset HOST_PASSWORD HOST_TOTP_SECRET
+# A copy of curl stays where no account's PATH reaches, for the rows that put it back (a host without wget).
+install -d /opt/fetch-off
+if [ -x /usr/bin/curl ]; then cp -p /usr/bin/curl /opt/fetch-off/curl; fi
 case "${HOST_FETCH:-gnu-wget}" in
   gnu-wget) rm -f /usr/bin/curl ;;
   curl) rm -f /usr/bin/wget ;;

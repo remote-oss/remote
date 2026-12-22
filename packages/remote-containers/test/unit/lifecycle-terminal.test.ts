@@ -1,5 +1,5 @@
 import {deepStrictEqual} from 'node:assert';
-import type {StdinPresentation} from '../../src/cli/cli-host.ts';
+import type {StdinPresentation, TerminalSize} from '../../src/cli/cli-host.ts';
 import type {CliEvent} from '../../src/cli/cli-lines.ts';
 import {
   lifecyclePresenterOf,
@@ -51,8 +51,9 @@ function sceneOf(translate = (template: string) => template) {
     attach: (
       write: (data: string) => void,
       presentation: StdinPresentation,
+      resize?: (size: TerminalSize) => void,
     ) => {
-      presenter.attachStdin(write, presentation);
+      presenter.attachStdin(write, presentation, resize);
     },
   };
 }
@@ -76,7 +77,7 @@ function eventOf(
 describe('the "Configuring..." terminal (card containers-20)', () => {
   it('F-0415 AC-35: no events, no terminal and no S085', () => {
     const scene = sceneOf();
-    scene.presenter.backgroundStarted();
+    scene.presenter.backgroundStarted('terminal');
     scene.presenter.ended();
     deepStrictEqual(scene.record, []);
   });
@@ -303,7 +304,7 @@ describe('the "Configuring..." terminal (card containers-20)', () => {
       ],
     );
   });
-  it('F-0415 7.E6: a key with no run stdin is echoed and goes nowhere', () => {
+  it('ADR-0011 amendment 2: a key typed before the run stdin is known is neither echoed nor lost', () => {
     const scene = sceneOf();
     scene.presenter.output(eventOf('raw', 'a\n'), 0);
     scene.typed('a');
@@ -311,8 +312,41 @@ describe('the "Configuring..." terminal (card containers-20)', () => {
     deepStrictEqual(scene.record, [
       'open Configuring...',
       `write ${JSON.stringify('a\r\n')}`,
-      `write ${JSON.stringify('a')}`,
     ]);
+  });
+
+  it('ADR-0011 amendment 2: keys typed before an echoed run attaches reach its stdin raw, in order, with no echo of the terminal', () => {
+    const scene = sceneOf();
+    const delivered: string[] = [];
+    scene.presenter.output(eventOf('raw', 'a\n'), 0);
+    scene.typed('y');
+    scene.typed('\r');
+    scene.attach(data => delivered.push(data), 'echoed');
+    deepStrictEqual(
+      [scene.record.slice(1), delivered],
+      [[`write ${JSON.stringify('a\r\n')}`], ['y', '\r']],
+    );
+  });
+
+  it('ADR-0011 amendment 2: keys typed before a plain run attaches are echoed and edited as its line once it attaches', () => {
+    const scene = sceneOf();
+    const delivered: string[] = [];
+    scene.presenter.output(eventOf('raw', 'a\n'), 0);
+    scene.typed('n');
+    scene.typed('o');
+    scene.typed('\r');
+    scene.attach(data => delivered.push(data), 'plain');
+    deepStrictEqual(
+      [scene.record.slice(2), delivered],
+      [
+        [
+          `write ${JSON.stringify('n')}`,
+          `write ${JSON.stringify('o')}`,
+          `write ${JSON.stringify('\r\n')}`,
+        ],
+        ['no\r'],
+      ],
+    );
   });
 
   it('F-0415 7.E6: an echoed run forwards each key, a line and a control key, raw to its stdin', () => {
@@ -358,7 +392,7 @@ describe('the "Configuring..." terminal (card containers-20)', () => {
     scene.presenter.output(eventOf('raw', 'one\n'), 0);
     scene.attach(data => first.push(data), 'plain');
     scene.presenter.ended();
-    scene.presenter.backgroundStarted();
+    scene.presenter.backgroundStarted('terminal');
     scene.presenter.output(eventOf('raw', 'two\n'), 0);
     scene.attach(data => second.push(data), 'plain');
     scene.typed('y\r', 1);
@@ -394,13 +428,13 @@ describe('the "Configuring..." terminal (card containers-20)', () => {
 
   it('F-0415 AC-6, AC-38: S085 shows from the background’s first output until the run ends, and a run that never ends keeps it', () => {
     const ending = sceneOf();
-    ending.presenter.backgroundStarted();
+    ending.presenter.backgroundStarted('terminal');
     const beforeOutput = [...ending.record];
     ending.presenter.output(eventOf('raw', 'a\n'), 0);
     ending.presenter.output(eventOf('raw', 'b\n'), 0);
     ending.presenter.ended();
     const unfinished = sceneOf();
-    unfinished.presenter.backgroundStarted();
+    unfinished.presenter.backgroundStarted('terminal');
     unfinished.presenter.output(eventOf('start', 'Run: x'), 0);
     deepStrictEqual(
       [
@@ -433,7 +467,7 @@ describe('the "Configuring..." terminal (card containers-20)', () => {
     const scene = sceneOf();
     scene.presenter.output(eventOf('raw', 'one\n'), 0);
     scene.presenter.ended();
-    scene.presenter.backgroundStarted();
+    scene.presenter.backgroundStarted('terminal');
     scene.presenter.output(eventOf('raw', 'two\n'), 0);
     scene.typed('x', 1);
     const secondKey = [...scene.record];
@@ -448,8 +482,6 @@ describe('the "Configuring..." terminal (card containers-20)', () => {
           'show Configuring Dev Container (show log)',
           'open Configuring...',
           `write ${JSON.stringify('two\r\n')}`,
-          // A key of the unfinished run is echoed (F-0415 7.E6).
-          `write ${JSON.stringify('x')}`,
         ],
         ['close'],
       ],
@@ -470,7 +502,7 @@ describe('the "Configuring..." terminal (card containers-20)', () => {
 
   it('F-0415 AC-37: a terminal the user closed is not reopened, later events are dropped, and S085 stays until the end', () => {
     const scene = sceneOf();
-    scene.presenter.backgroundStarted();
+    scene.presenter.backgroundStarted('terminal');
     scene.presenter.output(eventOf('raw', 'a\n'), 0);
     scene.userCloses();
     scene.presenter.output(eventOf('raw', 'b\n'), 0);
@@ -517,9 +549,25 @@ describe('the "Configuring..." terminal (card containers-20)', () => {
     );
   });
 
+  it('ADR-0011 amendment 4: each size the run terminal reports reaches the run pty, and a run with no resize takes none', () => {
+    const scene = sceneOf();
+    const sizes: TerminalSize[] = [];
+    scene.presenter.output(eventOf('raw', 'a\n'), 0);
+    scene.resized({rows: 24, columns: 80});
+    scene.attach(
+      () => undefined,
+      'echoed',
+      size => sizes.push(size),
+    );
+    scene.resized({rows: 30, columns: 100});
+    scene.attach(() => undefined, 'plain');
+    scene.resized({rows: 40, columns: 120});
+    deepStrictEqual(sizes, [{rows: 30, columns: 100}]);
+  });
+
   it('contracts: the names and titles are translated', () => {
     const scene = sceneOf(template => `<${template}>`);
-    scene.presenter.backgroundStarted();
+    scene.presenter.backgroundStarted('terminal');
     scene.presenter.output(eventOf('raw', 'a\n'), 0);
     scene.presenter.ended();
     deepStrictEqual(
@@ -530,5 +578,33 @@ describe('the "Configuring..." terminal (card containers-20)', () => {
         `write ${JSON.stringify(S153.replace('Done. Press any key to close the terminal.', '<Done. Press any key to close the terminal.>'))}`,
       ],
     );
+  });
+});
+
+describe("an attached container's background run, logOnly (card #4423, F-0602 AC-32)", () => {
+  it('card #4423: S085 shows from the first output until the run ends, and no terminal opens or is written', () => {
+    const scene = sceneOf();
+    scene.presenter.backgroundStarted('logOnly');
+    scene.presenter.output(
+      eventOf('raw', 'Running the postAttachCommand\n'),
+      0,
+    );
+    scene.presenter.output(eventOf('start', 'Run: sleep 30'), 0);
+    scene.presenter.ended();
+    deepStrictEqual(scene.record, [
+      'show Configuring Dev Container (show log)',
+      'hide',
+    ]);
+  });
+
+  it('card #4423: the run after a logOnly one opens its terminal again', () => {
+    const scene = sceneOf();
+    scene.presenter.backgroundStarted('logOnly');
+    scene.presenter.ended();
+    scene.presenter.output(eventOf('raw', 'a\n'), 0);
+    deepStrictEqual(scene.record, [
+      'open Configuring...',
+      `write ${JSON.stringify('a\r\n')}`,
+    ]);
   });
 });

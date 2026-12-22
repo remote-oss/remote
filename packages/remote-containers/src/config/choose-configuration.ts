@@ -38,7 +38,7 @@ import {
 import {joinedCandidates} from './candidates.ts';
 
 /** The English templates of the texts of the picker and its dialogs, by their string ids. */
-const CONFIG_TEMPLATES = {
+export const CONFIG_TEMPLATES = {
   S303: 'Select a devcontainer.json file.',
   S299: 'Select Configuration',
   S001: '(Current)',
@@ -98,6 +98,14 @@ export interface ConfigurationPorts {
   stored?(folder: string): Promise<Candidate | undefined>;
   /** The configurations the folder's remotes map to under the user's roots; none while the folder is untrusted. */
   mirrored?(folder: string): Promise<Candidate[]>;
+  /**
+   * Whether the engine program `dockerPath` can be started (it exists and may be run); asked where a read of a switch
+   * has failed, to tell a program that cannot be spawned from a read that failed for its own reasons.
+   */
+  programSpawns?(
+    dockerPath: string,
+    cancellation: AbortSignal,
+  ): Promise<boolean>;
   /** Adds a configuration to the folder with the wizard, and shows what the command that adds one shows after it. */
   useTemplate(folder: string): PromiseLike<unknown>;
   translate: Translate;
@@ -143,9 +151,15 @@ export interface ConfigurationRequest {
   /**
    * Set by Switch Container: the picker has the title S299, the description of the configuration `current` (absolute)
    * is followed by S001, and choosing `current` ends the choice with nothing read, unless `reconnectCurrent` is set (a
-   * window with no folder open, where every pick reconnects).
+   * window with no folder open, where every pick reconnects). With `windowFolder`, the folder the connected window has
+   * open in its container, a read that fails only because the engine program cannot be spawned ends in the choice of
+   * the picked file with that folder: the reloaded window's own check says what is wrong with the program.
    */
-  switching?: {current: string; reconnectCurrent: boolean};
+  switching?: {
+    current: string;
+    reconnectCurrent: boolean;
+    windowFolder?: string;
+  };
   /** Whether the read asks for the merged configuration, which the choice then reports the host requirements of. */
   mergedRead?: boolean;
 }
@@ -294,21 +308,10 @@ export async function chooseConfiguration(
   async function picked(
     candidates: readonly Candidate[],
   ): Promise<Candidate | undefined> {
-    const rows = await Promise.all(
-      candidates.map(async candidate => {
-        const bytes = await files.read(candidate.file);
-        const parsed =
-          bytes === 'unreadable'
-            ? undefined
-            : parseConfiguration(decodeConfiguration(bytes));
-        return {
-          label: labelOf(candidate.place, parsed, translate),
-          description:
-            candidate.file === request.switching?.current
-              ? `${candidate.relative} ${textOf(translate, CONFIG_TEMPLATES.S001)}`
-              : candidate.relative,
-        };
-      }),
+    const rows = await pickRowsOf(candidates, files, translate, candidate =>
+      candidate.file === request.switching?.current
+        ? `${candidate.relative} ${textOf(translate, CONFIG_TEMPLATES.S001)}`
+        : candidate.relative,
     );
     if (!(await engineAllows())) {
       return undefined;
@@ -447,6 +450,24 @@ export async function chooseConfiguration(
   }
   if (read.kind !== 'configuration') {
     logger.warn(`the configuration could not be read: ${cliFailureText(read)}`);
+    const windowFolder = request.switching?.windowFolder;
+    if (
+      windowFolder !== undefined &&
+      (await ports.programSpawns?.(
+        request.dockerPath,
+        request.cancellation,
+      )) === false
+    ) {
+      logger.info(
+        `the engine program ${request.dockerPath} cannot be spawned: the switch goes on to the reload, whose check says so`,
+      );
+      return {
+        kind: 'chosen',
+        configFile: candidate.file,
+        workspaceFolder: windowFolder,
+        features: requestedFeaturesOf(parsed.features, undefined),
+      };
+    }
     const opening = surfaces.openPreview(candidate.file);
     await refuse(
       '',
@@ -472,4 +493,26 @@ export async function chooseConfiguration(
           ),
         }),
   };
+}
+
+/** The rows of the picker over `candidates`: the label read from each file, and the description `describe` gives. */
+export function pickRowsOf(
+  candidates: readonly Candidate[],
+  files: ConfigFiles,
+  translate: Translate,
+  describe: (candidate: Candidate) => string,
+): Promise<Array<{label: string; description: string}>> {
+  return Promise.all(
+    candidates.map(async candidate => {
+      const bytes = await files.read(candidate.file);
+      const parsed =
+        bytes === 'unreadable'
+          ? undefined
+          : parseConfiguration(decodeConfiguration(bytes));
+      return {
+        label: labelOf(candidate.place, parsed, translate),
+        description: describe(candidate),
+      };
+    }),
+  );
 }

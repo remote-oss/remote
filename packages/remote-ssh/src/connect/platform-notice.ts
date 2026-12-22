@@ -4,7 +4,7 @@
  */
 
 import type {Logger} from 'lib-log';
-import type {AcceptanceState} from '../surfaces/acceptance-store.ts';
+import type {AcceptanceState} from 'lib-server';
 import type {NoticePort} from '../surfaces/notice.ts';
 import {ownText} from '../surfaces/own-strings.ts';
 import type {Translate} from '../surfaces/strings.ts';

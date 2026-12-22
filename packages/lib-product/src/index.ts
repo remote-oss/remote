@@ -21,10 +21,13 @@ export {
 export {
   ACTIVE_LICENCE_RULES,
   allowedRedirectHosts,
+  clientArchiveFileName,
   type LicenceRuleName,
   REFERENCE_LAYOUT_APPLICATION_NAMES,
   keepsReferenceLayout,
   MANUAL_BOOTSTRAP_ARCHIVE,
+  REFERENCE_UPDATE_HOST,
+  referenceServerArchiveName,
   volumeServerFolder,
 } from './product-table.ts';
 export {
@@ -38,6 +41,9 @@ export {
   cliRedirectRule,
   type RedirectRule,
   redirectAllows,
+  type RedirectSetting,
+  type UserRedirectHosts,
+  userRedirectHosts,
 } from './redirect-rule.ts';
 export {type ResolutionStep} from './resolution-step.ts';
 export {

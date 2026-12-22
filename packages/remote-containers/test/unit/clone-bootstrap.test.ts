@@ -7,6 +7,7 @@ import {
   bootstrapRunArguments,
   bootstrapSettingsOf,
   imageArgumentsOf,
+  recoveryImageTag,
   toolCheckArguments,
   toolCheckLineOf,
   toolCheckOutcomeOf,
@@ -63,7 +64,68 @@ describe('the bootstrap container (card containers-151)', () => {
     );
   });
 
-  it('the container runs as root with the volume at /workspaces and the socket the setting names', () => {
+  it('F-0410 BR-7: a recovery container’s build is also tagged with its own tag, which is the image it runs; a custom image ignores the tag', () => {
+    deepStrictEqual(
+      [
+        imageArgumentsOf(BUILT_IN, '/ctx', 'vsc-0.1.0-abc'),
+        imageArgumentsOf(
+          {...BUILT_IN, image: 'my/boot:1'},
+          '/ctx',
+          'vsc-0.1.0-abc',
+        ),
+      ],
+      [
+        {
+          image: 'vsc-0.1.0-abc',
+          calls: [
+            [
+              'build',
+              '--tag',
+              'vsc-volume-bootstrap:latest',
+              '--tag',
+              'vsc-0.1.0-abc',
+              '--',
+              '/ctx',
+            ],
+          ],
+        },
+        {image: 'my/boot:1', calls: []},
+      ],
+    );
+  });
+
+  it('F-0410 BR-7: the recovery image’s tag is vsc-<version>-<64 hex digits>, the same for the same inputs', () => {
+    const imageTag = recoveryImageTag('0.1.0', '/storage', 'FROM alpine\n');
+    deepStrictEqual(
+      [
+        /^vsc-\d+\.\d+\.\d+-[0-9a-f]{64}$/.test(imageTag),
+        imageTag === recoveryImageTag('0.1.0', '/storage', 'FROM alpine\n'),
+      ],
+      [true, true],
+    );
+  });
+
+  it('F-0410 BR-7: another host temp root, another Dockerfile text or another version gives another tag', () => {
+    const imageTag = recoveryImageTag('0.1.0', '/storage', 'FROM alpine\n');
+    deepStrictEqual(
+      [
+        recoveryImageTag('0.1.0', '/other', 'FROM alpine\n') === imageTag,
+        recoveryImageTag('0.1.0', '/storage', 'FROM alpine:3\n') === imageTag,
+        recoveryImageTag('0.2.0', '/storage', 'FROM alpine\n') === imageTag,
+      ],
+      [false, false, false],
+    );
+  });
+
+  it('F-0410 BR-7: a NUL separates the temp root from the Dockerfile text, so a root that ends where a text begins gives another tag', () => {
+    deepStrictEqual(
+      recoveryImageTag('0.1.0', 'a', 'bc') ===
+        recoveryImageTag('0.1.0', 'ab', 'c'),
+      false,
+    );
+  });
+
+  it('F-0704 AC-3, AC-10, AC-17: the container runs as root with the volume at /workspaces and the socket the setting names bound with --volume, which the engine creates when it is missing', () => {
     const runArguments = bootstrapRunArguments(
       'img',
       'r-1',
@@ -85,8 +147,8 @@ describe('the bootstrap container (card containers-151)', () => {
           'root',
           '--mount',
           'type=volume,src=r-1,dst=/workspaces',
-          '--mount',
-          'type=bind,src=/run/user/docker.sock,dst=/var/run/docker.sock',
+          '--volume',
+          '/run/user/docker.sock:/var/run/docker.sock',
         ],
         ['--entrypoint', '/bin/sh', 'img'],
         '-c',
@@ -96,13 +158,24 @@ describe('the bootstrap container (card containers-151)', () => {
     );
   });
 
-  it('a mount field holding a comma or a quote is CSV-quoted, its quotes doubled, so it adds no option', () => {
-    const runArguments = bootstrapRunArguments('img', 'r-1', '/run/a,b"c.sock');
+  it('a path with a comma or a quote stays whole as a --volume source', () => {
+    deepStrictEqual(
+      bootstrapRunArguments('img', 'r-1', '/run/a,b"c.sock').slice(6, 8),
+      ['--volume', '/run/a,b"c.sock:/var/run/docker.sock'],
+    );
+  });
+
+  it('F-0704 AC-10: a path with a colon keeps --mount, CSV-quoted when it holds a comma or a quote, its quotes doubled, so it adds no option', () => {
+    const runArguments = bootstrapRunArguments(
+      'img',
+      'r-1',
+      '/run/a:b,c"d.sock',
+    );
     deepStrictEqual(runArguments.slice(4, 8), [
       '--mount',
       'type=volume,src=r-1,dst=/workspaces',
       '--mount',
-      'type=bind,"src=/run/a,b""c.sock",dst=/var/run/docker.sock',
+      'type=bind,"src=/run/a:b,c""d.sock",dst=/var/run/docker.sock',
     ]);
   });
 

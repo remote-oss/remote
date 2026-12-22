@@ -13,6 +13,7 @@ import {
   LOOKUP,
   OPENSSH,
   OPTIONS_TEXT,
+  plainClientSearch,
   type Seen,
   SSH_PROGRAM,
   spawnerOf,
@@ -37,6 +38,12 @@ interface Scenario {
   mode?: ConnectionMode;
   input?: ConnectInput;
   processEnvironment?: Readonly<Record<string, string>>;
+  /** The Windows `SystemRoot` of the environment; unset when none. */
+  systemRoot?: string;
+  /** The files that exist, as the search path's first `ssh.exe` is told. */
+  files?: readonly string[];
+  /** `remote.SSH.suppressWindowsSshWarning`. */
+  suppressed?: boolean;
 }
 
 /** Runs the step once and gives its result, what it kept, what the spawner saw, and the log. */
@@ -49,10 +56,13 @@ async function located(scenario: Scenario = {}): Promise<{
   logged: string[];
   /** The lines at info level: the client search. */
   searched: string[];
+  /** How many times the warning about the Windows-bundled client was shown. */
+  warnings: number;
 }> {
   const seen: Seen = {started: [], killed: [], environments: []};
   const state: ConnectState = {};
   const sink = new MemorySink();
+  let warnings = 0;
   const step = locateClientStep({
     settingValue: () => scenario.settingValue ?? '',
     ptySetting: () => scenario.ptySetting,
@@ -62,6 +72,12 @@ async function located(scenario: Scenario = {}): Promise<{
     environment: {
       searchPath: scenario.searchPath ?? '/usr/bin',
       programFilesFolder: '',
+      systemRootFolder: scenario.systemRoot ?? '',
+    },
+    fileExists: file => scenario.files?.includes(file) ?? false,
+    windowsWarningSuppressed: () => scenario.suppressed ?? false,
+    warnWindowsBundled: () => {
+      warnings += 1;
     },
     platform: scenario.platform ?? 'linux',
     homeFolder: '/home/a',
@@ -87,6 +103,7 @@ async function located(scenario: Scenario = {}): Promise<{
     searched: sink.lines
       .filter(line => line.level === 'info')
       .map(line => line.message),
+    warnings,
   };
 }
 
@@ -199,6 +216,105 @@ describe('the step that finds the ssh client', () => {
       lines.map(line => `${line.level} ${line.message}`),
       ['error remote.SSH.configFile is not an absolute path: "relcfg/x"'],
     );
+  });
+});
+
+describe('the warning about the Windows-bundled client (card #4300)', () => {
+  const BUNDLED = 'C:\\Windows\\System32\\OpenSSH\\ssh.exe';
+  const WINDOWS: Scenario = {
+    platform: 'windows',
+    searchPath: 'C:\\Windows\\System32\\OpenSSH',
+    systemRoot: 'C:\\Windows',
+    files: [BUNDLED],
+    checks: {[BUNDLED]: OPENSSH},
+  };
+
+  it('F-2101.AC-22: the bundled client found on Windows is warned about once and the connect goes on', async () => {
+    const {result, warnings} = await located(WINDOWS);
+    deepStrictEqual([result.kind, warnings], ['done', 1]);
+  });
+
+  it('F-2101.AC-22 (c5278-first-none): a configured client with no ssh.exe on the search path is logged with the first one as none', async () => {
+    const configured = 'D:\\Tools\\ssh.exe';
+    const {searched} = await located({
+      ...WINDOWS,
+      searchPath: 'C:\\nowhere',
+      settingValue: configured,
+      files: [configured],
+      checks: {[configured]: OPENSSH},
+    });
+    deepStrictEqual(
+      searched.filter(line => line.startsWith('Windows client check')),
+      [
+        'Windows client check: origin setting, first ssh.exe on the search path none, SystemRoot C:\\Windows',
+      ],
+    );
+  });
+
+  it('F-2101.AC-22: the log names the origin, the first ssh.exe on the search path and SystemRoot, so a missing warning can be told from its cause', async () => {
+    const found = await located(WINDOWS);
+    const unset = await located({...WINDOWS, systemRoot: ''});
+    deepStrictEqual(
+      [found, unset].map(each =>
+        each.searched.filter(line => line.startsWith('Windows client check')),
+      ),
+      [
+        [
+          'Windows client check: origin path, first ssh.exe on the search path C:\\Windows\\System32\\OpenSSH\\ssh.exe, SystemRoot C:\\Windows',
+        ],
+        [
+          'Windows client check: origin path, first ssh.exe on the search path C:\\Windows\\System32\\OpenSSH\\ssh.exe, SystemRoot unset',
+        ],
+      ],
+    );
+  });
+
+  it('F-2101.AC-23: the setting being on shows no warning', async () => {
+    const {result, warnings} = await located({...WINDOWS, suppressed: true});
+    deepStrictEqual([result.kind, warnings], ['done', 0]);
+  });
+
+  it("F-2101.AC-22, BR-12: a client that is not the system's own shows no warning, nor does Linux with the setting off", async () => {
+    const other = await located({
+      ...WINDOWS,
+      files: ['C:\\Tools\\ssh.exe'],
+    });
+    const linux = await located({suppressed: false});
+    deepStrictEqual([other.warnings, linux.warnings], [0, 0]);
+  });
+
+  it('F-2101.AC-22: a lookup of the same run that finds the client again warns once only', async () => {
+    const seen: Seen = {started: [], killed: [], environments: []};
+    let warnings = 0;
+    const step = locateClientStep({
+      settingValue: () => '',
+      ptySetting: () => false,
+      configFile: () => '',
+      mode: () => 'shared',
+      connectTimeout: () => undefined,
+      environment: {
+        searchPath: WINDOWS.searchPath ?? '',
+        programFilesFolder: '',
+        systemRootFolder: 'C:\\Windows',
+      },
+      fileExists: file => file === BUNDLED,
+      windowsWarningSuppressed: () => false,
+      warnWindowsBundled: () => {
+        warnings += 1;
+      },
+      platform: 'windows',
+      homeFolder: 'C:\\Users\\a',
+      spawner: spawnerOf({[BUNDLED]: OPENSSH}, LOOKUP, seen),
+      processEnvironment: {},
+      checkMilliseconds: 20,
+      state: {},
+      logger: createLogger(new MemorySink(), {
+        minimumLevel: (): Level => 'info',
+      }),
+    });
+    await step(INPUT);
+    await step(INPUT);
+    deepStrictEqual(warnings, 1);
   });
 });
 
@@ -432,6 +548,7 @@ describe('the lines of the client search (card connect-28, F-2101 §9)', () => {
       'Checking ssh client: /opt/ssh/bin/ssh',
       `ssh client: ${BANNER}`,
       'Using ssh client: /opt/ssh/bin/ssh',
+      'The connect timeout in use is 15 seconds',
     ]);
   });
 
@@ -451,6 +568,7 @@ describe('the lines of the client search (card connect-28, F-2101 §9)', () => {
       'Checking ssh client: ssh',
       `ssh client: ${BANNER}`,
       'Using ssh client: ssh',
+      'The connect timeout in use is 15 seconds',
     ]);
   });
 
@@ -463,6 +581,7 @@ describe('the lines of the client search (card connect-28, F-2101 §9)', () => {
       'Checking ssh client: ssh',
       `ssh client: ${BANNER}`,
       'Using ssh client: ssh',
+      'The connect timeout in use is 15 seconds',
     ]);
   });
 
@@ -492,10 +611,29 @@ describe('the lines of the client search (card connect-28, F-2101 §9)', () => {
     ]);
   });
 
+  it('c5278-setting-relative: a relative remote.SSH.path on Windows logs its refusal once and the search goes on to PATH', async () => {
+    const {logged, state} = await located({
+      platform: 'windows',
+      settingValue: '.\\ssh.exe',
+      searchPath: 'C:\\a',
+      files: ['C:\\a\\ssh.exe'],
+      checks: {'C:\\a\\ssh.exe': OPENSSH},
+    });
+    deepStrictEqual(
+      [logged, state.programs],
+      [
+        ['remote.SSH.path is not an absolute path: ".\\ssh.exe"'],
+        {sshProgram: 'C:\\a\\ssh.exe', scpProgram: 'C:\\a\\scp.exe'},
+      ],
+    );
+  });
+
   it('F-2101 §9: the search path of a Windows client is split at semicolons', async () => {
     const {searched} = await located({
       platform: 'windows',
       searchPath: 'C:\\Windows;C:\\Tools',
+      files: ['C:\\Tools\\ssh.exe'],
+      checks: {'C:\\Tools\\ssh.exe': OPENSSH},
     });
     deepStrictEqual(searched.slice(2, 4), [
       'Searched for ssh in: C:\\Windows',
@@ -522,6 +660,27 @@ describe('the lines of the client search (card connect-28, F-2101 §9)', () => {
       'SSH configuration file in use: /home/a/cfg',
       'remote.SSH.path = ""',
     ]);
+  });
+
+  it('F-2202 §9: the connect timeout the lookup and the setting give is logged once the client is accepted, the host’s own before the setting’s', async () => {
+    const setting = await located({connectTimeout: 30});
+    const hosts = await located({
+      connectTimeout: 30,
+      lookup: {
+        kind: 'exit',
+        output: `${OPTIONS_TEXT}connecttimeout 7\n`,
+        status: 0,
+      },
+    });
+    deepStrictEqual(
+      [setting, hosts].map(outcome =>
+        outcome.searched.filter(line => line.startsWith('The connect timeout')),
+      ),
+      [
+        ['The connect timeout in use is 30 seconds'],
+        ['The connect timeout in use is 7 seconds'],
+      ],
+    );
   });
 
   it('F-2201 §9: an empty setting logs no configuration file line', async () => {
@@ -599,7 +758,7 @@ describe('the lines of the client search (card connect-28, F-2101 §9)', () => {
     const {searched} = await located({
       checks: {[SSH_PROGRAM]: {kind: 'exit', output: BANNER, status: 0}},
     });
-    deepStrictEqual(searched.at(-1), 'Using ssh client: ssh');
+    deepStrictEqual(searched.at(-2), 'Using ssh client: ssh');
   });
 
   it('F-2101 §9: the first non-empty line of standard error is the banner', async () => {
@@ -655,7 +814,7 @@ describe('the scp the connect copies with (card connect-120)', () => {
       configFile: () => '',
       mode: () => 'shared',
       connectTimeout: () => undefined,
-      environment: {searchPath: '/usr/bin', programFilesFolder: ''},
+      ...plainClientSearch(),
       platform: 'linux',
       homeFolder: '/home/a',
       spawner: spawnerOf(checks, LOOKUP, seen),

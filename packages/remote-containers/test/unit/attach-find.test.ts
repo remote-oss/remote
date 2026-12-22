@@ -24,7 +24,6 @@ function engineOf(answers: Record<string, EngineRunOutcome>): {
   return {
     commands,
     engine: {
-      // eslint-disable-next-line id-length -- the port's method is named run
       run: argv => {
         const command = argv.join(' ');
         commands.push(command);

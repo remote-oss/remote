@@ -6,8 +6,10 @@ import {
   devContainersOf,
   inWindow,
   reopenInContainer,
+  runLabelArguments,
   runScopedName,
   untitledDocuments,
+  variable,
   waitFor,
   windowNames,
   terminalNames,
@@ -31,8 +33,10 @@ import {
   rowMenuAction,
   terminalText,
   titleAction,
+  rowTooltipAfterRebuild,
 } from '../windows/renderer.ts';
 import {VIEW} from '../windows/dev-containers-view.ts';
+import {removeContainer, runContainer} from './scratch-containers.ts';
 import {
   activations,
   clearEarlierRows,
@@ -61,6 +65,97 @@ async function untitledOnceThereAre(count: number) {
 async function sectionsTitled(title: string): Promise<number> {
   return (await remoteExplorerSections('local')).filter(each => each === title)
     .length;
+}
+
+/** The two items a row of a dev container whose folder is there has, and no other has. */
+const OPEN_ITEMS = [
+  'Open in Container in Current Window',
+  'Open in Container in New Window',
+];
+
+async function cleaned(label: string): Promise<string[]> {
+  return (await rowContextMenu('local', VIEW, label)).filter(
+    item => item !== '',
+  );
+}
+function hasOpen(menu: string[]): boolean {
+  return OPEN_ITEMS.every(item => menu.includes(item));
+}
+function sameMenu(shown: string[], expected: readonly string[]): boolean {
+  return (
+    shown.length === expected.length &&
+    expected.every((item, index) => shown[index] === item)
+  );
+}
+// A rebuild lands asynchronously, so each read after the change that causes one waits it out.
+async function rebuilt(
+  label: string,
+  menu: readonly string[],
+  actions?: readonly string[],
+): Promise<void> {
+  let shownMenu: string[] = [];
+  let shownActions: string[] = [];
+  try {
+    await waitFor(
+      `the row ${label} to rebuild`,
+      async () => {
+        shownMenu = await cleaned(label);
+        shownActions = await rowActionTitles('local', VIEW, label);
+        return (
+          sameMenu(shownMenu, menu) &&
+          (actions === undefined || sameMenu(shownActions, actions))
+        );
+      },
+      30_000,
+    );
+  } catch (caught) {
+    throw new Error(
+      `${caught instanceof Error ? caught.message : String(caught)}; the last menu ${JSON.stringify(shownMenu)} and inline actions ${JSON.stringify(shownActions)}`,
+      {cause: caught},
+    );
+  }
+}
+// The tooltip's elapsed clause is time itself, so the comparison ends at the state word.
+function tooltipState(value: string): string {
+  return (
+    new RegExp(
+      '^(.*) (Running|Restarting|Exited|Created|Paused|Connected)',
+    ).exec(value)?.[0] ?? value
+  );
+}
+// The view section the row labelled `label` sits under: the last section header before it.
+function groupOf(rows: readonly RowDetails[], label: string): string {
+  const rowAt = rows.findIndex(each => each.label === label);
+  return (
+    rows
+      .slice(0, rowAt)
+      .reverse()
+      .find(each => each.label === VIEW || each.label === 'Other Containers')
+      ?.label ?? ''
+  );
+}
+
+/** What a row shows of its container, whole: the group, label, description, icon, tooltip up to its state word, inline actions and menu. */
+async function recordOf(label: string): Promise<{
+  group: string;
+  label: string;
+  description: string;
+  icon: string;
+  tooltip: string;
+  inline: string[];
+  menu: string[];
+}> {
+  const rows = (await rowDetails('local', VIEW)) ?? [];
+  const found = rows.find(each => each.label === label);
+  return {
+    group: groupOf(rows, label),
+    label: found?.label ?? '',
+    description: found?.description ?? '',
+    icon: found?.icon ?? '',
+    tooltip: tooltipState(await rowTooltipAfterRebuild('local', VIEW, label)),
+    inline: await rowActionTitles('local', VIEW, label),
+    menu: await cleaned(label),
+  };
 }
 
 describe('Show Details, Inspect and Show Container Log from a row (card containers-104)', function () {
@@ -136,7 +231,7 @@ describe('Show Details, Inspect and Show Container Log from a row (card containe
     );
   });
 
-  it('F-0902 AC-40 (image-half): Inspect on the Image row of a Details section opens an untitled, dirty JSON tab with the image’s inspect object, and the other rows offer no Inspect', async () => {
+  it('F-0902 AC-40 (image-row): Inspect on the Image row of a Details section opens an untitled, dirty JSON tab with the image’s inspect object, and the other rows offer no Inspect', async () => {
     const base = 'rs-image';
     await made(base, ['sleep', '600']);
     await viewed(base);
@@ -167,6 +262,120 @@ describe('Show Details, Inspect and Show Container Log from a row (card containe
       );
     } finally {
       await discardTabs(1);
+    }
+  });
+
+  it('F-0902 AC-40 (volume-row): Inspect on a Volume row of a Details section opens an untitled, dirty JSON tab with the volume’s inspect object, and it is the only item of that row’s menu', async () => {
+    const base = 'rs-volume';
+    const volume = `${runScopedName(base)}-data`;
+    await docker('volume', 'create', ...runLabelArguments(), volume);
+    const container = await made(base, ['sleep', '600'], {
+      extra: ['-v', `${volume}:/data`],
+    });
+    try {
+      await viewed(base);
+      await chosen(base, 'Show Details');
+      await waitFor(
+        'the Details section',
+        async () => (await sectionsTitled(base)) === 1,
+        30_000,
+      );
+      const menu = await rowContextMenu('local', base, 'Volume');
+      const before = (await untitledDocuments('local')).length;
+      await rowMenuAction('local', base, 'Volume', 'Inspect');
+      const [inspected] = (await untitledOnceThereAre(before + 1)).slice(
+        before,
+      );
+      try {
+        const parsed = JSON.parse(inspected?.text ?? 'null') as {
+          Name?: unknown;
+          Driver?: unknown;
+        } | null;
+        deepStrictEqual(
+          [
+            menu,
+            inspected?.dirty,
+            inspected?.language,
+            parsed?.Name,
+            parsed?.Driver,
+          ],
+          [['Inspect'], true, 'json', volume, 'local'],
+        );
+      } finally {
+        await discardTabs(1);
+      }
+    } finally {
+      await docker('rm', '--force', container).catch(() => undefined);
+      await docker('volume', 'rm', '--force', volume).catch(() => undefined);
+    }
+  });
+
+  it('F-0903 AC-36 (c4987-after-rmi): with `docker rmi x:1` done before Details is shown, the Image row reads x:1 at the first showing and after a Refresh on the Image row, and Inspect on it opens within 10 s one untitled tab whose Id is the container’s image id, with the engine’s containers, volumes and images unchanged', async () => {
+    const base = 'rs-image-rmi';
+    const imageTag = `${runScopedName('c4987x').toLowerCase()}:1`;
+    await docker('tag', variable('HARNESS_DEVCONTAINER_IMAGE'), imageTag);
+    const container = await made(base, ['sleep', '600'], {image: imageTag});
+    try {
+      const imageId = await docker('inspect', '-f', '{{.Image}}', container);
+      await docker('rmi', imageTag);
+      await viewed(base);
+      await chosen(base, 'Show Details');
+      await waitFor(
+        'the Details section',
+        async () => (await sectionsTitled(base)) === 1,
+        30_000,
+      );
+      async function description(): Promise<string | undefined> {
+        return (await rowDetails('local', base))?.find(
+          each => each.label === 'Image',
+        )?.description;
+      }
+      await waitFor(
+        'the Image row of the section',
+        async () => (await description()) === imageTag,
+        30_000,
+      );
+      await titleAction('local', base, 'Refresh');
+      await waitFor(
+        'the Image row after the Refresh',
+        async () => (await description()) === imageTag,
+        30_000,
+      );
+      /** The ids the engine lists, each list sorted: a containerd-store engine lists the same images in a changing order. */
+      async function engine(): Promise<string[][]> {
+        const lists = await Promise.all([
+          docker('ps', '-a', '-q', '--no-trunc'),
+          docker('volume', 'ls', '-q'),
+          docker('images', '-q', '--no-trunc'),
+        ]);
+        return lists.map(list => list.split('\n').sort());
+      }
+      const before = await engine();
+      const tabs = (await untitledDocuments('local')).length;
+      const asked = Date.now();
+      await rowMenuAction('local', base, 'Image', 'Inspect');
+      const [opened] = (await untitledOnceThereAre(tabs + 1)).slice(tabs);
+      const took = Date.now() - asked;
+      try {
+        const parsed = JSON.parse(opened?.text ?? 'null') as {
+          Id?: unknown;
+        } | null;
+        deepStrictEqual(
+          [
+            (await untitledDocuments('local')).length - tabs,
+            parsed?.Id,
+            took < 10_000,
+            await description(),
+            await engine(),
+          ],
+          [1, imageId, true, imageTag, before],
+        );
+      } finally {
+        await discardTabs(1);
+      }
+    } finally {
+      await docker('rm', '-f', container).catch(() => undefined);
+      await docker('rmi', imageTag).catch(() => undefined);
     }
   });
 
@@ -238,7 +447,12 @@ describe('Show Details, Inspect and Show Container Log from a row (card containe
       entry => entry.label === 'rs-menu-running',
     );
     deepStrictEqual(
-      [menus, running?.icon, running?.ariaLabel],
+      [
+        menus,
+        running?.icon,
+        running?.ariaLabel,
+        await rowTooltipAfterRebuild('local', VIEW, 'rs-menu-running'),
+      ],
       [
         [
           [
@@ -261,7 +475,8 @@ describe('Show Details, Inspect and Show Container Log from a row (card containe
           ],
         ],
         'vm-running',
-        `rs-menu-running (${runScopedName('rs-menu-running')}) Running, has actions`,
+        `rs-menu-running ${runScopedName('rs-menu-running')}, has actions`,
+        `rs-menu-running (${runScopedName('rs-menu-running')}) Running`,
       ],
     );
   });
@@ -273,16 +488,15 @@ describe('Show Details, Inspect and Show Container Log from a row (card containe
     });
     try {
       await viewed(base);
-      const rows = await rowsWhen('local', each =>
-        (each.find(entry => entry.label === base)?.ariaLabel ?? '').includes(
-          ' Restarting ',
-        ),
+      const rows = await rowsWhen(
+        'local',
+        each => each.find(entry => entry.label === base)?.icon === 'vm-outline',
       );
       const found = rows.find(entry => entry.label === base);
       const menu = (await rowContextMenu('local', VIEW, base)).filter(
         item => item !== '',
       );
-      const tooltip = found?.ariaLabel ?? '';
+      const tooltip = await rowTooltipAfterRebuild('local', VIEW, base);
       deepStrictEqual(
         [
           found?.icon,
@@ -304,10 +518,6 @@ describe('Show Details, Inspect and Show Container Log from a row (card containe
     const base = 'c65-moved';
     const folder = devContainerFolder(base);
     const away = `${folder}-away`;
-    const openItems = [
-      'Open in Container in Current Window',
-      'Open in Container in New Window',
-    ];
     let window: string | undefined = await openFolderWindow(folder);
     let movedAway = false;
     try {
@@ -320,59 +530,7 @@ describe('Show Details, Inspect and Show Container Log from a row (card containe
       const before = (await rowDetails('local', VIEW))?.find(
         entry => entry.label === base,
       );
-      async function cleaned(label: string): Promise<string[]> {
-        return (await rowContextMenu('local', VIEW, label)).filter(
-          item => item !== '',
-        );
-      }
-      function hasOpen(menu: string[]): boolean {
-        return openItems.every(item => menu.includes(item));
-      }
-      function sameMenu(shown: string[], expected: readonly string[]): boolean {
-        return (
-          shown.length === expected.length &&
-          expected.every((item, index) => shown[index] === item)
-        );
-      }
-      // A Refresh click lands the rebuilt list asynchronously, so each read after one waits it out.
-      async function rebuilt(
-        label: string,
-        menu: readonly string[],
-        actions?: readonly string[],
-      ): Promise<void> {
-        await waitFor(
-          `the row ${label} to rebuild`,
-          async () => {
-            if (!sameMenu(await cleaned(label), menu)) {
-              return false;
-            }
-            return actions === undefined
-              ? true
-              : sameMenu(await rowActionTitles('local', VIEW, label), actions);
-          },
-          30_000,
-        );
-      }
-      // The tooltip's elapsed clause is time itself, so the comparison ends at the state word.
-      function tooltipState(value: string): string {
-        return (
-          new RegExp(
-            '^(.*) (Running|Restarting|Exited|Created|Paused|Connected)',
-          ).exec(value)?.[0] ?? value
-        );
-      }
-      // The view section the row labelled `label` sits under: the last section header before it.
-      function groupOf(rows: readonly RowDetails[], label: string): string {
-        const rowAt = rows.findIndex(each => each.label === label);
-        return (
-          rows
-            .slice(0, rowAt)
-            .reverse()
-            .find(
-              each => each.label === VIEW || each.label === 'Other Containers',
-            )?.label ?? ''
-        );
-      }
+      const beforeTooltip = await rowTooltipAfterRebuild('local', VIEW, base);
       const beforeMenu = await cleaned(base);
       renameSync(folder, away);
       movedAway = true;
@@ -390,6 +548,7 @@ describe('Show Details, Inspect and Show Container Log from a row (card containe
       const withoutMenu = await cleaned(base);
       const rowsAfterMove = await rowDetails('local', VIEW);
       const afterMove = rowsAfterMove?.find(entry => entry.label === base);
+      const afterTooltip = await rowTooltipAfterRebuild('local', VIEW, base);
       renameSync(away, folder);
       movedAway = false;
       await titleAction('local', VIEW, 'Refresh');
@@ -429,8 +588,7 @@ describe('Show Details, Inspect and Show Container Log from a row (card containe
             afterMove?.description === before?.description,
             afterMove?.icon,
             afterMove?.icon === before?.icon,
-            tooltipState(afterMove?.ariaLabel ?? '') ===
-              tooltipState(before?.ariaLabel ?? ''),
+            tooltipState(afterTooltip),
           ],
           [
             groupOf(rowsAfterMove ?? [], base),
@@ -450,7 +608,7 @@ describe('Show Details, Inspect and Show Container Log from a row (card containe
             'Show Container Log',
             'Remove Container',
           ],
-          [true, true, 'vm', true, true],
+          [true, true, 'vm', true, tooltipState(beforeTooltip)],
           [VIEW, VIEW],
           true,
           ['Remove Container'],
@@ -467,6 +625,102 @@ describe('Show Details, Inspect and Show Container Log from a row (card containe
       if (movedAway) {
         renameSync(away, folder);
       }
+      if (window !== undefined) {
+        await closeWindow(window).catch(() => undefined);
+      }
+      await removeContainers(folder);
+    }
+  });
+
+  it('F-0901 AC-42 (folder-moved-event): a dev container’s row loses its Open items at the next Docker event after its folder is moved away, not before, in each state, and gets them back at the event after the folder returns, with no Refresh', async () => {
+    const base = 'c65-moved-event';
+    const folder = devContainerFolder(base, {shutdownAction: 'none'});
+    const away = `${folder}-away`;
+    const scratch = runScopedName(`${base}-scratch`);
+    let window: string | undefined = await openFolderWindow(folder);
+    let movedAway = false;
+    try {
+      await reopenInContainer(window);
+      await closeWindow(window);
+      window = undefined;
+      const [container = ''] = await devContainersOf(folder);
+      await viewed(base);
+      await iconReaches('local', base, 'vm-running');
+      const before = await recordOf(base);
+      renameSync(folder, away);
+      movedAway = true;
+      await new Promise(resolve => setTimeout(resolve, 5_000));
+      const quiet = await recordOf(base);
+      await runContainer(scratch);
+      const runningMenu = [
+        'Show Details',
+        'Inspect',
+        'Show Container Log',
+        'Stop Container',
+        'Remove Container',
+      ];
+      await rebuilt(base, runningMenu, ['Remove Container']);
+      const running = await recordOf(base);
+      await docker('stop', container);
+      const exitedMenu = [
+        'Start Container',
+        'Show Details',
+        'Inspect',
+        'Show Container Log',
+        'Remove Container',
+      ];
+      await rebuilt(base, exitedMenu);
+      const exited = await recordOf(base);
+      renameSync(away, folder);
+      movedAway = false;
+      await removeContainer(scratch);
+      await waitFor(
+        'the Open items to return',
+        async () => hasOpen(await cleaned(base)),
+        30_000,
+      );
+      const back = await recordOf(base);
+      function identity(record: Awaited<ReturnType<typeof recordOf>>) {
+        const {group, label, description} = record;
+        return {group, label, description};
+      }
+      function shown(record: Awaited<ReturnType<typeof recordOf>>) {
+        const {icon, tooltip} = record;
+        return {...identity(record), icon, tooltip};
+      }
+      deepStrictEqual(
+        [
+          hasOpen(before.menu),
+          hasOpen(before.inline),
+          quiet,
+          shown(running),
+          running.inline,
+          running.menu,
+          identity(exited),
+          exited.menu,
+          exited.inline.filter(item => OPEN_ITEMS.includes(item)),
+          hasOpen(back.menu),
+          hasOpen(back.inline),
+        ],
+        [
+          true,
+          true,
+          before,
+          shown(before),
+          ['Remove Container'],
+          runningMenu,
+          identity(before),
+          exitedMenu,
+          [],
+          true,
+          true,
+        ],
+      );
+    } finally {
+      if (movedAway) {
+        renameSync(away, folder);
+      }
+      await removeContainer(scratch).catch(() => undefined);
       if (window !== undefined) {
         await closeWindow(window).catch(() => undefined);
       }

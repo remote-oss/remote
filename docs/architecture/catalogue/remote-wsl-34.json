@@ -1,0 +1,13 @@
+[
+ {
+  "id": "F-6501",
+  "issue": 34,
+  "repo": "remote-wsl",
+  "kind": "feature",
+  "label": "spec:reviewed",
+  "title": "WSL Targets view",
+  "epic": "E65",
+  "acCount": 18,
+  "errorPaths": 5
+ }
+]

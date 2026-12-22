@@ -185,6 +185,7 @@ describe('the script parameters', () => {
           fileWatcherPollingMilliseconds: 0,
           useHostProxy: false,
           forceDisableUserEnv: false,
+          disableTelemetry: false,
           requirementsHelper: false,
           readySeconds: 20,
           socketMode: false,

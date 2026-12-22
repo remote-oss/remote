@@ -44,6 +44,11 @@ export function configFileLine(file: string): string {
   return `SSH configuration file in use: ${file}`;
 }
 
+/** The connect timeout, in seconds, that the lookup of the host and `remote.SSH.connectTimeout` give the connection. */
+export function connectTimeoutLine(seconds: number): string {
+  return `The connect timeout in use is ${String(seconds)} seconds`;
+}
+
 /** A text with a scheme and `://`, its userinfo, its query values and its fragment, which the groups take apart. */
 const URL_PARTS =
   /^([a-z][a-z0-9+.-]*:\/\/)(?:([^/?#@]*)@)?([^?#]*)(?:\?([^#]*))?(#.*)?$/iu;

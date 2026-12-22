@@ -58,6 +58,42 @@ export async function withoutStaleLocks(): Promise<void> {
   await onHost('sh', '-c', 'rm -f /tmp/*remote-lock.*');
 }
 
+/** The settings of an install from the run's slow source in legacy mode, with `settings` over them. */
+export function slowInstallSettings(
+  settings: Readonly<Record<string, unknown>>,
+): Record<string, unknown> {
+  return {
+    ...PLATFORMS,
+    'remote.SSH.serverDownloadUrlTemplate': `${variable('HARNESS_DOWNLOADS_HTTP')}/slow/\${os}-\${arch}/\${commit}`,
+    'remote.SSH.useExecServer': false,
+    ...settings,
+  };
+}
+
+/**
+ * Opens the window `name` on a fresh host with `settings` and the slow source in legacy mode, and runs `body` as soon as
+ * the window is opened, while the install still runs; the window is closed after it, and the host's downloads stopped.
+ */
+export async function connectingWith<Result>(
+  name: string,
+  settings: Readonly<Record<string, unknown>>,
+  body: () => Promise<Result>,
+): Promise<Result> {
+  const saved = readUserSettings();
+  try {
+    await withoutStaleLocks();
+    await userSettings(slowInstallSettings(settings));
+    appendScript(dismissals(name));
+    await openWindow('harness', name);
+    return await body();
+  } finally {
+    await closeWindow(name).catch(() => undefined);
+    // The bracket keeps pkill's pattern from matching this shell's own command line.
+    await onHost('sh', '-c', "pkill -f '[/]slow/' || true");
+    restoreUserSettings(saved);
+  }
+}
+
 /**
  * Installs on a fresh host in the window `name` with `settings` in legacy mode and gives the looks of the install; `body`
  * runs with the window still open, and the window is closed after it.
@@ -70,12 +106,7 @@ export async function installedWith<Result>(
   const saved = readUserSettings();
   try {
     await withoutStaleLocks();
-    await userSettings({
-      ...PLATFORMS,
-      'remote.SSH.serverDownloadUrlTemplate': `${variable('HARNESS_DOWNLOADS_HTTP')}/slow/\${os}-\${arch}/\${commit}`,
-      'remote.SSH.useExecServer': false,
-      ...settings,
-    });
+    await userSettings(slowInstallSettings(settings));
     appendScript(dismissals(name));
     const install = await lookedAtWhile(
       (async () => {

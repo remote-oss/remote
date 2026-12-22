@@ -114,3 +114,22 @@ export function extensionHostEnvironmentOf(
 ): Readonly<Record<string, string | null>> {
   return {...probed, ...relays, ...remoteEnv};
 }
+
+/**
+ * The `XDG_CONFIG_HOME` the dev container configuration gives the remote user, `remoteEnv` before `containerEnv`; none
+ * when neither names one.
+ */
+export function containerXdgHomeOf(
+  merged: Readonly<Record<string, unknown>> | undefined,
+): string | undefined {
+  const remote = remoteEnvironmentOf(merged).entries.XDG_CONFIG_HOME;
+  if (remote !== undefined) {
+    return remote ?? undefined;
+  }
+  const container = merged?.containerEnv;
+  const value =
+    typeof container === 'object' && container !== null
+      ? (container as Record<string, unknown>).XDG_CONFIG_HOME
+      : undefined;
+  return typeof value === 'string' && value !== '' ? value : undefined;
+}
