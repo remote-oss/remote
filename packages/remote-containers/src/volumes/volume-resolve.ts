@@ -93,6 +93,9 @@ export interface VolumeResolvePorts extends CloneStepPorts {
   /** The text of the editor's file URI of the POSIX path `posixPath`. */
   fileUriText(posixPath: string): string;
   clearTyped(payload: string): Promise<void>;
+  /** Whether our record says the command made the volume of `payload` and filled it with a template. */
+  template(payload: string): boolean;
+  clearTemplate(payload: string): Promise<void>;
   /** Told when the volume and the clone begin. */
   onCloning(): void;
   /**
@@ -407,8 +410,12 @@ export async function resolveVolume(
     );
     return {kind: 'failed', failure: containerSetupFailed()};
   }
-  if (holdsTemplate(target)) {
-    return resolveTemplate(ports, target);
+  if (holdsTemplate(target) && ports.template(payload)) {
+    const resolved = await resolveTemplate(ports, target);
+    if (resolved.kind === 'prepared') {
+      await ports.clearTemplate(payload);
+    }
+    return resolved;
   }
   const origin =
     target.cloneInfo?.pullRequestId === undefined && ports.typed(payload)

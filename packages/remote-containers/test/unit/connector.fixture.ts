@@ -378,6 +378,8 @@ export interface Scene {
   volumeCalls: string[];
   /** Whether the volume dependencies say the payload's source was typed. */
   typedSource: boolean;
+  /** Whether the volume dependencies say the command made the payload's volume and filled it with a template. */
+  templateRecorded: boolean;
   /** The volumes whose recovery the user asked for. */
   recoveryPicks: string[];
   /** The external configuration the settings give for a clone's URL, by that URL. */
@@ -463,6 +465,14 @@ function volumeDependenciesOf(
     },
     clearTyped: () => {
       scene.volumeCalls.push('clearTyped');
+      return Promise.resolve();
+    },
+    template: () => {
+      scene.volumeCalls.push('template');
+      return scene.templateRecorded;
+    },
+    clearTemplate: () => {
+      scene.volumeCalls.push('clearTemplate');
       return Promise.resolve();
     },
     bootstrapCli: (channel, nodeFound) => {
@@ -687,6 +697,7 @@ export function sceneOf(
     },
     volumeCalls: [],
     typedSource: true,
+    templateRecorded: false,
     recoveryPicks: [],
     derived: {},
     consentGiven: true,

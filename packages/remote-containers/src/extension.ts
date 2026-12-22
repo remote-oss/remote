@@ -288,6 +288,11 @@ import {
   storeTypedSource,
   typedSourceRecorded,
 } from './volumes/typed-source.ts';
+import {
+  clearTemplateVolume,
+  storeTemplateVolume,
+  templateVolumeRecorded,
+} from './volumes/template-record.ts';
 import {storeSampleSource, takeSampleSource} from './volumes/sample-source.ts';
 import {bootstrapSettingsOf} from './volumes/bootstrap.ts';
 import {
@@ -2603,6 +2608,8 @@ export async function activate(
                   name,
                   folder,
                 ),
+              record: payload =>
+                storeTemplateVolume(context.globalState, payload, Date.now()),
               engine: () => engine,
               reload: async uri => {
                 await vscode.commands.executeCommand(
@@ -4504,6 +4511,10 @@ export async function activate(
           typedSourceRecorded(context.globalState, payload, Date.now()),
         clearTyped: payload =>
           clearTypedSource(context.globalState, payload, Date.now()),
+        template: payload =>
+          templateVolumeRecorded(context.globalState, payload, Date.now()),
+        clearTemplate: payload =>
+          clearTemplateVolume(context.globalState, payload, Date.now()),
         fileUriText: posixPath => vscode.Uri.file(posixPath).toString(),
         bootstrapCli: (channel, nodeFound, cancellation) =>
           bootstrapCliOf(

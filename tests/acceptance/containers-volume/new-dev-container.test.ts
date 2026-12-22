@@ -8,11 +8,18 @@ import {deepStrictEqual} from 'node:assert';
 import {
   closeWindow,
   connectedToContainer,
+  hexOf,
+  inWindow,
   startInWindow,
   waitFor,
   windowNames,
 } from '../windows/harness.ts';
 import {closeStrayWindows} from '../windows/folder-windows.ts';
+import {
+  backLabel,
+  containerLabel,
+  engineSuffix,
+} from '../windows/platform-forms.ts';
 import {emptyLocalWindow} from '../windows/window-states.ts';
 import {
   ALPINE_OPTION,
@@ -24,8 +31,10 @@ import {
 import {
   chooseQuickPickRow,
   detailedQuickPickRows,
+  answerDialog,
+  waitForDialog,
   pageCount,
-  pressControlAlt,
+  pressQuickPickBackKey,
   pressEscape,
   quickPickFacts,
   quickPickOf,
@@ -34,6 +43,7 @@ import {
   typeInQuickPick,
   waitForQuickPick,
   windowTitle,
+  withoutAdministratorMark,
 } from '../windows/renderer.ts';
 import {
   containerLabels,
@@ -45,6 +55,7 @@ import {
   removeVolume,
   volumeLabels,
 } from './volume-docker.ts';
+import {CLONE_WARNING, cloneWarningGiven} from './volume-clones.ts';
 
 /** The command, the title of both screens, and the placeholders of the template pick and of the name step. */
 const COMMAND = 'remote-containers.createDevContainer';
@@ -69,7 +80,13 @@ const LATER_CHARACTER =
 const EMPTY = 'The name cannot be empty.';
 
 /** The volumes the rows make or read, which each row removes before it starts and after it ends. */
-const VOLUMES = ['alpine', 'alpine-2', 'c157-mine', 'c157-extra'];
+const VOLUMES = [
+  'alpine',
+  'alpine-2',
+  'c157-mine',
+  'c157-extra',
+  'c157-crafted',
+];
 
 /** Removes `volume` and the containers that mount it. */
 async function removeAll(volume: string): Promise<void> {
@@ -165,7 +182,7 @@ describe('New Dev Container (card #1979, part 1)', function () {
       frame,
       step,
       typed,
-      title: await windowTitle(connected),
+      title: withoutAdministratorMark(await windowTitle(connected)),
       indicator: await statusBarText(connected, 'status.host'),
       volumeLabels: labels,
       mounts: mounts.trim().split(' ').sort(),
@@ -187,7 +204,7 @@ describe('New Dev Container (card #1979, part 1)', function () {
       frame: {
         title: TITLE,
         placeholder: NAME_PLACEHOLDER,
-        titleButtons: ['Back (Ctrl+Alt+-)'],
+        titleButtons: [backLabel()],
         multiSelect: false,
       },
       step: {
@@ -204,8 +221,8 @@ describe('New Dev Container (card #1979, part 1)', function () {
           [ADDITIONAL, '', []],
         ],
       },
-      title: '[alpine [Dev Container: Alpine]]',
-      indicator: 'Dev Container: Alpine',
+      title: `[alpine [Dev Container: Alpine${engineSuffix()}]]`,
+      indicator: containerLabel('Alpine'),
       volumeLabels: {'dev.container.volume': 'true'},
       mounts: ['volume:alpine:/workspaces', 'volume:vscode:/vscode'],
       repositoryLabel: undefined,
@@ -259,7 +276,7 @@ describe('New Dev Container (card #1979, part 1)', function () {
     const atPick = await closedWithVolumes(window);
     await runAgain(window);
     await pickAlpine(window);
-    await pressControlAlt(window, '-');
+    await pressQuickPickBackKey(window);
     await waitFor(
       'the template pick again',
       async () =>
@@ -297,7 +314,7 @@ describe('New Dev Container (card #1979, part 1)', function () {
     await takeFeatureScreen(window);
     const connected = await reloadedName(window, before);
     await connectedToContainer(connected, 900_000);
-    const title = await windowTitle(connected);
+    const title = withoutAdministratorMark(await windowTitle(connected));
     await closeWindow(connected);
     deepStrictEqual(
       {
@@ -318,7 +335,7 @@ describe('New Dev Container (card #1979, part 1)', function () {
         },
         atName: [true, []],
         atFeatures: [true, []],
-        title: '[c157-mine [Dev Container: Alpine]]',
+        title: `[c157-mine [Dev Container: Alpine${engineSuffix()}]]`,
         volumes: ['c157-mine'],
       },
     );
@@ -342,11 +359,11 @@ describe('New Dev Container (card #1979, part 1)', function () {
     await pressEscape(window);
     const connected = await reloadedName(window, before);
     await connectedToContainer(connected, 900_000);
-    const title = await windowTitle(connected);
+    const title = withoutAdministratorMark(await windowTitle(connected));
     await closeWindow(connected);
     deepStrictEqual(
       [title, await volumesOf()],
-      ['[c157-extra [Dev Container: Alpine]]', ['c157-extra']],
+      [`[c157-extra [Dev Container: Alpine${engineSuffix()}]]`, ['c157-extra']],
     );
   });
 
@@ -363,6 +380,53 @@ describe('New Dev Container (card #1979, part 1)', function () {
     const value = await quickPickValue(window);
     await pressEscape(window);
     deepStrictEqual([value, await volumesOf()], ['alpine', []]);
+  });
+
+  it('F-0106 AC-17, BR-13 (c157-crafted): a window URI of the template’s shape that the command did not make, naming a volume that holds a configuration, is asked like any clone or refused, and starts no container', async () => {
+    await docker(
+      'run',
+      '--rm',
+      '--volume',
+      'c157-crafted:/workspaces',
+      'alpine',
+      'sh',
+      '-c',
+      `mkdir -p /workspaces/c157-crafted/.devcontainer && echo '{"image": "alpine"}' > /workspaces/c157-crafted/.devcontainer/devcontainer.json`,
+    );
+    const warned = !(await cloneWarningGiven());
+    await inWindow(
+      'local',
+      'acceptance.agent.openWindow',
+      `vscode-remote://dev-container+${hexOf({
+        repositoryPath: '',
+        volumeName: 'c157-crafted',
+        folder: 'c157-crafted',
+        inspectVolume: false,
+      })}/workspaces/c157-crafted`,
+    );
+    const dialog = await waitForDialog('c157-crafted', 120_000);
+    await answerDialog(
+      'c157-crafted',
+      dialog.buttons.includes('Cancel') ? 'Cancel' : (dialog.buttons[0] ?? ''),
+    );
+    await new Promise(resolve => setTimeout(resolve, 3000));
+    const seen = {
+      message: dialog.message,
+      containers: await containersWith(
+        'vsch.local.repository.volume=c157-crafted',
+      ),
+      mounting: (
+        await docker('ps', '-aq', '--filter', 'volume=c157-crafted')
+      ).trim(),
+    };
+    await closeStrayWindows();
+    deepStrictEqual(seen, {
+      message: warned
+        ? CLONE_WARNING
+        : 'An error occurred setting up the container.',
+      containers: [],
+      mounting: '',
+    });
   });
 });
 

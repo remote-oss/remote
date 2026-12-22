@@ -48,6 +48,13 @@ async function sceneOf(
       record.push(`fill ${name} from ${folder}`);
       return Promise.resolve(options.fill ?? {kind: 'filled'});
     },
+    record: payload => {
+      const target = volumeTargetOf(payload);
+      record.push(
+        `record ${JSON.stringify([target?.repositoryPath, target?.volumeName, target?.folder, target?.inspectVolume])}`,
+      );
+      return Promise.resolve();
+    },
     engine: () => ({}),
     reload: uri => {
       const authority =
@@ -76,6 +83,7 @@ describe('New Dev Container up to the reload (F-0806, card #1979)', () => {
       'wizard in /scratch',
       'fill alpine from /scratch',
       'remove /scratch',
+      'record ["","alpine","alpine",false]',
       'reload /workspaces/alpine ["","alpine","alpine",false,null]',
     ]);
   });

@@ -8,6 +8,7 @@ import type {PinnedEngine} from '../engine/effective-engine.ts';
 import type {Logger} from 'lib-log';
 import type {WizardOutcome} from '../authoring/wizard-stages.ts';
 import {volumeWindowUriOf} from './clone-command.ts';
+import {volumePayloadOf} from './volume-payload.ts';
 import type {TemplateVolumeOutcome} from './template-volume.ts';
 
 /** What the command needs of the editor, the engine and this machine. */
@@ -22,6 +23,8 @@ export interface NewDevContainerPorts {
   wizard(folder: string): Promise<WizardOutcome>;
   /** Makes the volume `name`, if there is none, and copies `folder` into its folder `name`. */
   fill(name: string, folder: string): Promise<TemplateVolumeOutcome>;
+  /** Records that the volume of `payload` was made by this command, for the connect and the resolve after the reload. */
+  record(payload: string): Promise<void>;
   /** The engine this window is pinned to, which the reloaded window uses. */
   engine(): PinnedEngine;
   /** Reloads this window onto `uri`. */
@@ -65,14 +68,14 @@ export async function newDevContainer(
   if (name === undefined) {
     return;
   }
-  await ports.reload(
-    volumeWindowUriOf({
-      kind: 'volume',
-      repositoryPath: '',
-      volumeName: name,
-      folder: name,
-      inspectVolume: false,
-      ...ports.engine(),
-    }),
-  );
+  const target = {
+    kind: 'volume' as const,
+    repositoryPath: '',
+    volumeName: name,
+    folder: name,
+    inspectVolume: false,
+    ...ports.engine(),
+  };
+  await ports.record(volumePayloadOf(target));
+  await ports.reload(volumeWindowUriOf(target));
 }

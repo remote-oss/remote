@@ -87,6 +87,8 @@ async function sceneOf(
   options: {
     script?: EngineScript;
     typed?: boolean;
+    /** Whether the record says the command made the volume of the payload. */
+    template?: boolean;
     target?: DevContainerVolume;
     outcome?: ContainerOutcome;
     /** What the user does when the clone has no configuration. */
@@ -141,6 +143,11 @@ async function sceneOf(
       },
       clearTyped: payload => {
         record.push(`cleared ${payload}`);
+        return Promise.resolve();
+      },
+      template: () => options.template ?? false,
+      clearTemplate: () => {
+        record.push('template cleared');
         return Promise.resolve();
       },
       onCloning: () => record.push('cloning'),
@@ -994,7 +1001,11 @@ describe('the resolve of a volume that holds an applied template (F-0806, card #
   }
 
   it('F-0806 BR-10: the folder is opened as it is, with no clone, no relay and no clone record, and `up` runs on its configuration', async () => {
-    const scene = await sceneOf({target: template, script: holding});
+    const scene = await sceneOf({
+      target: template,
+      template: true,
+      script: holding,
+    });
     const request = scene.requests[0];
     deepStrictEqual(
       {
@@ -1018,7 +1029,10 @@ describe('the resolve of a volume that holds an applied template (F-0806, card #
           'test .devcontainer/devcontainer.json',
           'cat',
         ],
-        record: ['prepare in boot1 on node with {"image": "alpine"}'],
+        record: [
+          'prepare in boot1 on node with {"image": "alpine"}',
+          'template cleared',
+        ],
         request: {
           volumeName: 'alpine',
           folder: '/workspaces/alpine',
@@ -1052,7 +1066,7 @@ describe('the resolve of a volume that holds an applied template (F-0806, card #
   });
 
   it('F-0806 BR-10: a folder that is missing or empty is a setup failure, the bootstrap is removed and nothing is cloned', async () => {
-    const scene = await sceneOf({target: template});
+    const scene = await sceneOf({target: template, template: true});
     deepStrictEqual(
       [
         scene.resolution.kind === 'failed' ? scene.resolution.failure : '',
@@ -1074,7 +1088,11 @@ describe('the resolve of a volume that holds an applied template (F-0806, card #
   it('F-0806 BR-10: a folder that is not one plain name fails before the engine is called', async () => {
     const scenes = await Promise.all(
       ['', '..', 'a/b'].map(folder =>
-        sceneOf({target: {...template, folder}, script: holding}),
+        sceneOf({
+          target: {...template, folder},
+          template: true,
+          script: holding,
+        }),
       ),
     );
     deepStrictEqual(
@@ -1090,6 +1108,7 @@ describe('the resolve of a volume that holds an applied template (F-0806, card #
   it('F-0806 AC-1: a folder without a configuration has the user add one, as a clone does, and leaving there ends the resolve', async () => {
     const scene = await sceneOf({
       target: template,
+      template: true,
       added: 'left',
       script: short => (short === 'holds' ? exited(0) : noConfiguration(short)),
     });
@@ -1097,5 +1116,22 @@ describe('the resolve of a volume that holds an applied template (F-0806, card #
       [scene.record, reasonOf(scene.resolution), scene.calls.at(-1)],
       [['add in boot1 /workspaces/alpine'], volumeLeft().reason, 'rm --force'],
     );
+  });
+
+  it('F-0806 BR-10, F-0106 BR-13: a payload of the template’s shape with no record of the command is no template: nothing is made or run, and nothing is cleared', async () => {
+    const scene = await sceneOf({target: template, script: holding});
+    deepStrictEqual(
+      [
+        reasonOf(scene.resolution),
+        scene.calls,
+        scene.record.includes('template cleared'),
+      ],
+      [containerSetupFailed().reason, [], false],
+    );
+  });
+
+  it('F-0806 BR-10: a resolve that does not prepare the volume keeps the record, so a retry still finds it', async () => {
+    const scene = await sceneOf({target: template, template: true});
+    deepStrictEqual(scene.record.includes('template cleared'), false);
   });
 });
