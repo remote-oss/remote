@@ -175,6 +175,10 @@ describe('the pre-connection script that takes its time (card connect-87)', func
     }
   });
 
+  // HELD by remote-oss/remote-ssh#106 (does the reference's script survive a write after the reload?). On Linux this row
+  // is red today: the script is ended by SIGPIPE at its first write once its window's host has gone. It decides nothing
+  // until that question is answered: if the answer is no, the row is rewritten or removed; if yes, it is the proof of
+  // the fix.
   it('F-2108 AC-34 (reload-writes): a script that writes to stdout and stderr after the reload has ended its window’s host still runs to completion', async () => {
     const script = platformScript(
       'writes',
