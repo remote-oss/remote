@@ -88,7 +88,14 @@ describe('New Dev Container up to the reload (F-0806, card #1979)', () => {
     const scenes = await Promise.all([
       sceneOf({wizard: {kind: 'cancelled'}}),
       sceneOf({wizard: {kind: 'failed', detail: 'no route'}}),
-      sceneOf({wizard: {...WRITTEN, name: undefined}}),
+      sceneOf({
+        wizard: {
+          kind: 'written',
+          files: [],
+          target: '/scratch',
+          place: 'workspace',
+        },
+      }),
     ]);
     deepStrictEqual(
       scenes.map(scene => scene.record.slice(3)),

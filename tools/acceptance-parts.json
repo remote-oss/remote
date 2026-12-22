@@ -318,6 +318,7 @@
       "clone-pull-request-head.test.ts": 3.2,
       "clone.test.ts": 7.1,
       "history.test.ts": 8,
+      "new-dev-container.test.ts": 4,
       "ownership.test.ts": 8,
       "recovery.test.ts": 18.4,
       "uri-handler.test.ts": 5.2,

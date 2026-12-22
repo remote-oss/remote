@@ -1022,13 +1022,11 @@ describe('the resolve of a volume that holds an applied template (F-0806, card #
           folder: '/workspaces/alpine',
           configFile: '/workspaces/alpine/.devcontainer/devcontainer.json',
           idLabels: [
-            'vsch.local.repository=',
             'vsch.local.repository.volume=alpine',
             'vsch.local.repository.folder=alpine',
             'devcontainer.config_file=uri:/workspaces/alpine/.devcontainer/devcontainer.json',
           ],
           formerIdLabels: [
-            'vsch.local.repository=',
             'vsch.local.repository.volume=alpine',
             'vsch.local.repository.folder=alpine',
             'devcontainer.config_file=/workspaces/alpine/.devcontainer/devcontainer.json',
