@@ -8,13 +8,14 @@ import {scriptProgram} from './script-program.ts';
  * time it came, and is steered by files next to it: `delay` holds seconds to wait before the call goes on, `host` the
  * DOCKER_HOST the real docker gets (a named pipe that does not exist makes every call fail as a stopped engine's would),
  * `config` the DOCKER_CONFIG it gets, a file `broken` the same unreachable DOCKER_HOST for a call that names no
- * DOCKER_CONTEXT, and `real` the path of the real docker.exe.
+ * DOCKER_CONTEXT, a file `silent` makes a `version` call exit 1 with no output, and `real` the path of the real docker.exe.
  */
 
 /** The stand-in's script text: the folder it is in is the folder of `$0`, the script's own path. */
 const STAND_IN_BODY = `export MSYS2_ENV_CONV_EXCL=DOCKER_HOST:DOCKER_CONFIG
 folder=$(dirname "$0")
 echo "$(date +%s%3N) $*" >>"$folder/calls"
+if [ -f "$folder/silent" ] && [ "$1" = version ]; then exit 1; fi
 if [ -f "$folder/delay" ]; then sleep "$(cat "$folder/delay")"; fi
 if [ -f "$folder/host" ]; then export DOCKER_HOST="$(cat "$folder/host")"; fi
 if [ -f "$folder/config" ]; then export DOCKER_CONFIG="$(cat "$folder/config")"; fi
@@ -22,7 +23,7 @@ if [ -f "$folder/broken" ] && [ -z "$DOCKER_CONTEXT" ]; then export DOCKER_HOST=
 exec "$(cat "$folder/real")" "$@"`;
 
 /** The names of the files that steer the stand-in. */
-const STEERING = ['delay', 'host', 'config'];
+const STEERING = ['delay', 'host', 'config', 'silent'];
 
 /** A call the stand-in recorded: when it came (milliseconds since the epoch) and its arguments, as one line. */
 export interface RecordedCall {
