@@ -237,7 +237,7 @@ describe('the Dev Containers log terminal (card #2093, F-0104)', function () {
           entry.label,
           entry.focused,
         ]),
-        title: await windowTitle(name),
+        title: withoutAdministratorMark(await windowTitle(name)),
         indicator: (await statusItem(name, 'status.host')).text,
         icons: await statusItemIcons(name, 'status.host'),
       };
