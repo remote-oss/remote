@@ -1,5 +1,5 @@
 import {execFile} from 'node:child_process';
-import {readFileSync, writeFileSync} from 'node:fs';
+import {writeFileSync} from 'node:fs';
 import {connect, createServer, type Server} from 'node:net';
 import path from 'node:path';
 import {promisify} from 'node:util';
@@ -190,17 +190,26 @@ export async function isFree(port: number): Promise<boolean> {
 }
 
 /**
- * The first local port that a user of the client may bind: the kernel's on Linux. On any other client the privileged
- * ports the rows use (81 and 82) are tried on the loopback: 0 when both bind, so that a row that needs a port the
- * client refuses skips, and 1024 when one does not.
+ * Whether the client refuses at least one of `ports` on the loopback, where a forward binds by default: the condition
+ * the rows of `elevateIfNeeded` and of a privileged remote port need. A client that binds them all (Windows, a macOS
+ * that allows it, a Linux whose first unprivileged port is low) cannot make it.
  */
-export async function firstUnprivilegedPort(): Promise<number> {
-  if (process.platform === 'linux') {
-    return Number(
-      readFileSync('/proc/sys/net/ipv4/ip_unprivileged_port_start', 'utf8'),
-    );
-  }
-  return (await isFree(81)) && (await isFree(82)) ? 0 : 1024;
+export async function clientRefusesAPortOf(
+  ports: readonly number[],
+): Promise<boolean> {
+  const bound = await Promise.all(ports.map(port => isFree(port)));
+  return bound.some(binds => !binds);
+}
+
+/**
+ * Whether `local` is a substitute for the remote port `remote`: another port, which the forward holds, so that the
+ * client's own bind of it is refused as taken.
+ */
+export async function isSubstituteFor(
+  remote: number,
+  local: number,
+): Promise<boolean> {
+  return local !== remote && !(await isFree(local));
 }
 
 /** The local port of the one row `window` shows for remote `port`, once it is shown. */

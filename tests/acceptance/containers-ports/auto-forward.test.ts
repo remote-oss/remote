@@ -22,10 +22,11 @@ import {
   waitForDialog,
 } from '../windows/renderer.ts';
 import {
-  firstUnprivilegedPort,
+  clientRefusesAPortOf,
   folderOf,
   freePort,
   isFree,
+  isSubstituteFor,
   listeningPorts,
   listenInTerminal,
   localPortOf,
@@ -182,8 +183,7 @@ describe('port forwarding stays core’s (card containers-75, F-1102)', function
   });
 
   it('F-1102 AC-5 (privileged-port): a listener on a privileged port the host cannot bind is forwarded on a substitute local port, with no dialog', async function () {
-    const unprivileged = await firstUnprivilegedPort();
-    if (unprivileged <= 81) {
+    if (!(await clientRefusesAPortOf([81]))) {
       // The host binds every port here, so the condition cannot be made.
       this.skip();
     }
@@ -194,7 +194,7 @@ describe('port forwarding stays core’s (card containers-75, F-1102)', function
       const seen = await appearing(window, 81, since);
       deepStrictEqual(
         {
-          substitute: localOf(seen.shown) !== 81 && localOf(seen.shown) > 1023,
+          substitute: await isSubstituteFor(81, localOf(seen.shown)),
           dialog: await dialogOf(window),
         },
         {substitute: true, dialog: undefined},

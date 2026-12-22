@@ -24,11 +24,12 @@ import {
   waitForDialog,
 } from '../windows/renderer.ts';
 import {
+  clientRefusesAPortOf,
   echoes,
   editConfiguration,
-  firstUnprivilegedPort,
   folderOf,
   freePort,
+  isSubstituteFor,
   localPortOf,
   NO_PROMPTS,
   occupy,
@@ -447,8 +448,7 @@ describe('the declared forwardPorts (card containers-72)', function () {
   });
 
   it('F-1101 AC-9 (elevate-silent): with elevateIfNeeded on privileged ports, neither the declared batch nor the manual path prompts, and both fall back to an unprivileged local port', async function () {
-    const unprivileged = await firstUnprivilegedPort();
-    if (unprivileged <= 82) {
+    if (!(await clientRefusesAPortOf([81, 82]))) {
       // The host binds every port here, so the condition cannot be made.
       this.skip();
     }
@@ -473,8 +473,8 @@ describe('the declared forwardPorts (card containers-72)', function () {
     deepStrictEqual(
       [
         declaredBatch,
-        (await localPortOf(window, 81)) >= unprivileged,
-        (await localPortOf(window, 82)) >= unprivileged,
+        await isSubstituteFor(81, await localPortOf(window, 81)),
+        await isSubstituteFor(82, await localPortOf(window, 82)),
         await promptsSince(window, mark),
         (await portsRows(window)).map(shown => shown.origin).sort(),
       ],
