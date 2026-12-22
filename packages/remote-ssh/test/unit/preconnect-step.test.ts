@@ -252,7 +252,7 @@ describe('the pre-connection script step (card connect-87)', () => {
     ]);
   });
 
-  it('F-2108 AC-7 (c5464-crlf): a chunk of either stream that ends in a carriage return and a line feed loses both, one line end only, and a lone carriage return or one inside the text stays', async () => {
+  it('F-2108 AC-6 (c5464-crlf): a chunk of either stream that ends in a carriage return and a line feed loses both, one line end only, and a lone carriage return or one inside the text stays', async () => {
     const scene = new Scene();
     scene.behaviour = process => {
       process.printLine('one\r\n');
@@ -272,7 +272,7 @@ describe('the pre-connection script step (card connect-87)', () => {
     ]);
   });
 
-  it('F-2108 AC-7 (c5464-split): a carriage return that ends one chunk and a line feed that starts the next are one line end, in either stream, and the rest of the second chunk is its own line', async () => {
+  it('F-2108 AC-6 (c5464-split): a carriage return that ends one chunk and a line feed that starts the next are one line end, in either stream, and the rest of the second chunk is its own line', async () => {
     const scene = new Scene();
     scene.behaviour = process => {
       process.printLine('one\r');
@@ -292,7 +292,7 @@ describe('the pre-connection script step (card connect-87)', () => {
     ]);
   });
 
-  it('F-2108 AC-7 (c5464-lone): a chunk that ends in a carriage return that no line feed follows keeps it, whether another chunk or the end of the run comes next', async () => {
+  it('F-2108 AC-6 (c5464-lone): a chunk that ends in a carriage return that no line feed follows keeps it, whether another chunk or the end of the run comes next', async () => {
     const scene = new Scene();
     scene.behaviour = process => {
       process.printLine('first\r');

@@ -397,7 +397,7 @@ describe('the pre-connection script that fails the connect (card connect-87)', f
     );
   });
 
-  it('F-2108 AC-7 (c5464-crlf): on a Windows client a .ps1 that writes lines the way PowerShell does, to standard output and to standard error, has each in the log as its text alone, with no carriage return, and the window connects', async function () {
+  it('F-2108 AC-6 (c5464-crlf): on a Windows client a .ps1 that writes lines the way PowerShell does, to standard output and to standard error, has each in the log as its text alone, with no carriage return, and the window connects', async function () {
     if (process.platform !== 'win32') {
       // A Windows client's row: PowerShell ends its lines with a carriage return and a line feed.
       this.skip();
