@@ -30,6 +30,7 @@ import {
   type HostLockLoop,
   type LicenceModal,
   plan,
+  planSourceOf,
   type ProbedHost,
   type ServerPolicyRecord,
   templatePlatformOf,
@@ -158,16 +159,7 @@ export async function ensureServer(
     installPathSetting: undefined,
     placement: dependencies.policy.downloadPlacement,
     useExecServerSetting: false,
-    source:
-      resolution.kind === 'resolved'
-        ? {
-            kind: 'resolved',
-            address: resolution.address,
-            redirect: resolution.redirect,
-          }
-        : resolution.kind === 'noSource'
-          ? {kind: 'noSource'}
-          : {kind: 'invalidOverride', problem: resolution.problem},
+    source: planSourceOf(resolution),
   });
   if ('failure' in planned) {
     return planned.failure.kind === 'invalidOverride'

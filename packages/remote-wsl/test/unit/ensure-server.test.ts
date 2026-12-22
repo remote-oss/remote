@@ -18,16 +18,16 @@ import {
 } from '../../src/server/ensure-server.ts';
 
 const PROFILE: ProductProfile = {
-  applicationName: 'fixture',
-  version: '1.2.3',
+  applicationName: 'wslfixture',
+  version: '9.8.7',
   commit: 'abc123',
   quality: 'stable',
   release: '',
-  serverApplicationName: 'fixture-server',
-  serverDataFolderName: '.fixture-server',
-  dataFolderName: '.fixture',
-  tunnelApplicationName: 'fixture-tunnel',
-  urlProtocol: 'fixture',
+  serverApplicationName: 'wslfixture-server',
+  serverDataFolderName: '.wslfixture-server',
+  dataFolderName: '.wslfixture',
+  tunnelApplicationName: 'wslfixture-tunnel',
+  urlProtocol: 'wslfixture',
   serverDownloadRedirectHosts: [],
   serverDownloadUrlTemplate: '',
   cliDownloadUrlTemplate: '',
@@ -152,7 +152,7 @@ describe('D7 ensureServer: the order of the server’s sources (brief-wsl-connec
     deepStrictEqual(
       [outcome, asked, transfers.length],
       [
-        {kind: 'noSource', applicationName: 'fixture', settingKey: SETTING},
+        {kind: 'noSource', applicationName: 'wslfixture', settingKey: SETTING},
         [],
         0,
       ],
@@ -212,7 +212,7 @@ describe('D7 ensureServer: the order of the server’s sources (brief-wsl-connec
           acceptanceFlag: false,
           fromCache: false,
         },
-        'C:\\Users\\me\\vscode-remote-wsl\\fixture\\stable\\abc123\\linux-x64-server-linux-x64-abc123.tar.gz',
+        'C:\\Users\\me\\vscode-remote-wsl\\wslfixture\\stable\\abc123\\linux-x64-server-linux-x64-abc123.tar.gz',
         ['headerHash', 'lengthOnly'],
         '/tmp',
       ],
