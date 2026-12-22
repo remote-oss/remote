@@ -2,6 +2,7 @@ import {deepStrictEqual} from 'node:assert';
 import {execFile} from 'node:child_process';
 import {mkdirSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
+import {fileURLToPath} from 'node:url';
 import {promisify} from 'node:util';
 import {
   closeContained,
@@ -32,6 +33,7 @@ import {
   engineMountSourceOf,
   engineSuffix,
 } from '../windows/platform-forms.ts';
+import {longPath} from '../../../tools/engine-paths.ts';
 import {editorFolderOf} from '../windows/editor-folder.ts';
 import {missingDockerReading} from '../windows/dialog-reading.ts';
 import {
@@ -277,6 +279,44 @@ async function addedTo(
     await closeContained(window, dontSave).catch(() => undefined);
     throw failure;
   }
+}
+
+/**
+ * Whether the dialog's `shown` value names `folder`: the value is a path in the form the dialog writes it, which on
+ * Windows is a URI path with forward slashes and a drive letter (`/c:/…`), a letter of either case, and the long form
+ * of the folder's name, where the harness's own path may be the short one.
+ */
+function sameFolder(shown: string, folder: string): boolean {
+  function normal(value: string): string {
+    return value
+      .replace(/\\/g, '/')
+      .replace(/^\/(?=[A-Za-z]:)/, '')
+      .replace(/\/$/, '');
+  }
+  function caseless(value: string): string {
+    return process.platform === 'win32' ? value.toLowerCase() : value;
+  }
+  return caseless(normal(shown)) === caseless(normal(longPath(folder)));
+}
+
+/**
+ * The folder a saved workspace's entry `entry` names, as an absolute path in the harness's form: a `path` is relative
+ * to the file, and an entry core writes with a `uri` names its folder by `file:` URI. An entry with neither is an error
+ * that shows the entry.
+ */
+function savedFolder(
+  file: string,
+  entry: {path?: string; uri?: string},
+): string {
+  if (entry.path !== undefined) {
+    return path.resolve(path.dirname(file), entry.path);
+  }
+  if (entry.uri !== undefined) {
+    return fileURLToPath(entry.uri);
+  }
+  throw new Error(
+    `a folder of ${file} has neither path nor uri: ${JSON.stringify(entry)}`,
+  );
 }
 
 /** The bind mounts of container `containerId`: their sources. */
@@ -928,20 +968,19 @@ describe('Open Workspace in Container (card #3256)', function () {
     const workspace = workspaceWith('c3256-dialog', {'c3256-dialog-a': false});
     const window = await openWorkspaceWindow(workspace.file);
     const windows = [window];
-    let facts: [boolean, string, string[], string[]];
+    let facts: [boolean | string, string, string[], string[]];
     try {
       void startOpenWorkspace(window);
       await waitFor('the file dialog', () => folderDialogOpen(window), 60_000);
       const start = path.join(workspace.folder, 'c3256-dialog-a');
       await waitFor(
         'the dialog to show the first folder',
-        async () =>
-          (await folderDialogFacts(window)).value.replace(/\/$/, '') === start,
+        async () => sameFolder((await folderDialogFacts(window)).value, start),
         20_000,
       ).catch(() => undefined);
       const shown = await folderDialogFacts(window);
       facts = [
-        shown.value.replace(/\/$/, '') === start,
+        sameFolder(shown.value, start) ? true : shown.value,
         shown.placeholder,
         shown.buttons,
         shown.titleButtons,
@@ -981,7 +1020,7 @@ describe('Open Workspace in Container (card #3256)', function () {
       const containers = await devContainersOf(workspace.folder);
       facts = [
         (await windowState(remote)).remoteName,
-        await windowTitle(remote),
+        withoutAdministratorMark(await windowTitle(remote)),
         containers.length,
         await bindSources(containers[0] ?? ''),
       ];
@@ -994,9 +1033,9 @@ describe('Open Workspace in Container (card #3256)', function () {
       [
         [
           'dev-container',
-          '[c3256-connect (Workspace) [Dev Container: Opened]]',
+          `[c3256-connect (Workspace) [Dev Container: Opened${engineSuffix()}]]`,
           1,
-          [workspace.folder],
+          [engineMountSourceOf(workspace.folder)],
         ],
         [],
       ],
@@ -1086,7 +1125,7 @@ async function readSavePrompt(
   const asked = await waitForDialog(name, 120_000);
   return [
     [asked.message, asked.details, [...asked.buttons]],
-    await windowTitle(name),
+    withoutAdministratorMark(await windowTitle(name)),
     (await windowState(name)).remoteName,
   ];
 }
@@ -1099,7 +1138,7 @@ async function readUnchanged(
 ): Promise<Unchanged> {
   await new Promise(resolve => setTimeout(resolve, 5000));
   return {
-    title: await windowTitle(name),
+    title: withoutAdministratorMark(await windowTitle(name)),
     dialog: (await dialogOf(name))?.message,
     notifications: await notificationCentre(name),
     windows: openWindowNames().length - windows,
@@ -1135,7 +1174,7 @@ describe('Open Workspace in Container from an untitled workspace (card #5160)', 
             entry.endsWith('.code-workspace') || entry.includes('notes.txt'),
         ),
         (await dialogOf(window)) === undefined,
-        await windowTitle(window),
+        withoutAdministratorMark(await windowTitle(window)),
         (await windowState(window)).folders.length,
       ];
     } finally {
@@ -1211,10 +1250,10 @@ describe('Open Workspace in Container from an untitled workspace (card #5160)', 
       await connectedToContainer(remote);
       const listed = (
         JSON.parse(readFileSync(saved, 'utf8')) as {
-          folders: Array<{path: string}>;
+          folders: Array<{path?: string; uri?: string}>;
         }
       ).folders
-        .map(each => path.resolve(path.dirname(saved), each.path))
+        .map(each => savedFolder(saved, each))
         .sort();
       seen = [
         checks,

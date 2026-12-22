@@ -676,6 +676,7 @@ describe('the resolve of a clone in a volume (card containers-151)', () => {
       [
         left.resolution.kind === 'failed' && left.resolution.failure.kind,
         left.resolution.kind === 'failed' && left.resolution.failure.silent,
+        left.resolution.kind === 'failed' && left.resolution.failure.leaving,
         left.calls.at(-1),
         left.record.filter(entry => entry.startsWith('add')),
         written.resolution.kind,
@@ -687,6 +688,7 @@ describe('the resolve of a clone in a volume (card containers-151)', () => {
       ],
       [
         'volumeLeft',
+        true,
         true,
         'rm --force',
         ['add in boot1 /workspaces/r'],
