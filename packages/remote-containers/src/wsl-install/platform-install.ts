@@ -4,6 +4,7 @@
  * command, because the machine must restart before WSL runs.
  */
 
+import {type ProgramEnvironment, systemProgramPath} from 'lib-host';
 import {type InstallWslOutcome} from 'lib-wsl';
 import type {Logger} from 'lib-log';
 import {
@@ -32,6 +33,8 @@ export interface PlatformInstallPorts extends Pick<
   'inventory' | 'progress' | 'translate'
 > {
   logger: Logger;
+  /** The environment of this process, which names the system folder of the `wsl.exe` the terminal runs. */
+  environment: ProgramEnvironment;
   /** Runs the elevated `wsl.exe --install`, which ends when the elevated process does. */
   installElevated(cancellation: AbortSignal): Promise<InstallWslOutcome>;
   /**
@@ -60,13 +63,15 @@ export async function installPlatform(
   cancellation: AbortSignal,
 ): Promise<PlatformInstallOutcome> {
   ports.progress(ports.translate(PLATFORM_INSTALL_TEMPLATES.S208));
-  (async () => ports.terminal(['wsl.exe', '--status'], cancellation))().catch(
-    (caught: unknown) => {
-      ports.logger.info(
-        `install Docker in WSL: the terminal did not open: ${caught instanceof Error ? caught.message : String(caught)}`,
-      );
-    },
-  );
+  (async () =>
+    ports.terminal(
+      [systemProgramPath('wsl.exe', ports.environment), '--status'],
+      cancellation,
+    ))().catch((caught: unknown) => {
+    ports.logger.info(
+      `install Docker in WSL: the terminal did not open: ${caught instanceof Error ? caught.message : String(caught)}`,
+    );
+  });
   const installed = await ports.installElevated(cancellation);
   ports.logger.info(
     installed.kind === 'exited'

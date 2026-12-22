@@ -16,18 +16,22 @@ export interface DistroPaths {
   labelFolder: string;
 }
 
+/** The configuration file of a command: a path in the distro already, or a Windows path the mapper gives one for. */
+export type ConfigFileOf = {inDistro: string} | {windows: string};
+
 /**
- * The paths of `folder` for the CLI in `distro`, chosen by `choice`: a Windows folder of the settings' route and its
- * files are asked of the mapper, a folder of the share or a `wsl` window is the distro's already, and a configuration
- * file the payload names by a `wsl` window's URI is the URI's path. Why a path has none, when one hasn't.
+ * The folder and configuration file as the CLI in `distro` reads them, chosen by `choice`: a Windows folder of the
+ * settings' route and a Windows file are asked of the mapper, a folder of the share or a `wsl` window is the distro's
+ * already. Why a path has none, when one hasn't.
  */
-export async function distroPathsOf(
-  folder: DevContainerFolder,
+export async function distroFilesOf(
+  hostFolder: string,
+  configFile: ConfigFileOf,
   choice: DistroChoice,
   distro: RegisteredDistro,
   mapper: PathMapper,
   cancellation: AbortSignal,
-): Promise<DistroPaths | {detail: string}> {
+): Promise<{workspaceFolder: string; configFile: string} | {detail: string}> {
   /** The path in the distro of the Windows path `windowsPath`, or why it has none. */
   async function linuxPathOf(
     windowsPath: string,
@@ -45,21 +49,47 @@ export async function distroPathsOf(
   }
   const workspaceFolder =
     choice.chosenBy === 'settings'
-      ? await linuxPathOf(folder.hostPath)
+      ? await linuxPathOf(hostFolder)
       : {linuxPath: choice.folder};
   if ('detail' in workspaceFolder) {
     return workspaceFolder;
   }
-  const configFile =
-    folder.configFile.scheme === 'vscode-remote'
-      ? {linuxPath: folder.configFile.path}
-      : await linuxPathOf(folder.configFile.fsPath ?? folder.configFile.path);
-  if ('detail' in configFile) {
-    return configFile;
+  const file =
+    'inDistro' in configFile
+      ? {linuxPath: configFile.inDistro}
+      : await linuxPathOf(configFile.windows);
+  if ('detail' in file) {
+    return file;
   }
   return {
     workspaceFolder: workspaceFolder.linuxPath,
-    configFile: configFile.linuxPath,
-    labelFolder: labelFolderOf(choice, distro),
+    configFile: file.linuxPath,
   };
+}
+
+/**
+ * The paths of `folder` for the CLI in `distro`, chosen by `choice`: a Windows folder of the settings' route and its
+ * files are asked of the mapper, a folder of the share or a `wsl` window is the distro's already, and a configuration
+ * file the payload names by a `wsl` window's URI is the URI's path. Why a path has none, when one hasn't.
+ */
+export async function distroPathsOf(
+  folder: DevContainerFolder,
+  choice: DistroChoice,
+  distro: RegisteredDistro,
+  mapper: PathMapper,
+  cancellation: AbortSignal,
+): Promise<DistroPaths | {detail: string}> {
+  const files = await distroFilesOf(
+    folder.hostPath,
+    folder.configFile.scheme === 'vscode-remote'
+      ? {inDistro: folder.configFile.path}
+      : {windows: folder.configFile.fsPath ?? folder.configFile.path},
+    choice,
+    distro,
+    mapper,
+    cancellation,
+  );
+  return 'detail' in files
+    ? files
+    : {...files, labelFolder: labelFolderOf(choice, distro)};
 }

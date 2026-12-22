@@ -63,6 +63,20 @@ function manageStatus(runner: ReturnType<typeof runnerOver>['runner']) {
   });
 }
 
+/** The kind of the status verb's failure, the detail of where wsl.exe is, and how many processes started. */
+async function missingOf(
+  fake: ReturnType<typeof runnerOver>['fake'],
+  runner: ReturnType<typeof runnerOver>['runner'],
+): Promise<[string, string, number]> {
+  const outcome = await manageStatus(runner);
+  const located = await runner.locate();
+  return [
+    kindOf(outcome),
+    located.kind === 'failed' ? located.failure.detail : located.kind,
+    fake.started.length,
+  ];
+}
+
 describe('D1: where wsl.exe is', () => {
   it('F-6101 BR-4: finds wsl.exe in System32', async () => {
     const {runner} = runnerOver(EXITS_ZERO);
@@ -71,7 +85,6 @@ describe('D1: where wsl.exe is', () => {
 
   it('F-6101 BR-4: with no SystemRoot and a wsl.exe stub on the PATH, presence is absent and nothing is run', async () => {
     const {fake, runner} = runnerOver(EXITS_ZERO, {
-      systemRoot: undefined,
       environment: {PATH: 'E:\\bin'},
     });
     fake.local.set('E:\\bin\\wsl.exe', new Uint8Array(0));
@@ -81,7 +94,6 @@ describe('D1: where wsl.exe is', () => {
 
   it('F-6101 BR-4: without a SystemRoot it is wslMissing and says so', async () => {
     const {runner} = runnerOver(EXITS_ZERO, {
-      systemRoot: undefined,
       environment: {},
     });
     const located = await runner.locate();
@@ -91,27 +103,45 @@ describe('D1: where wsl.exe is', () => {
     );
   });
 
+  it('F-6101 BR-11: a SystemRoot that is no absolute path is wslMissing and says so, and nothing is run, though the folder it names holds a wsl.exe', async () => {
+    const {fake, runner} = runnerOver(EXITS_ZERO, {
+      environment: {SystemRoot: 'Win', PATH: 'Win'},
+    });
+    fake.local.set('Win\\System32\\wsl.exe', new Uint8Array(0));
+    deepStrictEqual(await missingOf(fake, runner), [
+      'wslMissing',
+      'SystemRoot is not absolute',
+      0,
+    ]);
+  });
+
+  it('F-6101 BR-11: SYSTEMROOT in capitals names the folder wsl.exe is looked for in', async () => {
+    const {fake, runner} = runnerOver(EXITS_ZERO, {
+      environment: {SYSTEMROOT: 'D:\\W'},
+    });
+    fake.local.set('D:\\W\\System32\\wsl.exe', new Uint8Array(0));
+    deepStrictEqual(await runner.locate(), {
+      kind: 'located',
+      path: 'D:\\W\\System32\\wsl.exe',
+    });
+  });
+
   it('F-6101 BR-4: a System32 without wsl.exe is wslMissing with the path, and a stub on the PATH is never run', async () => {
     const {fake, runner} = runnerOver(EXITS_ZERO, {
-      environment: {PATH: 'E:\\bin'},
+      environment: {PATH: 'E:\\bin', SystemRoot: 'C:\\Windows'},
     });
     fake.local.delete(SYSTEM_WSL);
     fake.local.set('E:\\bin\\wsl.exe', new Uint8Array(0));
-    const outcome = await manageStatus(runner);
-    const located = await runner.locate();
-    deepStrictEqual(
-      [
-        kindOf(outcome),
-        located.kind === 'failed' ? located.failure.detail : located.kind,
-        fake.started.length,
-      ],
-      ['wslMissing', `${SYSTEM_WSL} does not exist`, 0],
-    );
+    deepStrictEqual(await missingOf(fake, runner), [
+      'wslMissing',
+      `${SYSTEM_WSL} does not exist`,
+      0,
+    ]);
   });
 
   it('F-6101 BR-4: a 32-bit process on 64-bit Windows runs wsl.exe and wslconfig.exe from Sysnative', async () => {
     const {fake, runner} = runnerOver(EXITS_ZERO, {
-      environment: {PROCESSOR_ARCHITEW6432: 'AMD64'},
+      environment: {PROCESSOR_ARCHITEW6432: 'AMD64', SystemRoot: 'C:\\Windows'},
     });
     fake.local.set('C:\\Windows\\Sysnative\\wsl.exe', new Uint8Array(0));
     fake.local.set('C:\\Windows\\Sysnative\\wslconfig.exe', new Uint8Array(0));
@@ -239,7 +269,6 @@ describe('D1: the management verbs', () => {
 
   it('cw01 manage: a missing wsl.exe is wslMissing', async () => {
     const {runner} = runnerOver(EXITS_ZERO, {
-      systemRoot: undefined,
       environment: {},
     });
     const outcome = await manageStatus(runner);
@@ -380,7 +409,7 @@ describe('D1: setDefaultByWslconfig', () => {
   it('F-6103 (D1): without a system root there is no PATH fallback, and it is wslMissing', async () => {
     const {fake, runner} = withWslconfig(
       {kind: 'exits', status: 0},
-      {systemRoot: undefined, environment: {PATH: 'C:\\Tools'}},
+      {environment: {PATH: 'C:\\Tools'}},
     );
     fake.local.set('C:\\Tools\\wslconfig.exe', new Uint8Array(0));
     const outcome = await runner.setDefaultByWslconfig('x', NEVER);
@@ -470,7 +499,7 @@ describe('D1: exec', () => {
     const {fake} = await executed(
       EXITS_ZERO,
       {environment: {TOKEN: 'v'}},
-      {environment: {PATH: 'C:\\Windows\\System32', WSLENV: 'HOME/p'}},
+      {environment: {SystemRoot: 'C:\\Windows', WSLENV: 'HOME/p'}},
     );
     deepStrictEqual(fake.started[0]?.environment.WSLENV, 'HOME/p:TOKEN');
   });
@@ -479,7 +508,7 @@ describe('D1: exec', () => {
     const {fake} = await executed(
       EXITS_ZERO,
       {},
-      {environment: {PATH: 'C:\\Windows\\System32', WSLENV: 'HOME/p'}},
+      {environment: {SystemRoot: 'C:\\Windows', WSLENV: 'HOME/p'}},
     );
     deepStrictEqual(fake.started[0]?.environment.WSLENV, 'HOME/p');
   });
@@ -518,11 +547,7 @@ describe('D1: exec', () => {
   });
 
   it('cw01 exec: a missing wsl.exe is wslMissing', async () => {
-    const {outcome} = await executed(
-      EXITS_ZERO,
-      {},
-      {systemRoot: undefined, environment: {}},
-    );
+    const {outcome} = await executed(EXITS_ZERO, {}, {environment: {}});
     deepStrictEqual(kindOf(outcome), 'wslMissing');
   });
 
@@ -749,7 +774,6 @@ describe('start, the live process of a program in a distro (card containers-203,
     const aborted = new AbortController();
     aborted.abort();
     const missing = runnerOver(EXITS_ZERO, {
-      systemRoot: undefined,
       environment: {},
     });
     const broken = runnerOver({

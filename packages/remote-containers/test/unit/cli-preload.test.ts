@@ -131,6 +131,13 @@ const NOT_LOADED = {
   nodePty: {loaded: false, from: 'none'},
 };
 
+function notLoadedWith(failures: readonly string[]): unknown {
+  return {
+    marker: 'remote-oss-cli-preload',
+    nodePty: {loaded: false, from: 'none', failures},
+  };
+}
+
 function alive(processId: number): boolean {
   try {
     process.kill(processId, 0);
@@ -290,7 +297,7 @@ child.stdout.on('data', data => process.stdout.write(data));`;
       const outcome = underPreload(
         scene,
         'console.log(require("node-pty").spawn())',
-        {REMOTE_OSS_EDITOR_MODULES: editor},
+        {REMOTE_OSS_EDITOR_MODULES: JSON.stringify([editor])},
       );
       deepStrictEqual(
         [outcome.stdout, outcome.marker],
@@ -312,7 +319,7 @@ child.stdout.on('data', data => process.stdout.write(data));`;
       const outcome = underPreload(
         scene,
         'require("node-pty").spawn("/bin/sh", ["-c", "touch x"]).onExit(event => console.log(JSON.stringify(event)))',
-        {REMOTE_OSS_EDITOR_MODULES: editor},
+        {REMOTE_OSS_EDITOR_MODULES: JSON.stringify([editor])},
       );
       deepStrictEqual(
         [outcome.stdout, outcome.stderr.split('\n').slice(1, 2)],
@@ -339,10 +346,11 @@ child.stdout.on('data', data => process.stdout.write(data));`;
         'console.log(JSON.stringify([process.env.REMOTE_OSS_EDITOR_MODULES ?? "absent", process.env.NODE_PATH ?? "absent", process.env.ELECTRON_RUN_AS_NODE ?? "absent"]))';
       deepStrictEqual(
         [
-          underPreload(scene, script, {REMOTE_OSS_EDITOR_MODULES: editor})
-            .stdout,
           underPreload(scene, script, {
-            REMOTE_OSS_EDITOR_MODULES: editor,
+            REMOTE_OSS_EDITOR_MODULES: JSON.stringify([editor]),
+          }).stdout,
+          underPreload(scene, script, {
+            REMOTE_OSS_EDITOR_MODULES: JSON.stringify([editor]),
             NODE_PATH: '/u/own',
           }).stdout,
         ],
@@ -364,7 +372,7 @@ child.stdout.on('data', data => process.stdout.write(data));`;
       const outcome = underPreload(
         scene,
         'console.log(require("node-pty").spawn())',
-        {REMOTE_OSS_EDITOR_MODULES: editor, NODE_PATH: own},
+        {REMOTE_OSS_EDITOR_MODULES: JSON.stringify([editor]), NODE_PATH: own},
       );
       deepStrictEqual(
         [outcome.stdout, outcome.marker],
@@ -440,12 +448,154 @@ child.stdout.on('data', data => process.stdout.write(data));`;
       const empty = path.join(scene.folder, 'empty');
       mkdirSync(empty);
       const outcome = underPreload(scene, 'console.log("ran")', {
-        REMOTE_OSS_EDITOR_MODULES: empty,
+        REMOTE_OSS_EDITOR_MODULES: JSON.stringify([empty]),
       });
       deepStrictEqual(
         [outcome.stdout, outcome.marker, outcome.status],
-        ['ran', NOT_LOADED, 0],
+        [
+          'ran',
+          PTY_PLATFORMS.includes(process.platform)
+            ? notLoadedWith([
+                `${path.join(empty, 'node-pty')}: Cannot find module '${path.join(empty, 'node-pty')}'`,
+              ])
+            : NOT_LOADED,
+          0,
+        ],
       );
+    });
+  });
+
+  it('ADR-0011 amendment 1: when the first folder has no node-pty, the next folder that has one is the copy the CLI resolves', function () {
+    if (!PTY_PLATFORMS.includes(process.platform)) {
+      this.skip();
+    }
+    withScene(scene => {
+      const archive = path.join(scene.folder, 'editor', 'node_modules.asar');
+      mkdirSync(archive, {recursive: true});
+      const unpacked = scene.fakePty('editor/node_modules', 'unpacked');
+      const outcome = underPreload(
+        scene,
+        'console.log(require("node-pty").spawn())',
+        {REMOTE_OSS_EDITOR_MODULES: JSON.stringify([archive, unpacked])},
+      );
+      deepStrictEqual(
+        [outcome.stdout, outcome.marker],
+        ['unpacked', LOADED_FROM_EDITOR],
+      );
+    });
+  });
+
+  it('ADR-0011 amendment 5: a default copy that resolves but cannot load gives not loaded with its reason, and no editor copy', function () {
+    if (!PTY_PLATFORMS.includes(process.platform)) {
+      this.skip();
+    }
+    withScene(scene => {
+      const editor = scene.fakePty('editor/node_modules');
+      const own = scene.fakePty('own', undefined, 'undefined');
+      writeFileSync(
+        path.join(own, 'node-pty', 'index.js'),
+        'throw new Error("wrong ABI\\nstack");',
+      );
+      const outcome = underPreload(
+        scene,
+        'try { require("node-pty"); console.log("found"); } catch { console.log("missing"); }',
+        {REMOTE_OSS_EDITOR_MODULES: JSON.stringify([editor]), NODE_PATH: own},
+      );
+      deepStrictEqual(
+        [outcome.stdout, outcome.marker],
+        [
+          'missing',
+          notLoadedWith([
+            `${path.join(realpathSync(own), 'node-pty', 'index.js')}: wrong ABI`,
+          ]),
+        ],
+      );
+    });
+  });
+
+  it('ADR-0011 amendment 5: without module.registerHooks the marker says not loaded and why', function () {
+    if (!PTY_PLATFORMS.includes(process.platform)) {
+      this.skip();
+    }
+    withScene(scene => {
+      const editor = scene.fakePty('editor/node_modules.asar');
+      const withoutHooks = path.join(scene.folder, 'without-hooks.js');
+      writeFileSync(
+        withoutHooks,
+        "Object.defineProperty(require('node:module'), 'registerHooks', {value: undefined});",
+      );
+      const finished = spawnSync(
+        process.execPath,
+        ['--require', withoutHooks, '--require', scene.preload, '-e', ''],
+        {
+          env: {
+            ...process.env,
+            REMOTE_OSS_EDITOR_MODULES: JSON.stringify([editor]),
+          },
+          encoding: 'utf8',
+        },
+      );
+      deepStrictEqual(
+        JSON.parse(finished.stderr.split('\n')[0] ?? ''),
+        notLoadedWith(['module.registerHooks is not available']),
+      );
+    });
+  });
+
+  it('ADR-0011 amendment 1: an editor list that is not a JSON list of folders names none', function () {
+    if (!PTY_PLATFORMS.includes(process.platform)) {
+      this.skip();
+    }
+    withScene(scene => {
+      const outcome = underPreload(scene, '', {
+        REMOTE_OSS_EDITOR_MODULES: 'not json',
+      });
+      deepStrictEqual(outcome.marker, notLoadedWith([]));
+    });
+  });
+
+  it('ADR-0011 amendment 4: on SIGWINCH each live terminal of the loaded node-pty takes the size the file holds, and a child of the CLI does not see REMOTE_OSS_TERMINAL_SIZE', function () {
+    if (!PTY_PLATFORMS.includes(process.platform)) {
+      this.skip();
+    }
+    withScene(scene => {
+      const editor = scene.fakePty(
+        'editor/node_modules.asar',
+        undefined,
+        '({resize: (columns, rows) => console.log(`resize ${columns}x${rows}`), onExit: () => undefined})',
+      );
+      const sizeFile = path.join(scene.folder, 'size.json');
+      writeFileSync(sizeFile, JSON.stringify({rows: 30, columns: 100}));
+      const script = `require("node-pty").spawn();
+console.log(process.env.REMOTE_OSS_TERMINAL_SIZE ?? "absent");
+process.kill(process.pid, "SIGWINCH");
+setTimeout(() => undefined, 100);`;
+      const outcome = underPreload(scene, script, {
+        REMOTE_OSS_EDITOR_MODULES: JSON.stringify([editor]),
+        REMOTE_OSS_TERMINAL_SIZE: sizeFile,
+      });
+      deepStrictEqual(outcome.stdout.split('\n'), ['absent', 'resize 100x30']);
+    });
+  });
+
+  it('ADR-0011 amendment 4: a SIGWINCH with no readable size file resizes nothing', function () {
+    if (!PTY_PLATFORMS.includes(process.platform)) {
+      this.skip();
+    }
+    withScene(scene => {
+      const editor = scene.fakePty(
+        'editor/node_modules.asar',
+        undefined,
+        '({resize: () => console.log("resized"), onExit: () => undefined})',
+      );
+      const script = `require("node-pty").spawn();
+process.kill(process.pid, "SIGWINCH");
+setTimeout(() => console.log("done"), 100);`;
+      const outcome = underPreload(scene, script, {
+        REMOTE_OSS_EDITOR_MODULES: JSON.stringify([editor]),
+        REMOTE_OSS_TERMINAL_SIZE: path.join(scene.folder, 'missing.json'),
+      });
+      deepStrictEqual(outcome.stdout, 'done');
     });
   });
 

@@ -11,7 +11,7 @@ import {
   waitFor,
   windowState,
 } from '../windows/harness.ts';
-import {setUserSetting} from '../windows/folder-windows.ts';
+import {closeStrayWindows, setUserSetting} from '../windows/folder-windows.ts';
 import {cloneFailureButtons} from '../windows/dialog-reading.ts';
 import {configFileUriOf, coreButtons} from '../windows/platform-forms.ts';
 import {
@@ -250,6 +250,7 @@ async function accountOf(
 
 describe('Clone Repository in Container Volume (card containers-151)', function () {
   this.timeout(1_200_000);
+  beforeEach(closeStrayWindows);
   before(async () => {
     await removeClone(REPOSITORY);
     await removeClone(NO_BRANCH);

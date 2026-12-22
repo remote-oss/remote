@@ -510,7 +510,6 @@ describe('D4: the channel’s own rules', () => {
 
   it('cw01 channel: a missing wsl.exe fails a script as spawnFailed', async () => {
     const fake = fakeWsl(() => ({kind: 'exits', status: 0}), {
-      systemRoot: undefined,
       environment: {},
     });
     const runner = createWslRunner(fake);

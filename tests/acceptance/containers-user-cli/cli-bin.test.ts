@@ -21,20 +21,11 @@ import {
   closeWindow,
   inWindow,
   relaunchEditor,
-  variable,
   waitFor,
 } from '../windows/harness.ts';
 import {openFolderWindow} from '../windows/folder-windows.ts';
 import {answerDialog, waitForDialog} from '../windows/renderer.ts';
-
-/** The folder the extension's activation writes. */
-const CLI_BIN = path.join(
-  variable('HARNESS_USER_DATA'),
-  'User',
-  'globalStorage',
-  'remote-oss.remote-containers',
-  'cli-bin',
-);
+import {CLI_BIN, launcherName} from './install-support.ts';
 
 /** The record of the extension's install location, which keys the launchers. */
 const EXTENSION_RECORD = 'remote-containers-path';
@@ -53,14 +44,6 @@ function snapshot(): Record<string, {inode: number; modified: number}> {
         return [file, {inode: state.ino, modified: state.mtimeMs}];
       }),
   );
-}
-
-/** The name of the launcher: the editor's quality decides it. */
-function launcherName(): string {
-  return readFileSync(path.join(CLI_BIN, 'vscode-quality'), 'utf8') ===
-    'insider'
-    ? 'devcontainer-insiders'
-    : 'devcontainer';
 }
 
 /** Opens a window on a new folder after a restart and returns its name once its agent has activated. */

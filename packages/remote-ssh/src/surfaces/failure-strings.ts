@@ -173,14 +173,7 @@ export const FAILURE_TEMPLATES: Readonly<Record<FailureStringId, string>> = {
   S161: 'Windows remotes do not support local bootstrap',
 };
 
-/** The two dialogs of a missing or unusable server download location, which have no string id yet. */
-export const SERVER_SOURCE_TEMPLATES = {
-  noServerSource:
-    "{2} knows no download location for the server of {0}. Set {1} to a URL template for this editor's server builds.",
-  invalidServerTemplate:
-    'The value of {1} is not a usable server download URL template: {3}.',
-  openSetting: 'Open Setting',
-} as const;
+export {SERVER_SOURCE_TEMPLATES} from 'lib-server';
 
 /** A template as it is, the English text: what the log says, which is not translated. */
 export function english(template: string): string {

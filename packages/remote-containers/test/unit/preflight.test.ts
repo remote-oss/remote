@@ -20,12 +20,14 @@ import {
   type PreflightDependencies,
   secondCheck,
 } from '../../src/engine/preflight.ts';
+import type {RegisteredDistro} from '../../src/engine/wsl-distro-check.ts';
 import {
   effectiveEngineKey,
   endpointInEffect,
   endpointKeyOf,
 } from '../../src/engine/engine-key.ts';
 import type {EngineSources} from '../../src/engine/effective-engine.ts';
+import {hostCheckDependencies} from '../../src/engine/first-check-host.ts';
 
 const NEVER_ABORTED = new AbortController().signal;
 
@@ -1788,6 +1790,95 @@ describe('the dialog of a Docker program that is not there, by where the window 
         1,
         0,
       ]),
+    );
+  });
+
+  it('F-0207 AC-10, AC-12, 7.E9: a program not found on Windows, on this machine or in the distro of executeInWSL, logs the report of this Windows before the same dialog', async () => {
+    const seen: unknown[] = [];
+    for (const checkHost of [undefined, 'settingsDistro'] as const) {
+      const scene = placedSceneOf(undefined, 'win32', [undefined]);
+      const order: string[] = [];
+      scene.dependencies = {
+        ...scene.dependencies,
+        ...(checkHost === undefined ? {} : {checkHost}),
+        windowsReport: () => {
+          order.push(`report after ${String(scene.dialogs.length)} dialogs`);
+          return Promise.resolve(['Windows build: 26200', 'WSL status: x']);
+        },
+      };
+      seen.push([
+        await firstCheck(scene.dependencies, undefined, NEVER_ABORTED),
+        order,
+        scene.lines.filter(line => line.startsWith('info: W')),
+        scene.dialogs,
+      ]);
+    }
+    deepStrictEqual(
+      seen,
+      Array.from({length: 2}, () => [
+        'stopped',
+        ['report after 0 dialogs'],
+        ['info: Windows build: 26200', 'info: WSL status: x'],
+        [INSTALL_DIALOG],
+      ]),
+    );
+  });
+
+  it('F-0207 AC-12: no report off Windows, in a WSL window, for an engine that is there but fails, or without a report', async () => {
+    let reports = 0;
+    function windowsReport(): Promise<readonly string[]> {
+      reports += 1;
+      return Promise.resolve(['Windows build: 26200']);
+    }
+    const linux = placedSceneOf(undefined, 'linux', [undefined]);
+    const wslWindow = placedSceneOf('wsl', 'win32', [undefined]);
+    const failing = sceneOf(
+      {'--version': {kind: 'ran', status: 1, stdout: '', stderr: 'boom'}},
+      {values: ['dk'], choices: [undefined]},
+    );
+    failing.dependencies = {...failing.dependencies, platform: 'win32'};
+    for (const scene of [linux, wslWindow, failing]) {
+      scene.dependencies = {...scene.dependencies, windowsReport};
+      await firstCheck(scene.dependencies, undefined, NEVER_ABORTED);
+    }
+    const bare = placedSceneOf(undefined, 'win32', [undefined]);
+    deepStrictEqual(
+      [
+        reports,
+        await firstCheck(bare.dependencies, undefined, NEVER_ABORTED),
+        bare.dialogs,
+      ],
+      [0, 'stopped', [INSTALL_DIALOG]],
+    );
+  });
+
+  it('F-0207 7.E9: a check in the distro of executeInWSL asks the distro’s program, and its missing program offers Install Docker in WSL; on this machine the dependencies are unchanged', async () => {
+    const scene = placedSceneOf(undefined, 'linux', ['Install']);
+    const asked: string[] = [];
+    const inDistro = hostCheckDependencies(scene.dependencies, {
+      kind: 'distro',
+      distro: 'Ubuntu-24.04' as RegisteredDistro,
+      choice: {
+        kind: 'distro',
+        distro: 'Ubuntu-24.04',
+        folder: 'c:\\work\\app',
+        chosenBy: 'settings',
+      },
+      engineFor: file => {
+        asked.push(file);
+        return scene.dependencies.engineFor(file);
+      },
+    });
+    deepStrictEqual(
+      [
+        hostCheckDependencies(scene.dependencies, {kind: 'local'}) ===
+          scene.dependencies,
+        await firstCheck(inDistro, undefined, NEVER_ABORTED),
+        asked.length > 0,
+        scene.dialogs,
+        scene.installs,
+      ],
+      [true, 'stopped', true, [INSTALL_DIALOG], 1],
     );
   });
 

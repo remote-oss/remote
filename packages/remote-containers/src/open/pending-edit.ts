@@ -100,31 +100,37 @@ function sshFolderOf(
   };
 }
 
+/** The window an edit was taken in: a local folder's, or an SSH host folder's. */
+export type EditWindow = 'local' | 'ssh';
+
 /** The key and the authority (none for a local folder) of the folder `ports`' window has open and may have an edit for. */
 function editKeyOf(
   ports: PendingEditPorts,
-): {key: string; authority?: string} | undefined {
+): {key: string; authority?: string; window: EditWindow} | undefined {
   const sshFolder = sshFolderOf(ports);
   if (sshFolder !== undefined) {
-    return sshFolder;
+    return {...sshFolder, window: 'ssh'};
   }
   const folders = ports.folders();
   const [only] = folders;
   return ports.remoteName() === undefined &&
     folders.length === 1 &&
     only?.scheme === 'file'
-    ? {key: only.fsPath}
+    ? {key: only.fsPath, window: 'local'}
     : undefined;
 }
 
 /**
  * Opens the file that Edit Locally, or Edit in SSH, kept for this window's folder, once: a local window with one `file`
- * folder, or an SSH window with one `vscode-remote` folder.
+ * folder, or an SSH window with one `vscode-remote` folder. Gives the window the edit was taken in, none when there was
+ * no edit to take.
  */
-export async function openPendingEdit(ports: PendingEditPorts): Promise<void> {
+export async function openPendingEdit(
+  ports: PendingEditPorts,
+): Promise<EditWindow | undefined> {
   const target = editKeyOf(ports);
   if (target === undefined) {
-    return;
+    return undefined;
   }
   let edit: PendingEdit | undefined;
   try {
@@ -135,7 +141,7 @@ export async function openPendingEdit(ports: PendingEditPorts): Promise<void> {
     );
   }
   if (edit === undefined) {
-    return;
+    return undefined;
   }
   // The log opens even when the configuration is gone, and the configuration opens first so the log leaves its focus.
   await attempt(ports, 'the configuration file', edit.configFile, file =>
@@ -147,6 +153,7 @@ export async function openPendingEdit(ports: PendingEditPorts): Promise<void> {
       ports.openLog(file),
     );
   }
+  return target.window;
 }
 
 /** Opens `file` with `open`; a failure is only logged, naming `what`. */

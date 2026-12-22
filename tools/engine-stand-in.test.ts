@@ -408,17 +408,27 @@ describe('the engine stand-in in front of a WSL engine (card #2511)', () => {
     );
     try {
       const answer = await through(absent.address, 'GET', '/_ping');
+      // A connect to a port nothing listens on answers ECONNREFUSED, and a connect the host's socket table cannot
+      // even name a source for answers EADDRNOTAVAIL: the errno is the host's state, not the product's. The row
+      // reads the forwarding itself: the 502's reason is a connect naming the dead port, whichever errno carries
+      // it, and the log says it once.
+      const reason =
+        /^engine-stand-in: connect (E[A-Z]+) (127\.0\.0\.1:\d+)( - Local \([^)]*\))?$/.exec(
+          answer.body,
+        );
+      const forwarded = reason?.[2];
       deepStrictEqual(
         {
           replacementOnThePort: engine.port === port,
           status: answer.status,
-          body: answer.body,
+          reason:
+            forwarded === undefined ? answer.body : `connect ${forwarded}`,
           logged: lines.length,
         },
         {
           replacementOnThePort: false,
           status: 502,
-          body: `engine-stand-in: connect ECONNREFUSED 127.0.0.1:${String(port)}`,
+          reason: `connect 127.0.0.1:${String(port)}`,
           logged: 1,
         },
       );

@@ -391,6 +391,12 @@ export function ofTransfer(
       });
     case 'cancelled':
       return {kind: 'cancelled'};
+    case 'hostLibraryMissing':
+      return logged(
+        'prerequisiteMissing',
+        failure.detail,
+        PREREQUISITES_MISSING,
+      );
     case 'retriesExhausted':
       return ofExhausted(failure);
     case 'scriptFailed':

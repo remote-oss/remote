@@ -1,5 +1,5 @@
 import {deepStrictEqual} from 'node:assert';
-import {stepScript, workflowText} from './workflow-steps.ts';
+import {runStepScript, stepScript, workflowText} from './workflow-steps.ts';
 
 /** A workflow of two jobs, one without steps, whose named steps are a script, a second of that name, and an action. */
 const WORKFLOW = [
@@ -36,5 +36,26 @@ describe("a workflow step's script, read by its name", () => {
     deepStrictEqual(workflowText('platform.yml').split('\n', 1), [
       "# The acceptance suite with a Windows and a macOS client, on GitHub's hosted runners. On a schedule and by dispatch only,",
     ]);
+  });
+});
+
+describe("a step's script, run over stand-ins", () => {
+  it('runs in bash -e after its stand-ins, which record their calls, with the environment given', () => {
+    deepStrictEqual(
+      runStepScript(
+        'tool() { printf \'%s\\n\' "$*" >>"$PROBE_CALLS"; echo "$GREETING"; }',
+        'tool one two\nfalse\necho never',
+        {GREETING: 'hello'},
+      ),
+      {status: 1, lines: ['hello'], calls: ['one two']},
+    );
+  });
+
+  it('gives no calls when the script calls no stand-in', () => {
+    deepStrictEqual(runStepScript('', 'echo alone', {}), {
+      status: 0,
+      lines: ['alone'],
+      calls: [],
+    });
   });
 });

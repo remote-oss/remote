@@ -353,6 +353,8 @@ export interface RunOptions {
    * child ends.
    */
   timeoutMs?: number;
+  /** Receives the run's standard error, which `runScript` otherwise drops. */
+  onStandardError?: (text: string) => void;
 }
 
 /** Runs a script for a request on the fake host and returns its output lines. */
@@ -382,6 +384,7 @@ export function runScript(
           timeout: options.timeoutMs,
           killSignal: 'SIGKILL',
         });
+  options.onStandardError?.(String(result.stderr));
   return String(result.stdout).split('\n');
 }
 
