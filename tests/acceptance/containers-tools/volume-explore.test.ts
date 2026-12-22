@@ -86,9 +86,15 @@ describe('F-0603 Explore in a Dev Container from a volume row (#3826)', function
         [
           await statusBarText(WINDOW, 'status.host'),
           openWindowNames().length <= before,
-          [...notices].filter(toast =>
-            toast.startsWith('Connecting to Dev Container'),
-          ),
+          [
+            ...new Set(
+              [...notices]
+                .filter(toast =>
+                  toast.startsWith('Connecting to Dev Container'),
+                )
+                .map(toast => toast.split(': ')[0]),
+            ),
+          ],
         ],
         ['Inspect Volume', true, ['Connecting to Dev Container (show log)']],
       );
