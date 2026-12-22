@@ -61,6 +61,9 @@ import {
 /** How long a connect runs before its progress shows, so that a connect to a running container shows none. */
 const PROGRESS_DELAY_MILLISECONDS = 500;
 
+/** How long the progress shows its title alone when it opens after the clone began, so that the opening is read before the stage. */
+const OPENING_BEAT_MILLISECONDS = 300;
+
 /**
  * What the extension decides about its editor adapter: the details link and nothing about ports. The resolver then
  * gives core no tunnel factory, no tunnel features and no candidate port source, so core's own detection and forwards
@@ -280,6 +283,7 @@ export async function registerContainerResolver(
       titleOf: phase => phaseTitleOf(phase, translate),
       startTitle: () => startTitleOf(translate),
       progressDelayMilliseconds: PROGRESS_DELAY_MILLISECONDS,
+      openingBeatMilliseconds: OPENING_BEAT_MILLISECONDS,
       canonical: {
         pathOf: uri => connector.canonicalPathOf(uri.authority, uri.path),
         warn: message => {
@@ -581,6 +585,7 @@ export async function registerAttachedResolver(
       titleOf: phase => phaseTitleOf(phase, translate),
       startTitle: () => startTitleOf(translate),
       progressDelayMilliseconds: PROGRESS_DELAY_MILLISECONDS,
+      openingBeatMilliseconds: OPENING_BEAT_MILLISECONDS,
     },
     {
       guard: () => Promise.resolve('serving'),
