@@ -133,7 +133,7 @@ const PROGRESS_FALLBACK_MILLISECONDS = 1500;
 const PROGRESS_CLOSE_MILLISECONDS = 2000;
 
 /** How long core keeps a notification progress on screen at the least, with a margin for the message to reach the workbench. */
-const PROGRESS_SHOWN_MILLISECONDS = 1000;
+export const PROGRESS_SHOWN_MILLISECONDS = 1000;
 
 /** A stage the connector reports, with the share downloaded for `serverDownloadPercent`. */
 export interface ConnectPhase {
