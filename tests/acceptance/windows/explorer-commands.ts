@@ -15,6 +15,7 @@ import {
   paletteRows,
   pressControlAlt,
   pressEscape,
+  type ShownDialog,
   statusItem,
   windowTitle,
 } from './renderer.ts';
@@ -129,12 +130,17 @@ function runHome(): string {
   return path.join(variable('HARNESS_RUN_FOLDER'), 'home');
 }
 
-/** Presses `key` in `window`, waits, and closes with Escape what it opened. */
-export async function press(window: string, key: string): Promise<void> {
+/** Presses `key` in `window`, waits, and closes with Escape what it opened; gives the dialog that was open before the Escape. */
+export async function press(
+  window: string,
+  key: string,
+): Promise<ShownDialog | undefined> {
   await pressControlAlt(window, key);
   await new Promise(resolve => setTimeout(resolve, 2_000));
+  const dialog = await dialogOf(window);
   await pressEscape(window);
   await new Promise(resolve => setTimeout(resolve, 1_000));
+  return dialog;
 }
 
 /** Whether the Command Palette opens in `window`: it accepts input. */

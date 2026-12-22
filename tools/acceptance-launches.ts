@@ -1172,6 +1172,14 @@ export function withoutVariablesOf(
 }
 
 /**
+ * What the launches of the remote suite give the editor: the host's platform. A Windows client asks for it in a pick that
+ * nothing answers, and the connect is cancelled before ssh starts (#5324); the other launches that connect name it too.
+ */
+const REMOTE_SUITE_SETTINGS = {
+  'remote.SSH.remotePlatform': {harness: 'linux'},
+} as const;
+
+/**
  * The launches of the VSCodium run: `local` runs suite-local in a plain window; `remote` runs suite-remote in a
  * window on `ssh-remote+harness`, where the runner is an extension of the workspace kind; `reconnect` runs
  * suite-reconnect in a second launch on the same folder, which finds the first launch's server (ruling 2); `agent`,
@@ -1209,6 +1217,7 @@ export function launchesOf(root: string): Launch[] {
       runner: 'runner-remote',
       suite: 'suite-remote',
       folderUri: REMOTE_FOLDER_URI,
+      settings: REMOTE_SUITE_SETTINGS,
     },
     {
       label: 'reconnect',
@@ -1288,6 +1297,7 @@ export function launchesOf(root: string): Launch[] {
       suite: 'suite-remote',
       folderUri: REMOTE_FOLDER_URI,
       hostBase: 'ubuntu-26.04',
+      settings: REMOTE_SUITE_SETTINGS,
     },
     ...clientCases(root).map((each): Launch => ({
       label: each.label,
@@ -1679,6 +1689,7 @@ export function launchesOf(root: string): Launch[] {
         'explore-volume.test.ts',
         'missing-docker.test.ts',
         'recovery.test.ts',
+        'tag-hash.test.ts',
       ],
     },
     // The SSH clone row asserts a profile that has never given the clone warning, which only a launch of its own starts
@@ -1934,9 +1945,12 @@ export function launchesOf(root: string): Launch[] {
       label: 'explorer-folders',
       suite: 'explorer-folders',
       // The empty script makes Remote - SSH show its real pickers, which the SSH group's hand-overs in an SSH window read.
+      // A recording xdg-open comes first on the editor's PATH, as in the ssh-core launch, so that the rows of the commands
+      // see that no address is opened and never hand one to a real browser on the runner.
       environment: {
         ...EXPLORER_LAUNCH.environment,
         REMOTE_OSS_ACCEPTANCE_SCRIPT: '',
+        PATH: `${RUN_FOLDER_TOKEN}/browser-bin${PATH_SEPARATOR_TOKEN}${RUN_PATH_TOKEN}`,
       },
     },
     {
@@ -2112,6 +2126,7 @@ export function launchesOf(root: string): Launch[] {
       files: [
         'cli-bin.test.ts',
         'install-linux.test.ts',
+        'install-macos.test.ts',
         'install-path.test.ts',
       ],
       workspaceTrust: true,
@@ -2632,13 +2647,23 @@ export function launchGroupOf(launch: Launch): LaunchGroup {
  * has installed, so a newer version published to the gallery is never installed during a run, and no request is made
  * at all (an unreachable gallery would instead raise error notifications in windows whose rows expect none). Nor does
  * it check for updates of itself (#3961): on macOS its updater downloads a newer editor during a launch and replaces the
- * run's pinned editor with it once the launch quits, so a later launch of the job would run another version. Not
- * `extensions.autoUpdate`: the editor rewrites `false` to `off` in the file the first time it reads it, which every row
- * that compares the settings file before and after would see as a change.
+ * run's pinned editor with it once the launch quits, so a later launch of the job would run another version.
  */
 export const NO_UPDATE_CHECKS = {
   'extensions.autoCheckUpdates': false,
   'update.mode': 'none',
+} as const;
+
+/**
+ * What every launch has for its extensions (#5325): the editor neither updates them nor checks the gallery for newer
+ * ones. With its default (`on`) `extensions.autoUpdate` replaces an extension under test with the one published to the
+ * gallery during the run, which a runner launch has as much as a window launch. It is written as `off`, the value the
+ * editor rewrites `false` to the first time it reads the file, which every row that compares the settings file before
+ * and after would otherwise see as a change.
+ */
+export const NO_EXTENSION_AUTO_UPDATE = {
+  'extensions.autoUpdate': 'off',
+  'extensions.autoCheckUpdates': false,
 } as const;
 
 /**
@@ -2680,6 +2705,7 @@ export function settingsOfLaunch(
     ...(launch.kind === 'plain' && launch.client !== 'vscode'
       ? NO_UPDATE_CHECKS
       : {}),
+    ...NO_EXTENSION_AUTO_UPDATE,
     ...launch.settings,
   };
   const ranged =

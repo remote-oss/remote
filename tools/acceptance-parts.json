@@ -236,6 +236,7 @@
     "containers-user-cli": {
       "cli-bin.test.ts": 1,
       "install-linux.test.ts": 3,
+      "install-macos.test.ts": 0.1,
       "install-path.test.ts": 1
     },
     "containers-user-engine": {"install-container.test.ts": 3},
@@ -354,7 +355,7 @@
     },
     "explorer-folders": {
       "commands-kinds.test.ts": 8.2,
-      "commands.test.ts": 19.8,
+      "commands.test.ts": 22.6,
       "failed-connect.test.ts": 0.2,
       "first-ssh-group-window.test.ts": 2.7,
       "gate.test.ts": 18.3,
@@ -567,7 +568,8 @@
       "clone.test.ts": 0.5,
       "explore-volume.test.ts": 5,
       "missing-docker.test.ts": 0.6,
-      "recovery.test.ts": 0.8
+      "recovery.test.ts": 0.8,
+      "tag-hash.test.ts": 4
     },
     "ssh-first-clone": {"first-clone.test.ts": 1.9},
     "ssh-core": {

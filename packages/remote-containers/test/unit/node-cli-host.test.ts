@@ -4,6 +4,7 @@ import type {
   CliLine,
   CliRun,
   StdinPresentation,
+  TerminalSize,
 } from '../../src/cli/cli-host.ts';
 import {nodeCliHost} from '../../src/cli/node-cli-host.ts';
 import {type Fake, fakeSystem, markerLine} from './cli-system.fixture.ts';
@@ -12,8 +13,15 @@ const PATHS = {
   node: '/usr/bin/node',
   entry: '/ext/dist/devcontainers-cli/devcontainer.js',
   preload: '/ext/dist/cli-preload.js',
-  editorModules: '/app/node_modules.asar',
+  editorModules: ['/app/node_modules.asar'],
 };
+
+function warningLine(text: string): CliLine {
+  return {
+    stream: 'stderr',
+    line: JSON.stringify({type: 'text', level: 4, text}),
+  };
+}
 
 describe('the CLI host over a spawned node (card containers-04)', () => {
   it('C3: the program is node with the preload, the entry and the arguments, without a shell, as a group leader', async () => {
@@ -44,7 +52,7 @@ describe('the CLI host over a spawned node (card containers-04)', () => {
             BUILDKIT_PROGRESS: 'plain',
             HOME: '/home/u',
             ELECTRON_RUN_AS_NODE: '1',
-            REMOTE_OSS_EDITOR_MODULES: '/app/node_modules.asar',
+            REMOTE_OSS_EDITOR_MODULES: '["/app/node_modules.asar"]',
           },
         },
       },
@@ -205,21 +213,24 @@ describe('the CLI host over a spawned node (card containers-04)', () => {
     writer: () => ((data: string) => void) | undefined;
     presentations: StdinPresentation[];
     lines: CliLine[];
+    resizers: Array<((size: TerminalSize) => void) | undefined>;
   } {
     let writer: ((data: string) => void) | undefined;
     const presentations: StdinPresentation[] = [];
     const lines: CliLine[] = [];
+    const resizers: Array<((size: TerminalSize) => void) | undefined> = [];
     const running = nodeCliHost(PATHS, {}, fake.ports).run(
       [],
       line => lines.push(line),
       new AbortController().signal,
-      (write, presentation) => {
+      (write, presentation, resize) => {
         writer = write;
         presentations.push(presentation);
+        resizers.push(resize);
       },
     );
     fake.stderr.write(stderr);
-    return {running, writer: () => writer, presentations, lines};
+    return {running, writer: () => writer, presentations, lines, resizers};
   }
 
   it('F-0415 7.E6: onStdin gets a writer that delivers to the stdin of the CLI, an Enter as LF', async () => {
@@ -312,17 +323,96 @@ describe('the CLI host over a spawned node (card containers-04)', () => {
       [
         ['plain'],
         [
-          {
-            stream: 'stderr',
-            line: JSON.stringify({
-              type: 'text',
-              level: 4,
-              text: 'the terminal reported a hangup (SIGHUP) for touch x after it ran; it is read as success',
-            }),
-          },
+          warningLine(
+            'the terminal reported a hangup (SIGHUP) for touch x after it ran; it is read as success',
+          ),
         ],
       ],
     );
+  });
+
+  it('ADR-0011 amendment 5: a nodePty marker with failures is told as one warning line for the Dev Containers log, and the run is plain', async () => {
+    const fake = fakeSystem();
+    const {running, presentations, lines} = capturingRun(
+      fake,
+      `${JSON.stringify({marker: 'remote-oss-cli-preload', nodePty: {loaded: false, from: 'none', failures: ['/a/node-pty: missing', '/b/node-pty: wrong ABI']}})}\n`,
+    );
+    await new Promise(resolve => setImmediate(resolve));
+    fake.exit(0);
+    await running;
+    deepStrictEqual(
+      [presentations, lines],
+      [
+        ['plain'],
+        [
+          warningLine(
+            'node-pty could not be loaded, so lifecycle commands read a pipe and not a terminal: /a/node-pty: missing; /b/node-pty: wrong ABI',
+          ),
+        ],
+      ],
+    );
+  });
+
+  it('ADR-0011 amendment 5: a nodePty marker with no failures, or failures that are not a list, tells no warning', async () => {
+    const fake = fakeSystem();
+    const {running, lines} = capturingRun(
+      fake,
+      `${[
+        {loaded: false, from: 'none', failures: []},
+        {loaded: false, from: 'none', failures: 'none'},
+      ]
+        .map(nodePty =>
+          JSON.stringify({marker: 'remote-oss-cli-preload', nodePty}),
+        )
+        .join('\n')}\n`,
+    );
+    await new Promise(resolve => setImmediate(resolve));
+    fake.exit(0);
+    await running;
+    deepStrictEqual(lines, []);
+  });
+
+  it('ADR-0011 amendment 4: an echoed run with a size channel gets its environment and a resize that reaches the CLI process, and the channel closes when the run ends', async () => {
+    const fake = fakeSystem({sizeChannel: true});
+    const {running, resizers} = capturingRun(fake, markerLine(true));
+    await new Promise(resolve => setImmediate(resolve));
+    resizers[0]?.({rows: 30, columns: 100});
+    const closedWhileRunning = fake.sizeChannelsClosed;
+    fake.exit(0);
+    await running;
+    deepStrictEqual(
+      [
+        (fake.spawns[0]?.options as {env: Record<string, string>}).env
+          .REMOTE_OSS_TERMINAL_SIZE,
+        fake.resizes,
+        closedWhileRunning,
+        fake.sizeChannelsClosed,
+      ],
+      ['/tmp/size.json', [[4242, {rows: 30, columns: 100}]], 0, 1],
+    );
+  });
+
+  it('ADR-0011 amendment 4: a plain run, a run without a size channel, and a run with no process id get no resize', async () => {
+    const offered = [];
+    for (const [options, loaded] of [
+      [{sizeChannel: true}, false],
+      [{}, true],
+      [{sizeChannel: true, processId: undefined}, true],
+    ] as const) {
+      const fake = fakeSystem(options);
+      const {running, resizers} = capturingRun(fake, markerLine(loaded));
+      await new Promise(resolve => setImmediate(resolve));
+      fake.exit(0);
+      await running;
+      offered.push(resizers);
+    }
+    deepStrictEqual(offered, [[undefined], [undefined], [undefined]]);
+  });
+
+  it('ADR-0011 amendment 4: a run that fails to start closes its size channel', async () => {
+    const fake = fakeSystem({sizeChannel: true, failure: 'ENOENT'});
+    await bareRun(fake);
+    deepStrictEqual(fake.sizeChannelsClosed, 1);
   });
 
   it('F-0415 AC-31 (c31): a ptyHangup marker does not set the presentation: the nodePty marker after it still does', async () => {
@@ -434,7 +524,7 @@ describe('the CLI host over a spawned node (card containers-04)', () => {
     deepStrictEqual(fake.stdinWrote, ['yes\r']);
   });
 
-  it("ADR-0011: the spawn's environment carries REMOTE_OSS_EDITOR_MODULES from the paths", async () => {
+  it("ADR-0011: the spawn's environment carries REMOTE_OSS_EDITOR_MODULES from the paths, as a JSON list", async () => {
     const fake = fakeSystem();
     const running = bareRun(fake);
     fake.exit(0);
@@ -442,7 +532,7 @@ describe('the CLI host over a spawned node (card containers-04)', () => {
     deepStrictEqual(
       (fake.spawns[0]?.options as {env: Record<string, string>}).env
         .REMOTE_OSS_EDITOR_MODULES,
-      PATHS.editorModules,
+      JSON.stringify(PATHS.editorModules),
     );
   });
 
