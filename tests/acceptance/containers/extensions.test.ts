@@ -1,5 +1,12 @@
 import {deepStrictEqual} from 'node:assert';
-import {mkdirSync, readFileSync, writeFileSync} from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {
   openFolderWindow,
@@ -9,12 +16,14 @@ import {
 import {
   closeWindow,
   connectedToContainer,
+  containersLog,
   devContainerFolder,
   devContainersOf,
   inWindow,
   reloadingCommand,
   reopenInContainer,
   runScopedName,
+  variable,
   waitFor,
 } from '../windows/harness.ts';
 import {
@@ -40,6 +49,14 @@ const INSTALL_MILLISECONDS = 90_000;
 const DRACULA_ID = 'dracula-theme.theme-dracula';
 
 const DRACULA_PREFIX = `${DRACULA_ID}-`;
+
+/** The ESLint extension, which Open VSX publishes at the version the row pins. */
+const ESLINT_ID = 'dbaeumer.vscode-eslint';
+
+const ESLINT_PREFIX = `${ESLINT_ID}-`;
+
+/** The version the configuration pins, in the upper-case form of the id. */
+const ESLINT_PINNED = 'DBAEUMER.VSCODE-ESLINT@3.0.10';
 
 /** The display name Open VSX gives dracula, which the Extensions view lists it under. */
 const DRACULA_NAME = 'Dracula Theme Official';
@@ -531,6 +548,49 @@ describe('the configuration’s extensions in the container (card containers-16)
       );
     } finally {
       await removeContainers(folder);
+    }
+  });
+
+  it('F-0505 AC-32 (c5494-eslint-case): an image that lists eslint and a configuration that pins it in another case log both entries, and the container gets one eslint folder at the pinned version', async () => {
+    const context = mkdtempSync(path.join(tmpdir(), 'c5494-'));
+    writeFileSync(
+      path.join(context, 'Dockerfile'),
+      `FROM ${variable('HARNESS_DEVCONTAINER_IMAGE')}\nLABEL devcontainer.metadata='[{"customizations":{"vscode":{"extensions":["${ESLINT_ID}"]}}}]'\n`,
+    );
+    const image = 'remote-oss-acceptance-c5494-eslint:1';
+    await docker('build', '--tag', image, context);
+    const folder = devContainerFolder('c5494-eslint-case', {
+      image,
+      customizations: {vscode: {extensions: [ESLINT_PINNED]}},
+    });
+    try {
+      const mark = containersLog().length;
+      const {name, containerId} = await connected(folder);
+      const installed = await installedWhen(
+        containerId,
+        folders => startingWith(folders, ESLINT_PREFIX).length > 0,
+      );
+      await closeWindow(name);
+      const listing = 'extensions to install in the new container: ';
+      const listed = containersLog()
+        .slice(mark)
+        .find(line => line.includes(listing));
+      const entries = listed?.split(listing)[1]?.split(', ') ?? [];
+      deepStrictEqual(
+        [
+          entries.includes(ESLINT_ID),
+          entries.includes(ESLINT_PINNED),
+          startingWith(installed, ESLINT_PREFIX).length,
+          startingWith(installed, ESLINT_PREFIX).every(entry =>
+            entry.startsWith(`${ESLINT_PREFIX}3.0.10`),
+          ),
+        ],
+        [true, true, 1, true],
+      );
+    } finally {
+      await removeContainers(folder);
+      await docker('rmi', '--force', image).catch(() => undefined);
+      rmSync(context, {recursive: true, force: true});
     }
   });
 });
