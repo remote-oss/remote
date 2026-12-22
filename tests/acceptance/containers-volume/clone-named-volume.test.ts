@@ -317,6 +317,14 @@ async function reachSaveQuestion(volume: string): Promise<SaveQuestion> {
       )?.workspaceFile?.startsWith('untitled:') === true,
     60_000,
   );
+  await waitFor(
+    `window ${window} to be titled Untitled (Workspace)`,
+    async () =>
+      (await windowTitle(window).catch(() => '')).includes(
+        'Untitled (Workspace)',
+      ),
+    60_000,
+  );
   const titleBefore = await windowTitle(window);
   await start(window);
   await pickSource(window, REPOSITORY);
@@ -338,31 +346,32 @@ async function reachSaveQuestion(volume: string): Promise<SaveQuestion> {
 /** What the window of an untitled workspace shows after the save question ended without a reload. */
 interface UntouchedWindow {
   remoteName: string | null;
-  title: boolean;
+  title: string;
   toasts: string[];
   dialog: string;
   volume: string;
   containers: string[];
 }
 
-/** The window of an untitled workspace as the row reads it after the question ended with no reload. */
-const UNTOUCHED: UntouchedWindow = {
-  remoteName: null,
-  title: true,
-  toasts: [],
-  dialog: 'none',
-  volume: 'absent',
-  containers: [],
-};
+/** The window of an untitled workspace as the row reads it after the question ended with no reload: as it was. */
+function untouched(titleBefore: string): UntouchedWindow {
+  return {
+    remoteName: null,
+    title: titleBefore,
+    toasts: [],
+    dialog: 'none',
+    volume: 'absent',
+    containers: [],
+  };
+}
 
 /** How long the window stays quiet before it is read: a reload that came late, as the one after a cancelled question would, shows in it. */
 const QUIET_MILLISECONDS = 8_000;
 
-/** Reads the window `window` against `UNTOUCHED`: local, titled as before, with no toast or dialog and no volume or container of `volume`. */
+/** Reads the window `window` against `untouched`: local, with no toast or dialog and no volume or container of `volume`. */
 async function untouchedAfter(
   window: string,
   volume: string,
-  titleBefore: string,
 ): Promise<UntouchedWindow> {
   await waitFor(
     'the window to stay local',
@@ -372,7 +381,7 @@ async function untouchedAfter(
   await new Promise(resolve => setTimeout(resolve, QUIET_MILLISECONDS));
   return {
     remoteName: (await windowState(window)).remoteName,
-    title: (await windowTitle(window)) === titleBefore,
+    title: await windowTitle(window),
     toasts: await notifications(window),
     dialog: await waitForDialog(window, 2_000).then(
       () => 'shown',
@@ -856,9 +865,11 @@ describe('Clone Repository in Named Container Volume (card containers-152)', fun
         window,
         'status.workspaceTrust',
       );
+      await answerInputBox(window, folderBox.value);
+      // The window takes its folder's name as its title as Enter is pressed (AC-11), so the samplers, which ask the page
+      // of that name, start only now: before it they would poll the pages for a window that is not there.
       const stopSampling = sampledWindow('vscode-remote-try-node');
       const stopChrome = sampledChrome('vscode-remote-try-node');
-      await answerInputBox(window, folderBox.value);
       let cloneSuffix = false;
       await waitFor(
         'the clone suffix of the connecting toast',
@@ -1635,7 +1646,7 @@ describe('Clone Repository in Named Container Volume (card containers-152)', fun
         untitledTitle: titleBefore.includes('Untitled (Workspace)'),
       });
       await answerDialog(window, 'Cancel');
-      seen.push(await untouchedAfter(window, volume, titleBefore));
+      seen.push(await untouchedAfter(window, volume));
       deepStrictEqual(seen, [
         {
           message:
@@ -1644,7 +1655,7 @@ describe('Clone Repository in Named Container Volume (card containers-152)', fun
           buttons: coreButtons(["Don't Save", 'Cancel', 'Save']),
           untitledTitle: true,
         },
-        UNTOUCHED,
+        untouched(titleBefore),
       ]);
     } finally {
       await leaveUntitled(window, volume, folder);
@@ -1663,8 +1674,8 @@ describe('Clone Repository in Named Container Volume (card containers-152)', fun
       );
       await cancelFolderDialog(window);
       deepStrictEqual(
-        await untouchedAfter(window, volume, titleBefore),
-        UNTOUCHED,
+        await untouchedAfter(window, volume),
+        untouched(titleBefore),
       );
     } finally {
       await leaveUntitled(window, volume, folder);
