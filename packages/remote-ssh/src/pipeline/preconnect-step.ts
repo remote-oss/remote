@@ -102,9 +102,55 @@ function hintOf(detail: string): FailureHint {
   };
 }
 
-/** One piece of output as a log line: the text without one trailing line feed. */
+/** One piece of output as a log line: the text without one trailing line end, a carriage return and a line feed or a line feed alone. */
 function lineOf(chunk: string): string {
+  if (chunk.endsWith('\r\n')) {
+    return chunk.slice(0, -2);
+  }
   return chunk.endsWith('\n') ? chunk.slice(0, -1) : chunk;
+}
+
+/**
+ * One stream of the script's output as log lines, each chunk one line without its line end. A chunk that ends in a
+ * carriage return waits for the next one: a line feed that starts it completes the line end, which is then cut whole
+ * wherever the chunks were broken, and any other start, or the end of the stream, shows the carriage return as text.
+ */
+function outputLog(log: (line: string) => void): {
+  write: (chunk: string) => void;
+  end: () => void;
+} {
+  let waiting: string | undefined;
+  let ended = false;
+  return {
+    write: chunk => {
+      let text = chunk;
+      if (waiting !== undefined) {
+        const earlier = waiting;
+        waiting = undefined;
+        if (text.startsWith('\n')) {
+          log(earlier);
+          text = text.slice(1);
+          if (text === '') {
+            return;
+          }
+        } else {
+          log(`${earlier}\r`);
+        }
+      }
+      if (!ended && text.endsWith('\r')) {
+        waiting = text.slice(0, -1);
+        return;
+      }
+      log(lineOf(text));
+    },
+    end: () => {
+      ended = true;
+      if (waiting !== undefined) {
+        log(`${waiting}\r`);
+        waiting = undefined;
+      }
+    },
+  };
 }
 
 /** PowerShell's refusal that the wrapper wrote on standard error, trimmed; none when the text holds no such line. */
@@ -204,13 +250,17 @@ export function preconnectStep(
     } catch (error) {
       return failedWithText(messageOf(error));
     }
-    handle.onOutput(chunk => {
-      logger.info(`[preconnect] ${lineOf(chunk)}`);
+    const output = outputLog(line => {
+      logger.info(`[preconnect] ${line}`);
     });
+    const errors = outputLog(line => {
+      logger.info(`[preconnect (stderr)] ${line}`);
+    });
+    handle.onOutput(output.write);
     let errorText = '';
     handle.onError(chunk => {
       errorText += chunk;
-      logger.info(`[preconnect (stderr)] ${lineOf(chunk)}`);
+      errors.write(chunk);
     });
     const ended = new Promise<number | undefined>(resolve => {
       handle.onExit(resolve);
@@ -226,6 +276,8 @@ export function preconnectStep(
       });
     });
     const outcome = await Promise.race([ended, stopped]);
+    output.end();
+    errors.end();
     if (outcome === 'stopped') {
       logger.info(
         'the pre-connection step stopped waiting; the script is left to finish',
