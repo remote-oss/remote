@@ -3,6 +3,7 @@
  */
 
 import {randomBytes} from 'node:crypto';
+import {appendFileSync, mkdirSync} from 'node:fs';
 import {readFile} from 'node:fs/promises';
 import {homedir, release, tmpdir} from 'node:os';
 import path from 'node:path';
@@ -15,7 +16,7 @@ import {
   WSL_RESOLVER_OPTIONS,
 } from 'lib-authority';
 import {type CommandManifest, identifierHost} from 'lib-identifiers';
-import {createLogger} from 'lib-log';
+import {createLogger, defaultFormat} from 'lib-log';
 import {profileOf} from 'lib-product';
 import {
   acceptanceStoreOf,
@@ -94,7 +95,18 @@ export async function activate(
     runner,
     windowsBuild: windowsBuildFromRelease(release()),
   });
-  const logger = createLogger(undefined, {minimumLevel: () => 'info'});
+  mkdirSync(context.logUri.fsPath, {recursive: true});
+  const logger = createLogger(
+    {
+      write: line => {
+        appendFileSync(
+          path.join(context.logUri.fsPath, 'proof-connect.log'),
+          `${defaultFormat(line)}\n`,
+        );
+      },
+    },
+    {minimumLevel: () => 'debug'},
+  );
   const closing = new AbortController();
   context.subscriptions.push({
     dispose: () => {
