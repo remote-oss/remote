@@ -377,6 +377,18 @@ const CONTAINERS_LAUNCH = {
   },
 } as const;
 
+// Container Tools at its pinned release, for the rows of #3826. It gets launches of its own because its activity-bar entry
+// and views would change what the other containers launches observe. It carries a telemetry client, so the launch sets
+// the editor's telemetry off whatever the editor's default is.
+const CONTAINERS_TOOLS_LAUNCH = {
+  ...CONTAINERS_LAUNCH,
+  pinnedExtensions: ['ms-azuretools.vscode-containers'],
+  settings: {
+    ...CONTAINERS_LAUNCH.settings,
+    'telemetry.telemetryLevel': 'off',
+  },
+} as const;
+
 /**
  * The genuine VS Code launch: VS Code at the floor of ADR-0007 runs the extensions with their real dialogs, which the
  * rows read and answer in the window. The run makes it only when `--launches` names it, and it is the table's last.
@@ -2509,17 +2521,50 @@ export function launchesOf(root: string): Launch[] {
         PATH: `${RUN_FOLDER_TOKEN}/${KUBERNETES_FOLDER}/bin${PATH_SEPARATOR_TOKEN}${RUN_PATH_TOKEN}`,
       },
     },
-    // Container Tools at its pinned release, for the rows of #3826. It gets a launch of its own because its activity-bar
-    // entry and views would change what the other containers launches observe. It carries a telemetry client, so the
-    // launch sets the editor's telemetry off whatever the editor's default is.
     {
-      ...CONTAINERS_LAUNCH,
+      ...CONTAINERS_TOOLS_LAUNCH,
       label: 'containers-tools',
       suite: 'containers-tools',
-      pinnedExtensions: ['ms-azuretools.vscode-containers'],
+    },
+    // Each row of these needs the trust warning not yet accepted: a launch per file gives each a user-data folder of its
+    // own.
+    {
+      ...CONTAINERS_TOOLS_LAUNCH,
+      label: 'tools-selection',
+      suite: 'containers-tools-fresh',
+      files: ['selection.test.ts'],
+    },
+    {
+      ...CONTAINERS_TOOLS_LAUNCH,
+      label: 'tools-removed',
+      suite: 'containers-tools-fresh',
+      files: ['removed.test.ts'],
+    },
+    {
+      ...CONTAINERS_TOOLS_LAUNCH,
+      label: 'tools-stopped',
+      suite: 'containers-tools-fresh',
+      files: ['stopped.test.ts'],
+    },
+    {
+      ...CONTAINERS_TOOLS_LAUNCH,
+      label: 'tools-restricted',
+      suite: 'containers-tools-fresh',
+      files: ['restricted.test.ts'],
+      workspaceTrust: true,
       settings: {
-        ...CONTAINERS_LAUNCH.settings,
-        'telemetry.telemetryLevel': 'off',
+        ...CONTAINERS_TOOLS_LAUNCH.settings,
+        'security.workspace.trust.startupPrompt': 'never',
+      },
+    },
+    // Container Tools runs on the UI side of a window attached to a container.
+    {
+      ...CONTAINERS_TOOLS_LAUNCH,
+      label: 'containers-tools-ui',
+      suite: 'containers-tools-ui',
+      settings: {
+        ...CONTAINERS_TOOLS_LAUNCH.settings,
+        'remote.extensionKind': {'ms-azuretools.vscode-containers': ['ui']},
       },
     },
     // The pack from its VSIX beside its two members, installed in that order, with no gallery to reach.
