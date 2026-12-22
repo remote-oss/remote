@@ -12,6 +12,7 @@ import {
   LAUNCH_GROUPS,
   launchGroupOf,
   launchesOf,
+  launchNeeds,
   needsDevContainerImage,
   HOST_CASE_SUITES,
   type HostCase,
@@ -2267,9 +2268,8 @@ describe('the launches of the VSCodium run', () => {
     );
   });
 
-  it('#2653: the install step of the pinned OpenSSH client matches every launch that asks for it, in both workflows, since a name such as ssh-newclient-pickers matches only as a substring', () => {
-    const condition =
-      "contains(matrix.part.launches, 'ssh-newclient') || contains(matrix.part.launches, '@ssh')";
+  it("#2653: the steps of the pinned OpenSSH client run for every launch that asks for it, in both workflows, by the part's mark and never a label", () => {
+    const condition = 'if: matrix.part.pinnedSshClient';
     const steps = ['ci.yml', 'acceptance-launches.yml'].map(
       file =>
         readFileSync(
@@ -2284,12 +2284,15 @@ describe('the launches of the VSCodium run', () => {
         steps,
         launchesOf(REPOSITORY_ROOT)
           .filter(launch => launch.sshClient === 'pinned')
-          .map(launch => launch.label.includes('ssh-newclient')),
+          .map(launch => [launch.label, launchNeeds(launch).pinnedSshClient]),
       ],
       [
         // the cache and the install, in the shared steps and in the CLI job's copy of them
         [4, 4],
-        [true, true],
+        [
+          ['ssh-newclient', true],
+          ['ssh-newclient-pickers', true],
+        ],
       ],
     );
   });
