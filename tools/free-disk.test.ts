@@ -1,5 +1,5 @@
 /**
- * @fileoverview free-disk: disk space on / for a part with a containers launch, made only when the part lacks it. Each row
+ * @fileoverview free-disk: disk space on / for a part that needs the engine, made only when the part lacks it. Each row
  * runs the script itself with stand-ins for df, sudo and rm on a PATH of their own: df gives the free space a row sets,
  * then the space after a removal.
  */
@@ -91,29 +91,24 @@ function outcomeOf(scriptRun: ScriptRun): {
 }
 
 describeHostScriptRuns('free-disk (#3880)', () => {
-  it('a containers part with less free space than it needs removes the unused toolchains, and prints the space before and after', () => {
-    deepStrictEqual(
-      outcomeOf(freeDiskRun(['ssh,containers-a:one.test.ts'], NEEDED - 1, 61)),
-      {
-        status: 0,
-        lines: [
-          `free-disk: ${String(NEEDED - 1)} GiB free on /, less than the ${String(NEEDED)} GiB a containers part needs; removing ${UNUSED}`,
-          'free-disk: 61 GiB free on / after the removal, which took <n> s',
-        ],
-        calls: [
-          'df -BG --output=avail /',
-          `rm -rf ${UNUSED}`,
-          'df -BG --output=avail /',
-        ],
-      },
-    );
+  it('a part that needs the engine, with less free space than it needs, removes the unused toolchains, and prints the space before and after', () => {
+    deepStrictEqual(outcomeOf(freeDiskRun(['true'], NEEDED - 1, 61)), {
+      status: 0,
+      lines: [
+        `free-disk: ${String(NEEDED - 1)} GiB free on /, less than the ${String(NEEDED)} GiB a containers part needs; removing ${UNUSED}`,
+        'free-disk: 61 GiB free on / after the removal, which took <n> s',
+      ],
+      calls: [
+        'df -BG --output=avail /',
+        `rm -rf ${UNUSED}`,
+        'df -BG --output=avail /',
+      ],
+    });
   });
 
-  it('a containers part with exactly the space it needs, or more, removes nothing', () => {
+  it('a part that needs the engine, with exactly the space it needs or more, removes nothing', () => {
     deepStrictEqual(
-      [NEEDED, NEEDED + 20].map(free =>
-        outcomeOf(freeDiskRun(['@containers'], free)),
-      ),
+      [NEEDED, NEEDED + 20].map(free => outcomeOf(freeDiskRun(['true'], free))),
       [NEEDED, NEEDED + 20].map(free => ({
         status: 0,
         lines: [
@@ -124,11 +119,11 @@ describeHostScriptRuns('free-disk (#3880)', () => {
     );
   });
 
-  it('a part with no containers launch removes nothing, however little space it has', () => {
-    deepStrictEqual(outcomeOf(freeDiskRun(['local,remote,ssh-newclient'], 2)), {
+  it('a part that does not need the engine removes nothing, however little space it has', () => {
+    deepStrictEqual(outcomeOf(freeDiskRun(['false'], 2)), {
       status: 0,
       lines: [
-        'free-disk: 2 GiB free on /; the part has no containers launch, so nothing is removed',
+        'free-disk: 2 GiB free on /; the part has no launch that needs the engine, so nothing is removed',
       ],
       calls: ['df -BG --output=avail /'],
     });
@@ -142,14 +137,14 @@ describeHostScriptRuns('free-disk (#3880)', () => {
     });
   });
 
-  it('no launches, or more than one value, is a usage error that reads and removes nothing', () => {
+  it('no value, more than one, or a value other than the mark, such as a launch label, is a usage error that reads and removes nothing', () => {
     deepStrictEqual(
-      [[], ['containers', 'ssh']].map(parameters =>
+      [[], ['true', 'false'], ['containers-a']].map(parameters =>
         outcomeOf(freeDiskRun(parameters, 3)),
       ),
-      [0, 1].map(() => ({
+      [0, 1, 2].map(() => ({
         status: 2,
-        lines: ['usage: tools/free-disk <launches> | --left'],
+        lines: ['usage: tools/free-disk true|false | --left'],
         calls: [],
       })),
     );

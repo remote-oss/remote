@@ -1,5 +1,12 @@
 import {deepStrictEqual} from 'node:assert';
-import {mkdirSync, readFileSync, writeFileSync} from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {
   openFolderWindow,
@@ -9,12 +16,14 @@ import {
 import {
   closeWindow,
   connectedToContainer,
+  containersLog,
   devContainerFolder,
   devContainersOf,
   inWindow,
   reloadingCommand,
   reopenInContainer,
   runScopedName,
+  variable,
   waitFor,
 } from '../windows/harness.ts';
 import {
@@ -28,6 +37,7 @@ import {ownExtensionsOf} from '../windows/own-extensions.ts';
 import {
   dialogOf,
   extensionStatusShown,
+  extensionsViewSections,
   notificationCentre,
   openNotificationCentre,
   toastFacts,
@@ -40,6 +50,14 @@ const INSTALL_MILLISECONDS = 90_000;
 const DRACULA_ID = 'dracula-theme.theme-dracula';
 
 const DRACULA_PREFIX = `${DRACULA_ID}-`;
+
+/** The ESLint extension, which Open VSX publishes at the version the row pins. */
+const ESLINT_ID = 'dbaeumer.vscode-eslint';
+
+const ESLINT_PREFIX = `${ESLINT_ID}-`;
+
+/** The version the configuration pins, in the upper-case form of the id. */
+const ESLINT_PINNED = 'DBAEUMER.VSCODE-ESLINT@3.0.10';
 
 /** The display name Open VSX gives dracula, which the Extensions view lists it under. */
 const DRACULA_NAME = 'Dracula Theme Official';
@@ -208,9 +226,61 @@ describe('the configuration’s extensions in the container (card containers-16)
     return installedIn(containerId);
   }
 
+  /** Sets the setting to the YAML extension’s `@prerelease` and a -id entry that takes dracula out, connects `folder`, waits until the YAML extension is installed, closes the window and gives the installed folders. */
+  async function installedWithout(folder: string): Promise<string[]> {
+    await setUserSetting('dev.containers.defaultExtensions', [
+      `${YAML_ID}@prerelease`,
+      `-${DRACULA_ID}`,
+    ]);
+    const {name, containerId} = await connected(folder);
+    const installed = await installedWhen(
+      containerId,
+      folders => startingWith(folders, YAML_PREFIX).length > 0,
+    );
+    await closeWindow(name);
+    return installed;
+  }
+
   /** The folders of `folders` that begin with `prefix`. */
   function startingWith(folders: string[], prefix: string): string[] {
     return folders.filter(entry => entry.startsWith(prefix));
+  }
+
+  /** What a container whose configuration lists `invalid` before dracula shows, read once dracula is installed and again 60 s later: the folder count, the centre, the container section's entries, whether dracula's status marker is shown, and the centre again. */
+  async function invalidBeside(
+    label: string,
+    invalid: string,
+  ): Promise<unknown[]> {
+    const folder = devContainerFolder(label, {
+      customizations: {vscode: {extensions: [invalid, DRACULA_ID]}},
+    });
+    try {
+      const {name, containerId} = await connected(folder);
+      const installed = await installedWhen(
+        containerId,
+        folders => startingWith(folders, DRACULA_PREFIX).length > 0,
+      );
+      const centre = await settledCentre(name);
+      await new Promise(resolve => setTimeout(resolve, 60_000));
+      await inWindow(name, 'workbench.view.extensions');
+      await new Promise(resolve => setTimeout(resolve, 2000));
+      const sections = await extensionsViewSections(name);
+      const container = sections.find(section =>
+        /dev container/i.test(section.title),
+      );
+      const indicator = await extensionStatusShown(name, DRACULA_NAME);
+      const later = await notificationCentre(name);
+      await closeWindow(name);
+      return [
+        startingWith(installed, DRACULA_PREFIX).length,
+        centre,
+        container?.entries,
+        indicator,
+        later,
+      ];
+    } finally {
+      await removeContainers(folder);
+    }
   }
 
   it('F-0505 AC-2 (c66-pin): an id suffixed with an exact version installs exactly that version', async () => {
@@ -281,6 +351,84 @@ describe('the configuration’s extensions in the container (card containers-16)
       );
       await closeWindow(name);
       deepStrictEqual(startingWith(installed, DRACULA_PREFIX).length, 1);
+    } finally {
+      await setUserSetting('dev.containers.defaultExtensions', undefined);
+      await removeContainers(folder);
+    }
+  });
+
+  it('F-0505 AC-7 (c5472-setting-prerelease): an @prerelease entry of dev.containers.defaultExtensions installs the extension’s latest pre-release in a container whose configuration lists nothing', async () => {
+    const folder = devContainerFolder('c5472-setting-prerelease');
+    await setUserSetting('dev.containers.defaultExtensions', [
+      `${YAML_ID}@prerelease`,
+      `-${DRACULA_ID}`,
+    ]);
+    try {
+      const before = await galleryPrerelease(YAML_ID);
+      const {name, containerId} = await connected(folder);
+      const installed = await installedWhen(
+        containerId,
+        folders => startingWith(folders, YAML_PREFIX).length > 0,
+      );
+      await closeWindow(name);
+      const after = await galleryPrerelease(YAML_ID);
+      deepStrictEqual(
+        [
+          startingWith(installed, YAML_PREFIX).length,
+          [before, after].some(version =>
+            installed.includes(`${YAML_PREFIX}${version}${UNIVERSAL}`),
+          ),
+          after === STABLE_YAML,
+        ],
+        [1, true, false],
+      );
+    } finally {
+      await setUserSetting('dev.containers.defaultExtensions', undefined);
+      await removeContainers(folder);
+    }
+  });
+
+  it('F-0505 AC-7 (c5472-minus-image): a -id entry of dev.containers.defaultExtensions keeps the id out of a container whose image’s metadata lists it', async () => {
+    const image = 'remote-oss-acceptance-c5472-minus:1';
+    const context = mkdtempSync(path.join(tmpdir(), 'c5472-'));
+    writeFileSync(
+      path.join(context, 'Dockerfile'),
+      `FROM ${variable('HARNESS_DEVCONTAINER_IMAGE')}\nLABEL devcontainer.metadata='[{"customizations":{"vscode":{"extensions":["${DRACULA_ID}"]}}}]'\n`,
+    );
+    await docker('build', '--tag', image, context);
+    const folder = devContainerFolder('c5472-minus-image', {
+      image,
+      customizations: {vscode: {extensions: [YAML_ID]}},
+    });
+    try {
+      const installed = await installedWithout(folder);
+      deepStrictEqual(
+        [
+          startingWith(installed, YAML_PREFIX).length,
+          startingWith(installed, DRACULA_PREFIX),
+        ],
+        [1, []],
+      );
+    } finally {
+      await setUserSetting('dev.containers.defaultExtensions', undefined);
+      await removeContainers(folder);
+      await docker('rmi', '-f', image);
+    }
+  });
+
+  it('F-0505 AC-7 (c5472-minus-config): a -id entry of dev.containers.defaultExtensions keeps the id out of a container whose devcontainer.json lists it', async () => {
+    const folder = devContainerFolder('c5472-minus-config', {
+      customizations: {vscode: {extensions: [DRACULA_ID, YAML_ID]}},
+    });
+    try {
+      const installed = await installedWithout(folder);
+      deepStrictEqual(
+        [
+          startingWith(installed, YAML_PREFIX).length,
+          startingWith(installed, DRACULA_PREFIX),
+        ],
+        [1, []],
+      );
     } finally {
       await setUserSetting('dev.containers.defaultExtensions', undefined);
       await removeContainers(folder);
@@ -532,5 +680,65 @@ describe('the configuration’s extensions in the container (card containers-16)
     } finally {
       await removeContainers(folder);
     }
+  });
+
+  it('F-0505 AC-32 (c5494-eslint-case): an image that lists eslint and a configuration that pins it in another case log both entries, and the container gets one eslint folder at the pinned version', async () => {
+    const context = mkdtempSync(path.join(tmpdir(), 'c5494-'));
+    writeFileSync(
+      path.join(context, 'Dockerfile'),
+      `FROM ${variable('HARNESS_DEVCONTAINER_IMAGE')}\nLABEL devcontainer.metadata='[{"customizations":{"vscode":{"extensions":["${ESLINT_ID}"]}}}]'\n`,
+    );
+    const image = 'remote-oss-acceptance-c5494-eslint:1';
+    await docker('build', '--tag', image, context);
+    const folder = devContainerFolder('c5494-eslint-case', {
+      image,
+      customizations: {vscode: {extensions: [ESLINT_PINNED]}},
+    });
+    try {
+      const mark = containersLog().length;
+      const {name, containerId} = await connected(folder);
+      const installed = await installedWhen(
+        containerId,
+        folders => startingWith(folders, ESLINT_PREFIX).length > 0,
+      );
+      await closeWindow(name);
+      const listing = 'extensions to install in the new container: ';
+      const listed = containersLog()
+        .slice(mark)
+        .find(line => line.includes(listing));
+      const entries = listed?.split(listing)[1]?.split(', ') ?? [];
+      deepStrictEqual(
+        [
+          entries.includes(ESLINT_ID),
+          entries.includes(ESLINT_PINNED),
+          startingWith(installed, ESLINT_PREFIX).length,
+          startingWith(installed, ESLINT_PREFIX).every(entry =>
+            entry.startsWith(`${ESLINT_PREFIX}3.0.10`),
+          ),
+        ],
+        [true, true, 1, true],
+      );
+    } finally {
+      await removeContainers(folder);
+      await docker('rmi', '--force', image).catch(() => undefined);
+      rmSync(context, {recursive: true, force: true});
+    }
+  });
+
+  it('F-0505 AC-12 (c5496-not-an-id): a configuration that lists an id that is not one before dracula installs dracula, keeps the notification centre empty, and lists only dracula in the container section of the Extensions view with no indicator, also 60 seconds later', async () => {
+    deepStrictEqual(await invalidBeside('c5496-not-an-id', 'not-an-id'), [
+      1,
+      [],
+      [DRACULA_NAME],
+      false,
+      [],
+    ]);
+  });
+
+  it('F-0505 AC-12 (c5496-unpublished-beside): a configuration that lists a version that was never published before dracula installs dracula, keeps the notification centre empty, and lists only dracula in the container section of the Extensions view with no indicator, also 60 seconds later', async () => {
+    deepStrictEqual(
+      await invalidBeside('c5496-unpublished-beside', `${YAML_ID}@0.0.1`),
+      [1, [], [DRACULA_NAME], false, []],
+    );
   });
 });

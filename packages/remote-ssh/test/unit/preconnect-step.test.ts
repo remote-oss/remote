@@ -638,12 +638,59 @@ describe('the pre-connection script step (card connect-87)', () => {
           '-NoProfile',
           '-NonInteractive',
           '-Command',
-          POWERSHELL_WRAPPER,
+          `& 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe' -NoProfile -NonInteractive -Command '${POWERSHELL_WRAPPER.replaceAll("'", "''")}'; exit $LASTEXITCODE`,
         ],
         environment: {PATH: '/usr/bin', [PATH_VARIABLE]: program},
         cwd: WORK,
       },
     ]);
+  });
+
+  it('(c5492-outer) F-2108 AC-34: on Windows the process the host starts is an outer PowerShell that runs the inner one by its full path with the wrapper unchanged and exits with its code, so that the inner is the host’s grandchild; no script path and no double quote is in the command', async () => {
+    const {scene, program} = windowsScene(WINDOWS_SCRIPT);
+    await scene.execute(WINDOWS_SCRIPT);
+    const command = scene.spawned[0]?.programArguments.at(-1) ?? '';
+    const head =
+      "& 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe' -NoProfile -NonInteractive -Command '";
+    const tail = "'; exit $LASTEXITCODE";
+    deepStrictEqual(
+      [
+        command.startsWith(head),
+        command.endsWith(tail),
+        command
+          .slice(head.length, command.length - tail.length)
+          .replaceAll("''", "'"),
+        command.includes('"'),
+        command.includes(program),
+        scene.spawned[0]?.programArguments.slice(0, 3),
+      ],
+      [
+        true,
+        true,
+        POWERSHELL_WRAPPER,
+        false,
+        false,
+        ['-NoProfile', '-NonInteractive', '-Command'],
+      ],
+    );
+  });
+
+  it('(c5492-no-double-quote) F-2108 AC-34: the wrapper holds no double quote, which Windows PowerShell 5.1 does not escape when it passes the wrapper to the inner PowerShell as an argument', () => {
+    deepStrictEqual(POWERSHELL_WRAPPER.includes('"'), false);
+  });
+
+  it('(c5492-quoting) F-2108 AC-34: the inner path is quoted with its single quotes doubled, whatever the system folder is called', async () => {
+    const {scene} = windowsScene(WINDOWS_SCRIPT);
+    scene.environment = {PATH: '/usr/bin', SystemRoot: "D:\\Win'dows"};
+    await scene.execute(WINDOWS_SCRIPT);
+    deepStrictEqual(
+      scene.spawned[0]?.programArguments
+        .at(-1)
+        ?.startsWith(
+          "& 'D:\\Win''dows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe' -NoProfile",
+        ),
+      true,
+    );
   });
 
   it('(c2108-wrapper) F-2108 AC-44: the wrapper reads the path from its variable first and removes the variable, holds no path and no execution-policy change, and catches the security refusal alone', () => {

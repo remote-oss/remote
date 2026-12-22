@@ -324,7 +324,11 @@
   "label": "spec:draft",
   "title": "Host-key verification",
   "epic": "E23",
-  "acCount": 45,
+  "acCount": 43,
+  "referenceOnly": [
+   "F-2305.AC-31",
+   "F-2305.AC-38"
+  ],
   "surfaces": {
    "commands": [],
    "settings": [

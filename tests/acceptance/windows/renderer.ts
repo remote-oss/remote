@@ -865,6 +865,22 @@ export async function paneExpanded(
   );
 }
 
+/** The drawn height in pixels of the body of the pane titled `viewName` in window `name`; none when no pane has that title. */
+export async function paneBodyHeight(
+  name: string,
+  viewName: string,
+): Promise<number | undefined> {
+  return (
+    (await evaluate<number | null>(
+      name,
+      `(() => {
+        const pane = ${paneExpression(viewName)};
+        return pane?.querySelector('.pane-body')?.clientHeight ?? null;
+      })()`,
+    )) ?? undefined
+  );
+}
+
 /** Clicks the header of the pane titled `viewName` in window `name`, which collapses or expands it as a user's click does. */
 export async function togglePane(
   name: string,
@@ -4272,10 +4288,14 @@ export async function toastProgressIndeterminate(
   );
 }
 
-/** The labels of the buttons of window `name`'s notification whose message starts with `messageStart`, from the centre. */
-export async function notificationButtons(
+/**
+ * What `read` (the text of a function of the notification element `item`, giving an array of strings) gives for the
+ * notification of window `name` whose message starts with `messageStart`, from the centre, which this opens.
+ */
+async function readFromCentreItem(
   name: string,
   messageStart: string,
+  read: string,
 ): Promise<string[]> {
   return settled(
     () => `the notification "${messageStart}" in window ${name}`,
@@ -4289,9 +4309,36 @@ export async function notificationButtons(
     return null;
   }
   const item = [...centre.querySelectorAll('.notification-list-item')].find(each => (each.querySelector('.notification-list-item-message')?.textContent ?? '').startsWith(${JSON.stringify(messageStart)}));
-  return item === undefined ? null : [...item.querySelectorAll('.monaco-button')].map(each => each.textContent ?? '');
+  return item === undefined ? null : (${read})(item);
 })()`,
       )) ?? undefined,
+  );
+}
+
+/** The labels of the buttons of window `name`'s notification whose message starts with `messageStart`, from the centre. */
+export async function notificationButtons(
+  name: string,
+  messageStart: string,
+): Promise<string[]> {
+  return readFromCentreItem(
+    name,
+    messageStart,
+    `item => [...item.querySelectorAll('.monaco-button')].map(each => each.textContent ?? '')`,
+  );
+}
+
+/**
+ * The source lines of the notification of window `name` whose message starts with `messageStart`, from the centre: none
+ * for a notification with no source, whose source element core draws empty.
+ */
+export async function notificationSources(
+  name: string,
+  messageStart: string,
+): Promise<string[]> {
+  return readFromCentreItem(
+    name,
+    messageStart,
+    `item => [...item.querySelectorAll('.notification-list-item-source')].map(each => each.textContent ?? '').filter(text => text !== '')`,
   );
 }
 
@@ -6434,20 +6481,95 @@ export async function rowContextMenuByKey(
   rowLabel: string,
 ): Promise<string[]> {
   await clickRowLabel(name, viewName, rowLabel);
-  await pressStroke(await pageOf(name), name, {
-    key: 'F10',
-    code: 'F10',
-    windowsVirtualKeyCode: F10_KEY_CODE,
-    nativeVirtualKeyCode: F10_KEY_CODE,
-    modifiers: SHIFT,
-  });
-  await new Promise(resolve => setTimeout(resolve, 1200));
-  const labels = await evaluate<string[]>(
-    name,
-    `[...document.querySelectorAll('.context-view .monaco-menu .action-label')].map(label => label.textContent ?? '')`,
-  );
+  const labels = await menuByKey(name);
   await pressEscape(name);
   return labels;
+}
+
+/** The labels of the context menu that Shift+F10 opens in window `name` on the row that has the focus, in order; none when it opens no menu. It stays open. */
+async function menuByKey(name: string): Promise<string[]> {
+  let labels: string[] = [];
+  // The first menu of a window may not be drawn within the first wait, so the key is pressed again.
+  for (let again = 0; labels.length === 0 && again < 3; again += 1) {
+    await pressStroke(await pageOf(name), name, {
+      key: 'F10',
+      code: 'F10',
+      windowsVirtualKeyCode: F10_KEY_CODE,
+      nativeVirtualKeyCode: F10_KEY_CODE,
+      modifiers: SHIFT,
+    });
+    await new Promise(resolve => setTimeout(resolve, 1200));
+    labels = await evaluate<string[]>(
+      name,
+      `[...document.querySelectorAll('.context-view .monaco-menu .action-label')].map(label => label.textContent ?? '')`,
+    );
+  }
+  return labels;
+}
+
+/**
+ * Opens the context menu on the row that has the focus in window `name` with Shift+F10, whatever rows are selected, and
+ * clicks its item `itemLabel`; it fails naming the items the menu offered when it has none such.
+ */
+export async function focusedRowMenuAction(
+  name: string,
+  itemLabel: string,
+): Promise<void> {
+  const offered = await menuByKey(name);
+  if (!offered.includes(itemLabel)) {
+    const focus = await evaluate<string>(
+      name,
+      `(document.activeElement?.className ?? '') + ' | selected rows ' + document.querySelectorAll('.monaco-list-row.selected').length + ' | focused rows ' + document.querySelectorAll('.monaco-list-row.focused').length`,
+    );
+    await pressEscape(name);
+    throw new Error(
+      `window ${name}: no item ${JSON.stringify(itemLabel)} among ${JSON.stringify(offered)} in the menu of the focused row; focus ${focus}`,
+    );
+  }
+  await evaluate<boolean>(
+    name,
+    `(() => {
+      const item = [...document.querySelectorAll('.context-view .monaco-menu .action-label')].find(label => label.textContent === ${JSON.stringify(itemLabel)});
+      for (const type of ['mousedown', 'mouseup', 'click']) {
+        (item?.closest('li') ?? item)?.dispatchEvent(new MouseEvent(type, {bubbles: true, cancelable: true, button: 0}));
+      }
+      return item !== undefined;
+    })()`,
+  );
+}
+
+/**
+ * Gives the row `rowLabel` of view `viewName` in window `name` the keyboard focus by the keys alone: the list is
+ * focused, then Down is pressed until the focused row is the one; it fails naming the row it stopped on.
+ */
+export async function focusRowByKeys(
+  name: string,
+  viewName: string,
+  rowLabel: string,
+): Promise<void> {
+  await evaluate<null>(
+    name,
+    `(() => { ${paneExpression(viewName)}?.querySelector('.monaco-list')?.focus(); return null; })()`,
+  );
+  const address = await pageOf(name);
+  let focused = '';
+  for (let presses = 0; presses < 40; presses += 1) {
+    focused = await evaluate<string>(
+      name,
+      `(() => {
+        const pane = ${paneExpression(viewName)};
+        return pane?.querySelector('.monaco-list-row.focused .label-name')?.textContent ?? '';
+      })()`,
+    );
+    if (focused === rowLabel) {
+      return;
+    }
+    await pressKey(address, name, 'ArrowDown');
+    await new Promise(resolve => setTimeout(resolve, 150));
+  }
+  throw new Error(
+    `window ${name}, view ${viewName}: the keys never gave the focus to row ${JSON.stringify(rowLabel)}; it stopped on ${JSON.stringify(focused)}`,
+  );
 }
 
 /** The label of the activity bar item that is checked in window `name`, the side bar in front; empty when none is. */

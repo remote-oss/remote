@@ -386,6 +386,12 @@
       "path": "tests/acceptance/containers-tools"
     },
     {
+      "path": "tests/acceptance/containers-tools-fresh"
+    },
+    {
+      "path": "tests/acceptance/containers-tools-ui"
+    },
+    {
       "path": "tests/acceptance/containers-index"
     },
     {

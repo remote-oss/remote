@@ -190,6 +190,8 @@ describe('the run stops the helpers its windows leave running', () => {
         'acceptance-local-9-Ab12/user-data-explorer-rows',
         'acceptance-local-9-Ab12/user-data-',
         'acceptance-local-9-Ab12/user-data-Upper',
+        'acceptance-local-9-Ab12/containers-home/user-data',
+        'acceptance-local-9-Ab12/containers-home/extensions',
         'acceptance-local-9-Ab12/extensions',
         'acceptance-local-9-Cd34',
         'acceptance-local-9-/user-data',
@@ -205,6 +207,12 @@ describe('the run stops the helpers its windows leave running', () => {
       deepStrictEqual(runUserDataFolders(root, 'local-9'), [
         path.join(root, 'acceptance-local-9-Ab12', 'user-data'),
         path.join(root, 'acceptance-local-9-Ab12', 'user-data-explorer-rows'),
+        path.join(
+          root,
+          'acceptance-local-9-Ab12',
+          'containers-home',
+          'user-data',
+        ),
       ]);
     });
   });
