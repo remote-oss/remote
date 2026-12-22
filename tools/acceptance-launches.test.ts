@@ -3550,8 +3550,8 @@ describe('the platform cases (card coverage-12)', () => {
           'containers-home',
           {
             PATH: '<run>/browser-bin<pathsep><path>',
-            HOME: '<run>',
-            USERPROFILE: '<run>',
+            HOME: '<run>/containers-home',
+            USERPROFILE: '<run>/containers-home',
             DOCKER_CONFIG: hostDockerConfig(),
           },
         ],

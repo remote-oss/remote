@@ -155,6 +155,11 @@ export interface RunnerLaunch extends LaunchCommon {
 export interface PlainLaunch extends LaunchCommon {
   kind: 'plain';
   suite: string;
+  /**
+   * The launch's user-data folder as a path below the run's folder, when it is not `user-data-<label>`: for a launch
+   * whose rows read a path under its home folder, which the user-data folder must then be in.
+   */
+  userDataFolder?: string;
   /** The editor the launch starts: VS Code at the floor of ADR-0007 instead of the run's VSCodium. */
   client?: 'vscode';
   /**
@@ -2067,7 +2072,8 @@ export function launchesOf(root: string): Launch[] {
     },
     // The containers suite runs in two parts of about an hour each, on two runners: the files from the start of the
     // alphabet to rebuild-virtual, and the rest (the backstop's times of 2026-11-01); a third launch holds the files
-    // that read the home folder, with the run's folder as the home folder (USERPROFILE is Windows's).
+    // that read the home folder, with a folder of the run as the home folder (USERPROFILE is Windows's) and its user-data
+    // folder inside it.
     ...(
       [
         ['a', CONTAINERS_A_FILES, {}],
@@ -2076,8 +2082,8 @@ export function launchesOf(root: string): Launch[] {
           'home',
           CONTAINERS_HOME_FILES,
           {
-            HOME: RUN_FOLDER_TOKEN,
-            USERPROFILE: RUN_FOLDER_TOKEN,
+            HOME: `${RUN_FOLDER_TOKEN}/containers-home`,
+            USERPROFILE: `${RUN_FOLDER_TOKEN}/containers-home`,
             DOCKER_CONFIG: hostDockerConfig(),
           },
         ],
@@ -2087,6 +2093,7 @@ export function launchesOf(root: string): Launch[] {
       label: `containers-${part}`,
       suite: 'containers',
       files,
+      ...(part === 'home' ? {userDataFolder: 'containers-home/user-data'} : {}),
       partOf: 'containers',
       registry: true,
       templates: true,

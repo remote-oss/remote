@@ -138,14 +138,20 @@ export function runFoldersOf(temporaryFolder: string, runId: string): string[] {
   );
 }
 
-/** The user-data folders of the run `runId` under `temporaryFolder`: every one in each of the run's folders. */
+/**
+ * The user-data folders of the run `runId` under `temporaryFolder`: every one in each of the run's folders, and in the
+ * folders directly below them (a launch's home folder holds its own).
+ */
 export function runUserDataFolders(
   temporaryFolder: string,
   runId: string,
 ): string[] {
-  return runFoldersOf(temporaryFolder, runId).flatMap(runFolder =>
-    foldersNamed(runFolder, name => USER_DATA_FOLDER.test(name)),
-  );
+  return runFoldersOf(temporaryFolder, runId).flatMap(runFolder => [
+    ...foldersNamed(runFolder, name => USER_DATA_FOLDER.test(name)),
+    ...foldersNamed(runFolder, () => true).flatMap(inner =>
+      foldersNamed(inner, name => USER_DATA_FOLDER.test(name)),
+    ),
+  ]);
 }
 
 /** Stops the helpers of every folder the run `runId` left under `temporaryFolder`. */

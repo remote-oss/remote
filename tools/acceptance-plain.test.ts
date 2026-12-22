@@ -688,11 +688,13 @@ describe('the user-data folder of a launch', () => {
           suite: 'suite-remote',
         }),
         userDataFolderOf('/run'),
+        userDataFolderOf('/run', {...LAUNCH, userDataFolder: 'home/user-data'}),
       ],
       [
         path.join('/run', 'user-data-windows'),
         path.join('/run', 'user-data'),
         path.join('/run', 'user-data'),
+        path.join('/run', 'home', 'user-data'),
       ],
     );
   });
