@@ -83,12 +83,12 @@ export function slowBuildFolder(
   return folder;
 }
 
-/** The Dev Containers log files the editor has written so far, one for each window that ran the extension. */
+/** The files of the Dev Containers log the editor has written so far, one for each activation of the extension. */
 export function windowLogFiles(): string[] {
   const logs = editorLogsFolder();
   return existsSync(logs)
-    ? readdirSync(logs, {recursive: true, encoding: 'utf8'}).filter(
-        file => path.basename(file) === '1-Dev Containers.log',
+    ? readdirSync(logs, {recursive: true, encoding: 'utf8'}).filter(file =>
+        /^remoteContainers-.+\.log$/u.test(path.basename(file)),
       )
     : [];
 }
@@ -102,7 +102,9 @@ export function resolveStartedAt(files: readonly string[]): number {
     .flatMap(file =>
       readFileSync(path.join(editorLogsFolder(), file), 'utf8').split('\n'),
     )
-    .map(line => /^(\S+) \[info\] Resolving Remote$/.exec(line)?.[1])
+    .map(
+      line => /^\[(\S+)\] \[info\] (?:\S+: )?Resolving Remote$/.exec(line)?.[1],
+    )
     .find(each => each !== undefined);
   return Date.parse(found ?? '');
 }
