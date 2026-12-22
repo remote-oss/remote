@@ -119,7 +119,7 @@
       "linuxRunnerJob": ".github/workflows/prerelease.yml#plan"
     },
     "tools/nightly-judge.test.ts": {
-      "rows": 1,
+      "rows": 2,
       "linuxRunnerJob": ".github/workflows/ci.yml#nightly-judge"
     },
     "tools/remote-target.test.ts": {
