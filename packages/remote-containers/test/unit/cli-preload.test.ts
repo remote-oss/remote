@@ -13,7 +13,10 @@ import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {buildSync} from 'esbuild';
 import {movedCwdOf} from '../../src/cli/spawn-cwd.ts';
-import {describePosixClientPaths} from '../../../../tools/platform-scope.ts';
+import {
+  describePosixClientPaths,
+  HAS_CLI_PTY,
+} from '../../../../tools/platform-scope.ts';
 
 /** A folder that holds the bundled preload, and the fake `node-pty` copies the rows ask for; removed after. */
 interface Scene {
@@ -118,9 +121,6 @@ function underPreload(
     stderr: finished.stderr,
   };
 }
-
-/** The platforms the preload gives a pty on; elsewhere the rows that need one are skipped. */
-const PTY_PLATFORMS: readonly string[] = ['linux', 'darwin'];
 
 const LOADED_FROM_EDITOR = {
   marker: 'remote-oss-cli-preload',
@@ -289,7 +289,7 @@ child.stdout.on('data', data => process.stdout.write(data));`;
   });
 
   it('ADR-0011: with the editor folder present, the CLI process resolves node-pty, and the marker says loaded from editor', function () {
-    if (!PTY_PLATFORMS.includes(process.platform)) {
+    if (!HAS_CLI_PTY) {
       this.skip();
     }
     withScene(scene => {
@@ -307,7 +307,7 @@ child.stdout.on('data', data => process.stdout.write(data));`;
   });
 
   it('F-0415 AC-31 (c31): a terminal of the loaded node-pty that exits 0 with SIGHUP reaches its listener as exit 0 with signal 0, and the preload writes the ptyHangup marker for it', function () {
-    if (!PTY_PLATFORMS.includes(process.platform)) {
+    if (!HAS_CLI_PTY) {
       this.skip();
     }
     withScene(scene => {
@@ -337,7 +337,7 @@ child.stdout.on('data', data => process.stdout.write(data));`;
   });
 
   it("ADR-0011: a child of the CLI sees neither REMOTE_OSS_EDITOR_MODULES nor a new NODE_PATH, and a NODE_PATH of the user's stays", function () {
-    if (!PTY_PLATFORMS.includes(process.platform)) {
+    if (!HAS_CLI_PTY) {
       this.skip();
     }
     withScene(scene => {
@@ -363,7 +363,7 @@ child.stdout.on('data', data => process.stdout.write(data));`;
   });
 
   it("ADR-0011: a NODE_PATH of the user's that holds node-pty is the copy the default resolution takes, and the marker says from default", function () {
-    if (!PTY_PLATFORMS.includes(process.platform)) {
+    if (!HAS_CLI_PTY) {
       this.skip();
     }
     withScene(scene => {
@@ -454,7 +454,7 @@ child.stdout.on('data', data => process.stdout.write(data));`;
         [outcome.stdout, outcome.marker, outcome.status],
         [
           'ran',
-          PTY_PLATFORMS.includes(process.platform)
+          HAS_CLI_PTY
             ? notLoadedWith([
                 `${path.join(empty, 'node-pty')}: Cannot find module '${path.join(empty, 'node-pty')}'`,
               ])
@@ -466,7 +466,7 @@ child.stdout.on('data', data => process.stdout.write(data));`;
   });
 
   it('ADR-0011 amendment 1: when the first folder has no node-pty, the next folder that has one is the copy the CLI resolves', function () {
-    if (!PTY_PLATFORMS.includes(process.platform)) {
+    if (!HAS_CLI_PTY) {
       this.skip();
     }
     withScene(scene => {
@@ -486,7 +486,7 @@ child.stdout.on('data', data => process.stdout.write(data));`;
   });
 
   it('ADR-0011 amendment 5: a default copy that resolves but cannot load gives not loaded with its reason, and no editor copy', function () {
-    if (!PTY_PLATFORMS.includes(process.platform)) {
+    if (!HAS_CLI_PTY) {
       this.skip();
     }
     withScene(scene => {
@@ -514,7 +514,7 @@ child.stdout.on('data', data => process.stdout.write(data));`;
   });
 
   it('ADR-0011 amendment 5: without module.registerHooks the marker says not loaded and why', function () {
-    if (!PTY_PLATFORMS.includes(process.platform)) {
+    if (!HAS_CLI_PTY) {
       this.skip();
     }
     withScene(scene => {
@@ -543,7 +543,7 @@ child.stdout.on('data', data => process.stdout.write(data));`;
   });
 
   it('ADR-0011 amendment 1: an editor list that is not a JSON list of folders names none', function () {
-    if (!PTY_PLATFORMS.includes(process.platform)) {
+    if (!HAS_CLI_PTY) {
       this.skip();
     }
     withScene(scene => {
@@ -555,7 +555,7 @@ child.stdout.on('data', data => process.stdout.write(data));`;
   });
 
   it('ADR-0011 amendment 4: on SIGWINCH each live terminal of the loaded node-pty takes the size the file holds, and a child of the CLI does not see REMOTE_OSS_TERMINAL_SIZE', function () {
-    if (!PTY_PLATFORMS.includes(process.platform)) {
+    if (!HAS_CLI_PTY) {
       this.skip();
     }
     withScene(scene => {
@@ -579,7 +579,7 @@ setTimeout(() => undefined, 100);`;
   });
 
   it('ADR-0011 amendment 4: a SIGWINCH with no readable size file resizes nothing', function () {
-    if (!PTY_PLATFORMS.includes(process.platform)) {
+    if (!HAS_CLI_PTY) {
       this.skip();
     }
     withScene(scene => {
