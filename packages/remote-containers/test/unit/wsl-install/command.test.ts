@@ -54,6 +54,7 @@ async function platformRun(found: boolean) {
       events.push('elevated install');
       return Promise.resolve({kind: 'exited', status: 0});
     },
+    environment: {},
     terminal: () => new Promise(() => undefined),
     rebootDialog: (message: string) => {
       events.push(`dialog: ${message}`);

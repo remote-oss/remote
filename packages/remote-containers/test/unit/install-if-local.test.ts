@@ -41,15 +41,18 @@ describe('the move of the install-if-installed-locally setting (card containers-
     ]);
   });
 
-  it('F-0505 AC-20: existing ids first, no duplicates', async () => {
+  it('F-0505 AC-20: existing ids first, no duplicates, and the old key is removed', async () => {
     deepStrictEqual(
       (
         await moved({
           [OLD_INSTALL_IF_LOCAL_KEY]: ['A', 'B'],
           [INSTALL_IF_LOCAL_KEY]: ['P', 'A'],
         })
-      ).writes[0],
-      [INSTALL_IF_LOCAL_KEY, ['P', 'A', 'B']],
+      ).writes,
+      [
+        [INSTALL_IF_LOCAL_KEY, ['P', 'A', 'B']],
+        [OLD_INSTALL_IF_LOCAL_KEY, undefined],
+      ],
     );
   });
 

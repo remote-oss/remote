@@ -86,10 +86,7 @@ describe('the engine host through WSL (card containers-203, F-0207 BR-15)', () =
   });
 
   it('F-0207 BR-15: a wsl.exe that is missing or a distro that does not start is a spawn that failed, with the kind in the detail', async () => {
-    const missing = hostOver(
-      {kind: 'exits', status: 0},
-      {systemRoot: undefined, environment: {}},
-    );
+    const missing = hostOver({kind: 'exits', status: 0}, {environment: {}});
     deepStrictEqual(await missing.host.spawn(['info'], {cancellation: NEVER}), {
       kind: 'failed',
       detail: 'wslMissing: SystemRoot is not set',

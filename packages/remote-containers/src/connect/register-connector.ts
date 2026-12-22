@@ -277,6 +277,11 @@ export async function registerContainerResolver(
           }
         },
       },
+      log: {
+        info: message => {
+          served.logger.info(message);
+        },
+      },
       cancellable: false,
       determinateStages: true,
       allowsTrust: true,
@@ -538,7 +543,6 @@ export async function registerAttachedResolver(
       pick: (placeholder, labels) => host.presenter.pick(placeholder, labels),
       startContainer: () => connector.startAttachedContainer(),
       chooseContainer: () => attached.chooseContainer(),
-      closeRemote: () => host.presenter.closeRemote(),
       reloadWindow: () => host.presenter.reloadWindow(),
       openRecent: () => host.presenter.openRecent(),
       openExternal: address => host.presenter.openExternal(address),

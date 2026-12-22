@@ -12,7 +12,7 @@ const PLACED = {
   node: '/home/user/.vscodium-server/bin/abc/node',
   entry: '/home/user/.vscodium-server/data/cli/1.0.0/devcontainer.js',
   preload: '/home/user/.vscodium-server/data/cli/1.0.0/cli-preload.js',
-  editorModules: '/home/user/.vscodium-server/bin/abc/node_modules',
+  editorModules: ['/home/user/.vscodium-server/bin/abc/node_modules'],
 };
 
 /** A host over a fake `wsl.exe` whose CLI run does `cliRun` and whose every other run exits 0. */
