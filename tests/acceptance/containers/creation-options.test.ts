@@ -27,6 +27,12 @@ type Kind = 'image' | 'Dockerfile';
 
 const KINDS: readonly Kind[] = ['image', 'Dockerfile'];
 
+/** Docker's default grace period for a stop, in milliseconds, which an exit of the container must come well within. */
+const STOP_GRACE_MILLISECONDS = 5000;
+
+/** How long a container whose own command exits at once may run, in milliseconds. */
+const EXIT_AT_ONCE_MILLISECONDS = 1000;
+
 /** A window connected to the container its folder's configuration made. */
 interface Created {
   name: string;
@@ -54,7 +60,13 @@ interface Inspected {
     Destination: string;
     RW: boolean;
   }>;
-  State: {Running: boolean; ExitCode: number};
+  State: {
+    Status: string;
+    Running: boolean;
+    ExitCode: number;
+    StartedAt: string;
+    FinishedAt: string;
+  };
 }
 
 /** The record `docker inspect` gives of container `containerId`. */
@@ -201,7 +213,7 @@ async function readEach<Reading>(
 describe('The creation options of an image or Dockerfile configuration (card #3030, F-0418)', function () {
   this.timeout(900_000);
 
-  it('F-0418 AC-1 (c3030-defaults): a configuration with none of the seven properties gives a container with no init, no privilege, no added capability or security option, and only its workspace mount', async () => {
+  it('F-0418 AC-1 (c3030-defaults): a configuration with none of the seven properties gives a container with no init, no privilege, no added capability or security option, and no mount beyond the editor’s /vscode and its workspace', async () => {
     const readings = await readEach('c3030-defaults', {}, async connected => {
       const record = await inspected(connected.containerId);
       return {
@@ -323,7 +335,7 @@ describe('The creation options of an image or Dockerfile configuration (card #30
     });
   });
 
-  it('F-0418 AC-8, AC-9, AC-18, AC-25 (c3030-mounts-part): a string bind of the workspace folder, an object volume that does not exist, a volume with no source and a string tmpfs each reach the container', async () => {
+  it('F-0418 AC-8, AC-9, AC-25 (c3030-mounts): a string bind of the workspace folder, an object volume that does not exist and a string tmpfs each reach the container', async () => {
     const volumesBefore: Record<string, string> = {};
     for (const kind of KINDS) {
       volumesBefore[kind] = await docker(
@@ -345,7 +357,6 @@ describe('The creation options of an image or Dockerfile configuration (card #30
               source: volumeOf('mounts', kind),
               target: '/c3030-volume',
             },
-            {type: 'volume', target: '/c3030-anonymous'},
             'type=tmpfs,target=/c3030-tmpfs',
           ],
         }),
@@ -359,10 +370,6 @@ describe('The creation options of an image or Dockerfile configuration (card #30
             volume: [
               mountAt(record, '/c3030-volume')?.Type,
               mountAt(record, '/c3030-volume')?.Name,
-            ],
-            anonymous: [
-              mountAt(record, '/c3030-anonymous')?.Type,
-              anonymousName(mountAt(record, '/c3030-anonymous')?.Name),
             ],
             tmpfs: mountAt(record, '/c3030-tmpfs')?.Type,
             kind,
@@ -387,7 +394,6 @@ describe('The creation options of an image or Dockerfile configuration (card #30
                   ),
                 ],
                 volume: ['volume', volumeOf('mounts', kind)],
-                anonymous: ['volume', true],
                 tmpfs: 'tmpfs',
                 kind,
               },
@@ -400,6 +406,24 @@ describe('The creation options of an image or Dockerfile configuration (card #30
         await removedVolume(volumeOf('mounts', kind));
       }
     }
+  });
+
+  it('F-0418 AC-18 (c3030-anonymous-part): a volume mount with no source is a volume under the engine’s own generated name, in an image and a Dockerfile configuration', async () => {
+    const readings = await readEach(
+      'c3030-anonymous',
+      {mounts: [{type: 'volume', target: '/c3030-anonymous'}]},
+      async connected => {
+        const mount = mountAt(
+          await inspected(connected.containerId),
+          '/c3030-anonymous',
+        );
+        return [mount?.Type, anonymousName(mount?.Name)];
+      },
+    );
+    deepStrictEqual(readings, {
+      image: ['volume', true],
+      Dockerfile: ['volume', true],
+    });
   });
 
   it('F-0418 AC-28 (c3030-mounts-object): an object tmpfs mount and a volume mount with an extra readonly key give no dialog or notification, the tmpfs mounted and the volume read-write', async () => {
@@ -458,12 +482,25 @@ describe('The creation options of an image or Dockerfile configuration (card #30
     });
   });
 
-  it('F-0418 AC-11, AC-12, AC-22 (c3030-override-part): the entrypoint baked into the image or Dockerfile does not run with overrideCommand unset or true and runs with false, the container stays running, and a stop ends it with exit code 0 well within the grace period', async () => {
-    const baked = [
-      'ENTRYPOINT ["sh", "-c", "echo c3030-baked-entrypoint; exec sleep 1000000"]',
-    ];
+  /** The lines that give an image an entrypoint of its own, which prints a line and stays running. */
+  const BAKED_ENTRYPOINT = [
+    'ENTRYPOINT ["sh", "-c", "echo c3030-baked-entrypoint; exec sleep 1000000"]',
+  ];
+
+  /** The configuration of kind `kind` over the baked image `imageTag`, with `overrideCommand` unless it is unset. */
+  function bakedConfiguration(
+    imageTag: string,
+    overrideCommand: boolean | undefined,
+  ): (kind: Kind) => Record<string, unknown> {
+    return kind => ({
+      ...(kind === 'image' ? {image: imageTag} : {}),
+      ...(overrideCommand === undefined ? {} : {overrideCommand}),
+    });
+  }
+
+  it('F-0418 AC-11, AC-12 (c3030-override): the entrypoint baked into the image or Dockerfile does not run with overrideCommand unset or true and runs with false, and the container stays running', async () => {
     const imageTag = `c3030-baked:${variable('HARNESS_RUN_ID')}`;
-    await builtImage(imageTag, baked);
+    await builtImage(imageTag, BAKED_ENTRYPOINT);
     async function reading(connected: Created) {
       const logs = await docker('logs', connected.containerId);
       const record = await inspected(connected.containerId);
@@ -472,60 +509,34 @@ describe('The creation options of an image or Dockerfile configuration (card #30
         running: record.State.Running,
       };
     }
-    function configurationOf(overrideCommand: boolean | undefined) {
-      return (kind: Kind) => ({
-        ...(kind === 'image' ? {image: imageTag} : {}),
-        ...(overrideCommand === undefined ? {} : {overrideCommand}),
-      });
-    }
     try {
       const unset = await readEach(
         'c3030-override-unset',
-        configurationOf(undefined),
-        async connected => {
-          const before = await reading(connected);
-          const started = Date.now();
-          await docker('stop', connected.containerId);
-          const record = await inspected(connected.containerId);
-          return {
-            ...before,
-            stoppedWithin: Date.now() - started < 8000,
-            exitCode: record.State.ExitCode,
-          };
-        },
+        bakedConfiguration(imageTag, undefined),
+        reading,
         {},
-        baked,
+        BAKED_ENTRYPOINT,
       );
       const explicit = await readEach(
         'c3030-override-true',
-        configurationOf(true),
+        bakedConfiguration(imageTag, true),
         reading,
         {},
-        baked,
+        BAKED_ENTRYPOINT,
       );
       const refused = await readEach(
         'c3030-override-false',
-        configurationOf(false),
+        bakedConfiguration(imageTag, false),
         reading,
         {},
-        baked,
+        BAKED_ENTRYPOINT,
       );
       deepStrictEqual(
         [unset, explicit, refused],
         [
           {
-            image: {
-              entrypointRan: false,
-              running: true,
-              stoppedWithin: true,
-              exitCode: 0,
-            },
-            Dockerfile: {
-              entrypointRan: false,
-              running: true,
-              stoppedWithin: true,
-              exitCode: 0,
-            },
+            image: {entrypointRan: false, running: true},
+            Dockerfile: {entrypointRan: false, running: true},
           },
           {
             image: {entrypointRan: false, running: true},
@@ -542,7 +553,33 @@ describe('The creation options of an image or Dockerfile configuration (card #30
     }
   });
 
-  it('F-0418 AC-15 (c3030-exits): overrideCommand false on an image whose own command exits at once fails the setup with the modal error and its three buttons, and no container is left running', async () => {
+  it('F-0418 AC-22 (c3030-stop-part): a container whose own command does not run exits with code 0 well within the grace period when it is stopped, for an image and a Dockerfile configuration', async () => {
+    const imageTag = `c3030-baked-stop:${variable('HARNESS_RUN_ID')}`;
+    await builtImage(imageTag, BAKED_ENTRYPOINT);
+    try {
+      const readings = await readEach(
+        'c3030-stop',
+        bakedConfiguration(imageTag, undefined),
+        async connected => {
+          const started = Date.now();
+          await docker('stop', connected.containerId);
+          const record = await inspected(connected.containerId);
+          return {
+            stoppedWithin: Date.now() - started < STOP_GRACE_MILLISECONDS,
+            exitCode: record.State.ExitCode,
+          };
+        },
+        {},
+        BAKED_ENTRYPOINT,
+      );
+      const expected = {stoppedWithin: true, exitCode: 0};
+      deepStrictEqual(readings, {image: expected, Dockerfile: expected});
+    } finally {
+      await removedImage(imageTag);
+    }
+  });
+
+  it('F-0418 AC-15 (c3030-exits): overrideCommand false on an image whose own command exits at once fails the setup with the modal error and its three buttons, and leaves one container that exited within a second of starting', async () => {
     const imageTag = `c3030-exits:${variable('HARNESS_RUN_ID')}`;
     await builtImage(imageTag, ['ENTRYPOINT ["true"]']);
     const folder = devContainerFolder('c3030-exits', {
@@ -554,14 +591,25 @@ describe('The creation options of an image or Dockerfile configuration (card #30
     try {
       await reopenStarted(name);
       const dialog = await waitForDialogReading(name, 300_000);
-      const running = await Promise.all(
-        (await devContainersOf(folder)).map(
-          async containerId => (await inspected(containerId)).State.Running,
-        ),
+      const records = await Promise.all(
+        (await devContainersOf(folder)).map(inspected),
       );
       deepStrictEqual(
-        [dialog, running.filter(Boolean)],
-        [recoveryDialog('An error occurred setting up the container.'), []],
+        [
+          dialog,
+          records.map(record => record.State.Status),
+          records.map(
+            record =>
+              Date.parse(record.State.FinishedAt) -
+                Date.parse(record.State.StartedAt) <
+              EXIT_AT_ONCE_MILLISECONDS,
+          ),
+        ],
+        [
+          recoveryDialog('An error occurred setting up the container.'),
+          ['exited'],
+          [true],
+        ],
       );
     } finally {
       await closeWindow(name).catch(() => undefined);
