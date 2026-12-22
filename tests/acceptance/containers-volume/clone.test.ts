@@ -47,7 +47,7 @@ import {
   pressEscape,
   quickPickFacts,
   rememberPage,
-  rowTooltip,
+  rowTooltipLines,
   statusBarText,
   statusItem,
   waitForDialog,
@@ -465,20 +465,14 @@ describe('Clone Repository in Container Volume (card containers-151)', function 
     );
     await inWindow(FOLDER, 'workbench.view.remote');
     await rowsWhen(FOLDER, rows => rows.some(each => each.label === FOLDER));
-    const tooltip = await rowTooltip(FOLDER, VIEW, FOLDER);
+    const lines = await rowTooltipLines(FOLDER, VIEW, FOLDER);
     await closeWindow(FOLDER);
-    deepStrictEqual(
-      tooltip
-        .split('\n')
-        .map(each => each.trim())
-        .filter(each => each !== ''),
-      [
-        `${FOLDER} (${name})`,
-        'microsoft/vscode-remote-try-node',
-        volume,
-        'Connected',
-      ],
-    );
+    deepStrictEqual(lines, [
+      `${FOLDER} (${name})`,
+      'microsoft/vscode-remote-try-node',
+      volume,
+      'Connected',
+    ]);
   });
 
   it('F-0302 AC-16 (c302-former-label): a container made the 0.1.0 way, labelled with the plain path, is found and reused when the clone is opened again: it is neither duplicated nor relabelled', async () => {
