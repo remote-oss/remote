@@ -432,7 +432,7 @@ describe('New Dev Container (card #1979, part 1)', function () {
     });
   });
 
-  it('F-0806 BR-10 (c157-reload): Reload Window on the window the command connected reconnects it to the same container, with no question, no clone and no other volume', async () => {
+  it('F-0806 AC-5, BR-10 (c157-reload): Reload Window on the window the command connected reconnects it to the same container, with no question, no clone and no other volume', async () => {
     const window = await templatePick();
     await pickAlpine(window);
     await typeInQuickPick(window, 'c157-reload');
