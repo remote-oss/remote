@@ -397,6 +397,27 @@ describe('the pre-connection script that fails the connect (card connect-87)', f
     );
   });
 
+  it('F-2108 AC-6 (c5464-crlf): on a Windows client a .ps1 that writes lines the way PowerShell does, to standard output and to standard error, has each in the log as its text alone, with no carriage return, and the window connects', async function () {
+    if (process.platform !== 'win32') {
+      // A Windows client's row: PowerShell ends its lines with a carriage return and a line feed.
+      this.skip();
+    }
+    const script = writeScript(
+      'crlf-lines.ps1',
+      [
+        "Write-Output 'out-line'",
+        "[Console]::Error.WriteLine('err-line')",
+      ].join('\n'),
+    );
+    appendScript([answerEntry('pf7c', 'Allow')]);
+    const mark = connectionLog().length;
+    await withSetting(script, () => openConnected('pf7c'));
+    deepStrictEqual(
+      logSince(mark).filter(line => line.includes('[preconnect')),
+      ['[preconnect] out-line', '[preconnect (stderr)] err-line'],
+    );
+  });
+
   it('F-2108 AC-6 (ps1-spaced): on a Windows client a .ps1 whose name holds a space and an ampersand runs through PowerShell as one path, and the window connects', async function () {
     if (process.platform !== 'win32') {
       // A Windows client's row: the script runs through powershell.exe.
@@ -485,8 +506,7 @@ describe('the pre-connection script that fails the connect (card connect-87)', f
         'Add-Content -LiteralPath $MARKER -Value $PSVersionTable.PSEdition',
         'Add-Content -LiteralPath $MARKER -Value $args.Count',
         'Add-Content -LiteralPath $MARKER -Value $PWD.Path',
-        // Console.Out.Write with a bare line feed: Write-Output ends a line with a carriage return and a line feed, which the log keeps.
-        '[Console]::Out.Write($PSVersionTable.PSEdition + "`n")',
+        'Write-Output $PSVersionTable.PSEdition',
       ].join('\n'),
     );
     appendScript([answerEntry('pf43', 'Allow')]);

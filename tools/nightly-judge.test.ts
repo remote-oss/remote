@@ -21,10 +21,13 @@ import {
   LOOKBACK_RUNS,
   MESSAGE_LIMIT,
   NEW_ISSUES_CAP,
+  NightReadError,
   NightSources,
   ownerFinder,
+  isProductFile,
   ownerOf,
   passedRows,
+  type RedRange,
   planOf,
   productFolders,
   quoted,
@@ -35,6 +38,40 @@ import {describePosixClientPaths} from './platform-scope.ts';
 import {ended, failedRow, freshFolder} from './night-fixtures.ts';
 import type {Red} from './night-outcomes.ts';
 import {REPOSITORY_ROOT} from './repository.ts';
+
+/** The time a row that starts the program in a Node.js of its own may take. */
+const SPAWN_TIMEOUT = 60_000;
+
+/** A command that fails as gh does, with `stderr` in its error. */
+function failing(stderr: string): () => string {
+  return () => {
+    throw Object.assign(new Error('Command failed: gh run download'), {
+      stderr,
+    });
+  };
+}
+
+/** What `run` throws, or undefined when it returns. */
+function thrownBy(run: () => unknown): unknown {
+  try {
+    run();
+    return undefined;
+  } catch (error) {
+    return error;
+  }
+}
+
+/** Writes into `folder` the record of a launch `ssh` whose row c9-row is red. */
+function writeRedRow(folder: string): void {
+  writeFileSync(
+    path.join(folder, 'ssh.json'),
+    JSON.stringify({
+      label: 'ssh',
+      exitCode: 1,
+      outcome: ended([failedRow('c9-row', 'ssh-core/zz.test.ts')]),
+    }),
+  );
+}
 
 /** A command that answers by the first argument list `answers` matches, and records every call. */
 function fakeCommand(
@@ -221,10 +258,14 @@ describe('nightly-judge: the owner of a new issue (#4706)', () => {
       },
       {number: 7, author: 'bot-seven', files: ['packages/remote-ssh/src/a.ts']},
     ];
+    /** The pull requests `merged` between runs 98, green, and 99, the first red. */
+    function between(merged: RedRange['pulls']): RedRange {
+      return {green: '98', firstRed: '99', pulls: merged};
+    }
     const owners = [
-      ownerOf(pulls, sources, folders),
-      ownerOf(pulls.slice(2), sources, folders),
-      ownerOf(pulls.slice(0, 1), sources, folders),
+      ownerOf(between(pulls), sources, folders),
+      ownerOf(between(pulls.slice(2)), sources, folders),
+      ownerOf(between(pulls.slice(0, 1)), sources, folders),
       ownerOf(undefined, sources, folders),
     ];
     deepStrictEqual(
@@ -241,6 +282,71 @@ describe('nightly-judge: the owner of a new issue (#4706)', () => {
         ],
         true,
       ],
+    );
+  });
+
+  it('#5453: a product package counts only its own files: an earlier change to its source beats newer ones to its unit tests and its notes', () => {
+    const folder = 'packages/remote-ssh';
+    const owner = ownerOf(
+      {
+        green: '98',
+        firstRed: '99',
+        pulls: [
+          {
+            number: 12,
+            author: 'bot-twelve',
+            files: [`${folder}/test/unit/a.test.ts`],
+          },
+          {number: 11, author: 'bot-eleven', files: [`${folder}/CHANGELOG.md`]},
+          {number: 10, author: 'bot-ten', files: [`${folder}/src/a.ts`]},
+        ],
+      },
+      new Set(),
+      [folder],
+    );
+    deepStrictEqual(
+      [
+        [owner.login, owner.pull],
+        [
+          `${folder}/src/a.ts`,
+          `${folder}/package.json`,
+          `${folder}/test/unit/a.test.ts`,
+          `${folder}/README.md`,
+          'packages/remote-ssh-extra/src/a.ts',
+        ].map(file => isProductFile(file, folder)),
+      ],
+      [
+        ['bot-ten', 10],
+        [true, true, false, false, false],
+      ],
+    );
+  });
+
+  it('#5453: a pull request whose author is not a bot- account gives the environment, and the reason names it, its author and both nightlies', () => {
+    const owner = ownerOf(
+      {
+        green: '98',
+        firstRed: '99',
+        pulls: [
+          {
+            number: 7,
+            author: 'usr-maintainer',
+            files: ['packages/remote-ssh/src/a.ts'],
+          },
+        ],
+      },
+      new Set(),
+      ['packages/remote-ssh'],
+    );
+    deepStrictEqual(
+      [
+        owner.login,
+        owner.pull,
+        ['#7', 'usr-maintainer', 'run 98', 'run 99'].filter(
+          part => !owner.reason.includes(part),
+        ),
+      ],
+      [ENVIRONMENT_OWNER, 7, []],
     );
   });
 });
@@ -504,6 +610,7 @@ describe('nightly-judge: the reads and writes on GitHub (#4706)', () => {
           return '';
         },
       ],
+      [/run download 98 /, failing('no valid artifacts found to download\n')],
     ]);
     const sources = new NightSources(command, 'owner/repo');
     deepStrictEqual(
@@ -621,6 +728,104 @@ describe('nightly-judge: the reads and writes on GitHub (#4706)', () => {
       ['bot-eight', 'bot-nine', ENVIRONMENT_OWNER],
     );
   });
+
+  it('#5453: a red is blamed on the pull requests merged between its last green nightly and its first red one, not on those merged while it stays red', () => {
+    const rows = [
+      {file: 'suite/a.test.ts', title: 'broke'},
+      {file: 'suite/b.test.ts', title: 'flaked'},
+    ];
+    const {command} = fakeCommand([
+      [/workflows\/ci\.yml\/runs/, '99\tfirstred\n98\tgreen\n'],
+      [
+        /run download (99|98) /,
+        commandArguments => {
+          const folder = String(
+            commandArguments[commandArguments.indexOf('--dir') + 1],
+          );
+          writeFileSync(
+            path.join(folder, 'a.json'),
+            JSON.stringify(
+              commandArguments[2] === '98'
+                ? {label: 'ssh', exitCode: 0, outcome: ended([], rows)}
+                : {
+                    label: 'ssh',
+                    exitCode: 1,
+                    outcome: ended(
+                      rows.map(entry => failedRow(entry.title, entry.file)),
+                    ),
+                  },
+            ),
+          );
+          return '';
+        },
+      ],
+      [/^git log .* green\.\.firstred/, 'aaa\tbreaks a (#8)\n'],
+      [
+        /^git log .* green\.\.tonight/,
+        'ccc\ttouches both (#10)\naaa\tbreaks a (#8)\n',
+      ],
+      [/diff-tree .* aaa/, 'tests/acceptance/suite/a.test.ts\n'],
+      [
+        /diff-tree .* ccc/,
+        'tests/acceptance/suite/a.test.ts\ntests/acceptance/suite/b.test.ts\n',
+      ],
+      [/pulls\/8/, 'bot-eight\n'],
+      [/pulls\/10/, 'bot-ten\n'],
+    ]);
+    const finder = ownerFinder(
+      new NightSources(command, 'owner/repo'),
+      '100',
+      'tonight',
+      [],
+      undefined,
+    );
+    const owners = rows.map(entry =>
+      finder({launch: 'ssh', ...entry, message: ''}),
+    );
+    deepStrictEqual(
+      [
+        owners.map(owner => [owner.login, owner.pull]),
+        owners.map(
+          owner =>
+            owner.reason.includes('(run 98)') &&
+            owner.reason.includes('(run 99)'),
+        ),
+      ],
+      [
+        [
+          ['bot-eight', 8],
+          [ENVIRONMENT_OWNER, undefined],
+        ],
+        [true, true],
+      ],
+    );
+  });
+
+  it("#5453: a run without outcomes says so in its own line, in place of gh's, and gives no records; any other failure of the download throws, naming the run and gh's first line", () => {
+    const lines: string[] = [];
+    const {command} = fakeCommand([
+      [/run download 97 /, failing('no valid artifacts found to download\n')],
+      [/run download 96 /, failing('HTTP 502: Bad Gateway\n')],
+    ]);
+    const sources = new NightSources(command, 'owner/repo', line => {
+      lines.push(line);
+    });
+    const thrown = thrownBy(() => sources.recordsOf('96'));
+    deepStrictEqual(
+      [
+        sources.recordsOf('97'),
+        lines,
+        thrown instanceof NightReadError,
+        String((thrown as Error | undefined)?.message),
+      ],
+      [
+        [],
+        ['nightly-judge: run 97 left no outcomes'],
+        true,
+        'nightly-judge: the outcomes of run 96 could not be read: HTTP 502: Bad Gateway',
+      ],
+    );
+  });
 });
 
 describe('nightly-judge: the program (#4706)', () => {
@@ -648,14 +853,7 @@ describe('nightly-judge: the program (#4706)', () => {
   it('#4706: a dry run prints the actions and takes none; --apply makes the label and takes each', () => {
     const folder = freshFolder('nightly-judge-test-');
     try {
-      writeFileSync(
-        path.join(folder, 'ssh.json'),
-        JSON.stringify({
-          label: 'ssh',
-          exitCode: 1,
-          outcome: ended([failedRow('c9-row', 'ssh-core/zz.test.ts')]),
-        }),
-      );
+      writeRedRow(folder);
       writeFileSync(
         path.join(folder, 'other.json'),
         JSON.stringify({label: 'other', exitCode: 1}),
@@ -665,6 +863,7 @@ describe('nightly-judge: the program (#4706)', () => {
         [/issues\?labels=/, '21\tnightly red: other: the launch\n'],
         [/search\/issues/, '\n'],
         [/workflows\/ci\.yml\/runs/, ''],
+        [/rate_limit/, '412\t1000\n'],
         [/^gh (issue|label) /, ''],
       ];
       /** What a night prints, and the writes it makes on GitHub. */
@@ -700,6 +899,7 @@ describe('nightly-judge: the program (#4706)', () => {
             [
               `create (${ENVIRONMENT_OWNER}): nightly red: ssh: ssh-core/zz.test.ts: c9-row`,
               'nightly-judge: 2 launch records, 2 actions (dry run)',
+              "nightly-judge: 4 gh commands; the token's core limit has 412 of 1000 requests used this hour",
               'sighting on #21',
             ],
             [],
@@ -713,7 +913,61 @@ describe('nightly-judge: the program (#4706)', () => {
     }
   });
 
-  it('#4706: a wrong argument list prints the usage and exits 2', () => {
+  it('#5453: an earlier nightly whose outcomes cannot be read for another reason than none ends the night before it writes anything, and the night still prints its use of the API', () => {
+    const folder = freshFolder('nightly-judge-test-');
+    try {
+      writeRedRow(folder);
+      const fake = fakeCommand([
+        [/actions\/runs\/100 --jq/, 'tonight\n'],
+        [/issues\?labels=/, ''],
+        [/search\/issues/, '\n'],
+        [/workflows\/ci\.yml\/runs/, '99\tlast\n'],
+        [
+          /run download 99 /,
+          failing(
+            'error fetching artifacts: HTTP 403: API rate limit exceeded for installation.\n',
+          ),
+        ],
+        [/rate_limit/, '1000\t1000\n'],
+        [/^gh (issue|label) /, ''],
+      ]);
+      const printed: string[] = [];
+      const thrown = thrownBy(() =>
+        judgeNight(
+          {runId: '100', outcomes: folder, apply: true},
+          new NightSources(fake.command, 'owner/repo'),
+          REPOSITORY_ROOT,
+          line => {
+            printed.push(line);
+          },
+        ),
+      );
+      deepStrictEqual(
+        [
+          thrown instanceof NightReadError,
+          String((thrown as Error | undefined)?.message),
+          fake.calls
+            .filter(call => /^gh (issue|label) /.test(call.line))
+            .map(call => call.line),
+          printed,
+        ],
+        [
+          true,
+          'nightly-judge: the outcomes of run 99 could not be read: error fetching artifacts: HTTP 403: API rate limit exceeded for installation.',
+          [],
+          [
+            "nightly-judge: 5 gh commands; the token's core limit has 1000 of 1000 requests used this hour",
+          ],
+        ],
+      );
+    } finally {
+      rmSync(folder, {recursive: true, force: true});
+    }
+  });
+
+  it('#4706: a wrong argument list prints the usage and exits 2', function () {
+    // the row starts the program in a Node.js of its own, which a loaded machine may take seconds to begin (#5453)
+    this.timeout(SPAWN_TIMEOUT);
     const result = spawnSync('node', ['tools/nightly-judge.ts', '--run'], {
       cwd: REPOSITORY_ROOT,
       encoding: 'utf8',
@@ -726,8 +980,19 @@ describe('nightly-judge: the program (#4706)', () => {
 // script below; the program runs on the nightly's Linux job alone (#5357).
 describePosixClientPaths(
   'nightly-judge: the program on the job’s runner (#4706)',
-  () => {
-    it('#4706: the program reads the run through gh and git, and its dry run prints the plan of the outcomes folder', () => {
+  function () {
+    // each row starts the program in a Node.js of its own, which a loaded machine may take seconds to begin (#5453)
+    this.timeout(SPAWN_TIMEOUT);
+
+    /**
+     * The program's run of night 100 of a red launch `ssh`, its gh the stand-in `script` on the PATH, and without
+     * GITHUB_REPOSITORY, as on a developer's machine: the program names the repository itself.
+     */
+    function programRun(script: readonly string[]): {
+      status: number | null;
+      stdout: string[];
+      stderr: string[];
+    } {
       const folder = freshFolder('nightly-judge-test-');
       try {
         const programs = path.join(folder, 'programs');
@@ -736,14 +1001,13 @@ describePosixClientPaths(
         mkdirSync(outcomes);
         writeFileSync(
           path.join(programs, 'gh'),
-          "#!/usr/bin/env node\nif (process.argv.includes('.head_sha')) console.log('HEAD');\n",
+          ['#!/usr/bin/env node', ...script, ''].join('\n'),
           {mode: 0o755},
         );
         writeFileSync(
           path.join(outcomes, 'ssh.json'),
           JSON.stringify({label: 'ssh', exitCode: 1}),
         );
-        // without GITHUB_REPOSITORY, as on a developer's machine: the program names the repository itself
         const environment = Object.fromEntries(
           Object.entries({
             ...process.env,
@@ -759,19 +1023,52 @@ describePosixClientPaths(
             env: environment,
           },
         );
-        deepStrictEqual(
-          [result.status, result.stdout.trim().split('\n')],
-          [
-            0,
-            [
-              'nightly-judge: 1 launch records, 1 actions (dry run)',
-              `create (${ENVIRONMENT_OWNER}): nightly red: ssh: the launch`,
-            ],
-          ],
-        );
+        return {
+          status: result.status,
+          stdout: result.stdout.trim().split('\n'),
+          stderr: result.stderr.trim().split('\n'),
+        };
       } finally {
         rmSync(folder, {recursive: true, force: true});
       }
+    }
+
+    it('#4706: the program reads the run through gh and git, and its dry run prints the plan of the outcomes folder', () => {
+      const result = programRun([
+        "if (process.argv.includes('.head_sha')) console.log('HEAD');",
+      ]);
+      deepStrictEqual(
+        [result.status, result.stdout],
+        [
+          0,
+          [
+            'nightly-judge: 1 launch records, 1 actions (dry run)',
+            `create (${ENVIRONMENT_OWNER}): nightly red: ssh: the launch`,
+            "nightly-judge: 3 gh commands; the token's core limit could not be read",
+          ],
+        ],
+      );
+    });
+
+    it('#5453: an earlier nightly that cannot be read ends the program with exit 1 and one line on standard error, after its use of the API', () => {
+      const result = programRun([
+        "const line = process.argv.slice(2).join(' ');",
+        "if (line.includes('.head_sha')) console.log('HEAD');",
+        "if (line.includes('workflows/ci.yml/runs')) console.log('99\\tlast');",
+        "if (line.startsWith('run download')) { console.error('error fetching artifacts: HTTP 403: API rate limit exceeded for installation.'); process.exit(1); }",
+      ]);
+      deepStrictEqual(
+        [result.status, result.stderr, result.stdout],
+        [
+          1,
+          [
+            'nightly-judge: the outcomes of run 99 could not be read: error fetching artifacts: HTTP 403: API rate limit exceeded for installation.',
+          ],
+          [
+            "nightly-judge: 4 gh commands; the token's core limit could not be read",
+          ],
+        ],
+      );
     });
   },
 );
