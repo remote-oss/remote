@@ -10,13 +10,13 @@ import {
   connectedToContainer,
   readUserSettings,
   restoreUserSettings,
+  terminalNames,
   waitFor,
 } from '../windows/harness.ts';
 import {
   answerNotification,
   dialogOf,
   notificationCentre,
-  outputChannelOf,
   pressEscape,
 } from '../windows/renderer.ts';
 import {closeWindowsBut, openWindowNames} from './leftover-windows.ts';
@@ -146,9 +146,9 @@ describe('The history of a clone (card 4184)', function () {
     deepStrictEqual(
       [
         await headOf(await volumeOf(repository.refusedUrl)),
-        await outputChannelOf('history-refused'),
+        (await terminalNames('history-refused')).includes('Dev Containers'),
       ],
-      [{shallow: 'true', commits: '1'}, 'Dev Containers'],
+      [{shallow: 'true', commits: '1'}, true],
     );
     await closeWindow('history-refused');
   });

@@ -11,6 +11,7 @@ import {
   variable,
 } from '../windows/harness.ts';
 import {
+  centreWithoutActivation,
   environmentOf,
   featureBuilds,
   lockfileOf,
@@ -322,8 +323,9 @@ describe('a build with Features (card containers-93)', function () {
       [
         idsOf(await metadataOf(built.containerId)),
         containersLogSince(mark).filter(line => line.includes('./nope')),
+        await centreWithoutActivation(built.window),
       ],
-      [['./beta', './alpha'], []],
+      [['./beta', './alpha'], [], []],
     );
   });
 

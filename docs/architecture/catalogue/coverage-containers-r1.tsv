@@ -655,7 +655,7 @@ F-0414.AC-35	acceptance
 F-0414.AC-36	acceptance	
 F-0414.AC-37	todo	
 F-0414.AC-38	acceptance	
-F-0414.AC-39	acceptance	
+F-0414.AC-39	open	failed-build half: the dialog whole, the log and no container are read by (script-exit); its Notification Center clause stays red until #5473, the attempt's progress S087 ending before the F-0410 dialog
 F-0414.AC-40	acceptance	
 F-0414.AC-41	acceptance	
 F-0414.AC-42	acceptance	
