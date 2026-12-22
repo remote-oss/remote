@@ -355,6 +355,9 @@ const UNTOUCHED: UntouchedWindow = {
   containers: [],
 };
 
+/** How long the window stays quiet before it is read: a reload that came late, as the one after a cancelled question would, shows in it. */
+const QUIET_MILLISECONDS = 8_000;
+
 /** Reads the window `window` against `UNTOUCHED`: local, titled as before, with no toast or dialog and no volume or container of `volume`. */
 async function untouchedAfter(
   window: string,
@@ -366,6 +369,7 @@ async function untouchedAfter(
     async () => (await windowState(window)).remoteName === null,
     10_000,
   );
+  await new Promise(resolve => setTimeout(resolve, QUIET_MILLISECONDS));
   return {
     remoteName: (await windowState(window)).remoteName,
     title: (await windowTitle(window)) === titleBefore,
