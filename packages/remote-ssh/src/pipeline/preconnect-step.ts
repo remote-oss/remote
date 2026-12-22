@@ -246,6 +246,7 @@ export function preconnectStep(
           ? {...ports.environment, [PATH_VARIABLE]: program}
           : ports.environment,
         cwd: ports.workingDirectory,
+        outlivesHost: true,
       });
     } catch (error) {
       return failedWithText(messageOf(error));

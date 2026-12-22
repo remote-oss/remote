@@ -2,7 +2,10 @@ import {deepStrictEqual} from 'node:assert';
 import {mkdtempSync, realpathSync, rmSync} from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {createNodeProcessSpawner} from '../../src/process/node-spawner.ts';
+import {
+  createNodeProcessSpawner,
+  spawnOptionsOf,
+} from '../../src/process/node-spawner.ts';
 import type {GroupSystem} from 'lib-host';
 
 /** A system for a client of `posix` kind that records what it was asked to end and does nothing about it. */
@@ -101,5 +104,61 @@ describe('the Node.js process spawner over a system that ends groups and trees (
     } finally {
       rmSync(folder, {recursive: true, force: true});
     }
+  });
+
+  it('(c5492-detached) F-2108 AC-34: a client is started detached on POSIX, and on Windows only when it is to outlive the host', () => {
+    function detached(posix: boolean, outlivesHost?: boolean): unknown {
+      return spawnOptionsOf(
+        {...IDLE, ...(outlivesHost === undefined ? {} : {outlivesHost})},
+        recording(posix).system,
+      ).detached;
+    }
+    deepStrictEqual(
+      [
+        detached(false),
+        detached(false, false),
+        detached(false, true),
+        detached(true),
+        detached(true, false),
+        detached(true, true),
+      ],
+      [false, false, true, true, true, true],
+    );
+  });
+
+  it('(c5492-same) the option changes nothing else about how a client is started: its environment, folder, pipes and hidden window', () => {
+    const specification = {
+      ...IDLE,
+      environment: {HOME: 'home'},
+      cwd: '/work',
+    };
+    function apartFromDetached(
+      posix: boolean,
+      outlivesHost: boolean,
+    ): Record<string, unknown> {
+      return Object.fromEntries(
+        Object.entries(
+          spawnOptionsOf(
+            {...specification, outlivesHost},
+            recording(posix).system,
+          ),
+        ).filter(([key]) => key !== 'detached'),
+      );
+    }
+    deepStrictEqual(
+      [false, true].map(posix => [
+        apartFromDetached(posix, true),
+        apartFromDetached(posix, false),
+      ]),
+      [false, true].map(() => {
+        const options = {
+          env: {HOME: 'home'},
+          cwd: '/work',
+          stdio: ['pipe', 'pipe', 'pipe'],
+          windowsHide: true,
+        };
+        return [options, options];
+      }),
+    );
   });
 });

@@ -228,6 +228,7 @@ describe('the pre-connection script step (card connect-87)', () => {
             programArguments: [],
             environment: {PATH: '/usr/bin'},
             cwd: WORK,
+            outlivesHost: true,
           },
         ],
         [true],
@@ -642,6 +643,7 @@ describe('the pre-connection script step (card connect-87)', () => {
         ],
         environment: {PATH: '/usr/bin', [PATH_VARIABLE]: program},
         cwd: WORK,
+        outlivesHost: true,
       },
     ]);
   });
@@ -804,6 +806,7 @@ describe('the pre-connection script step (card connect-87)', () => {
             programArguments: [],
             environment: {PATH: '/usr/bin'},
             cwd: WORK,
+            outlivesHost: true,
           },
         ],
         failedWith('non-zero exit code 1'),
