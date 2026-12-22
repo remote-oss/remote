@@ -957,7 +957,7 @@ describe('Clone Repository in Container Volume (card containers-151)', function 
     }
   });
 
-  it('F-0406 (c5452-volume-reopen-s009): in the window of a volume clone the palette lists Reopen Folder Locally, and running it shows that it is not possible in the current context and opens no window', async () => {
+  it('F-0705 AC-28 (c5452-volume-reopen-s009): in the window of a volume clone the palette lists Reopen Folder Locally, and running it shows that it is not possible in the current context and opens no window', async () => {
     await startClone(REPOSITORY);
     await connectedToContainer(FOLDER, 900_000);
     try {

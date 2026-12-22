@@ -1,5 +1,5 @@
 /**
- * @fileoverview The rule of the context key `canReopenLocally` (F-0406): the window's container sits on this machine's
+ * @fileoverview The rule of the context key `canReopenLocally`: the window's container sits on this machine's
  * Docker host, whether it opened a host folder or works on a volume.
  */
 
