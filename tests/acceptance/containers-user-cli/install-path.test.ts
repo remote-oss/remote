@@ -45,8 +45,17 @@ async function windowWithPath(value: string, reason: string): Promise<string> {
 describe('Install devcontainer CLI in a window with a PATH of its own (card #5182, F-1201)', function () {
   this.timeout(900_000);
 
+  before(function () {
+    // The rows of a Linux PATH: on Windows the command offers Add to PATH, whose rows are the Windows file's (#5180).
+    if (process.platform === 'win32') {
+      this.skip();
+    }
+  });
+
   after(async () => {
-    await relaunchEditor({}, 'the launch PATH');
+    if (process.platform !== 'win32') {
+      await relaunchEditor({}, 'the launch PATH');
+    }
   });
 
   it('F-1201 AC-18 (c3828-order): with both home folders on the PATH and empty, the offer names the bin folder', async () => {

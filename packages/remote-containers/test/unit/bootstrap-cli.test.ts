@@ -26,7 +26,7 @@ const SERVER_CLI = {
   node: '/root/.server/bin/abc/node',
   entry: '/root/.server/remote-oss-containers-cli/1.2.3/devcontainer.js',
   preload: '/root/.server/remote-oss-containers-cli/1.2.3/cli-preload.js',
-  editorModules: '/root/.server/bin/abc/node_modules',
+  editorModules: ['/root/.server/bin/abc/node_modules'],
 };
 
 /** How the fake's `node --version` ends: with a status after printing `lines`, or only once its signal aborts. */
@@ -135,7 +135,7 @@ describe('the CLI in a custom bootstrap image (card #4183)', () => {
             node: 'node',
             entry: '/root/remote-oss-containers-cli/1.2.3/devcontainer.js',
             preload: '/root/remote-oss-containers-cli/1.2.3/cli-preload.js',
-            editorModules: '',
+            editorModules: [],
           },
         },
         calls: [
