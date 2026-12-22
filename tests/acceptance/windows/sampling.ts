@@ -3,11 +3,12 @@
  * stop, and the connecting toasts among the samples.
  */
 
-import {writeFileSync} from 'node:fs';
+import {existsSync, readdirSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
 import {
   containersLogStampedSince,
   devContainerFolder,
+  editorLogsFolder,
   variable,
 } from './harness.ts';
 import {statusBarText, toastDetails, type ToastDetails} from './renderer.ts';
@@ -85,6 +86,16 @@ export function slowBuildFolder(
     `FROM ${variable('HARNESS_DEVCONTAINER_IMAGE')}\nRUN ${step}; echo ${folderName}-${String(Date.now())}\n`,
   );
   return folder;
+}
+
+/** The log files the Dev Containers extension has written so far, one for each activation, below the editor's logs. */
+export function activationLogFiles(): string[] {
+  const logs = editorLogsFolder();
+  return existsSync(logs)
+    ? readdirSync(logs, {recursive: true, encoding: 'utf8'}).filter(file =>
+        path.basename(file).startsWith('remoteContainers-'),
+      )
+    : [];
 }
 
 /**

@@ -33,6 +33,7 @@ import {
   connectingOf,
   sampled,
   sampling,
+  activationLogFiles,
   resolveStartedSince,
   slowBuildFolder,
 } from '../windows/sampling.ts';
@@ -207,6 +208,7 @@ describe('F-0408 the reading step, the pull and the entry points (card coverage-
     const folder = slowBuildFolder('c116-pause', 'Pause Row');
     const name = await openFolderWindow(folder);
     const logMark = containersLog().length;
+    const filesBefore = activationLogFiles();
     const sampler = sampled(() => timedSurface(name), FAST_SAMPLE_MILLISECONDS);
     try {
       await reopenInContainer(name);
@@ -223,6 +225,9 @@ describe('F-0408 the reading step, the pull and the entry points (card coverage-
       const toastsBefore = before.flatMap(sample => sample.toasts);
       deepStrictEqual(
         {
+          newLogFile: activationLogFiles().some(
+            file => !filesBefore.includes(file),
+          ),
           resolveLogged: !Number.isNaN(resolvedAt),
           firstToast: firstToast !== undefined,
           noToastBefore: toastsBefore,
@@ -236,6 +241,7 @@ describe('F-0408 the reading step, the pull and the entry points (card coverage-
           ),
         },
         {
+          newLogFile: true,
           resolveLogged: true,
           firstToast: true,
           noToastBefore: [],
