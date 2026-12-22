@@ -644,7 +644,6 @@ describe('the resolver host: the progress has closed before a connect ends (card
       `ended before release: ${String(context.editor.progressEnded)}`,
     );
     closeProgress[0]?.();
-    context.editor.fireTimersOf(1000);
     await running;
     deepStrictEqual(
       [events, context.editor.progressEnded],
@@ -689,10 +688,7 @@ describe('the resolver host: the progress has closed before a connect ends (card
     context.connector.phases = [{name: 'downloading'}];
     context.connector.failure = new Error('the build failed');
     context.editor.closingFails = true;
-    const running = failureOf(context);
-    await new Promise(resolve => setTimeout(resolve, 0));
-    context.editor.fireTimersOf(1000);
-    const text = await running;
+    const text = await failureOf(context);
     deepStrictEqual(
       [
         text,
@@ -905,7 +901,7 @@ describe('the resolver host: the progress opens lazily (card connect-78)', () =>
 
   it('containers-116: without a delay, a phase that is not quiet opens the progress at once', async () => {
     const shown = await progressOf(undefined, [{name: 'downloading'}], false);
-    deepStrictEqual([shown.runs, shown.timers], [1, [1500, 1000, 2000]]);
+    deepStrictEqual([shown.runs, shown.timers], [1, [1500, 2000]]);
   });
 
   it('connect-106: two stages that say the same give one report, and a stage that says another gives its own', async () => {
@@ -2232,7 +2228,10 @@ describe('the resolver host options of the WSL family (card wsl-18)', () => {
   }
 
   it('F-0414 AC-39: a failure 300 ms after the progress opened is presented only after the least time core shows it, and after the progress has ended', async () => {
-    const {before, after} = await failedAfterOpen({}, false);
+    const {before, after} = await failedAfterOpen(
+      {presentAfterProgressShown: true},
+      false,
+    );
     deepStrictEqual(
       [before, after],
       [
@@ -2243,12 +2242,18 @@ describe('the resolver host options of the WSL family (card wsl-18)', () => {
   });
 
   it('F-0414 AC-39: a failure after the least time core shows the progress is presented as soon as the progress has ended', async () => {
-    const {before} = await failedAfterOpen({}, true);
+    const {before} = await failedAfterOpen(
+      {presentAfterProgressShown: true},
+      true,
+    );
     deepStrictEqual(before, [1, 1]);
   });
 
   it('F-0414 AC-39: a failure before the progress opened is presented at once, and no timer of that time is started', async () => {
-    const context = await setup({progressDelayMilliseconds: 500});
+    const context = await setup({
+      progressDelayMilliseconds: 500,
+      presentAfterProgressShown: true,
+    });
     context.connector.answer = FAILURE;
     await resolve(context).catch(() => undefined);
     deepStrictEqual(
@@ -2263,7 +2268,7 @@ describe('the resolver host options of the WSL family (card wsl-18)', () => {
   });
 
   it('F-0414 AC-39: a success after the progress opened does not wait for that time, and stops its timer', async () => {
-    const context = await setup();
+    const context = await setup({presentAfterProgressShown: true});
     context.connector.phases = [{name: 'initializing'}];
     await resolve(context);
     deepStrictEqual(
@@ -2274,12 +2279,16 @@ describe('the resolver host options of the WSL family (card wsl-18)', () => {
     );
   });
 
-  it('F-0414 AC-39: with presentInsideProgress the failure is presented inside the progress and no wait for that time follows', async () => {
-    const {before} = await failedAfterOpen(
-      {presentInsideProgress: true},
-      false,
+  it('F-0414 AC-39: without presentAfterProgressShown the failure is presented as soon as the progress has ended, and no timer of that time is started', async () => {
+    const {before, context} = await failedAfterOpen({}, false);
+    deepStrictEqual(
+      [
+        before,
+        context.editor.timers.filter(timer => timer.milliseconds === 1000)
+          .length,
+      ],
+      [[1, 1], 0],
     );
-    deepStrictEqual(before, [1, 1]);
   });
 
   /** The failure the presenter is asked about, as the order of the failure mapping sends it there. */

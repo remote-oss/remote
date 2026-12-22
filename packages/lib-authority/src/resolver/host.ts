@@ -346,6 +346,12 @@ export interface ResolverOptions {
    */
   presentInsideProgress?: boolean;
   /**
+   * Whether a failure for the presenter waits until core has kept the progress on screen for the least time it does,
+   * so that the progress is gone when the dialog shows. A family whose criteria time the dialog from the start of the
+   * resolve leaves it unset.
+   */
+  presentAfterProgressShown?: boolean;
+  /**
    * How long after a resolve starts the progress opens, whatever the phases: a phase before it is remembered and the
    * progress opens at the delay with the latest title, and a connect that ends first opens none. A family that leaves it
    * off opens the progress on its first stage that is not quiet, or after the fallback.
@@ -638,7 +644,8 @@ export async function registerResolver(
       }
       opened = true;
       stopTimer();
-      shownLongEnough = shownTimer();
+      shownLongEnough =
+        options.presentAfterProgressShown === true ? shownTimer() : undefined;
       progressDone = editor.progress
         .withProgress(
           {
@@ -741,10 +748,9 @@ export async function registerResolver(
       }
       // Core keeps the progress on screen for at least that long, so a failure dialog waits for it to be gone.
       if (
-        shownLongEnough !== undefined &&
-        options.presentInsideProgress !== true &&
         outcome !== undefined &&
-        failed(outcome.result)
+        failed(outcome.result) &&
+        shownLongEnough !== undefined
       ) {
         await shownLongEnough.done;
       } else {
