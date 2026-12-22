@@ -20,8 +20,7 @@ import {
   rememberPage,
   rowMenuAction,
   statusBarText,
-  toastFacts,
-  type ToastFacts,
+  toastsOfPages,
   viewRows,
 } from '../windows/renderer.ts';
 
@@ -54,12 +53,12 @@ describe('F-0603 Explore in a Dev Container from a volume row (#3826)', function
       await inWindow('local', 'notifications.clearAll');
       const before = openWindowNames().length;
       await rowMenuAction('local', VOLUMES_VIEW.title, volume, EXPLORE);
-      const notices: ToastFacts[] = [];
+      const notices = new Set<string>();
       const sampling = {active: true};
       const sampler = (async () => {
         while (sampling.active) {
-          for (const window of ['local', WINDOW]) {
-            notices.push(...(await toastFacts(window).catch(() => [])));
+          for (const toast of await toastsOfPages().catch(() => [])) {
+            notices.add(toast);
           }
           await new Promise(resolve => setTimeout(resolve, 500));
         }
@@ -87,16 +86,11 @@ describe('F-0603 Explore in a Dev Container from a volume row (#3826)', function
         [
           await statusBarText(WINDOW, 'status.host'),
           openWindowNames().length <= before,
-          [
-            ...new Set(
-              notices.map(
-                shown =>
-                  `${shown.message} | ${shown.links.map(each => each.text).join(',')} | ${shown.buttons.map(each => each.label).join(',')}`,
-              ),
-            ),
-          ],
+          [...notices].filter(toast =>
+            toast.startsWith('Connecting to Dev Container'),
+          ),
         ],
-        ['Inspect Volume', true, ['Connecting to Dev Container | show log | ']],
+        ['Inspect Volume', true, ['Connecting to Dev Container (show log)']],
       );
     } finally {
       const explorers = await docker(

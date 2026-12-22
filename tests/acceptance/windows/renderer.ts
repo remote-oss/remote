@@ -6491,6 +6491,40 @@ export async function focusedRowMenuAction(
   );
 }
 
+/**
+ * Gives the row `rowLabel` of view `viewName` in window `name` the keyboard focus by the keys alone: the list is
+ * focused, then Down is pressed until the focused row is the one; it fails naming the row it stopped on.
+ */
+export async function focusRowByKeys(
+  name: string,
+  viewName: string,
+  rowLabel: string,
+): Promise<void> {
+  await evaluate<null>(
+    name,
+    `(() => { ${paneExpression(viewName)}?.querySelector('.monaco-list')?.focus(); return null; })()`,
+  );
+  const address = await pageOf(name);
+  let focused = '';
+  for (let presses = 0; presses < 40; presses += 1) {
+    focused = await evaluate<string>(
+      name,
+      `(() => {
+        const pane = ${paneExpression(viewName)};
+        return pane?.querySelector('.monaco-list-row.focused .label-name')?.textContent ?? '';
+      })()`,
+    );
+    if (focused === rowLabel) {
+      return;
+    }
+    await pressKey(address, name, 'ArrowDown');
+    await new Promise(resolve => setTimeout(resolve, 150));
+  }
+  throw new Error(
+    `window ${name}, view ${viewName}: the keys never gave the focus to row ${JSON.stringify(rowLabel)}; it stopped on ${JSON.stringify(focused)}`,
+  );
+}
+
 /** The label of the activity bar item that is checked in window `name`, the side bar in front; empty when none is. */
 export async function activeSideBar(name: string): Promise<string> {
   return evaluate<string>(

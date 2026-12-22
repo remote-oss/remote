@@ -19,7 +19,7 @@ import {
 } from '../windows/harness.ts';
 import {
   answerDialog,
-  clickRowLabel,
+  focusRowByKeys,
   focusedRowMenuAction,
   pressShiftArrow,
   rememberPage,
@@ -67,7 +67,7 @@ describe('F-0603 the selection of rows of Container Tools (#5469)', function () 
     const [upper = 0, lower = 1] = order.map(each => each.which);
     const before = openWindowNames();
     const attached = await attachedAfter(async () => {
-      await clickRowLabel('local', CONTAINERS_VIEW.title, labels[upper] ?? '');
+      await focusRowByKeys('local', CONTAINERS_VIEW.title, labels[upper] ?? '');
       await pressShiftArrow('local', 'ArrowDown');
       await new Promise(resolve => setTimeout(resolve, 500));
       await focusedRowMenuAction('local', ATTACH);
