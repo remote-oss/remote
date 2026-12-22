@@ -8,6 +8,7 @@ import {
   closeWindow,
   connectedToContainer,
   inWindow,
+  isTrusted,
   startInWindow,
   waitFor,
   windowNames,
@@ -15,8 +16,11 @@ import {
 } from '../windows/harness.ts';
 import {
   closeStrayWindows,
+  openFolderWindow,
   openMemoryWindow,
+  setUserSetting,
 } from '../windows/folder-windows.ts';
+import {setWorkspaceTrust} from '../windows/trust-setting.ts';
 import {
   acceptQuickPick,
   answerDialog,
@@ -43,7 +47,7 @@ import {
   waitForQuickPick,
 } from '../windows/renderer.ts';
 import {coreButtons} from '../windows/platform-forms.ts';
-import {sampledWindow} from './volume-clones.ts';
+import {type Sampled, sampledWindow} from './volume-clones.ts';
 import {
   containerLabels,
   containersWith,
@@ -169,6 +173,50 @@ function sampledChrome(name: string): () => Promise<SampledChrome> {
     watch.done = true;
     await sampling;
     return {toolbars: [...toolbars].sort(), restricted: watch.restricted};
+  };
+}
+
+/** What the command showed from its volume pick until the container was reached, and the folder it was given. */
+interface ClonedThrough {
+  /** The placeholder of the volume pick. */
+  placeholder: string;
+  /** The folder box's prefilled value, which Enter accepted. */
+  folder: string;
+  /** Whether the Restricted Mode item showed in the window with the folder box open. */
+  restrictedBefore: boolean;
+  sampled: Sampled;
+  chrome: SampledChrome;
+}
+
+/**
+ * Runs the command in `window` to the folder box with a new volume `volume` for REPOSITORY, presses Enter there, and
+ * samples the window that takes its folder's name as its title, until it is connected to the container.
+ */
+async function cloneThroughFolderBox(
+  window: string,
+  volume: string,
+): Promise<ClonedThrough> {
+  await start(window);
+  await pickSource(window, REPOSITORY);
+  const pick = await volumePick(window);
+  await acceptQuickPick(window);
+  await boxOf(window, VOLUME_NAME_PROMPT);
+  await typeInBox(window, volume);
+  await acceptQuickPick(window);
+  const folderBox = await boxOf(window, FOLDER_NAME_PROMPT);
+  const restrictedBefore = await hasStatusItem(window, 'status.workspaceTrust');
+  await answerInputBox(window, folderBox.value);
+  // The window takes its folder's name as its title as Enter is pressed (AC-11), so the samplers, which ask the page
+  // of that name, start only now: before it they would poll the pages for a window that is not there.
+  const stopSampling = sampledWindow('vscode-remote-try-node');
+  const stopChrome = sampledChrome('vscode-remote-try-node');
+  await connectedToContainer('vscode-remote-try-node', 900_000);
+  return {
+    placeholder: pick.placeholder,
+    folder: folderBox.value,
+    restrictedBefore,
+    sampled: await stopSampling(),
+    chrome: await stopChrome(),
   };
 }
 
@@ -851,35 +899,16 @@ describe('Clone Repository in Named Container Volume (card containers-152)', fun
     const windowsAtStart = await pageCount();
     const seen: unknown[] = [];
     try {
-      await start(window);
-      await pickSource(window, REPOSITORY);
-      const pick = await volumePick(window);
-      seen.push(pick.placeholder);
-      await acceptQuickPick(window);
-      await boxOf(window, VOLUME_NAME_PROMPT);
-      await typeInBox(window, 'c152-clone');
-      await acceptQuickPick(window);
-      const folderBox = await boxOf(window, FOLDER_NAME_PROMPT);
-      seen.push(folderBox.value);
-      const restrictedBefore = await hasStatusItem(
-        window,
-        'status.workspaceTrust',
-      );
-      await answerInputBox(window, folderBox.value);
-      // The window takes its folder's name as its title as Enter is pressed (AC-11), so the samplers, which ask the page
-      // of that name, start only now: before it they would poll the pages for a window that is not there.
-      const stopSampling = sampledWindow('vscode-remote-try-node');
-      const stopChrome = sampledChrome('vscode-remote-try-node');
-      await connectedToContainer('vscode-remote-try-node', 900_000);
-      const sampled = await stopSampling();
-      const chrome = await stopChrome();
-      seen.push({
-        titleChanged: sampled.titles.includes('[vscode-remote-try-node]'),
-        indicator: sampled.hosts.includes('Opening Remote...'),
-        restrictedBefore,
-        restrictedDuring: chrome.restricted,
-        bars: sampled.bars,
-        toolbars: chrome.toolbars,
+      const cloned = await cloneThroughFolderBox(window, 'c152-clone');
+      seen.push(cloned.placeholder, cloned.folder, {
+        titleChanged: cloned.sampled.titles.includes(
+          '[vscode-remote-try-node]',
+        ),
+        indicator: cloned.sampled.hosts.includes('Opening Remote...'),
+        restrictedBefore: cloned.restrictedBefore,
+        restrictedDuring: cloned.chrome.restricted,
+        bars: cloned.sampled.bars,
+        toolbars: cloned.chrome.toolbars,
       });
       await waitFor(
         'the branch item',
@@ -1009,6 +1038,53 @@ describe('Clone Repository in Named Container Volume (card containers-152)', fun
       await closeWindow('vscode-remote-try-node').catch(() => undefined);
       await removeContainers('c152-clone');
       await removeVolume('c152-clone');
+    }
+  });
+
+  it('F-0702 AC-11 (c5488-restricted): in an untrusted folder window that shows the Restricted Mode item, pressing Enter in the folder box takes the item away as the window begins reloading into the clone, with the same title, indicator and notification as c152-clone-noop', async () => {
+    const folder = mkdtempSync(join(tmpdir(), 'c5488-restricted-'));
+    try {
+      await setWorkspaceTrust(true);
+      await setUserSetting('security.workspace.trust.startupPrompt', 'never');
+      const window = await openFolderWindow(folder);
+      const trusted = await isTrusted(window);
+      const itemShown = await hasStatusItem(window, 'status.workspaceTrust');
+      const cloned = await cloneThroughFolderBox(window, 'c5488-restricted');
+      const cloneSuffix = cloned.sampled.bars.some(state =>
+        state.includes(': Cloning Repository'),
+      );
+      const titleChanged = cloned.sampled.titles.includes(
+        '[vscode-remote-try-node]',
+      );
+      const indicator = cloned.sampled.hosts.includes('Opening Remote...');
+      deepStrictEqual(
+        {
+          trusted,
+          itemShown,
+          restrictedBefore: cloned.restrictedBefore,
+          restrictedDuring: cloned.chrome.restricted,
+          titleChanged,
+          indicator,
+          cloneSuffix,
+        },
+        {
+          trusted: false,
+          itemShown: true,
+          restrictedBefore: true,
+          restrictedDuring: false,
+          titleChanged: true,
+          indicator: true,
+          cloneSuffix: true,
+        },
+      );
+    } finally {
+      await closeWindow('vscode-remote-try-node').catch(() => undefined);
+      await closeStrayWindows();
+      await removeContainers('c5488-restricted');
+      await removeVolume('c5488-restricted');
+      rmSync(folder, {recursive: true, force: true});
+      await setUserSetting('security.workspace.trust.startupPrompt', undefined);
+      await setWorkspaceTrust(undefined);
     }
   });
 
