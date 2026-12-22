@@ -439,7 +439,7 @@ describe('the location pick and the store of user data (card containers-91)', fu
     });
   });
 
-  it('F-0403 AC-4 (u7): Open Folder in Container on an empty folder asks where, the user data folder leaves the folder unchanged, writes the configuration and a marker for it, and reloads into a container whose configuration label is the stored file', async () => {
+  it('F-0403 AC-4 (u7): in a local window with a folder open, Open Folder in Container on an empty folder asks where, the user data folder leaves the folder unchanged, writes the configuration and a marker for it, and reloads into a container whose configuration label is the stored file', async () => {
     const target = emptyFolder('', 'u7-target');
     await withWindow('u7', {}, async window => {
       const running = startCommand(window, OPEN_FOLDER);
