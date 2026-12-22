@@ -162,6 +162,8 @@ class FakeHarness implements HarnessDependencies {
   testResult: AttemptResult = {exitCode: 0, output: ''};
   readonly labelResults = new Map<string, AttemptResult>();
   readonly launched: Array<string | undefined> = [];
+  /** How many of the cluster's next deletes fail (#5428). */
+  clusterStopFailures = 0;
   /** The files of the run's folder as the first launch found them, by name. */
   readonly firstLaunchFiles = new Map<string, string>();
   /** The files each plain launch leaves in the run's folder, by their path below it, with their text. */
@@ -301,7 +303,11 @@ class FakeHarness implements HarnessDependencies {
     );
     return Promise.resolve({
       stop: () => {
-        this.calls.push('cluster stopped');
+        this.calls.push(`cluster stopped after ${this.launched.join(',')}`);
+        if (this.clusterStopFailures > 0) {
+          this.clusterStopFailures -= 1;
+          return Promise.reject(new Error('the cluster delete failed'));
+        }
         return Promise.resolve();
       },
     });
@@ -2361,7 +2367,7 @@ describe('acceptance', () => {
       );
     });
 
-    it("#3773: a run with containers-k8s starts the cluster once on the run's dev container image, and deletes it at the end", async () => {
+    it("#3773: a run with containers-k8s starts the cluster once on the run's dev container image, and deletes it when the launch ends", async () => {
       await runAcceptance(workspace.root, harness, 'vscodium', [
         'containers-k8s',
       ]);
@@ -2372,9 +2378,45 @@ describe('acceptance', () => {
           .map(call => call.replace(/ acceptance-\S+ /u, ' <run> ')),
         [
           `cluster started ${runId} <run> ${devContainerImageOf(runId)}`,
-          'cluster stopped',
+          'cluster stopped after containers-k8s',
         ],
       );
+    });
+
+    /** The cluster's deletions, each with the launches run before it, and the launches, of a run of containers-k8s and then containers-view (#5428). */
+    async function clusterAcrossTwoLaunches(): Promise<unknown> {
+      await runAcceptance(workspace.root, harness, 'vscodium', [
+        'containers-k8s',
+        'containers-view',
+      ]);
+      return [
+        harness.calls.filter(call => call.startsWith('cluster stopped')),
+        harness.launched,
+      ];
+    }
+    const DELETED_AFTER_K8S = [
+      ['cluster stopped after containers-k8s'],
+      ['containers-k8s', 'containers-view'],
+    ];
+
+    it('#5428: the cluster is deleted once, when containers-k8s ends, so containers-view after it finds none of its nodes', async () => {
+      deepStrictEqual(await clusterAcrossTwoLaunches(), DELETED_AFTER_K8S);
+    });
+
+    it('#5428: a containers-k8s whose rows fail still deletes the cluster when it ends, and the run goes on', async () => {
+      harness.labelResults.set('containers-k8s', {exitCode: 1, output: ''});
+      deepStrictEqual(await clusterAcrossTwoLaunches(), DELETED_AFTER_K8S);
+    });
+
+    it("#5428: a cluster delete that fails when containers-k8s ends leaves the later launches to run, and the run's end deletes the cluster", async () => {
+      harness.clusterStopFailures = 1;
+      deepStrictEqual(await clusterAcrossTwoLaunches(), [
+        [
+          'cluster stopped after containers-k8s',
+          'cluster stopped after containers-k8s,containers-view',
+        ],
+        ['containers-k8s', 'containers-view'],
+      ]);
     });
 
     it('tooling-57: a run with the containers launch publishes its templates into the registry and passes the index and the templates registry', async () => {
