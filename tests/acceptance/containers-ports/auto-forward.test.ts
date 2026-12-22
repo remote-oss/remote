@@ -1,6 +1,5 @@
 import {deepStrictEqual} from 'node:assert';
 import {execFile} from 'node:child_process';
-import {readFileSync} from 'node:fs';
 import {promisify} from 'node:util';
 import {setUserSetting} from '../windows/folder-windows.ts';
 import {
@@ -23,11 +22,13 @@ import {
   waitForDialog,
 } from '../windows/renderer.ts';
 import {
+  clientRefusesAPortOf,
   folderOf,
   freePort,
   isFree,
-  listenInTerminal,
+  isSubstituteFor,
   listeningPorts,
+  listenInTerminal,
   localPortOf,
   occupy,
   portsOf,
@@ -182,10 +183,7 @@ describe('port forwarding stays core’s (card containers-75, F-1102)', function
   });
 
   it('F-1102 AC-5 (privileged-port): a listener on a privileged port the host cannot bind is forwarded on a substitute local port, with no dialog', async function () {
-    const unprivileged = Number(
-      readFileSync('/proc/sys/net/ipv4/ip_unprivileged_port_start', 'utf8'),
-    );
-    if (unprivileged <= 81) {
+    if (!(await clientRefusesAPortOf([81]))) {
       // The host binds every port here, so the condition cannot be made.
       this.skip();
     }
@@ -196,7 +194,7 @@ describe('port forwarding stays core’s (card containers-75, F-1102)', function
       const seen = await appearing(window, 81, since);
       deepStrictEqual(
         {
-          substitute: localOf(seen.shown) !== 81 && localOf(seen.shown) > 1023,
+          substitute: await isSubstituteFor(81, localOf(seen.shown)),
           dialog: await dialogOf(window),
         },
         {substitute: true, dialog: undefined},
