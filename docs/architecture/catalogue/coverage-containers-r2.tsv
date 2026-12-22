@@ -1162,7 +1162,7 @@ F-0702.AC-7	acceptance
 F-0702.AC-8	open	(c152-name-box), (c152-collide-other)
 F-0702.AC-9	acceptance	
 F-0702.AC-10	open	(c152-cancel-empty), (c152-second-repo)
-F-0702.AC-11	open	(c152-clone-noop)
+F-0702.AC-11	open	(c152-clone-noop), (c5488-restricted)
 F-0702.AC-12	acceptance	
 F-0702.AC-13	acceptance	
 F-0702.AC-14	acceptance	
