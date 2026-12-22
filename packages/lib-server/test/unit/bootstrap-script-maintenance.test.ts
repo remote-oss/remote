@@ -29,6 +29,7 @@ import {
   statusOf,
 } from './bootstrap-script.fixture.ts';
 import {describeHostScriptRuns} from '../../../../tools/platform-scope.ts';
+import {bareStage, deadStage, liveStage} from './cli-bin-sweep.ts';
 
 /** Whether the process is still running after up to 5 s: a signal returns before the process has exited. */
 async function stillRunning(processId: number): Promise<boolean> {
@@ -534,6 +535,91 @@ describeHostScriptRuns('the POSIX bootstrap script', () => {
 
     it('F-2413: cleanup with no bin/ is Ok', () => {
       deepStrictEqual(statusOf(host, single('cleanup'), parametersFor()), 'Ok');
+    });
+
+    describe('the cli-bin stages of killed runs (card #2886)', () => {
+      const COMMIT = 'abc1230000000000000000000000000000000000';
+      const STAGE = `${COMMIT}.1700000000000`;
+
+      /** The host's cli-bin, with bin/ present so the cleanup reaches it. */
+      function cliBin(): string {
+        const data = path.join(host.home, '.server-data');
+        mkdirSync(path.join(data, 'bin'), {recursive: true});
+        return path.join(data, 'cli-bin');
+      }
+
+      /** The cleanup's status and the cli-bin's survivors after the run. */
+      function assertSurvivors(folder: string, expected: string[]): void {
+        deepStrictEqual(
+          [
+            statusOf(host, single('cleanup'), parametersFor()),
+            readdirSync(folder).sort(),
+          ],
+          ['Ok', expected],
+        );
+      }
+
+      it('removes a stage of a dead pid with its .stage. and .archive. entries, and keeps the stage of a live pid', () => {
+        const cliBinFolder = cliBin();
+        deadStage(cliBinFolder, STAGE);
+        const liveStageName = liveStage(cliBinFolder, STAGE, false);
+        assertSurvivors(cliBinFolder, [liveStageName]);
+      });
+
+      it('keeps the .stage. and .archive. entries of a live pid', () => {
+        const cliBinFolder = cliBin();
+        const liveStageName = liveStage(cliBinFolder, STAGE, true);
+        assertSurvivors(
+          cliBinFolder,
+          [
+            liveStageName,
+            `${liveStageName}.archive.${String(process.pid)}`,
+            `${liveStageName}.stage.${String(process.pid)}`,
+          ].sort(),
+        );
+      });
+
+      it('removes an empty cli-bin', () => {
+        const cliBinFolder = cliBin();
+        mkdirSync(cliBinFolder, {recursive: true});
+        deepStrictEqual(
+          [
+            statusOf(host, single('cleanup'), parametersFor()),
+            existsSync(cliBinFolder),
+          ],
+          ['Ok', false],
+        );
+      });
+
+      it('leaves a name that is not the per-run form', () => {
+        const cliBinFolder = cliBin();
+        for (const name of ['notes', 'two.fields']) {
+          mkdirSync(path.join(cliBinFolder, name), {recursive: true});
+        }
+        assertSurvivors(cliBinFolder, ['notes', 'two.fields']);
+      });
+
+      it('keeps a per-run name whose third field is not a pid', () => {
+        const cliBinFolder = cliBin();
+        for (const name of ['a.b.c', 'x.y.']) {
+          mkdirSync(path.join(cliBinFolder, name), {recursive: true});
+        }
+        assertSurvivors(cliBinFolder, ['a.b.c', 'x.y.']);
+      });
+
+      it('keeps a dead stage younger than the sweep floor of ten minutes', () => {
+        const cliBinFolder = cliBin();
+        const deadStageName = bareStage(cliBinFolder, STAGE);
+        assertSurvivors(cliBinFolder, [deadStageName]);
+      });
+
+      it('keeps a dead stage whose mtime is in the future', () => {
+        const cliBinFolder = cliBin();
+        const deadStageName = bareStage(cliBinFolder, STAGE);
+        const future = new Date(Date.now() + 2 * 60_000);
+        utimesSync(path.join(cliBinFolder, deadStageName), future, future);
+        assertSurvivors(cliBinFolder, [deadStageName]);
+      });
     });
   });
 
