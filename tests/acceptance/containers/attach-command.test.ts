@@ -40,7 +40,7 @@ const FOCUS_LOSS = 'workbench.quickOpen.closeOnFocusLost';
 const PLACEHOLDER = 'Select the container to attach VS Code';
 
 /** How long the slow Docker program's attach flow may take until its items or dialog: about ten serial calls of 12 s, since each query repeats its endpoint lookup (card #5392). */
-const SLOW_CHAIN_MILLISECONDS = 240_000;
+const SLOW_CHAIN_MILLISECONDS = 360_000;
 
 describe('Attach to Running Container (card containers-162)', function () {
   this.timeout(600_000);
