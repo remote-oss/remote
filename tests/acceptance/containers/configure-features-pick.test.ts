@@ -224,6 +224,7 @@ describe('Configure Container Features: the pick and the write (card containers-
       const checks = await quickPickChecks(window);
       boxesOfFirst = checks.length;
       first = {
+        listed,
         facts: await quickPickFacts(window),
         chrome: await quickPickChrome(window),
         rows: (await quickPickRows(window)).length,
@@ -247,6 +248,7 @@ describe('Configure Container Features: the pick and the write (card containers-
       [first, second],
       [
         {
+          listed,
           facts: {
             title: 'Select Features',
             placeholder: FEATURES_PLACEHOLDER,

@@ -13,7 +13,8 @@ import os from 'node:os';
 import path from 'node:path';
 import {promisify} from 'node:util';
 import {activations, openFolderWindow} from '../windows/folder-windows.ts';
-import {posixPath} from '../windows/platform-forms.ts';
+import {coreButtons, posixPath} from '../windows/platform-forms.ts';
+import {editorFolderOf} from '../windows/editor-folder.ts';
 import {
   closeWindow,
   connectedToContainer,
@@ -111,7 +112,7 @@ const INTRODUCTION =
 
 /** The text of the marker of a slot that belongs to `folder`. */
 function markerText(folder: string): string {
-  return `// Maintained by the Dev Container extension\n${JSON.stringify({rootFolder: folder})}\n`;
+  return `// Maintained by the Dev Container extension\n${JSON.stringify({rootFolder: editorFolderOf(folder)})}\n`;
 }
 
 /** The file with the home folder written as `~`, as the overwrite question names it. */
@@ -161,7 +162,7 @@ async function containersOf(folder: string): Promise<string[]> {
     '--all',
     '--quiet',
     '--filter',
-    `label=devcontainer.local_folder=${folder}`,
+    `label=devcontainer.local_folder=${editorFolderOf(folder)}`,
   ]);
   return stdout.split('\n').filter(line => line !== '');
 }
@@ -474,7 +475,9 @@ describe('the location pick and the store of user data (card containers-91)', fu
         );
         await new Promise(resolve => setTimeout(resolve, 3000));
         outcomes.push([
-          said?.includes(`File '${tilde(stored)}' already exists, overwrite?`),
+          said?.includes(
+            `File '${tilde(stored)}' already exists, overwrite?`,
+          ) === true || said,
           dialog.buttons,
           primary,
           readFileSync(stored, 'utf8') === 'mine' ? 'mine' : 'replaced',
@@ -482,9 +485,27 @@ describe('the location pick and the store of user data (card containers-91)', fu
         ]);
       }
       deepStrictEqual(outcomes, [
-        [true, ['Overwrite', 'Cancel', 'Skip'], 'Skip', 'mine', ['u5']],
-        [true, ['Overwrite', 'Cancel', 'Skip'], 'Skip', 'mine', ['u5']],
-        [true, ['Overwrite', 'Cancel', 'Skip'], 'Skip', 'replaced', ['u5']],
+        [
+          true,
+          coreButtons(['Overwrite', 'Cancel', 'Skip']),
+          'Skip',
+          'mine',
+          ['u5'],
+        ],
+        [
+          true,
+          coreButtons(['Overwrite', 'Cancel', 'Skip']),
+          'Skip',
+          'mine',
+          ['u5'],
+        ],
+        [
+          true,
+          coreButtons(['Overwrite', 'Cancel', 'Skip']),
+          'Skip',
+          'replaced',
+          ['u5'],
+        ],
       ]);
     });
   });
@@ -845,7 +866,7 @@ describe('a stored configuration is found, picked and copied to the workspace (c
         deepStrictEqual(
           [first.buttons, said?.includes(OVERWRITE), primary, before, copied],
           [
-            ['Overwrite', 'Cancel', 'Skip'],
+            coreButtons(['Overwrite', 'Cancel', 'Skip']),
             true,
             'Skip',
             '{"name":"Mine","image":"x"}',
