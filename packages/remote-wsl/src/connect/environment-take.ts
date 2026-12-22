@@ -19,7 +19,7 @@ const USE_VARIABLE = 'REMOTE_OSS_ENV_USE';
 export const RECORD_LIMIT_BYTES = 1_048_576;
 
 /** How old a record may be, in seconds, to be used. */
-export const RECORD_LIFETIME_SECONDS = 60;
+const RECORD_LIFETIME_SECONDS = 60;
 
 /** The names the shell's own process holds, which are never handed over. */
 const SHELL_OWN_NAMES: ReadonlySet<string> = new Set([

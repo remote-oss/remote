@@ -67,7 +67,7 @@ export interface ServerReady {
 }
 
 /** A started server: its port in the distro, its process and its token. */
-export interface ServerStarted {
+interface ServerStarted {
   port: number;
   processId: number;
   /** A secret: it must not reach a log. */
