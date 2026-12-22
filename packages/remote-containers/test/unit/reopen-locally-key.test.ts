@@ -6,10 +6,7 @@
 import {deepStrictEqual} from 'node:assert';
 import {encodeAuthority} from 'lib-authority';
 import {canReopenLocallyOf} from '../../src/open/reopen-locally-key.ts';
-import {
-  windowOnVolume,
-  volumePayloadOf,
-} from '../../src/volumes/volume-payload.ts';
+import {volumePayloadOf} from '../../src/volumes/volume-payload.ts';
 
 /** The payload of a window on the volume `data`: a clone, or one of the other kinds `changes` makes it. */
 function volumePayload(changes: object = {}): string {
