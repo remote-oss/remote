@@ -1,6 +1,9 @@
 import {deepStrictEqual} from 'node:assert';
-import {mkdirSync, readFileSync, writeFileSync} from 'node:fs';
+import {mkdirSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
+import {createServer, type IncomingMessage} from 'node:http';
+import {connect} from 'node:net';
 import path from 'node:path';
+import type {Duplex} from 'node:stream';
 import {
   openFolderWindow,
   removeContainers,
@@ -14,7 +17,9 @@ import {
   inWindow,
   reloadingCommand,
   reopenInContainer,
+  runLabelArguments,
   runScopedName,
+  variable,
   waitFor,
 } from '../windows/harness.ts';
 import {
@@ -51,10 +56,47 @@ const YAML_ID = 'redhat.vscode-yaml';
 
 const YAML_PREFIX = `${YAML_ID}-`;
 
-/** A large extension (about 138 MB on Open VSX) that no other row installs, so its install is still running when the window connects. */
-const JAVA_ID = 'redhat.java';
+/** A small extension of the run's third install: with the others it is held past the connect by a proxy. */
+const TOML_ID = 'tamasfe.even-better-toml';
 
-const JAVA_PREFIX = `${JAVA_ID}-`;
+const TOML_PREFIX = `${TOML_ID}-`;
+
+/** A proxy for the container that opens each tunnel only after `holdMillis`, and the targets it was asked for. */
+async function holdingProxy(holdMillis: number): Promise<{
+  port: number;
+  asked: string[];
+  stop(): void;
+}> {
+  const asked: string[] = [];
+  const server = createServer();
+  server.on('connect', (request: IncomingMessage, client: Duplex) => {
+    const target = request.url ?? '';
+    asked.push(target);
+    const [host = '', port = '443'] = target.split(':');
+    client.on('error', () => undefined);
+    const timer = setTimeout(() => {
+      const upstream = connect(Number(port), host, () => {
+        client.write('HTTP/1.1 200 Connection Established\r\n\r\n');
+        upstream.pipe(client);
+        client.pipe(upstream);
+      });
+      upstream.on('error', () => client.destroy());
+    }, holdMillis);
+    client.on('close', () => {
+      clearTimeout(timer);
+    });
+  });
+  await new Promise<void>(resolve => server.listen(0, '0.0.0.0', resolve));
+  const address = server.address();
+  return {
+    port: typeof address === 'object' && address !== null ? address.port : 0,
+    asked,
+    stop: () => {
+      server.closeAllConnections();
+      server.close();
+    },
+  };
+}
 
 /** The newest stable version of the YAML extension on Open VSX when this row was written; its pre-releases are newer. */
 const STABLE_YAML = '2.0.0';
@@ -128,10 +170,24 @@ describe('the configuration’s extensions in the container (card containers-16)
     );
   });
 
-  it('F-0505 AC-1, AC-34 (c5497-no-install-progress): with several plain ids, one of them large and cold, the window is connected before that install ends, each id gets one folder, and no toast but the connect’s own and core’s activation one appears while they install', async () => {
+  it('F-0505 AC-1, AC-34 (c5497-no-install-progress): with several plain ids, installs held past the connect, the window is connected before any install ends, each id gets one folder, and no toast but the connect’s own and core’s activation one appears while they install', async () => {
+    const cacheRoot = path.join(
+      variable('HARNESS_RUN_FOLDER'),
+      `c5497-cache-${String(Date.now())}`,
+    );
+    const proxy = await holdingProxy(30_000);
+    const proxyAddress = `http://host.docker.internal:${String(proxy.port)}`;
     const folder = devContainerFolder('c5497-no-install-progress', {
-      customizations: {vscode: {extensions: [DRACULA_ID, YAML_ID, JAVA_ID]}},
+      customizations: {
+        vscode: {extensions: [DRACULA_ID, YAML_ID, TOML_ID]},
+      },
+      containerEnv: {HTTPS_PROXY: proxyAddress, https_proxy: proxyAddress},
+      runArgs: [
+        ...runLabelArguments(),
+        '--add-host=host.docker.internal:host-gateway',
+      ],
     });
+    await setUserSetting('remote.serverDownloadFolder', cacheRoot);
     await setUserSetting('dev.containers.cacheVolume', false);
     try {
       const {name, containerId} = await connected(folder);
@@ -141,7 +197,7 @@ describe('the configuration’s extensions in the container (card containers-16)
         'the three extension folders',
         async () => {
           const folders = await installedIn(containerId);
-          return [DRACULA_PREFIX, YAML_PREFIX, JAVA_PREFIX].every(
+          return [DRACULA_PREFIX, YAML_PREFIX, TOML_PREFIX].every(
             prefix => startingWith(folders, prefix).length > 0,
           );
         },
@@ -157,16 +213,20 @@ describe('the configuration’s extensions in the container (card containers-16)
       await closeWindow(name);
       deepStrictEqual(
         [
-          startingWith(atConnect, JAVA_PREFIX).length,
+          atConnect.filter(entry => entry !== 'extensions.json'),
           startingWith(installed, DRACULA_PREFIX).length,
           startingWith(installed, YAML_PREFIX).length,
-          startingWith(installed, JAVA_PREFIX).length,
+          startingWith(installed, TOML_PREFIX).length,
           seen,
+          proxy.asked.some(target => target.startsWith('open-vsx.org:')),
         ],
-        [0, 1, 1, 1, []],
+        [[], 1, 1, 1, [], true],
       );
     } finally {
+      proxy.stop();
       await setUserSetting('dev.containers.cacheVolume', undefined);
+      await setUserSetting('remote.serverDownloadFolder', undefined);
+      rmSync(cacheRoot, {recursive: true, force: true});
       await removeContainers(folder);
     }
   }).timeout(600_000);
