@@ -996,15 +996,15 @@ F-0603.AC-1	acceptance
 F-0603.AC-2	acceptance	
 F-0603.AC-3	acceptance	
 F-0603.AC-4	acceptance	
-F-0603.AC-5	todo	
+F-0603.AC-5	open	(c3826-explore-notification): the explore row reads the window and the indicator; a row for the connecting notification follows (card of the follow-up)
 F-0603.AC-6	todo	
-F-0603.AC-7	todo	
-F-0603.AC-8	core	core: we register no handler for remote-containers.cloneInVolumeFromViewlet, so a keybinding bound to it gets the editor's own message that the command is not found; no menu of ours offers it
+F-0603.AC-7	unit	
+F-0603.AC-8	open	(c3826-viewlet-placements): the manifest row reads that the command is contributed, in no menu and hidden from the palette, and the identifier units read that no handler is registered for it
 F-0603.AC-9	acceptance	
 F-0603.AC-10	todo	
-F-0603.AC-11	todo	
-F-0603.AC-12	todo	
-F-0603.AC-14	todo	
+F-0603.AC-11	open	(c3826-viewlet-container-argument): an argument that is no usable local row is the palette twin; Tool limitation #5467 for the remote extension host
+F-0603.AC-12	open	(c3826-viewlet-container-argument): an argument that is no usable local row is the palette twin; Tool limitation #5467 for the remote extension host
+F-0603.AC-14	open	(c3826-viewlet-container-argument): an argument that is no usable local row is the palette twin; Tool limitation #5467 for the remote extension host
 F-0603.AC-15	acceptance	
 F-0603.AC-16	todo	
 F-0603.AC-17	todo	

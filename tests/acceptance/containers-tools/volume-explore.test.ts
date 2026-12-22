@@ -41,7 +41,7 @@ describe('F-0603 Explore in a Dev Container from a volume row (#3826)', function
     await closeWindow(WINDOW).catch(() => undefined);
   });
 
-  it('F-0603 AC-5 (c3826-explore): Explore in a Dev Container on a volume row turns the current window into the explore window of that volume, and opens no other window', async () => {
+  it('F-0603 AC-5 (c3826-explore-half): Explore in a Dev Container on a volume row turns the current window into the explore window of that volume, and opens no other window', async () => {
     const volume = runScopedName('c3826-explore');
     await docker('volume', 'create', volume);
     try {

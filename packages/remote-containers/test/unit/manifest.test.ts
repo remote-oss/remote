@@ -2397,7 +2397,7 @@ describe('the manifest', () => {
     );
   });
 
-  it('F-0603 3.1, 3.3, AC-7, AC-8: the two row commands sit in Container Tools’ row menus in the groups of the reference, only on its views, each with a palette entry of false; the third is contributed, hidden from the palette and in no menu', () => {
+  it('F-0603 AC-7, AC-8 (c3826-viewlet-placements): the two row commands sit in Container Tools’ row menus in the groups of the reference, only on its views, each with a palette entry of false; the third is contributed, hidden from the palette and in no menu', () => {
     function viewlet(command: string): string {
       return `remote-containers.${command}FromViewlet`;
     }
