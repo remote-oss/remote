@@ -15,6 +15,7 @@ import {
   waitFor,
 } from '../windows/harness.ts';
 import {rowsWhen, VIEW} from '../windows/dev-containers-view.ts';
+import {removeContainer, runContainer} from './scratch-containers.ts';
 import {
   openFolderWindow,
   clearEarlierRows,
@@ -22,6 +23,7 @@ import {
 } from '../windows/folder-windows.ts';
 import {
   notificationCentre,
+  rowDetails,
   rowContextMenu,
   titleAction,
   titleActions,
@@ -31,6 +33,7 @@ import {
   type ViewFrame,
   viewRows,
   watchView,
+  welcomeLinkTargets,
   welcomeText,
 } from '../windows/renderer.ts';
 
@@ -58,25 +61,6 @@ async function shownTitleActions(name: string): Promise<string[]> {
     FOLLOW_MILLISECONDS,
   );
   return shown;
-}
-
-/** Runs a plain container of the run named `containerName`. */
-async function runContainer(containerName: string): Promise<void> {
-  await execFileAsync('docker', [
-    'run',
-    '-d',
-    '--name',
-    containerName,
-    ...runLabelArguments(),
-    variable('HARNESS_DEVCONTAINER_IMAGE'),
-    'sleep',
-    '600',
-  ]);
-}
-
-/** Removes the container `containerName`. */
-async function removeContainer(containerName: string): Promise<void> {
-  await execFileAsync('docker', ['rm', '-f', containerName]);
 }
 
 /** Whether view rows of window `name` hold a row whose description is `containerName`. */
@@ -120,6 +104,29 @@ function ownRows(rows: readonly string[]): string[] {
   return rows
     .filter(each => each.includes(`-${variable('HARNESS_RUN_ID')} `))
     .sort();
+}
+
+/** The Docker welcome the view shows while Docker cannot be reached, whole (F-0901 WELCOME:targetsContainers#0). */
+const DOCKER_WELCOME =
+  'Get started with containers by installing Docker or by visiting the help view. Refresh after installation and startup.';
+
+/** The notifications of window `name` that are not the reopen offer of F-0402, which is not the view's. */
+async function notShown(name: string): Promise<string[]> {
+  return (await notificationCentre(name)).filter(
+    text => !text.startsWith(REOPEN_NOTIFICATION),
+  );
+}
+
+/** How soon after the setting changes the view follows it, in milliseconds: the criterion's "about 3 seconds" with a second to read (F-0901 AC-44). */
+const DOCKER_PATH_MILLISECONDS = 4_000;
+
+/** The run's own rows of the view of window `name`, as `name icon`, in the order of the names. */
+async function ownRowsOf(name: string): Promise<string[]> {
+  return ownRows(
+    ((await rowDetails(name, VIEW)) ?? []).map(
+      each => `${each.description} ${each.icon}`,
+    ),
+  );
 }
 
 /** The rows the view should show for the containers of the run that Docker holds now, as `name icon`. */
@@ -304,47 +311,78 @@ describe('the Dev Containers view follows Docker (card containers-31)', function
     await closeWindow(name);
   });
 
-  it('F-0901 AC-44: in a local window a dockerPath that names no program gives the Docker welcome within 5 s, with no title actions and no notification, and the old one brings the rows and the title actions back', async () => {
+  it('F-0901 AC-44: in a local window a dockerPath that names no program gives the Docker welcome, whole, within about 3 s (read at ≤ 4 s), with no title actions and no notification, and the old one brings the same rows and the title actions back within the same bound, with no Refresh or reload', async () => {
     const name = await windowWithRows('events-two');
     const before = await shownTitleActions(name);
+    const rowsBefore = await ownRowsOf(name);
+    const changed = Date.now();
     await setUserSetting(
       'dev.containers.dockerPath',
       path.join(variable('HARNESS_RUN_FOLDER'), 'no-such-docker'),
     );
+    let welcomed: unknown[] | undefined;
+    let welcomeMilliseconds: number | undefined;
     try {
-      let shown: string | undefined;
       await waitFor(
         'the Docker welcome',
         async () => {
           try {
-            shown = await welcomeText(name, VIEW);
+            return (await welcomeText(name, VIEW)) !== undefined;
           } catch {
             return false;
           }
-          return shown !== undefined;
         },
         FOLLOW_MILLISECONDS,
       );
-      deepStrictEqual(
-        [
-          shown?.startsWith(
-            'Get started with containers by installing Docker or by visiting the help view.',
-          ),
-          (await notificationCentre(name)).filter(
-            text => !text.startsWith(REOPEN_NOTIFICATION),
-          ),
-          await titleActions(name, VIEW),
-        ],
-        [true, [], []],
-      );
+      welcomeMilliseconds = Date.now() - changed;
+      welcomed = [
+        await welcomeText(name, VIEW),
+        await welcomeLinkTargets(name, VIEW),
+        await notShown(name),
+        await titleActions(name, VIEW),
+      ];
     } finally {
       await setUserSetting('dev.containers.dockerPath', undefined);
     }
-    await rowsWhen(name, rows => rows.length > 0, FOLLOW_MILLISECONDS * 3);
+    const fixed = Date.now();
     await waitFor(
-      'the title actions to return',
-      async () => (await titleActions(name, VIEW)).join() === before.join(),
+      'the rows and the title actions to return',
+      async () => {
+        try {
+          return (
+            (await titleActions(name, VIEW)).join() === before.join() &&
+            (await ownRowsOf(name)).join() === rowsBefore.join()
+          );
+        } catch {
+          return false;
+        }
+      },
       FOLLOW_MILLISECONDS,
+    );
+    const returnMilliseconds = Date.now() - fixed;
+    deepStrictEqual(
+      [
+        welcomed,
+        welcomeMilliseconds <= DOCKER_PATH_MILLISECONDS,
+        returnMilliseconds <= DOCKER_PATH_MILLISECONDS,
+        await notShown(name),
+      ],
+      [
+        [
+          DOCKER_WELCOME,
+          [
+            ['installing Docker', 'command:remote-containers.installDocker'],
+            ['help view', 'command:~remote.helpPanel.focus'],
+            ['Refresh', 'command:remote-containers.explorerTargetsRefresh'],
+          ],
+          [],
+          [],
+        ],
+        true,
+        true,
+        [],
+      ],
+      `the welcome took ${String(welcomeMilliseconds)} ms and the rows ${String(returnMilliseconds)} ms`,
     );
     await closeWindow(name);
   });
