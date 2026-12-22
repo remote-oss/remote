@@ -291,12 +291,19 @@ export async function helperDetails(
   return `${listing}; ${remaining.length === 0 ? `gone after ${String(stayed)} s more` : `still there ${String(stayed)} s more`}`;
 }
 
-/** The command line of `processId`, read from `/proc`; none for a process that ended since it was listed. */
+/**
+ * The command line of `processId`, read from `/proc`; none for a process that ended since it was listed, and any other
+ * failure of the read thrown with the path.
+ */
 function commandLineOf(processId: string): string | undefined {
+  const file = `/proc/${processId}/cmdline`;
   try {
-    return readFileSync(`/proc/${processId}/cmdline`, 'utf8');
-  } catch {
-    return undefined;
+    return readFileSync(file, 'utf8');
+  } catch (caught) {
+    if ((caught as NodeJS.ErrnoException).code === 'ENOENT') {
+      return undefined;
+    }
+    throw new Error(`could not read ${file}`, {cause: caught});
   }
 }
 
