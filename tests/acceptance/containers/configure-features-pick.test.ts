@@ -52,17 +52,6 @@ const COMMON = 'Common Utilities';
 const LAB_LABEL = 'Lab Options';
 const LAB_PLAIN = 'Lab Plain';
 
-/** How the Git item's checkbox reads among `checks`: `checked`, `unchecked`, or the labels drawn when it is not drawn. */
-function gitCheckReading(
-  checks: ReadonlyArray<{label: string; checked: boolean}>,
-): string | string[] {
-  const gitRow = checks.find(each => labelOf(each.label) === GIT_LABEL);
-  if (gitRow === undefined) {
-    return checks.map(each => each.label);
-  }
-  return gitRow.checked ? 'checked' : 'unchecked';
-}
-
 /** A folder of the run named `label` whose configuration is `text`. */
 function folderWith(label: string, text: string): string {
   const folder = path.join(variable('HARNESS_RUN_FOLDER'), label);
@@ -235,14 +224,13 @@ describe('Configure Container Features: the pick and the write (card containers-
       const checks = await quickPickChecks(window);
       boxesOfFirst = checks.length;
       first = {
-        gitItem: gitCheckReading(checks),
         facts: await quickPickFacts(window),
         chrome: await quickPickChrome(window),
         rows: (await quickPickRows(window)).length,
         boxes: checks.length,
-        checked: checks
+        checked: (await allQuickPickRows(window))
           .filter(each => each.checked)
-          .map(each => labelOf(each.label)),
+          .map(each => each.label),
       };
       await pressEscape(window);
     });
@@ -259,7 +247,6 @@ describe('Configure Container Features: the pick and the write (card containers-
       [first, second],
       [
         {
-          gitItem: 'checked',
           facts: {
             title: 'Select Features',
             placeholder: FEATURES_PLACEHOLDER,
@@ -281,7 +268,6 @@ describe('Configure Container Features: the pick and the write (card containers-
       features: {[`${idOf(GIT_LABEL)}:1.2`]: {}},
     });
     await withPick('c150-filter', listed, async window => {
-      const checks = await quickPickChecks(window);
       const counter = (await quickPickChrome(window)).counter;
       const everything = await allQuickPickRows(window);
       function matching(typed: string): string[] {
@@ -310,12 +296,12 @@ describe('Configure Container Features: the pick and the write (card containers-
       await pressEscape(window);
       deepStrictEqual(
         [
-          gitCheckReading(checks),
+          everything.filter(each => each.checked).map(each => each.label),
           counter,
           narrowedBy.map(labels => labels.toSorted()),
         ],
         [
-          'checked',
+          [GIT_LABEL],
           '1 Selected',
           [matching('common').toSorted(), [LAB_LABEL], [], []],
         ],
