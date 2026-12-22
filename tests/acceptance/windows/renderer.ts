@@ -3629,6 +3629,36 @@ export async function watchToasts(
   );
 }
 
+/**
+ * Starts recording, in the page of window `name`, each title the page has, so that a title that is replaced before a
+ * read of the page comes round is still seen. A page that reloads loses its record, so a row that waits across a
+ * reload calls this again, and calling it again keeps the record.
+ */
+export async function watchTitles(name: string): Promise<void> {
+  await evaluate<null>(
+    name,
+    `(() => {
+      if (window.__titleLog === undefined) {
+        const log = new Set();
+        window.__titleLog = log;
+        const read = () => log.add(document.title);
+        new MutationObserver(read).observe(document.querySelector('title') ?? document.head, {
+          subtree: true,
+          childList: true,
+          characterData: true,
+        });
+        read();
+      }
+      return null;
+    })()`,
+  );
+}
+
+/** The titles that {@link watchTitles} recorded in window `name`, in the order the page had them. */
+export async function titlesSeen(name: string): Promise<string[]> {
+  return evaluate<string[]>(name, `[...(window.__titleLog ?? [])]`);
+}
+
 /** The toasts that {@link watchToasts} recorded in window `name`, as `message | bar`. */
 export async function toastsSeen(name: string): Promise<string[]> {
   return evaluate<string[]>(name, `[...(window.__toastLog ?? [])]`);

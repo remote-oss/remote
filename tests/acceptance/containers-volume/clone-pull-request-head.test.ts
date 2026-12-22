@@ -65,8 +65,15 @@ const BARE = 'https://github.com/acme/bare';
 const BARE_FOLDER = 'bare';
 
 /**
+ * A repository with a dev container configuration whose folder no other row opens, so that the window's title before its
+ * connect is the bare folder name: the editor keeps the remote name of a folder it has connected to.
+ */
+const OPENING = 'https://github.com/acme/opening';
+const OPENING_FOLDER = 'opening';
+
+/**
  * Builds the bare repositories the download host serves: `acme/base` (main, with a configuration, and the branch
- * `extra`), `forker/base` (its fork, which adds the branch `topic` to main) and `acme/bare` (main with no configuration, and the branch `feature`).
+ * `extra`), `forker/base` (its fork, which adds the branch `topic` to main) and `acme/bare` (main with no configuration, and the branch `feature`) and `acme/opening` (main, with a configuration).
  */
 async function buildRepositories(): Promise<void> {
   const work = mkdtempSync(path.join(tmpdir(), 'pull-request-fixtures-'));
@@ -92,6 +99,13 @@ async function buildRepositories(): Promise<void> {
   await commitFiles(bare, 'feature', {'feature.txt': 'feature\n'});
   await fixtureGit(bare, 'checkout', '-q', 'main');
   await serveRepository(bare, 'acme/bare');
+  const opening = path.join(work, 'opening');
+  await execFileAsync('git', ['init', '-q', '-b', 'main', opening]);
+  await commitFiles(opening, 'opening', {
+    'README.md': 'opening\n',
+    '.devcontainer/devcontainer.json': FIXTURE_CONFIGURATION,
+  });
+  await serveRepository(opening, 'acme/opening');
   rmSync(work, {recursive: true, force: true});
 }
 
@@ -444,25 +458,29 @@ describe('the head branch of a pull request clone (card containers-153, F-0703 p
     }
   });
 
-  // A part of AC-18: the window title before the reload and the connecting message's first phase, without its suffix, are
-  // not observed (card #4037, the gap F-0808 AC-3 shares), so the row asserts neither their presence nor their absence.
-  it('F-0703 AC-18 (c153-progress-part): Enter on a pull request the lookup resolves shows the indicator Opening Remote... and the message Connecting to Dev Container (show log): Cloning Repository with its bar', async () => {
-    const typed = `${BASE}/pull/1`;
+  it('F-0703 AC-18 (c153-progress): Enter on a pull request the lookup resolves makes the window title the base repository’s bare folder name and shows the indicator Opening Remote..., then the message Connecting to Dev Container (show log) alone with an indeterminate bar, then the same message with the suffix: Cloning Repository and a determinate bar', async () => {
+    const typed = `${OPENING}/pull/1`;
     await removeClone(typed);
-    const stop = sampledWindow(BASE_FOLDER);
+    const stop = sampledWindow(OPENING_FOLDER);
     await startPullRequest(typed);
-    await connectedToContainer(BASE_FOLDER, 900_000);
+    await connectedToContainer(OPENING_FOLDER, 900_000);
     const seen = await stop();
-    await closeWindow(BASE_FOLDER);
-    const message =
-      'Connecting to Dev Container (show log): Cloning Repository';
+    await closeWindow(OPENING_FOLDER);
+    const message = 'Connecting to Dev Container (show log)';
     deepStrictEqual(
       {
+        title: seen.titles.includes(`[${OPENING_FOLDER}]`),
         indicator: seen.hosts.includes('Opening Remote...'),
-        message: seen.messages.includes(message),
-        progress: seen.bars.includes(`${message} | discrete`),
+        bars: seen.bars,
       },
-      {indicator: true, message: true, progress: true},
+      {
+        title: true,
+        indicator: true,
+        bars: [
+          `${message} | infinite`,
+          `${message}: Cloning Repository | discrete`,
+        ],
+      },
     );
     await removeClone(typed);
   });
