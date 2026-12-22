@@ -17,6 +17,7 @@ import {
   inWindow,
   openWindowNames,
   runScopedName,
+  startInWindow,
   waitFor,
 } from '../windows/harness.ts';
 import {
@@ -27,8 +28,10 @@ import {
   rememberPage,
   rowContextMenu,
   rowMenuAction,
+  rowMenuActionAfter,
   viewRows,
   waitForDialog,
+  waitForQuickPick,
 } from '../windows/renderer.ts';
 
 /** Container Tools' views, by the ids remote-oss/remote-containers#F-0603 names (AC-7) and the titles their panes show. */
@@ -182,6 +185,148 @@ describe('F-0603 the row menus of Container Tools (#3826)', function () {
         true,
         1,
       ],
+    );
+  });
+
+  it('F-0603 AC-23 (c3826-again): attaching again from the same row of the first window opens no dialog or picker and one more window attached to the same container', async () => {
+    const name = runScopedName('c3826-again');
+    await started(name, GROUP);
+    const label = await containerRowLabel(name);
+    const first = await attachedAfter(async () => {
+      await rowMenuAction('local', CONTAINERS_VIEW.title, label, ATTACH);
+      await waitForDialog('local', 30_000).then(
+        () => answerDialog('local', 'Got It'),
+        () => undefined,
+      );
+    });
+    windows.push(first);
+    const second = await attachedAfter(() =>
+      rowMenuAction('local', CONTAINERS_VIEW.title, label, ATTACH),
+    );
+    windows.push(second);
+    deepStrictEqual(
+      [
+        await dialogOf('local'),
+        await quickPickOf('local'),
+        first === second,
+        windows.length,
+      ],
+      [undefined, undefined, false, 2],
+    );
+  });
+
+  it('F-0603 AC-19 (c3826-gone): a container removed while its row menu stays open, and Container Tools redraws without it, gives the dialog that no container is running when the stale item is clicked', async () => {
+    const name = runScopedName('c3826-gone');
+    await started(name, GROUP);
+    const label = await containerRowLabel(name);
+    await rowMenuActionAfter(
+      'local',
+      CONTAINERS_VIEW.title,
+      label,
+      ATTACH,
+      async () => {
+        await docker('rm', '-f', name);
+        await waitFor(
+          'the Containers view to redraw without the container',
+          async () =>
+            !((await viewRows('local', CONTAINERS_VIEW.title)) ?? []).some(
+              shown => shown.label === label,
+            ),
+          120_000,
+        );
+      },
+    );
+    const shown = await waitForDialog('local', 60_000);
+    await answerDialog('local', 'OK');
+    deepStrictEqual(
+      [shown.details, shown.buttons, await quickPickOf('local')],
+      ['There are no running containers to attach to.', ['OK'], undefined],
+    );
+  });
+
+  it('F-0603 AC-20 (c3826-gone-other): the same with a second container running opens the container picker in the same window, listing only the remaining one', async () => {
+    const gone = runScopedName('c3826-gone-a');
+    const stays = runScopedName('c3826-gone-b');
+    await started(gone, GROUP);
+    await started(stays, GROUP);
+    const label = await containerRowLabel(gone);
+    await containerRowLabel(stays);
+    await rowMenuActionAfter(
+      'local',
+      CONTAINERS_VIEW.title,
+      label,
+      ATTACH,
+      async () => {
+        await docker('rm', '-f', gone);
+        await waitFor(
+          'the Containers view to redraw without the container',
+          async () =>
+            !((await viewRows('local', CONTAINERS_VIEW.title)) ?? []).some(
+              shown => shown.label === label,
+            ),
+          120_000,
+        );
+      },
+    );
+    const picker = await waitForQuickPick('local', 60_000);
+    await pressEscape('local');
+    deepStrictEqual(
+      [picker.placeholder, picker.items.map(item => item.includes(stays))],
+      ['Select the container to attach VS Code', [true]],
+    );
+  });
+
+  it('F-0603 AC-15 (c3826-volume-gone): a volume removed while its row menu stays open, and Explore clicked, opens the volume picker in the same window, listing only the remaining volume', async () => {
+    const gone = runScopedName('c3826-vol-a');
+    const stays = runScopedName('c3826-vol-b');
+    await docker('volume', 'create', gone);
+    await docker('volume', 'create', stays);
+    try {
+      const label = await volumeRowLabel(gone);
+      await volumeRowLabel(stays);
+      await rowMenuActionAfter(
+        'local',
+        VOLUMES_VIEW.title,
+        label,
+        EXPLORE,
+        async () => {
+          await docker('volume', 'rm', gone);
+        },
+      );
+      const picker = await waitForQuickPick('local', 60_000);
+      await pressEscape('local');
+      deepStrictEqual(
+        [
+          picker.placeholder,
+          picker.items.some(item => item.includes(gone)),
+          picker.items.some(item => item.includes(stays)),
+        ],
+        ['Select the volume to inspect with Visual Studio Code', false, true],
+      );
+    } finally {
+      await docker('volume', 'rm', '-f', gone, stays);
+    }
+  });
+
+  it('F-0603 AC-24 (c3826-keybinding): the attach command run with no row is the palette command: with one running and one exited container the picker lists only the running one', async () => {
+    const running = runScopedName('c3826-key-run');
+    const exited = runScopedName('c3826-key-exit');
+    await started(running, GROUP);
+    await started(exited, GROUP);
+    await docker('stop', exited);
+    await startInWindow(
+      'local',
+      'remote-containers.attachToRunningContainerFromViewlet',
+    );
+    const picker = await waitForQuickPick('local', 60_000);
+    await pressEscape('local');
+    deepStrictEqual(
+      [
+        picker.placeholder,
+        picker.items.some(item => item.includes(running)),
+        picker.items.some(item => item.includes(exited)),
+      ],
+      ['Select the container to attach VS Code', true, false],
     );
   });
 });
