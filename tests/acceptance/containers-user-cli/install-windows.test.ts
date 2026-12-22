@@ -10,7 +10,13 @@ import os from 'node:os';
 import path from 'node:path';
 import {runCommand as runProgram} from '../../../tools/command-runner.ts';
 import {wslText} from '../../../tools/acceptance-wsl.ts';
-import {closeWindow, userSettings} from '../windows/harness.ts';
+import {
+  closeWindow,
+  reloadWindow,
+  settingIn,
+  userSettings,
+  waitFor,
+} from '../windows/harness.ts';
 import {openFolderWindow} from '../windows/folder-windows.ts';
 import {coreButtons} from '../windows/platform-forms.ts';
 import {answerDialog, dialogOf, pressEscape} from '../windows/renderer.ts';
@@ -200,12 +206,25 @@ describe('Install devcontainer CLI on a Windows client (card #5180, F-1201)', fu
     await keepingPath(() =>
       keepingSettings(async () => {
         await userSettings({'dev.containers.executeInWSL': true});
+        // The extension builds the command's ports when the window activates, so the setting is on before the reload.
+        await reloadWindow(name);
+        await waitFor(
+          'the window to read executeInWSL as true',
+          async () =>
+            (await settingIn(name, 'dev.containers.executeInWSL')) === true,
+          60_000,
+        );
+        const executeInWSL = await settingIn(
+          name,
+          'dev.containers.executeInWSL',
+        );
         const listingBefore = distroBins();
         const {offer, success} = await added();
         await answerDialog(name, 'OK');
         const entries = addedEntries();
         deepStrictEqual(
           [
+            executeInWSL,
             readOf(offer),
             readOf(success),
             entries.length,
@@ -213,6 +232,7 @@ describe('Install devcontainer CLI on a Windows client (card #5180, F-1201)', fu
             distroBins(),
           ],
           [
+            true,
             {
               lines: [OFFER],
               buttons: coreButtons(['Copy CLI Path', 'Cancel', 'Add']),
