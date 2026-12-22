@@ -2,6 +2,7 @@ import {deepStrictEqual} from 'node:assert';
 import {
   describeHostScriptRuns,
   describePosixClientPaths,
+  HAS_CLI_PTY,
   HAS_PROCESS_GROUPS,
   HOST_SCRIPT_SUFFIX,
   KEEPS_MODES,
@@ -67,6 +68,7 @@ describe('the platform scope of the unit rows (card #4121)', () => {
         whereModesAreKept(0o600),
         KEEPS_MODES,
         HAS_PROCESS_GROUPS,
+        HAS_CLI_PTY,
       ],
       [
         '700',
@@ -74,6 +76,7 @@ describe('the platform scope of the unit rows (card #4121)', () => {
         KEEPS_MODES ? 0o600 : undefined,
         process.platform !== 'win32',
         process.platform !== 'win32',
+        process.platform === 'linux' || process.platform === 'darwin',
       ],
     );
   });
