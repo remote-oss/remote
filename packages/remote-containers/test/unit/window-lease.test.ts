@@ -39,6 +39,8 @@ function fakeLease(
   const asked: Array<{type: unknown; limit: number}> = [];
   const listeners: Array<(event: HelperEvent) => void> = [];
   const lease: LeaseOnHelper = {
+    leaseId: 3,
+    startedByMe: false,
     request: (body, limit) => {
       asked.push({type: (body as {type?: unknown}).type, limit});
       return Promise.resolve(answer(body));
@@ -76,10 +78,15 @@ function sceneOf(...outcomes: Array<LeaseAcquired | Error>) {
         ? Promise.reject(outcome)
         : Promise.resolve(outcome);
     },
+    helperLog: '/s/shutdown-helper.log',
     logger: createLogger(sink, {minimumLevel: () => 'info'}),
   });
   return {messenger, acquires, sink};
 }
+
+/** The line a window logs once it holds lease 3 of a helper it joined. */
+const HELD =
+  'info: this window holds lease 3 on the shutdown helper, which it joined; the helper logs to /s/shutdown-helper.log';
 
 /** The lines the logger kept, as `level: text`. */
 function linesOf(sink: MemorySink): string[] {
@@ -114,9 +121,21 @@ describe('the window’s lease on the shutdown helper (card containers-69)', () 
         false,
         true,
         [{type: 'register', limit: REGISTER_ANSWER_MILLISECONDS}],
-        [],
+        [HELD],
       ],
     );
+  });
+
+  it('#3440: once it holds a lease, the window logs its number, whether it started the helper, and where the helper logs', async () => {
+    const helper = fakeLease(() => ACCEPTED);
+    const {messenger, sink} = sceneOf({
+      kind: 'acquired',
+      lease: {...helper.lease, leaseId: 1, startedByMe: true},
+    });
+    await messenger.send(REGISTER);
+    deepStrictEqual(linesOf(sink), [
+      'info: this window holds lease 1 on the shutdown helper, which it started; the helper logs to /s/shutdown-helper.log',
+    ]);
   });
 
   it('F-0417 BR-9: the first message acquires the lease once, and the three messages reach the helper in order, the register with the answer limit and the others with two seconds', async () => {
@@ -139,7 +158,7 @@ describe('the window’s lease on the shutdown helper (card containers-69)', () 
           {type: 'container', limit: REQUEST_MILLISECONDS},
           {type: 'leave', limit: REQUEST_MILLISECONDS},
         ],
-        [],
+        [HELD],
       ],
     );
   });
@@ -167,6 +186,7 @@ describe('the window’s lease on the shutdown helper (card containers-69)', () 
         ['register'],
         [
           "warn: the shutdown helper isn't available (spawnFailed): this window's containers won't be stopped when it closes",
+          HELD,
         ],
       ],
     );
@@ -184,6 +204,7 @@ describe('the window’s lease on the shutdown helper (card containers-69)', () 
       await messenger.send(request);
     }
     deepStrictEqual(linesOf(sink), [
+      HELD,
       'warn: the shutdown helper did not take the register message: refused: unknown connection',
       'warn: the shutdown helper did not take the container message: the helper failed',
       'warn: the shutdown helper did not take the leave message: timeout',
@@ -252,7 +273,10 @@ describe('the window’s lease on the shutdown helper (card containers-69)', () 
     await messenger.send({...REGISTER, connectionId: 'b'});
     deepStrictEqual(
       [linesOf(sink), helper.asked.map(each => each.type)],
-      [['warn: the shutdown helper could not be asked: boom'], ['register']],
+      [
+        ['warn: the shutdown helper could not be asked: boom', HELD],
+        ['register'],
+      ],
     );
   });
 
@@ -262,6 +286,7 @@ describe('the window’s lease on the shutdown helper (card containers-69)', () 
       // The row on a rejection that is not an error needs exactly that.
       // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors
       acquire: () => Promise.reject('plain text'),
+      helperLog: '/s/shutdown-helper.log',
       logger: createLogger(sink, {minimumLevel: () => 'info'}),
     });
     await messenger.send(REGISTER);

@@ -7,7 +7,7 @@
   "label": "spec:reviewed",
   "title": "devcontainer.json authoring aids",
   "epic": "E08",
-  "acCount": 48,
+  "acCount": 45,
   "surfaces": {
    "commands": [],
    "settings": [],
@@ -194,7 +194,7 @@
   "label": "spec:reviewed",
   "title": "Try a Dev Container Sample",
   "epic": "E08",
-  "acCount": 23,
+  "acCount": 25,
   "surfaces": {
    "commands": [
     "remote-containers.trySample"

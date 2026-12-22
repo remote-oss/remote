@@ -14,6 +14,7 @@ import {
   connectedWithin,
   editorCommandLine,
   extensionActive,
+  heldLines,
   inWindow,
   isOpen,
   nextEmptyWindow,
@@ -23,6 +24,7 @@ import {
   readUserSettings,
   recordLines,
   restoreUserSettings,
+  signal,
   untitledDocuments,
   userSettings,
   variable,
@@ -31,9 +33,10 @@ import {
   windowNames,
   windowState,
 } from '../windows/harness.ts';
-import {closeAllButLocal} from '../windows/maintenance.ts';
+import {closeAllButLocal, password} from '../windows/maintenance.ts';
 import {
   answerDialog,
+  answerFileDialog,
   answerFolderDialog,
   chooseQuickPickRow,
   dialogOf,
@@ -128,11 +131,20 @@ async function asks(name: string) {
   return dialogOf(name);
 }
 
-/** Opens window `folder` on the host and waits until it is connected. */
+/**
+ * Opens window `folder` on the host and waits until it is connected: `connectedWithin` proves the remote file system
+ * works (a file the window writes reaches the host), not that core has painted the host indicator, so the wait is also
+ * for the indicator.
+ */
 async function connectedWindow(folder: string): Promise<string> {
   await onHost([folder]);
   await openWindow('harness', folder);
   await connectedWithin(folder, 120_000);
+  await waitFor(
+    `the indicator of ${folder} to read that the window is connected`,
+    async () => (await statusBarText(folder, 'status.host')) === 'SSH: harness',
+    120_000,
+  );
   return folder;
 }
 
@@ -404,13 +416,21 @@ describe('opening folders, workspaces and links on an SSH host (card #2623, F-25
 
   it('F-2504 AC-5 (c2623-new-window): from a window on another host, code --remote <alias> <folder> opens a window titled by the folder with the indicator Opening Remote..., which connects and ends titled with the authority and the indicator SSH: <alias>', async () => {
     await connectedWindow('c2623-other-host');
-    await onHost(['c2623-new-window']);
     const name = 'c2623-new-window';
-    const status = await commandLine(
-      '--remote',
-      'ssh-remote+harness',
-      `${HOME}/${name}`,
+    const folder = `/home/harness-pw/${name}`;
+    await onHostAs('harness-pw', 'mkdir', '-p', folder);
+    // The password account asks its password, and the answer waits for a signal: the connect stands at Opening Remote...
+    // for as long as the row looks, so that the row does not race a connect that a fast runner finishes first.
+    appendScript([{...password(), window: name, after: 'c2623-answer'}]);
+    const status = await commandLine('--remote', 'ssh-remote+password', folder);
+    await waitFor(
+      'the password input to be held',
+      () => heldLines(name).length > 0,
+      120_000,
     );
+    const first = await statusBarText(name, 'status.host');
+    signal('c2623-answer');
+    const last = `[${name} [SSH: password]] | SSH: password`;
     const seen: string[] = [];
     await waitFor(
       'the window to connect',
@@ -419,23 +439,19 @@ describe('opening folders, workspaces and links on an SSH host (card #2623, F-25
         if (seen.at(-1) !== now) {
           seen.push(now);
         }
-        return now === `[${name} [SSH: harness]] | SSH: harness`;
+        return now === last;
       },
       120_000,
     );
     deepStrictEqual(
-      {
-        status,
-        first: seen[0]?.split(' | ')[1],
-        last: seen.at(-1),
-        windows: otherNames(),
-      },
+      {status, first, last: seen.at(-1), windows: otherNames()},
       {
         status: 0,
         first: 'Opening Remote...',
-        last: `[${name} [SSH: harness]] | SSH: harness`,
+        last,
         windows: ['c2623-new-window', 'c2623-other-host'],
       },
+      JSON.stringify(seen),
     );
   });
 
@@ -888,7 +904,7 @@ describe('opening folders, workspaces and links on an SSH host (card #2623, F-25
     const before = activations(window);
     void inWindow(window, 'workbench.action.files.openFile');
     await waitFor('the dialog', () => folderDialogOpen(window), 30_000);
-    await answerFolderDialog(window, `${HOME}/c2623-open-file-note.txt`);
+    await answerFileDialog(window, `${HOME}/c2623-open-file-note.txt`);
     await waitFor(
       'the file',
       async () => (await windowState(window)).activeTab !== null,
@@ -901,7 +917,7 @@ describe('opening folders, workspaces and links on an SSH host (card #2623, F-25
     };
     void inWindow(window, 'workbench.action.openWorkspace');
     await waitFor('the second dialog', () => folderDialogOpen(window), 30_000);
-    await answerFolderDialog(
+    await answerFileDialog(
       window,
       `${HOME}/c2623-open-file-ws/w.code-workspace`,
     );
@@ -962,7 +978,7 @@ describe('opening folders, workspaces and links on an SSH host (card #2623, F-25
     );
   });
 
-  it('F-2504 AC-21 (c2623-recent-labels-part): Open Recent lists an entry as <name> [SSH: <host>] with a ~-relative description in a connected SSH window, with the absolute parent path in a new local window and as <name> [SSH] in the local window that was open before the host connected, and a folder outside the home keeps its absolute parent path', async () => {
+  it('F-2504 AC-21 (c2623-recent-labels): Open Recent lists an entry as <name> [SSH: <host>] with a ~-relative description in a connected SSH window, with the absolute parent path in a new local window and as <name> [SSH] in the local window that was open before the host connected, a folder outside the home keeps its absolute parent path, and the entry of a failed authority as <name> [SSH] even there', async () => {
     await onHost(['c2623-labels-home']);
     await onHostAs(
       'harness',
@@ -970,6 +986,35 @@ describe('opening folders, workspaces and links on an SSH host (card #2623, F-25
       '-c',
       'mkdir -p /tmp/c2623-labels-tmp && chmod 777 /tmp/c2623-labels-tmp',
     );
+    const failed = 'c2623-labels-failed';
+    const mark = recordLines().length;
+    // An alias no row of the file connects to: the editor keeps the label of an authority that connected once in the
+    // profile, so a failed entry of `password` (which c2623-new-window connects) would read `[SSH: password]`.
+    appendScript([
+      {
+        surface: 'failureDialog',
+        match: 'Could not establish',
+        answer: {button: 'Close Remote'},
+        window: failed,
+      },
+    ]);
+    await commandLine('--remote', 'ssh-remote+badkey', `${HOME}/${failed}`);
+    await waitFor(
+      'the dialog',
+      () =>
+        recordLines()
+          .slice(mark)
+          .some(line => line.surface === 'failureDialog'),
+      120_000,
+    );
+    await waitFor(
+      'the empty window',
+      () => otherNames().some(name => name.startsWith('empty-')),
+      60_000,
+    );
+    for (const left of otherNames()) {
+      await closeWindow(left);
+    }
     const window = await connectedWindow('c2623-labels');
     for (const folder of [
       `${HOME}/c2623-labels-home/`,
@@ -981,7 +1026,7 @@ describe('opening folders, workspaces and links on an SSH host (card #2623, F-25
     }
     const names = ['c2623-labels-home', 'c2623-labels-tmp'];
     const connectedRead = await recentRows(window, 'c2623-labels');
-    const connected = described(connectedRead.rows, names);
+    const connected = described(connectedRead.rows, [...names, failed]);
     await pressEscape(window);
     const fresh = await newLocalWindow();
     const freshRead = await recentRows(fresh, 'c2623-labels');
@@ -997,6 +1042,7 @@ describe('opening folders, workspaces and links on an SSH host (card #2623, F-25
         connected: [
           'c2623-labels-tmp [SSH: harness] | /tmp',
           'c2623-labels-home [SSH: harness] | ~',
+          'c2623-labels-failed [SSH] | ~',
         ],
         fresh: [
           'c2623-labels-tmp [SSH: harness] | /tmp',

@@ -71,6 +71,12 @@
       "date": "2026-10-09"
     },
     {
+      "id": "remote.SSH.serverDownloadRedirectHosts",
+      "kind": "settings",
+      "spec": "F-2403",
+      "date": "2026-12-02"
+    },
+    {
       "id": "opensshremotes.standingDown",
       "kind": "contextKeys",
       "spec": "F-2001",

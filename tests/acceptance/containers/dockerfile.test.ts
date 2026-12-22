@@ -1,12 +1,13 @@
 import {deepStrictEqual} from 'node:assert';
 import {execFile} from 'node:child_process';
-import {createHash} from 'node:crypto';
 import {existsSync, readFileSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
 import {promisify} from 'node:util';
 import {
   closeWindow,
   connectedToContainer,
+  containersLog,
+  containersLogSince,
   devContainerFolder,
   devContainersOf,
   inWindow,
@@ -18,11 +19,19 @@ import {
 } from '../windows/harness.ts';
 import {
   answerDialog,
+  dialogOf,
   primaryButtonOf,
   waitForDialog,
   windowTitle,
+  withoutAdministratorMark,
 } from '../windows/renderer.ts';
+import {editorFolderOf, folderHashOf} from '../windows/editor-folder.ts';
 import {openFolderWindow, removeContainers} from '../windows/folder-windows.ts';
+import {
+  coreButtons,
+  engineSuffix,
+  userIdSyncs,
+} from '../windows/platform-forms.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -53,9 +62,9 @@ function buildBase(): Promise<void> {
   );
 }
 
-/** The tag the CLI gives the image it builds for `folder`: `vsc-<name>-<sha256 of the folder's path>`. */
+/** The tag the CLI gives the image it builds for `folder`: `vsc-<name>-<sha256 of the folder's path as the editor names it>`. */
 function builtTag(folder: string): string {
-  return `vsc-${path.basename(folder).toLowerCase().replaceAll(' ', '')}-${createHash('sha256').update(folder).digest('hex')}`;
+  return `vsc-${path.basename(folder).toLowerCase().replaceAll(' ', '')}-${folderHashOf(folder)}`;
 }
 
 /** Writes the Dockerfile of `folder`. */
@@ -87,12 +96,26 @@ async function linesIn(containerId: string, file: string): Promise<number> {
   }
 }
 
+/** Whether the folder's `-uid` sync image of a non-root container user exists. */
+async function syncMade(folder: string): Promise<boolean> {
+  try {
+    await docker('image', 'inspect', `${builtTag(folder)}-uid`);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** Removes the containers of `folder` and the images a row made. */
 async function cleanUp(folder: string): Promise<void> {
   await removeContainers(folder);
-  await execFileAsync('docker', ['image', 'rm', '-f', builtTag(folder)]).catch(
-    () => undefined,
-  );
+  await execFileAsync('docker', [
+    'image',
+    'rm',
+    '-f',
+    builtTag(folder),
+    `${builtTag(folder)}-uid`,
+  ]).catch(() => undefined);
 }
 
 describe('Dev Containers: the Dockerfile path and the lifecycle (card containers-15)', function () {
@@ -131,7 +154,7 @@ describe('Dev Containers: the Dockerfile path and the lifecycle (card containers
           option: labels['gate.option'],
           base: labels['gate.base'],
           built: await docker('exec', containerId, 'cat', '/built'),
-          title: await windowTitle(name),
+          title: withoutAdministratorMark(await windowTitle(name)),
         },
         {
           containerCount: 1,
@@ -139,7 +162,7 @@ describe('Dev Containers: the Dockerfile path and the lifecycle (card containers
           option: 'two',
           base: 'one',
           built: 'built',
-          title: '[gate-dockerfile [Dev Container: Gate Two]]',
+          title: `[gate-dockerfile [Dev Container: Gate Two${engineSuffix()}]]`,
         },
       );
       await closeWindow(name);
@@ -177,6 +200,7 @@ describe('Dev Containers: the Dockerfile path and the lifecycle (card containers
             '{{.Config.Image}}',
             containerId,
           ),
+          user: await docker('inspect', '-f', '{{.Config.User}}', containerId),
           alpine: await docker(
             'image',
             'inspect',
@@ -184,8 +208,9 @@ describe('Dev Containers: the Dockerfile path and the lifecycle (card containers
             '-f',
             '{{.Id}}',
           ).catch(() => 'none'),
+          sync: await syncMade(folder),
         },
-        {image: builtTag(folder), alpine: noted},
+        {image: builtTag(folder), user: '', alpine: noted, sync: false},
       );
       await closeWindow(name);
     } finally {
@@ -199,18 +224,54 @@ describe('Dev Containers: the Dockerfile path and the lifecycle (card containers
     }
   });
 
-  it('F-0412 AC-18, AC-32 (gate-row-2c): a Dockerfile that does not exist is refused before any build, with S004 and Cancel | Open devcontainer.json, Open devcontainer.json primary, opens the file with the window local, and no container or image is made', async () => {
+  it('F-0412 AC-43 (gate-row-2b-user): an image beside a Dockerfile build whose last user is not root runs the built tag’s -uid image where the CLI syncs the account to the host’s ids, and the built tag itself where it does not', async () => {
+    await buildBase();
+    const folder = devContainerFolder(
+      'gate-both-user',
+      buildConfiguration('Gate Both User', {image: 'alpine:3.22'}),
+    );
+    try {
+      writeDockerfile(folder, 'FROM gate-base:2\nUSER node\n');
+      const name = await openFolderWindow(folder);
+      await reopenInContainer(name);
+      const [containerId = ''] = await devContainersOf(folder);
+      deepStrictEqual(
+        {
+          image: await docker(
+            'inspect',
+            '-f',
+            '{{.Config.Image}}',
+            containerId,
+          ),
+          sync: await syncMade(folder),
+        },
+        userIdSyncs()
+          ? {image: `${builtTag(folder)}-uid`, sync: true}
+          : {image: builtTag(folder), sync: false},
+      );
+      await closeWindow(name);
+    } finally {
+      await cleanUp(folder);
+      await execFileAsync('docker', ['image', 'rm', '-f', 'gate-base:2']).catch(
+        () => undefined,
+      );
+    }
+  });
+
+  it('F-0412 AC-18 (gate-row-2c): a Dockerfile that does not exist is refused before any build, with S004 and Cancel | Open devcontainer.json, Open devcontainer.json primary, opens the file with the window local, and no container or image is made', async () => {
     const folder = devContainerFolder('gate-nodf', {
       name: 'x',
       image: undefined,
       build: {dockerfile: 'Missing'},
     });
+    const mark = containersLog().length;
     const name = await openFolderWindow(folder);
     const running = inWindow(name, 'remote-containers.reopenInContainer');
     const shown = await waitForDialog(name);
     const primary = await primaryButtonOf(name);
     await answerDialog(name, 'Open devcontainer.json');
     await running;
+    const lines = containersLogSince(mark);
     let imageMade = true;
     try {
       await docker('image', 'inspect', builtTag(folder));
@@ -229,13 +290,54 @@ describe('Dev Containers: the Dockerfile path and the lifecycle (card containers
         ),
         containers: await devContainersOf(folder),
         imageMade,
+        buildStarted: lines.some(line => /^#\d+ /.test(line)),
       },
       {
-        detail: `"${path.join(folder, '.devcontainer', 'Missing')}" does not exist.`,
-        buttons: ['Cancel', 'Open devcontainer.json'],
+        detail: `"${path.join(editorFolderOf(folder), '.devcontainer', 'Missing')}" does not exist.`,
+        buttons: coreButtons(['Cancel', 'Open devcontainer.json']),
         primary: 'Open devcontainer.json',
         remoteName: null,
         opened: true,
+        containers: [],
+        imageMade: false,
+        buildStarted: false,
+      },
+    );
+    await closeWindow(name);
+  });
+
+  it('F-0412 AC-32 (c3601-cancel): Cancel on the dialog of a Dockerfile that does not exist closes it, the window stays local, no editor opens, and no container or image is made', async () => {
+    const folder = devContainerFolder('c3601-cancel', {
+      name: 'x',
+      image: undefined,
+      build: {dockerfile: 'Missing'},
+    });
+    const name = await openFolderWindow(folder);
+    const running = inWindow(name, 'remote-containers.reopenInContainer');
+    const shown = await waitForDialog(name);
+    await answerDialog(name, 'Cancel');
+    await running;
+    let imageMade = true;
+    try {
+      await docker('image', 'inspect', builtTag(folder));
+    } catch {
+      imageMade = false;
+    }
+    const state = await windowState(name);
+    deepStrictEqual(
+      {
+        detail: shown.details,
+        dialogGone: (await dialogOf(name)) === undefined,
+        remoteName: state.remoteName,
+        activeTab: state.activeTab,
+        containers: await devContainersOf(folder),
+        imageMade,
+      },
+      {
+        detail: `"${path.join(editorFolderOf(folder), '.devcontainer', 'Missing')}" does not exist.`,
+        dialogGone: true,
+        remoteName: null,
+        activeTab: null,
         containers: [],
         imageMade: false,
       },
@@ -246,7 +348,7 @@ describe('Dev Containers: the Dockerfile path and the lifecycle (card containers
   it('F-0415 AC-7, AC-8, AC-9 (gate-row-6): the create hooks run once, a restart runs the start and attach hooks and initializeCommand again, and a reload runs the attach hook and initializeCommand but not the start hook', async () => {
     const folder = devContainerFolder('gate-lifecycle', {
       name: 'Gate Lifecycle',
-      initializeCommand: 'date +%s%N >> .gate-init.log',
+      initializeCommand: 'echo init >> .gate-init.log',
       onCreateCommand: 'date +%s%N >> /tmp/oncreate.log',
       updateContentCommand: 'date +%s%N >> /tmp/update.log',
       postCreateCommand: 'date +%s%N >> /tmp/create.log',

@@ -22,6 +22,8 @@ import {
   primaryButtonOf,
   waitForDialog,
 } from '../windows/renderer.ts';
+import {coreButtons} from '../windows/platform-forms.ts';
+import {editorFolderOf} from '../windows/editor-folder.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -39,9 +41,9 @@ async function existingContainer(folder: string): Promise<string> {
     '--detach',
     ...runLabelArguments(),
     '--label',
-    `devcontainer.local_folder=${folder}`,
+    `devcontainer.local_folder=${editorFolderOf(folder)}`,
     '--label',
-    `devcontainer.config_file=${path.join(folder, '.devcontainer', 'devcontainer.json')}`,
+    `devcontainer.config_file=${path.join(editorFolderOf(folder), '.devcontainer', 'devcontainer.json')}`,
     variable('HARNESS_DEVCONTAINER_IMAGE'),
     'sleep',
     '86400',
@@ -107,14 +109,14 @@ describe('F-0405 Rebuild and Reopen in an untrusted folder (card coverage-67)', 
             [
               QUESTION,
               true,
-              ['Manage', 'Cancel', 'Trust Folder & Continue'],
+              coreButtons(['Manage', 'Cancel', 'Trust Folder & Continue']),
               'Trust Folder & Continue',
             ],
             ['Cancel', undefined, true, null, true],
             [
               QUESTION,
               true,
-              ['Manage', 'Cancel', 'Trust Folder & Continue'],
+              coreButtons(['Manage', 'Cancel', 'Trust Folder & Continue']),
               'Trust Folder & Continue',
             ],
             ['Manage', undefined, true, null, true],

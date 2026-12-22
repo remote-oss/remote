@@ -17,7 +17,7 @@ import {
 } from '../windows/harness.ts';
 import {resolvedCount} from '../windows/config-keywords-support.ts';
 import {closeAllButLocal} from '../windows/maintenance.ts';
-import {statusItem} from '../windows/renderer.ts';
+import {connectedIndicator, statusItem} from '../windows/renderer.ts';
 import {keepingSettings, PLATFORMS} from '../windows/tunnel-support.ts';
 
 const execFileAsync = promisify(execFile);
@@ -76,6 +76,7 @@ describe('the session check of a window that lost its transport (card #2751)', f
       await connectedWithin(first, 90_000);
       await openWindow('harness', second);
       await connectedWithin(second, 90_000);
+      await connectedIndicator(second);
       const before = await sharedSshIds();
       const resolved = resolvedCount('harness');
       const mark = connectionLog().length;

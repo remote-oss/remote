@@ -2,6 +2,7 @@ import {deepStrictEqual} from 'node:assert';
 import {createLogger, type Level, type LogLine} from 'lib-log';
 import {MemorySink} from 'lib-log/testing/memory-sink';
 import {
+  enablePortsViewAtActivation,
   enablePortsViewWhenConnected,
   PORTS_VIEW_KEY,
   type ConnectionState,
@@ -105,6 +106,25 @@ describe("core's Ports view of the connected window (card connect-33)", () => {
 
   it('connect-33, containers-85: the Ports view is not enabled before the first resolve settles', () => {
     deepStrictEqual(portsRow().enabledCount(), 0);
+  });
+
+  it('card #4517: the window enabled at activation has the Ports view once, with no resolve settled, and a refusal is logged', async () => {
+    const sink = new MemorySink();
+    let enabled = 0;
+    enablePortsViewAtActivation(
+      {
+        enablePortsView: () => {
+          enabled += 1;
+          return Promise.reject(new Error('no such context'));
+        },
+      },
+      createLogger(sink, {minimumLevel: (): Level => 'info'}),
+    );
+    await turn();
+    deepStrictEqual(
+      [enabled, sink.lines.map(line => line.message)],
+      [1, ['the Ports view could not be enabled: no such context']],
+    );
   });
 
   it("connect-33: the Ports view's enabling failure is logged and nothing else changes", async () => {

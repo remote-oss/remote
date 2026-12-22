@@ -1,0 +1,11 @@
+{
+  "name": "remote-oss-publish",
+  "private": true,
+  "description": "The interim Open VSX publisher that publish.yml runs, pinned with its lockfile. Outside the pnpm workspace; nothing ships it. vsce is forced to 2.26.0, the last release without @vscode/vsce-sign (ADR-0002 decision 5).",
+  "dependencies": {
+    "ovsx": "1.4.0"
+  },
+  "overrides": {
+    "@vscode/vsce": "2.26.0"
+  }
+}

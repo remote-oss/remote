@@ -15,6 +15,8 @@ INSTALL_TREE=''
 PROXY_HTTP=''
 PROXY_HTTPS=''
 USE_CONFIGURATION_FILES='no'
+WGET_ONLY='no'
+ALPINE_PROBE='no'
 DOWNLOAD_SECONDS='30'
 LOCK_METHOD='link'
 LOCK_IN_TEMPORARY='no'
@@ -28,17 +30,24 @@ SERVER_PORT='0'
 REQUIREMENTS_HELPER='no'
 READY_SECONDS='3'
 SOCKET_MODE='no'
+DEBUG_TRACE='no'
 CLI_NAME=''
 CLI_DATA=''
 CLI_STOP_PID=''
 [ "$INSTALL_UMASK" = inherit ] || umask "$INSTALL_UMASK"
+if [ "$DEBUG_TRACE" = yes ]; then
+  set -x
+fi
 RESULT_FACTS=''
 fact() {
+  { set +x; } 2>/dev/null
   FACT_VALUE=$(printf '%s' "$2" | tr '\n\r' '  ')
   RESULT_FACTS="${RESULT_FACTS}${1}=${FACT_VALUE}
 "
+  if [ "$DEBUG_TRACE" = yes ]; then set -x; fi
 }
 report() {
+  { set +x; } 2>/dev/null
   printf '\n%s\n' 'remote-oss-server-result-begin'
   printf 'status=%s\n' "$1"
   printf '%s' "$RESULT_FACTS"
@@ -53,6 +62,9 @@ finish() {
 }
 have() {
   command -v "$1" >/dev/null 2>&1
+}
+have_downloader() {
+  have wget || { [ "$WGET_ONLY" != yes ] && have curl; }
 }
 now_seconds() {
   date +%s
@@ -114,6 +126,8 @@ fact host.libc "$HOST_LIBC"
 fact host.kernel "$(uname -r 2>/dev/null)"
 RELEASE_ID=$(. /etc/os-release >/dev/null 2>&1 </dev/null; echo "${ID:-}")
 fact host.release "${RELEASE_ID:-$OS_NAME}"
+PRETTY_NAME_TEXT=$(. /etc/os-release >/dev/null 2>&1 </dev/null; echo "${PRETTY_NAME:-}")
+fact host.prettyName "$PRETTY_NAME_TEXT"
 for TOOL in wget curl tar unzip flock gzip; do
   if have "$TOOL"; then
     fact "host.tool.$TOOL" yes

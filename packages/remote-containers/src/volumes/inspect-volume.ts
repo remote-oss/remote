@@ -105,9 +105,15 @@ export function inspectTargetOf(
   };
 }
 
-/** The URI of the explore window of `target`: the folder where the container mounts the volume. */
-export function inspectWindowUriOf(target: DevContainerVolume): string {
-  return `${AUTHORITY_PREFIX}${volumePayloadOf(target)}/${INSPECT_FOLDER}`;
+/**
+ * The URI of the explore window of `target`: the folder where the container mounts the volume. In a window reached
+ * through another remote, `outer` is that remote's authority, which the dev container's authority is nested in.
+ */
+export function inspectWindowUriOf(
+  target: DevContainerVolume,
+  outer?: string,
+): string {
+  return `${AUTHORITY_PREFIX}${volumePayloadOf(target)}${outer === undefined ? '' : `@${outer}`}/${INSPECT_FOLDER}`;
 }
 
 /** What the command needs of the editor and the engine. */
@@ -122,6 +128,10 @@ export interface InspectVolumePorts {
   createdAt: (date: string) => string;
   /** The engine the window pins. */
   engine(): PinnedEngine;
+  /** The volume a row of another extension's view named: opened with no picker when the engine still lists it. */
+  preselected?: string;
+  /** The authority of the SSH host whose volumes these are, which the explore window's authority is nested in; none for this machine's. */
+  outer?: string;
   /** Opens `address` in this window. */
   reload(address: string): Promise<void>;
   /** Writes one line to the log. */
@@ -146,11 +156,17 @@ export async function inspectVolume(ports: InspectVolumePorts): Promise<void> {
     );
     return;
   }
-  const picked = await ports.pick(inspectRowsOf(volumes, ports.createdAt));
+  const rows = inspectRowsOf(volumes, ports.createdAt);
+  const picked =
+    rows.find(entry => entry.volumeName === ports.preselected) ??
+    (await ports.pick(rows));
   if (picked === undefined) {
     return;
   }
   await ports.reload(
-    inspectWindowUriOf(inspectTargetOf(picked.volumeName, ports.engine())),
+    inspectWindowUriOf(
+      inspectTargetOf(picked.volumeName, ports.engine()),
+      ports.outer,
+    ),
   );
 }

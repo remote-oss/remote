@@ -28,6 +28,7 @@ import {
   withWindow,
   writeHomeFile,
 } from './shell-support.ts';
+import {coreButtons} from '../windows/platform-forms.ts';
 
 describe('login shells in the window, by mode and by command (card coverage-49)', function () {
   this.timeout(900_000);
@@ -252,7 +253,7 @@ describe('login shells in the window, by mode and by command (card coverage-49)'
         },
         {
           question: 'Could not establish connection to "rc-end".',
-          buttons: ['Close Remote', 'Retry', 'More Actions...'],
+          buttons: coreButtons(['Close Remote', 'Retry', 'More Actions...']),
           quick: true,
           notices: [],
           toasts: [],

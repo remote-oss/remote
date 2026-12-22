@@ -100,6 +100,11 @@ export type ShutdownRequest =
       engine: EngineCoordinates;
       /** False for a connection whose end stops nothing, such as an attached window's; absent means it owns. */
       owning?: false;
+      /**
+       * Set by a window that is about to reload into the container: the connection stops nothing and holds the container
+       * from now until the reloaded window registers, or for the hand-over's bound after the window's lease ends.
+       */
+      handover?: true;
     }
   | {
       type: 'compose';
@@ -112,7 +117,12 @@ export type ShutdownRequest =
       containerId: string;
       action: 'stop' | 'none';
     }
-  | {type: 'leave'; connectionId: string};
+  | {type: 'leave'; connectionId: string}
+  /**
+   * The connect of the connection failed: it no longer counts for any check. One that named no container or project
+   * holds none, and its end stops nothing; one that did keeps what its end owes.
+   */
+  | {type: 'failed'; connectionId: string};
 
 /** The helper's answer to a request. */
 export type ShutdownReply =
@@ -210,6 +220,12 @@ function readRegister(
       problem: 'register needs owning to be a boolean',
     };
   }
+  if (record.handover !== undefined && typeof record.handover !== 'boolean') {
+    return {
+      kind: 'malformed',
+      problem: 'register needs handover to be a boolean',
+    };
+  }
   return {
     kind: 'request',
     request: {
@@ -218,6 +234,7 @@ function readRegister(
       identity,
       engine: {dockerPath, environment},
       ...(record.owning === false ? {owning: false as const} : {}),
+      ...(record.handover === true ? {handover: true as const} : {}),
     },
   };
 }
@@ -293,6 +310,8 @@ export function readShutdownRequest(body: unknown): ReadRequest {
       return readContainer(body, connectionId);
     case 'leave':
       return {kind: 'request', request: {type: 'leave', connectionId}};
+    case 'failed':
+      return {kind: 'request', request: {type: 'failed', connectionId}};
     default:
       return {kind: 'malformed', problem: 'the message type is unknown'};
   }

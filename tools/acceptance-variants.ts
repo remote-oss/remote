@@ -32,6 +32,7 @@ const SHELL_ROWS: readonly string[] = [
   'tests/acceptance/server/login-shells.test.ts',
   'tests/acceptance/server/start.test.ts',
   'tests/acceptance/server/shared-session.test.ts',
+  'tests/acceptance/server/startup-runs.test.ts',
 ];
 
 /** The rows a host base other than Alpine's goes through: the shell-sensitive ones, the install and the probe. */

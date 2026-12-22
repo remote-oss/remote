@@ -91,6 +91,7 @@
       },
       "outcome": "dialog",
       "dialog": "Could not establish connection to \"harness\": Downloading VS Code Server failed. Please try again later.",
+      "buttons": ["Close Remote", "Retry", "More Actions..."],
       "noRecordText": ["Failed to download VS Code Server"],
       "noStages": ["Downloading VS Code Server locally"]
     },
@@ -151,6 +152,7 @@
       },
       "outcome": "dialog",
       "dialog": "Could not establish connection to \"harness\": Downloading VS Code Server failed. Please try again later.",
+      "buttons": ["Close Remote", "Retry", "More Actions..."],
       "noRecordText": ["Failed to download VS Code Server"]
     },
     {
@@ -162,6 +164,7 @@
       },
       "outcome": "dialog",
       "dialog": "Could not establish connection to \"harness\": Downloading VS Code Server failed. Please try again later.",
+      "buttons": ["Close Remote", "Retry", "More Actions..."],
       "noRecordText": ["Failed to download VS Code Server"]
     },
     {
@@ -177,6 +180,27 @@
       "outcome": "connected"
     },
     {
+      "label": "install-no-space",
+      "cite": "F-2403 AC-12 (install-no-space)",
+      "settings": {
+        "remote.SSH.serverDownloadUrlTemplate": "${HARNESS_DOWNLOADS_HTTP}/ok/${os}-${arch}/${commit}",
+        "remote.SSH.localServerDownload": "off"
+      },
+      "setup": [
+        "rm -rf /home/harness/.vscodium-server-insiders /mnt/small/data; mkdir -p /mnt/small/data && chown harness /mnt/small/data && ln -s /mnt/small/data /home/harness/.vscodium-server-insiders"
+      ],
+      "outcome": "dialog",
+      "dialog": "Could not establish connection to \"harness\": Failed to install the VS Code Server.",
+      "requests": {
+        "count": 1,
+        "path": "/ok/"
+      },
+      "logIncludes": [
+        "remote-oss-server-progress unpack 5",
+        "Server result: UnpackFailed"
+      ]
+    },
+    {
       "label": "install-broken",
       "cite": "F-2403 AC-22 (install-broken)",
       "settings": {
@@ -186,7 +210,7 @@
       "setup": ["rm -f /home/harness/.wgetrc"],
       "outcome": "dialog",
       "dialog": "Could not establish connection to \"harness\": Failed to install the VS Code Server.",
-      "leftovers": "/home/harness/.vscodium-server-insiders"
+      "noUnpackStage": "/home/harness/.vscodium-server-insiders"
     },
     {
       "label": "install-repaired-prime",
@@ -206,9 +230,17 @@
       "settings": {
         "remote.SSH.serverDownloadUrlTemplate": "${HARNESS_DOWNLOADS_HTTP}/ok/${os}-${arch}/${commit}"
       },
+      "setup": [
+        "mkdir -p '/home/harness/.vscodium-server-insiders/bin/${HARNESS_CLIENT_COMMIT}.stage.424242/bin'",
+        "printf 'planted truncated server binary of card 4828\\n' > '/home/harness/.vscodium-server-insiders/bin/${HARNESS_CLIENT_COMMIT}.stage.424242/bin/codium-server-insiders'",
+        "mkdir -p '/home/harness/.vscodium-server-insiders/bin/${HARNESS_CLIENT_COMMIT}'",
+        "printf 'planted downloaded archive of card 4828\\n' > '/home/harness/.vscodium-server-insiders/bin/${HARNESS_CLIENT_COMMIT}/.archive.424242'",
+        "chown -R harness:harness /home/harness/.vscodium-server-insiders"
+      ],
       "keepFiles": true,
       "outcome": "connected",
       "installedIn": "/home/harness/.vscodium-server-insiders",
+      "plantedTruncated": true,
       "needs": "install-repaired-prime"
     },
     {
@@ -241,17 +273,55 @@
       }
     },
     {
+      "label": "default-source",
+      "cite": "F-3902 AC-1 (default-source)",
+      "hostBase": "debian-12",
+      "settings": {},
+      "outcome": "connected",
+      "installedIn": "/home/harness/.vscodium-server-insiders",
+      "hostLacks": ["/home/harness/.vscode-server"],
+      "requests": {"count": 0}
+    },
+    {
+      "label": "earlier-release",
+      "cite": "F-3902 AC-16 (earlier-release)",
+      "earlierServerArchive": true,
+      "settings": {
+        "remote.SSH.serverDownloadUrlTemplate": "${HARNESS_EARLIER_SERVER_URL}"
+      },
+      "outcome": "connected",
+      "installedIn": "/home/harness/.vscodium-server-insiders",
+      "requests": {"count": 1, "path": "/earlier/"}
+    },
+    {
       "label": "template-placeholder",
-      "cite": "F-3902 AC-5 (template-placeholder)",
+      "cite": "F-3902 AC-5, AC-25 (template-placeholder)",
       "settings": {
         "remote.SSH.serverDownloadUrlTemplate": "${HARNESS_DOWNLOADS_HTTP}/ok/${platform}"
       },
       "outcome": "dialog",
+      "dialog": "The value of remote.SSH.serverDownloadUrlTemplate is not a usable server download URL template: the placeholder ${platform} is not known.",
       "dialogIncludes": ["remote.SSH.serverDownloadUrlTemplate", "${platform}"],
       "requests": {
         "count": 0
       },
       "hostLacks": ["/home/harness/.vscodium-server-insiders"]
+    },
+    {
+      "label": "template-zip",
+      "cite": "F-3902 AC-26 (template-zip)",
+      "hostBase": "debian-12",
+      "settings": {
+        "remote.SSH.serverDownloadUrlTemplate": "${HARNESS_DOWNLOADS_HTTP}/ok/${os}-${arch}/${commit}.zip",
+        "remote.SSH.localServerDownload": "off"
+      },
+      "outcome": "dialog",
+      "dialog": "Could not establish connection to \"harness\": Failed to install the VS Code Server.",
+      "requests": {
+        "count": 1,
+        "path": "/ok/"
+      },
+      "noServerRunning": true
     },
     {
       "label": "install-path",
@@ -267,7 +337,7 @@
     },
     {
       "label": "install-tilde-path",
-      "cite": "F-2407 AC-7 (ruling-1277-tilde)",
+      "cite": "F-2407 AC-24 (install-tilde-path)",
       "settings": {
         "remote.SSH.serverDownloadUrlTemplate": "${HARNESS_DOWNLOADS_HTTP}/ok/${os}-${arch}/${commit}",
         "remote.SSH.serverInstallPath": {

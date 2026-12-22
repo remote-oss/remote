@@ -33,6 +33,10 @@ function recordingRegistry(): {registry: ShutdownRegistry; calls: unknown[]} {
       calls.push(['leave', request.connectionId]);
       return {accepted: true};
     },
+    fail: request => {
+      calls.push(['failed', request.connectionId]);
+      return {accepted: true};
+    },
     leasesChanged: leases => {
       calls.push(['leases', [...leases]]);
     },
@@ -73,15 +77,22 @@ describe('the shutdown handler (card containers-68)', () => {
         },
         CONTEXT,
       ),
+      await handler.onRequest({type: 'failed', connectionId: 'a'}, CONTEXT),
       await handler.onRequest({type: 'leave', connectionId: 'a'}, CONTEXT),
     ];
     deepStrictEqual(
       [replies, calls],
       [
-        [{accepted: true}, {accepted: true}, {accepted: true}],
+        [
+          {accepted: true},
+          {accepted: true},
+          {accepted: true},
+          {accepted: true},
+        ],
         [
           ['register', 7, 'a'],
           ['container', 'a', 'none'],
+          ['failed', 'a'],
           ['leave', 'a'],
         ],
       ],

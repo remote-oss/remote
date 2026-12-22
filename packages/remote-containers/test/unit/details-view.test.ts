@@ -88,7 +88,6 @@ function sceneOf(): Scene {
 
 function engineOf(scene: Scene): EngineHost {
   return {
-    // eslint-disable-next-line id-length -- the port's method is named run
     run: (argv, input, options) => {
       scene.runs.push([...argv]);
       scene.signals.push(options.cancellation);
@@ -104,6 +103,10 @@ function connectionOf(scene: Scene): HeldConnection {
     hostPath: '/tmp/c33w',
     remoteWorkspaceFolder: '/workspaces/c33w',
     engine: engineOf(scene),
+    shell: engineOf(scene),
+    dockerPath: 'docker',
+    engineHost: 'local',
+    remoteUser: 'vscode',
     configFile: '/tmp/c33w/.devcontainer/devcontainer.json',
     created: false,
   };
@@ -149,6 +152,7 @@ function contextSetOn(
 
 function portsOf(scene: Scene): DetailsViewPorts {
   return {
+    platform: 'linux',
     editor: {
       commandIds: () => Promise.resolve(scene.commands),
       setContext: (key, value) => contextSetOn(scene, key, value),
@@ -320,6 +324,65 @@ describe('the Details view (card containers-33)', () => {
     );
   });
 
+  /** A pod window's connection, whose engine is a kubectl that records what it's asked to run. */
+  function podConnectionOf(scene: Scene): {
+    held: HeldConnection;
+    kubectlRuns: string[][];
+  } {
+    const kubectlRuns: string[][] = [];
+    return {
+      held: {
+        ...connectionOf(scene),
+        engine: {
+          run: argv => {
+            kubectlRuns.push([...argv]);
+            return Promise.resolve({
+              kind: 'ran',
+              status: 1,
+              stdout: '',
+              stderr: '',
+            });
+          },
+          spawn: (argv, options) => scene.docker.spawn(argv, options),
+        },
+        podWindow: true,
+      },
+      kubectlRuns,
+    };
+  }
+
+  it('#3776, F-0903 AC-37: a pod window has no Details section: the key stays false, also after a Refresh, and nothing is read', async () => {
+    const scene = sceneOf();
+    const {held, kubectlRuns} = podConnectionOf(scene);
+    scene.held = held;
+    const {view, provider} = await shown(scene);
+    await view.refresh();
+    deepStrictEqual(
+      [scene.contexts, kubectlRuns, scene.runs, await labelsOf(provider)],
+      [
+        [
+          [SHOW_KEY, false],
+          [SHOW_KEY, false],
+        ],
+        [],
+        [],
+        [],
+      ],
+    );
+  });
+
+  it('#3776, F-0903 AC-37: in a pod window Show Details of a listed container reads it through the local engine, as in an unconnected window, never through kubectl', async () => {
+    const scene = sceneOf();
+    const {held, kubectlRuns} = podConnectionOf(scene);
+    scene.held = held;
+    const {view, provider} = await shown(scene);
+    await view.showContainer(OTHER, 'My App');
+    deepStrictEqual(
+      [kubectlRuns, scene.runs, (await labelsOf(provider)).slice(0, 1)],
+      [[], [['inspect', '--type', 'container', OTHER]], ['Attributes']],
+    );
+  });
+
   it('F-0903 BR-6: with no connection the key is false, the title is the registered name and there is nothing to show', async () => {
     const scene = sceneOf();
     const {provider} = await shown(scene);
@@ -396,6 +459,92 @@ describe('the Details view (card containers-33)', () => {
         1,
         ['Attributes'],
       ],
+    );
+  });
+
+  it('F-0903 AC-19 (c165-shown-registered-part): the view that waits for core says nothing is shown before it is registered, and which container it shows once it is', async () => {
+    const scene = sceneOf();
+    scene.commands = [];
+    const view = showDetailsWhenRegistered(portsOf(scene));
+    await settled();
+    const before = view.shownContainerId();
+    scene.commands = [`${views.detailsContainers}.focus`];
+    scene.timers[0]?.callback();
+    await settled();
+    await view.showContainer(OTHER, 'My App');
+    const after = view.shownContainerId();
+    view.dispose();
+    deepStrictEqual([before, after], [undefined, OTHER]);
+  });
+
+  it("F-0903 AC-19 (c165-shown): the view says which container it shows: the window's own, then the chosen one, and none in a window that holds nothing", async () => {
+    const held = sceneOf();
+    held.held = connectionOf(held);
+    const {view: ownView} = await shown(held);
+    const before = ownView.shownContainerId();
+    await ownView.showContainer(OTHER, 'My App');
+    const chosen = ownView.shownContainerId();
+    const empty = sceneOf();
+    empty.held = undefined;
+    const {view: emptyView} = await shown(empty);
+    deepStrictEqual(
+      [before, chosen, emptyView.shownContainerId()],
+      [held.held.containerId, OTHER, undefined],
+    );
+  });
+
+  it('F-0903 AC-19 (c165-shown-held-part): a window that holds a connection and has chosen nothing shows its own container, and the id says so', async () => {
+    const scene = sceneOf();
+    scene.held = connectionOf(scene);
+    const {view} = await shown(scene);
+    deepStrictEqual(view.shownContainerId(), scene.held.containerId);
+  });
+
+  /** The rows of the sections of `provider`, each with its description and its depth, and the title the section was given. */
+  async function treeOf(
+    scene: Scene,
+    provider: DetailsProvider,
+  ): Promise<{title: string | undefined; rows: string[]}> {
+    async function below(
+      parents: readonly DetailsRow[],
+      depth: number,
+    ): Promise<string[]> {
+      const lines: string[] = [];
+      for (const parent of parents) {
+        lines.push(`${String(depth)} ${parent.label}: ${parent.description}`);
+        lines.push(
+          ...(await below(await provider.getChildren(parent), depth + 1)),
+        );
+      }
+      return lines;
+    }
+    return {
+      title: scene.titles.at(-1),
+      rows: await below(await provider.getChildren(undefined), 1),
+    };
+  }
+
+  it('F-0903 AC-19 (c165-shown-held-attached): a window attached to the container, which has no folder of its own, shows the title, Attributes and Mounts that the window of its dev container shows, read from the container by its id', async () => {
+    const own = sceneOf();
+    own.held = connectionOf(own);
+    const attached = sceneOf();
+    attached.held = {
+      ...connectionOf(attached),
+      hostPath: '',
+      remoteWorkspaceFolder: '',
+      configFile: '',
+    };
+    const {provider: ownProvider} = await shown(own);
+    const {provider: attachedProvider} = await shown(attached);
+    const ownTree = await treeOf(own, ownProvider);
+    const attachedTree = await treeOf(attached, attachedProvider);
+    deepStrictEqual(
+      [
+        attachedTree,
+        attached.runs.filter(run => run.includes('inspect')),
+        ownTree.rows.some(line => line.startsWith('1 Mounts')),
+      ],
+      [ownTree, [['inspect', '--type', 'container', CONTAINER]], true],
     );
   });
 

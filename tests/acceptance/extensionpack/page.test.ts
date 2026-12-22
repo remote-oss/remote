@@ -18,6 +18,9 @@ import {
 } from '../windows/renderer.ts';
 import {readStateDatabase} from '../windows/state-database.ts';
 
+/** What core calls the Alt key in its hover hint: Option on macOS (F-9001, 3.4). */
+const ALT_KEY = process.platform === 'darwin' ? 'Option' : 'Alt';
+
 /** The pack's package folder. */
 const PACKAGE_FOLDER = path.join(
   import.meta.dirname,
@@ -199,7 +202,7 @@ describe('the extension pack in the Extensions view (card coverage-76)', functio
       [
         `${PACK} v${MANIFEST.version}`,
         DESCRIPTION,
-        'Hold Alt key to mouse over',
+        `Hold ${ALT_KEY} key to mouse over`,
       ],
     );
   });

@@ -5,10 +5,9 @@
  */
 
 import type {Dialer} from 'lib-forwarding';
-import {preludeCommand} from 'lib-host';
 import type {EngineHost} from '../engine/engine-host.ts';
 import type {ExecCommands} from '../exec/exec-channel.ts';
-import {execDialerOver} from '../exec/exec-dialer.ts';
+import {attachedDialer, attachedExecCommands} from './attached-exec.ts';
 import type {K8sTarget} from './k8s-payload.ts';
 
 /** `kubectl exec -i` for `target` running `command` in its container, with no terminal. */
@@ -28,17 +27,12 @@ export function kubectlExecArguments(
   ];
 }
 
-/** The commands of the channel of the pod's container: its environment travels in the script, and a lost pod is no inspect away. */
+/** The commands of the channel of the pod's container. */
 export function k8sExecCommands(target: K8sTarget): ExecCommands {
-  return {
-    identity: `${target.namespace}/${target.podname}/${target.name}`,
-    script: (names, count) =>
-      kubectlExecArguments(target, ['sh', '-c', preludeCommand(count)]),
-    copy: directory =>
-      kubectlExecArguments(target, ['tar', '-x', '-f', '-', '-C', directory]),
-    environment: 'script',
-    stopped: () => Promise.resolve(undefined),
-  };
+  return attachedExecCommands(
+    `${target.namespace}/${target.podname}/${target.name}`,
+    command => kubectlExecArguments(target, command),
+  );
 }
 
 /** The dialer that runs the relay script with the installed server's `node` in the pod's container. */
@@ -48,7 +42,10 @@ export function k8sDialer(
   nodePath: string,
   relayScriptPath: string,
 ): Dialer {
-  return execDialerOver(engine, port =>
-    kubectlExecArguments(target, [nodePath, relayScriptPath, String(port)]),
+  return attachedDialer(
+    engine,
+    command => kubectlExecArguments(target, command),
+    nodePath,
+    relayScriptPath,
   );
 }

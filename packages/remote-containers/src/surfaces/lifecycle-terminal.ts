@@ -1,12 +1,16 @@
 /**
  * @fileoverview The "Configuring..." terminal and the progress entry of the lifecycle commands: what C7 hands the
  * presenter becomes terminal text, which opens on the first output and waits for a key once the run has ended, and
- * the progress entry shows from the background's first output. Each run has its own terminal and state.
+ * the progress entry shows from the background's first output. A `logOnly` run (an attached container's) shows the
+ * progress entry alone: its output opens no terminal and reveals nothing. Each run has its own terminal and state.
  */
 
-import type {StdinPresentation} from '../cli/cli-host.ts';
+import type {StdinPresentation, TerminalSize} from '../cli/cli-host.ts';
 import type {CliEvent} from '../cli/cli-lines.ts';
-import type {LifecyclePresenter} from '../lifecycle/container-lifecycle.ts';
+import type {
+  BackgroundDisplay,
+  LifecyclePresenter,
+} from '../lifecycle/container-lifecycle.ts';
 import {lifecycleTextOf} from '../lifecycle/lifecycle-text.ts';
 import type {Translate} from './engine-dialogs.ts';
 
@@ -26,12 +30,6 @@ const ESCAPE = '\u001b';
 interface OpenTerminal {
   write(text: string): void;
   close(): void;
-}
-
-/** A terminal's size, in whole rows and columns. */
-interface TerminalSize {
-  rows: number;
-  columns: number;
 }
 
 /** The size a run gets before any terminal has reported one: `node-pty`'s own default. */
@@ -63,6 +61,8 @@ interface Run {
   waiting: string[];
   closedByUser: boolean;
   background: boolean;
+  /** Where the background run's output shows; a `logOnly` run opens no terminal. */
+  display: BackgroundDisplay;
   hideProgress: (() => void) | undefined;
   finished: boolean;
   /** The writer for the run's CLI stdin, when the run has one; a key typed in the run's terminal goes to it. */
@@ -75,6 +75,8 @@ interface Run {
   inSequence: boolean;
   /** How the run's input is presented: an `echoed` run's reader echoes the keys, so the terminal only forwards them. */
   presentation: StdinPresentation;
+  pending: string[];
+  resize: ((size: TerminalSize) => void) | undefined;
 }
 
 function newRun(): Run {
@@ -83,6 +85,7 @@ function newRun(): Run {
     waiting: [],
     closedByUser: false,
     background: false,
+    display: 'terminal',
     hideProgress: undefined,
     finished: false,
     stdin: undefined,
@@ -90,6 +93,8 @@ function newRun(): Run {
     pendingEscape: false,
     inSequence: false,
     presentation: 'plain',
+    pending: [],
+    resize: undefined,
   };
 }
 
@@ -110,76 +115,85 @@ export function lifecyclePresenterOf(
     return latest;
   }
 
+  function typed(own: Run, data: string): void {
+    if (own.finished) {
+      own.open?.close();
+      own.open = undefined;
+      return;
+    }
+    const {stdin} = own;
+    if (stdin === undefined) {
+      own.pending.push(data);
+      return;
+    }
+    // A key of the run. An `echoed` run's reader is a TTY: it echoes the typed keys and edits the line itself,
+    // so the terminal only forwards them. A `plain` run's reader is a pipe that neither echoes nor edits, so
+    // the terminal takes the TTY driver's line jobs: it echoes the printable keys and the tab, it edits the
+    // run's line on backspace, and it hands the child the line as a whole when Enter ends it. An Escape is the
+    // child's own key until a '[' or an 'O' follows it and opens a key sequence, whose bytes are the driver's.
+    if (own.presentation === 'echoed') {
+      stdin(data);
+      return;
+    }
+    for (const character of data) {
+      // Every key the run classifies is below the surrogate range, so the character's first code unit decides as its code point would.
+      const code = character.charCodeAt(0);
+      if (own.inSequence) {
+        // The rest of a key sequence, to its final byte.
+        if (code >= 0x40 && code <= 0x7e) {
+          own.inSequence = false;
+        }
+        continue;
+      }
+      if (own.pendingEscape) {
+        // The byte after an Escape: a '[' or an 'O' opens a key sequence, otherwise the Escape was lone and
+        // goes raw, and this byte is read as its own.
+        own.pendingEscape = false;
+        if (code === 0x5b || code === 0x4f) {
+          own.inSequence = true;
+          continue;
+        }
+        stdin(ESCAPE);
+      }
+      if (code === 0x1b) {
+        // An Escape that may open a key sequence: its next byte says whether it does.
+        own.pendingEscape = true;
+        continue;
+      }
+      if (code === 0x0d || code === 0x0a) {
+        own.open?.write('\r\n');
+        stdin(`${own.line}\r`);
+        own.line = '';
+        continue;
+      }
+      if (code === 0x7f || code === 0x08) {
+        // Backspace: the last character of the line comes off it, and its echo goes with it.
+        if (own.line.length > 0) {
+          // A code unit past 0xdc00 is a low surrogate, and so only ever closes an astral character.
+          const lastUnit = own.line.charCodeAt(own.line.length - 1);
+          own.line = own.line.slice(
+            0,
+            own.line.length - (lastUnit >= 0xdc00 ? 2 : 1),
+          );
+          own.open?.write('\u0008 \u0008');
+        }
+        continue;
+      }
+      if (code >= 0x20 || code === 0x09) {
+        own.open?.write(character);
+        own.line += character;
+        continue;
+      }
+      // A control key of its own (a Ctrl+C of the run) reaches the child raw, as a pipe has no line discipline.
+      stdin(character);
+    }
+  }
+
   function opened(own: Run): OpenTerminal {
     own.open ??= terminal.open(
       translate(LIFECYCLE_TEMPLATES.S086),
       data => {
-        if (own.finished) {
-          own.open?.close();
-          own.open = undefined;
-          return;
-        }
-        // A key of the run. An `echoed` run's reader is a TTY: it echoes the typed keys and edits the line itself,
-        // so the terminal only forwards them. A `plain` run's reader is a pipe that neither echoes nor edits, so
-        // the terminal takes the TTY driver's line jobs: it echoes the printable keys and the tab, it edits the
-        // run's line on backspace, and it hands the child the line as a whole when Enter ends it. An Escape is the
-        // child's own key until a '[' or an 'O' follows it and opens a key sequence, whose bytes are the driver's.
-        if (own.presentation === 'echoed') {
-          own.stdin?.(data);
-          return;
-        }
-        for (const character of data) {
-          // Every key the run classifies is below the surrogate range, so the character's first code unit decides as its code point would.
-          const code = character.charCodeAt(0);
-          if (own.inSequence) {
-            // The rest of a key sequence, to its final byte.
-            if (code >= 0x40 && code <= 0x7e) {
-              own.inSequence = false;
-            }
-            continue;
-          }
-          if (own.pendingEscape) {
-            // The byte after an Escape: a '[' or an 'O' opens a key sequence, otherwise the Escape was lone and
-            // goes raw, and this byte is read as its own.
-            own.pendingEscape = false;
-            if (code === 0x5b || code === 0x4f) {
-              own.inSequence = true;
-              continue;
-            }
-            own.stdin?.(ESCAPE);
-          }
-          if (code === 0x1b) {
-            // An Escape that may open a key sequence: its next byte says whether it does.
-            own.pendingEscape = true;
-            continue;
-          }
-          if (code === 0x0d || code === 0x0a) {
-            own.open?.write('\r\n');
-            own.stdin?.(`${own.line}\r`);
-            own.line = '';
-            continue;
-          }
-          if (code === 0x7f || code === 0x08) {
-            // Backspace: the last character of the line comes off it, and its echo goes with it.
-            if (own.line.length > 0) {
-              // A code unit past 0xdc00 is a low surrogate, and so only ever closes an astral character.
-              const lastUnit = own.line.charCodeAt(own.line.length - 1);
-              own.line = own.line.slice(
-                0,
-                own.line.length - (lastUnit >= 0xdc00 ? 2 : 1),
-              );
-              own.open?.write('\u0008 \u0008');
-            }
-            continue;
-          }
-          if (code >= 0x20 || code === 0x09) {
-            own.open?.write(character);
-            own.line += character;
-            continue;
-          }
-          // A control key of its own (a Ctrl+C of the run) reaches the child raw, as a pipe has no line discipline.
-          own.stdin?.(character);
-        }
+        typed(own, data);
       },
       () => {
         own.open = undefined;
@@ -187,6 +201,7 @@ export function lifecyclePresenterOf(
       },
       reported => {
         size = reported;
+        own.resize?.(reported);
       },
     );
     return own.open;
@@ -200,10 +215,10 @@ export function lifecyclePresenterOf(
     if (own.background && own.hideProgress === undefined) {
       own.hideProgress = progress.show(translate(LIFECYCLE_TEMPLATES.S085));
     }
-    const text = lifecycleTextOf(event, runStart);
-    if (own.closedByUser) {
+    if (own.closedByUser || own.display === 'logOnly') {
       return;
     }
+    const text = lifecycleTextOf(event, runStart);
     if (
       own.open === undefined &&
       event.type !== 'raw' &&
@@ -217,8 +232,10 @@ export function lifecyclePresenterOf(
 
   return {
     output,
-    backgroundStarted: () => {
-      current().background = true;
+    backgroundStarted: display => {
+      const own = current();
+      own.background = true;
+      own.display = display;
     },
     ended: () => {
       const own = current();
@@ -229,9 +246,14 @@ export function lifecyclePresenterOf(
         `\r\n${BOLD}${translate(LIFECYCLE_TEMPLATES.S153)}${RESET}`,
       );
     },
-    attachStdin: (write, presentation) => {
-      current().stdin = write;
-      current().presentation = presentation;
+    attachStdin: (write, presentation, resize) => {
+      const own = current();
+      own.stdin = write;
+      own.presentation = presentation;
+      own.resize = resize;
+      for (const data of own.pending.splice(0)) {
+        typed(own, data);
+      }
     },
     terminalSize: () => size,
   };

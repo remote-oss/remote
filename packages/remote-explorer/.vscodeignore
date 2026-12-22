@@ -2,6 +2,8 @@
 !package.json
 !package.nls*.json
 !LICENSE
+!CHANGELOG.md
 !l10n/**
 !dist/extension.js
 !dist/web/extension.js
+!icon.png

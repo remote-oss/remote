@@ -18,9 +18,12 @@ import {
   variable,
   waitFor,
 } from '../windows/harness.ts';
-import {hostLinks, LINK_PATTERN} from '../windows/agent-links.ts';
+import {
+  hostLinks,
+  LINK_PATTERN,
+  settledBarItems,
+} from '../windows/agent-links.ts';
 import {freshHost, INSTALL_MILLISECONDS} from '../windows/maintenance.ts';
-import {statusBarItemIds} from '../windows/renderer.ts';
 import {
   listedKeys,
   printedAfter,
@@ -46,12 +49,6 @@ const SHOWN_SURFACES = [
 /** The key of the run that the agent holds. */
 function keyFile(): string {
   return path.join(variable('HARNESS_RUN_FOLDER'), 'id_second');
-}
-
-/** The status bar items window `name` shows, once it has had a moment to settle. */
-async function barItems(name: string): Promise<string[]> {
-  await new Promise(resolve => setTimeout(resolve, 3000));
-  return statusBarItemIds(name);
 }
 
 /** The sockets sshd has forwarded for the account, the paths of its agent folder. */
@@ -85,10 +82,10 @@ describe('F-2311, an account that may not create links in /tmp (card coverage-99
   it('F-2311 AC-23 (c99-notmp): with the link refused, the connect completes, nothing is shown (no notification, dialog, input, pick or status item beyond a plain window’s), and a new terminal’s ssh-add -l prints that the socket does not exist', async () => {
     await connectedWindow('c99-notmp');
     try {
-      const items = await barItems('c99-notmp');
+      const items = await settledBarItems('c99-notmp');
       await windowWithTerminal('c99-notmp-base', 'harness');
       await connectedWithin('c99-notmp-base', INSTALL_MILLISECONDS);
-      const baseline = await barItems('c99-notmp-base');
+      const baseline = await settledBarItems('c99-notmp-base');
       await closeWindow('c99-notmp-base');
       deepStrictEqual(
         {

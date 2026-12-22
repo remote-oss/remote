@@ -11,7 +11,7 @@ import yaml
 
 import redact
 
-NORM_VERSION = 18  # 2: ${FIXTURES_WS}; 3: ${bind.<name>}; 4: R-34 command lines (<docker command> ...);
+NORM_VERSION = 26  # 2: ${FIXTURES_WS}; 3: ${bind.<name>}; 4: R-34 command lines (<docker command> ...);
 #                  5: environment noise dropped from notification observations (ENV_NOISE)
 #                  6: the extension's host temp root (per window since the R-42 temp-root amendment)
 #                  7: VS Code core's keychain-write warning is environment noise (kit parity, 2026-10-02)
@@ -24,23 +24,69 @@ NORM_VERSION = 18  # 2: ${FIXTURES_WS}; 3: ${bind.<name>}; 4: R-34 command lines
 #                 13: ${SSH_TARGET_FINGERPRINT} and ${SSH_TARGET_FINGERPRINT_NEW}, the per-case target's own host key
 #                     fingerprints, bound per run (athena on #198: a pattern would let a wrong fingerprint pass)
 #                 14: ${SSH_HOST}, ${SSH_HOST_UPPER} and ${SSH_TARGET_ADDR} also before a sentence's full stop ("... on
-#                     <alias>."): a '.' ends the token unless a name character follows it (dirty-side, F-2601 AC-23/29)
+#                     <alias>."): a '.' ends the token unless a name character follows it (F-2601 AC-23/29)
 #                 15: the remote indicator's label cut by core ("SSH: " + the alias's first 35 characters + "…", F-2502
 #                     BR-9) is "SSH: ${SSH_HOST}", the uncut form; any other cut stays literal (athena on #229)
 #                 16: a notification's determinate progress is `determinate: true`, not its run-dependent `percent`
 #                     (athena on kit #241: F-2403 AC3-1/AC4-2 recorded 1 and 4 where runs read 1, 6 and 18)
 #                 17: Docker Compose's own container label com.docker.compose.version is <COMPOSE_VERSION>, not the
-#                     engine fixture's Compose plugin version (dirty-side, 2026-10-14: 5.5.1 in the arm64 captures, 5.6.0
-#                     in the pinned x86_64 one; the reference extension never sets it)
+#                     engine fixture's Compose plugin version (the engine fixtures of the two architectures carry
+#                     different ones; the reference extension never sets it)
 #                 18: ${PORT_<NAME>}, a client port the case's fixture.client_ports made (kit #289, K1): a whole number,
 #                     never part of a longer one (only runs with client ports; nothing an older expect holds changes)
+#                 19: ${WORKSPACES}, the folder that holds the case workspaces (the parent of ${WORKSPACE}), and
+#                     ${USER_HOME}, the real home of the account that records (${HOME} is only the run's private one),
+#                     so neither room path reaches an expect (publish hygiene refuses both). Renaming for ${WORKSPACES}:
+#                     an older expect holds it as ${ROOT}/.../workspaces/encode
+#                 20: ${COMPANION_<n>_ID}, a companion's id (the n-th of the run's companions, for the extension steps
+#                     and the extension page, F-2007), with the extension under test's id, longest first: either can be
+#                     the start of the other. No older expect holds a companion's id (none in any room's cases on
+#                     2026-12-02), so nothing it held is renamed and the version is not in RENAMING_VERSIONS
+#                 21: ${SSH_TARGET_RANDOMART} and ${SSH_TARGET_RANDOMART_NEW}, VisualHostKey's pictures of the per-case
+#                     target's own host keys, bound per run like the fingerprints (F-2305 AC-25). No older expect holds
+#                     one (the relay refused the question until then), so the version is not in RENAMING_VERSIONS
+#                 22: ${SSH_JUMP_ADDR}, the first bastion's address on a jump route, and ${SSH_JUMP_FINGERPRINT} /
+#                     ${SSH_JUMP_FINGERPRINT_NEW}, its own host key fingerprints, bound per run like the target's (F-2310,
+#                     2026-12-03). Only runs whose target has a bastion; no older expect holds one as a placeholder, so
+#                     the version is not in RENAMING_VERSIONS
+#                 23: the date and time in a log file's name (<DATE>T<TIME>Z: 2026-12-03T16-57-43.686Z, the dashed form
+#                     an extension's log names and editor tab titles carry; F-0503 AC-17). Before v23 its
+#                     time stayed literal, so no expect could hold one (it differs in every run); not in RENAMING_VERSIONS
+#                 24: a window host's own paths (a Windows or macOS window host, 2026-12-03, F-6203 AC-6): the run's case
+#                     folder there, its workspaces folder and the host account's home become ${WORKSPACE}, ${WORKSPACES}
+#                     and ${USER_HOME}, in every form a path takes there (C:\x, C:/x, /c:/x, /c%3A/x, /mnt/c/x; either
+#                     drive-letter case). Exact run values only (HOST_* placeholders, or for a run from before v24 the
+#                     Windows folder its ${WSL_FOLDER} names under /mnt/<drive>). Before v24 those paths stayed literal,
+#                     and publish hygiene held any expect with one; not in RENAMING_VERSIONS
+#                 25: a Dev Containers authority's own target (2026-12-03): dev-container+<hex>,
+#                     attached-container+<hex> and k8s-container+<hex> carry UTF-8 JSON as hex (the host folder, a
+#                     container name), so the room's paths inside them stayed literal and hidden from hygiene. The hex is
+#                     decoded, normalized by every rule with the run's exact values, and encoded again, so replays compare
+#                     hex to hex. An older expect holding such a path inside the hex would now differ: in
+#                     RENAMING_VERSIONS, and renormalize.py rewrites it from the runs' transcripts (no re-record)
+#                 26: a generated SSH target alias (sshtarget's sshlab-<run>-<name>; the run is encode-s<slot>-<case>,
+#                     so the alias differs per slot) is ${SSH_HOST} also inside a longer word: the jump variant's
+#                     bastion alias <alias>-jump, a case's own name built from %n (tok-lab-<alias>). Only an alias the
+#                     kit generated (GENERATED_ALIAS): a hand-made one (a host entry's ssh_target) keeps the whole-word rule. An older
+#                     expect holding one literally (kit #418): in RENAMING_VERSIONS; renormalize.py rewrites it from
+#                     the runs' transcripts (no re-record)
 # athena on kit #236: the versions whose rules RENAME a placeholder an older expect already holds, so "an older version
 # compares as before" cannot hold for such an expect. Versions that only add a placeholder for text an older expect held
 # literally are not listed. An expect recorded before a version here, holding that version's old-form token, is
 # not-comparable for a runner at or past it: "re-record", never a pass or a fail (record.norm_version_refusal).
 RENAMING_VERSIONS = {13: "the per-case target's fingerprint: ${bind.<name>} -> ${SSH_TARGET_FINGERPRINT}",
                      16: "a notification's progress: percent -> determinate: true",
-                     17: "Compose's version label: its value -> <COMPOSE_VERSION>"}
+                     17: "Compose's version label: its value -> <COMPOSE_VERSION>",
+                     19: "the case workspaces' folder: ${ROOT}/.../workspaces/encode -> ${WORKSPACES}",
+                     25: "a Dev Containers authority's hex target: the room's paths inside it -> their placeholders "
+                         "(renormalize.py --write rewrites it, no re-record)",
+                     26: "a generated SSH target alias inside a longer word -> ${SSH_HOST} (renormalize.py --write "
+                         "rewrites it, no re-record)"}
+# v26: an SSH target alias the kit generated (sshtarget.make_target: sshlab-<run>-<name>, the run encode-s<slot>-<case>)
+GENERATED_ALIAS = re.compile(r"sshlab-[a-z0-9][a-z0-9.-]*-[a-z0-9]+")
+# what v26 names, as an older expect held it literally: a generated alias of a recording slot (whole-word forms were
+# already ${SSH_HOST} since v8, so any left is inside a longer word)
+OLD_GENERATED_ALIAS = re.compile(r"(?i)sshlab-encode-s\d+-")
 # v17: Docker Compose stamps every container it creates with its own version under this label; the value is the engine
 # fixture's, never the extension's. As a mapping key (a container's labels) or as text (`name=value`, or JSON in a
 # captured string), the value becomes the marker; the label's presence still counts.
@@ -87,7 +133,218 @@ def renamed_tokens(case, version):
         where = compose_version_at(case.get("expect"))
         if where:
             out.append((17, f"{where} holds Compose's version"))
+    if 19 in RENAMING_VERSIONS and version < 19 <= NORM_VERSION:
+        import json as _json
+        m = OLD_WORKSPACES.search(_json.dumps(case.get("expect")))
+        if m:
+            out.append((19, f"the expect holds {m.group(0)}"))
+    if 25 in RENAMING_VERSIONS and version < 25 <= NORM_VERSION:
+        import json as _json
+        for m in HEX_AUTHORITY.finditer(_json.dumps(case.get("expect"))):
+            dec = hex_decode(m.group(2))
+            if dec and RUN_PATH_IN_HEX.search(dec):
+                out.append((25, f"a {m.group(1)}<hex> authority holds a room path"))
+                break
+    if 26 in RENAMING_VERSIONS and version < 26 <= NORM_VERSION:
+        import json as _json
+        m = OLD_GENERATED_ALIAS.search(_json.dumps(case.get("expect")))
+        if m:
+            out.append((26, f"the expect holds a generated SSH target alias ({m.group(0)}...) inside a longer word"))
     return out
+
+
+def generated_alias(alias):
+    """Whether an SSH host alias is one the kit generated (v26), so unique enough to name inside a longer word."""
+    return bool(alias) and GENERATED_ALIAS.fullmatch(str(alias)) is not None
+
+
+def _alias_sub(s, alias, placeholder):
+    """`alias` -> `placeholder` in `s`: a generated alias also inside a longer word (v26: no letter or digit on either
+    side, so a '-' or '_' may join it), a hand-made one as a whole name only. Either way it is no part of a longer
+    dotted name ("<alias>.example" is another host; v14: a '.' after it ends a sentence)."""
+    if generated_alias(alias.lower()):
+        return re.sub(r"(?<![A-Za-z0-9.])" + re.escape(alias) + r"(?![A-Za-z0-9]|\.[\w-])", placeholder, s)
+    return re.sub(r"(?<![\w.-])" + re.escape(alias) + NAME_END, placeholder, s)
+
+
+def ssh_alias_marker(obj, ctx):
+    """`obj` (an expect recorded before v26) with v26 applied alone: the run's generated alias, and its upper-case form,
+    inside a longer word becomes ${SSH_HOST} / ${SSH_HOST_UPPER} (renormalize's allowed rewrite)."""
+    host = str(ctx.get("SSH_HOST") or "")
+    if not generated_alias(host):
+        return obj
+    if isinstance(obj, str):
+        up = _upper_host(ctx)
+        return _alias_sub(_alias_sub(obj, up, "${SSH_HOST_UPPER}") if up else obj, host, "${SSH_HOST}")
+    if isinstance(obj, list):
+        return [ssh_alias_marker(v, ctx) for v in obj]
+    if isinstance(obj, dict):
+        return {k: ssh_alias_marker(v, ctx) for k, v in obj.items()}
+    return obj
+
+
+# v25: authorities whose target is hex-encoded UTF-8 JSON (Dev Containers: a host folder, a container name)
+HEX_AUTHORITY = re.compile(r"(dev-container|attached-container|k8s-container)\+((?:[0-9a-fA-F]{2}){4,})")
+# what v25 names inside one, as an older expect held it literally: a room account's home, the lab workspaces folder
+RUN_PATH_IN_HEX = re.compile(r"/home/(?!(?:vscode|node|root)\b|lab(?![\w.-]))[A-Za-z_][\w.-]*|/Users/[A-Za-z_]|"
+                             r"[A-Za-z]:\\{1,2}Users\\{1,2}(?!lab(?![\w.-]))[A-Za-z_]|/workspaces/encode(?![\w.-])")
+
+
+def hex_decode(h):
+    """The text a hex authority carries, or None: UTF-8 that reads as JSON (an object or a string)."""
+    try:
+        text = bytes.fromhex(h).decode("utf-8")
+    except (ValueError, UnicodeDecodeError):
+        return None
+    return text if text[:1] in ("{", '"') else None
+
+
+def _hex_sub(s, ctx):
+    """v25: each hex authority's text normalized by every rule and encoded again (lower-case hex, as VS Code writes)."""
+    def one(m):
+        dec = hex_decode(m.group(2))
+        if dec is None:
+            return m.group(0)
+        return m.group(1) + "+" + norm_str(dec, ctx).encode("utf-8").hex()
+    return HEX_AUTHORITY.sub(one, s) if "container+" in s else s
+
+
+def hex_authority_marker(obj, ctx):
+    """`obj` (an expect recorded before v25) with v25 applied alone: each hex authority's text normalized and encoded
+    again (renormalize's allowed rewrite)."""
+    if isinstance(obj, str):
+        return _hex_sub(obj, ctx)
+    if isinstance(obj, list):
+        return [hex_authority_marker(v, ctx) for v in obj]
+    if isinstance(obj, dict):
+        return {k: hex_authority_marker(v, ctx) for k, v in obj.items()}
+    return obj
+
+
+# v19: the case workspaces' folder as v18 and older wrote it (${ROOT}, then the room's or the runner's folder of the
+# case workspaces): whole, or with another case's workspace below it
+OLD_WORKSPACES = re.compile(r"\$\{ROOT\}/(?:lab/)?workspaces/encode(?![\w.-])")
+ROOM_PATH_KEYS = ("WORKSPACES", "USER_HOME")   # v19's placeholders
+
+
+def account_home():
+    """The real home of the account running the recorder or the runner (not the run's private HOME), or None when it
+    is no path a placeholder could stand for ("/")."""
+    import pwd
+    try:
+        home = pwd.getpwuid(os.getuid()).pw_dir.rstrip("/")
+    except KeyError:   # an account with no passwd entry (a bare container): never guessed from $HOME
+        return None
+    return home if home.startswith("/") and home not in ("/tmp", "/var/tmp") else None
+
+
+def room_paths(ctx):
+    """`ctx` with v19's placeholders filled where it has none (a transcript recorded before v19): ${WORKSPACES} is
+    the parent of the run's ${WORKSPACE}, ${USER_HOME} this account's home (records never leave the room that made
+    them, so it is the recording account's)."""
+    out = dict(ctx)
+    if not out.get("WORKSPACES") and out.get("WORKSPACE"):
+        out["WORKSPACES"] = os.path.dirname(str(out["WORKSPACE"]).rstrip("/"))
+    if not out.get("USER_HOME"):
+        home = account_home()
+        if home:
+            out["USER_HOME"] = home
+    return out
+
+
+# v24: a window host's own paths, bound by provision for a window on another host (HOST_WORKSPACE: the case folder there,
+# HOST_WORKSPACES: its parent, HOST_HOME: the host account's home), each to the placeholder its local counterpart has
+HOST_PATH_KEYS = (("HOST_WORKSPACE", "WORKSPACE"), ("HOST_WORKSPACES", "WORKSPACES"), ("HOST_HOME", "USER_HOME"))
+_WIN_PATH = re.compile(r"([A-Za-z]):[\\/](.+)")
+
+
+def _host_home(path):
+    """The host account's home a host path lies in (C:\\Users\\<name> or /Users/<name>), else None."""
+    m = re.match(r"([A-Za-z]:\\Users\\[^\\]+)(?:\\|$)", path) or re.match(r"(/Users/[^/]+)(?:/|$)", path)
+    return m.group(1) if m else None
+
+
+def host_case_paths(case_path):
+    """{HOST_WORKSPACE, HOST_WORKSPACES, HOST_HOME?} for a window host's exact case folder (where the run's case folder is
+    kept on that host)."""
+    win = bool(_WIN_PATH.fullmatch(case_path))
+    sep = "\\" if win else "/"
+    out = {"HOST_WORKSPACE": case_path.rstrip(sep), "HOST_WORKSPACES": case_path.rstrip(sep).rsplit(sep, 1)[0]}
+    home = _host_home(case_path)
+    if home:
+        out["HOST_HOME"] = home
+    return out
+
+
+def host_paths(ctx):
+    """The run's window-host paths: its HOST_* placeholders, or for a run recorded before v24 the Windows case folder its
+    ${WSL_FOLDER} names under /mnt/<drive> (a WSL window opened on the host's own folder). {} for any other run."""
+    out = {k: str(ctx[k]) for k, _ in HOST_PATH_KEYS if ctx.get(k)}
+    if not out.get("HOST_WORKSPACE"):
+        m = re.fullmatch(r"/mnt/([a-z])/(.+?)/?", str(ctx.get("WSL_FOLDER") or ""))
+        if m:
+            out = dict(host_case_paths(f"{m.group(1).upper()}:\\" + m.group(2).replace("/", "\\")), **out)
+    return out
+
+
+def _host_forms(ctx):
+    """[(exact form, placeholder)] of the run's window-host paths, longest first: a Windows path as C:\\x, C:/x,
+    /c:/x (a URI's path), /c%3A/x (its encoded form) and /mnt/c/x (a WSL distro's view), either drive-letter case; a
+    macOS path as it is."""
+    out = []
+    for key, local in HOST_PATH_KEYS:
+        value = host_paths(ctx).get(key)
+        if not value:
+            continue
+        m = _WIN_PATH.fullmatch(value)
+        if not m:
+            out.append((value, "${" + local + "}"))
+            continue
+        rest = m.group(2).replace("\\", "/")
+        for d in {m.group(1).upper(), m.group(1).lower()}:
+            out += [(f"{d}:\\" + rest.replace("/", "\\"), "${" + local + "}"), (f"{d}:/{rest}", "${" + local + "}"),
+                    (f"/{d}:/{rest}", "${" + local + "}"), (f"/{d}%3A/{rest}", "${" + local + "}")]
+        out.append((f"/mnt/{m.group(1).lower()}/{rest}", "${" + local + "}"))
+    return sorted(set(out), key=lambda fp: -len(fp[0]))
+
+
+def _host_sub(s, ctx):
+    """v24: the window host's paths in `s`, whole paths only (never a longer name: no name character after one)."""
+    for form, placeholder in _host_forms(ctx):
+        lead = "" if form.startswith("/") else r"(?<![\w.-])"
+        s = re.sub(lead + re.escape(form) + r"(?![\w.-])", placeholder, s)
+    return s
+
+
+def _home_rx(value):
+    """${USER_HOME} replaces whole paths only: never a home inside a longer name, or below another folder."""
+    return re.compile(r"(?<![\w.-])" + re.escape(value) + r"(?![\w.-])")
+
+
+def room_path_marker(obj, ctx):
+    """`obj` (an expect recorded before v19) with v19 applied alone: the folder of the case workspaces in its older form
+    becomes ${WORKSPACES}, and the account's home ${USER_HOME} (renormalize's allowed rewrite)."""
+    ws, home = ctx.get("WORKSPACES"), ctx.get("USER_HOME")
+    old = {k: v for k, v in ctx.items() if k not in ROOM_PATH_KEYS}
+    old_ws = None
+    if ws:
+        old_ws = str(ws)
+        for name, value in _path_pairs(old):
+            old_ws = old_ws.replace(value, "${" + name + "}")
+
+    def one(s):
+        if old_ws:
+            s = re.sub(re.escape(old_ws) + r"(?![\w.-])", "${WORKSPACES}", s)
+        if home:
+            s = _home_rx(str(home)).sub("${USER_HOME}", s)
+        return _host_sub(s, ctx)   # v24: the window host's own paths, as norm_str now names them
+    if isinstance(obj, str):
+        return one(obj)
+    if isinstance(obj, list):
+        return [room_path_marker(v, ctx) for v in obj]
+    if isinstance(obj, dict):
+        return {k: room_path_marker(v, ctx) for k, v in obj.items()}
+    return obj
 
 
 def compose_version_at(obj, path="", key=None):
@@ -161,6 +418,8 @@ PATTERN_RULES = [
      "short container/image ids"),
     ("iso-timestamp", "<TIMESTAMP>", r"\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?",
      "timestamps"),
+    ("log-file-stamp", "<DATE>T<TIME>Z", r"(?<!\d)\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}(?:\.\d+)?Z(?![A-Za-z0-9])",
+     "the date and time in a log file's name (v23)"),
     ("date", "<DATE>", r"(?<!\d)\d{4}-\d{2}-\d{2}(?!\d)", "dates"),
     ("clock", "<TIME>", r"(?<![\d:])\d{1,2}:\d{2}:\d{2}(?:\.\d+)?(?![\d:])", "clock times"),
     ("relative-age", "<AGO>",
@@ -193,7 +452,7 @@ ENV_NOISE_BUTTONS = [
     ("env-noise-core-recommendation", ("Install", "Show Recommendations"),
      "VS Code core's extension-recommendation prompt: the editor's own default, not the extension under test"),
 ]
-# Cases whose subject IS such a prompt keep it (R-106 guard a; dirty-side's scan): exempt from the button rule only.
+# Cases whose subject IS such a prompt keep it (R-106 guard a): exempt from the button rule only.
 R106_EXEMPT = frozenset({
     "F-1406-AC3-2",   # Dev Containers, reference-only: core recommends the extension for the folder and devcontainer.json
 })
@@ -240,9 +499,15 @@ def identity_config():
 
 def rules_used(ctx):
     """The rule list recorded with every expectation."""
-    paths = [{"rule": f"path-{k.lower()}", "placeholder": "${" + k + "}"} for k, _ in _path_pairs(ctx)]
+    paths = [dict({"rule": f"path-{k.lower()}", "placeholder": "${" + k + "}"},
+                  **({"applies": "whole paths"} if k == "USER_HOME" else {})) for k, _ in _path_pairs(ctx)]
+    paths += [{"rule": f"path-{k.lower().replace('_', '-')}", "placeholder": "${" + local + "}",
+               "applies": "whole paths, every form the window host writes them in"}
+              for k, local in HOST_PATH_KEYS if host_paths(ctx).get(k)]
     ident = [
         {"rule": "extension-id", "placeholder": "${EXT_ID}", "applies": "everywhere"},
+    ] + [{"rule": "companion-id", "placeholder": p, "applies": "whole ids, everywhere (the run's companions; with the "
+          "extension id, longest first)"} for _, p in _companions(ctx)] + [
         {"rule": "extension-display-name", "placeholder": "${EXT_NAME}", "applies": "notification source fields"},
         {"rule": "app-name", "placeholder": "${APP_NAME}", "applies": "window titles"},
     ] + ([{"rule": "generated-container-name", "placeholder": "<GENERATED_NAME>",
@@ -253,12 +518,21 @@ def rules_used(ctx):
     binds += [{"rule": "ssh-target-fingerprint" + ("-new" if k.endswith("_NEW") else ""), "placeholder": "${" + k + "}",
                "applies": "exact values, before every other rule (the per-case target's own host key fingerprints)"}
               for k in FINGERPRINT_KEYS if ctx.get(k)]
+    binds += [{"rule": "ssh-jump-fingerprint" + ("-new" if k.endswith("_NEW") else ""), "placeholder": "${" + k + "}",
+               "applies": "exact values, with the target's (the jump route's first bastion's own host key fingerprints)"}
+              for k in JUMP_FINGERPRINT_KEYS if ctx.get(k)]
+    binds += [{"rule": "ssh-target-randomart" + ("-new" if k.endswith("_NEW") else ""), "placeholder": "${" + k + "}",
+               "applies": "exact pictures, first (VisualHostKey's randomart of the per-case target's own host keys)"}
+              for k in RANDOMART_KEYS if ctx.get(k)]
     binds += [{"rule": "ssh-host-upper", "placeholder": "${SSH_HOST_UPPER}",
                "applies": "whole tokens (the SSH window's host alias in upper case; before ssh-host)"}] if _upper_host(ctx) else []
     binds += [{"rule": "ssh-host", "placeholder": "${SSH_HOST}", "applies": "whole tokens (the SSH window's host alias)"}
               ] if ctx.get("SSH_HOST") else []
     binds += [{"rule": "ssh-target-addr", "placeholder": "${SSH_TARGET_ADDR}",
                "applies": "whole addresses (a per-run SSH target's address)"}] if ctx.get("SSH_TARGET_ADDR") else []
+    binds += [{"rule": "ssh-jump-addr", "placeholder": "${SSH_JUMP_ADDR}",
+               "applies": "whole addresses (the jump route's first bastion, as the client dials it)"}] \
+        if _jump_addr(ctx) else []
     binds += [{"rule": "client-port", "placeholder": "${" + k + "}",
                "applies": "whole numbers (a client port of the case's fixture.client_ports)"} for k, _ in _client_ports(ctx)]
     noise = [{"rule": n, "placeholder": "(dropped)", "applies": "notifications, notification_center: " + why}
@@ -277,7 +551,8 @@ def _upper_host(ctx):
 
 
 def _path_pairs(ctx):
-    pairs = [(k, ctx[k]) for k in ("WORKSPACE", "FIXTURES_WS", "STATE_DIR", "ISO", "HOME", "SLOT_DIR", "ROOT", "RELAY") if ctx.get(k)]
+    pairs = [(k, str(ctx[k])) for k in ("WORKSPACE", "FIXTURES_WS", "WORKSPACES", "STATE_DIR", "ISO", "HOME", "SLOT_DIR",
+                                        "ROOT", "RELAY", "USER_HOME") if ctx.get(k)]
     return sorted(pairs, key=lambda kv: -len(kv[1]))
 
 
@@ -289,44 +564,92 @@ def _binds(ctx):
 
 
 FINGERPRINT_KEYS = ("SSH_TARGET_FINGERPRINT_NEW", "SSH_TARGET_FINGERPRINT")   # the newer key's first: a rekey keeps both
+RANDOMART_KEYS = ("SSH_TARGET_RANDOMART_NEW", "SSH_TARGET_RANDOMART")   # v21: VisualHostKey's pictures of the same keys
+JUMP_FINGERPRINT_KEYS = ("SSH_JUMP_FINGERPRINT_NEW", "SSH_JUMP_FINGERPRINT")   # v22: the first bastion's own keys
+
+
+def _jump_addr(ctx):
+    """v22: the first bastion's address, when it is one (an IPv4 address) and not the target's own."""
+    a = str(ctx.get("SSH_JUMP_ADDR") or "")
+    return a if re.fullmatch(r"\d+(?:\.\d+){3}", a) and a != str(ctx.get("SSH_TARGET_ADDR") or "") else None
+
+
+def _randomarts(ctx):
+    """v21 (F-2305 AC-25): [(placeholder name, exact picture)] of the run's own target host keys, as ssh draws them with
+    VisualHostKey (11 lines each, SHA256 and MD5 forms; \\x1e-separated in the context). Exact values only, as for the
+    fingerprints (athena on #198): any other picture stays literal."""
+    return [(k, v) for k in RANDOMART_KEYS for v in str(ctx.get(k) or "").split("\x1e") if v.strip()]
 
 
 def _fingerprints(ctx):
     """[(placeholder name, exact value)] of the run's own target host keys: every key type's SHA256:<base64> and
     MD5:<hex pairs>, bound at provisioning and after a rekey (space-separated in the context). Only these values map
     back; any other fingerprint stays literal, so a case that shows a wrong one fails (athena on #198)."""
-    return [(k, v) for k in FINGERPRINT_KEYS for v in str(ctx.get(k) or "").split() if v]
+    return [(k, v) for k in FINGERPRINT_KEYS + JUMP_FINGERPRINT_KEYS for v in str(ctx.get(k) or "").split() if v]
+
+
+def _companions(ctx):
+    """v20: [(id, "${COMPANION_<n>_ID}")] of the run's companions (provision: project.toml's order, or the runner's)."""
+    return [(str(v), "${" + k + "}") for k, v in sorted(ctx.items()) if COMPANION_ID.fullmatch(k) and v]
+
+
+COMPANION_ID = re.compile(r"COMPANION_[1-9]\d*_ID")
+
+
+def reimplementation_equivalents(ident):
+    """identity.yaml's reimplementation.equivalents (athena on remote#3767): [{ours, reference, why}], a text the build
+    under test shows where the reference shows another by a standing rule, longest first. A replaying runner reads each
+    `ours` in an observed string as its `reference` before any other rule; the kit reads none."""
+    entries = (ident.get("reimplementation") or {}).get("equivalents") or []
+    if not isinstance(entries, list) or not all(
+            isinstance(e, dict) and all(isinstance(e.get(k), str) and e[k] for k in ("ours", "reference", "why"))
+            for e in entries):
+        raise ValueError("identity.yaml: reimplementation.equivalents wants a list of {ours, reference, why}, each a text")
+    return sorted(((e["ours"], e["reference"]) for e in entries), key=lambda pair: -len(pair[0]))
 
 
 def norm_str(s, ctx, key=None):
     if key == COMPOSE_LABEL:   # v17: a container's labels mapping
         return COMPOSE_PLACEHOLDER
+    s = _hex_sub(s, ctx)   # v25 first: a hex authority's text, normalized as text, before a rule could cut into the hex
+    ident = ctx.get("_identity") or identity_config()
+    for ours, reference in reimplementation_equivalents(ident):   # before every rule, as the reference's own text
+        s = s.replace(ours, reference)
     s = redact.redact_captured(s)   # R-34: command lines first, so replays compare redacted to redacted
+    for name, value in _randomarts(ctx):   # v21: whole pictures first (a picture's rows hold no fingerprint)
+        s = s.replace(value, "${" + name + "}")
     for name, value in _fingerprints(ctx):   # first: exact values, before any pattern can cut into one
         s = re.sub(r"(?<![A-Za-z0-9+/:=])" + re.escape(value) + r"(?![A-Za-z0-9+/:=])", "${" + name + "}", s)
     for name, value in _path_pairs(ctx):
-        s = s.replace(value, "${" + name + "}")
+        s = _home_rx(value).sub("${USER_HOME}", s) if name == "USER_HOME" else s.replace(value, "${" + name + "}")
+    s = _host_sub(s, ctx)   # v24: a window host's own paths (a Windows or macOS window host)
     # The extension id before the bound values (remote-oss/remote#72, F-4003-AC14-1): a bound publisher name can lie
     # inside the id ("remote-oss" in "remote-oss.remote-ssh-edit") and would split it. Bound values are matched with
     # the id already replaced in them too, so a value that contains the id still matches.
-    ident = ctx.get("_identity") or identity_config()
     eids = [e for e in ((ident.get(side) or {}).get("extension_id") for side in ("reference", "reimplementation")) if e]
-    for eid in eids:
-        s = s.replace(eid, "${EXT_ID}")
+    # v20: the companions' ids with it, longest first (remote-ssh-edit starts with remote-ssh, and a room can have
+    # either as its extension under test); a companion's id is a whole id: no name character or ".x"/"-x" after it
+    for value, placeholder in sorted([(e, "${EXT_ID}") for e in eids] + _companions(ctx), key=lambda x: -len(x[0])):
+        if placeholder == "${EXT_ID}":
+            s = s.replace(value, placeholder)
+        else:
+            s = re.sub(r"(?<![\w.-])" + re.escape(value) + r"(?![\w]|[.-][A-Za-z])", placeholder, s)
     for name, value in _binds(ctx):
         for eid in eids:
             value = value.replace(eid, "${EXT_ID}")
         s = re.sub(r"(?<![A-Za-z0-9])" + re.escape(value) + r"(?![A-Za-z0-9])", "${" + name + "}", s)
     if _upper_host(ctx):   # its upper-case form first, so the two never collide (an alias with no letters has none)
-        s = re.sub(r"(?<![\w.-])" + re.escape(_upper_host(ctx)) + NAME_END, "${SSH_HOST_UPPER}", s)
-    if ctx.get("SSH_HOST"):   # the SSH window's host alias (title "[SSH: <host>]", the remote indicator)
-        s = re.sub(r"(?<![\w.-])" + re.escape(str(ctx["SSH_HOST"])) + NAME_END, "${SSH_HOST}", s)
+        s = _alias_sub(s, _upper_host(ctx), "${SSH_HOST_UPPER}")
+    if ctx.get("SSH_HOST"):   # the SSH window's host alias (title "[SSH: <host>]", the remote indicator); v26: inside a
+        s = _alias_sub(s, str(ctx["SSH_HOST"]), "${SSH_HOST}")   # longer word too, when the kit generated it
         # version 15: core's exact cut of the indicator's label maps to the uncut placeholder; any other cut stays literal
         label = SSH_LABEL + str(ctx["SSH_HOST"])
         if len(label) > LABEL_MAX:
             s = s.replace(cut_label(label), SSH_LABEL + "${SSH_HOST}")
     if ctx.get("SSH_TARGET_ADDR"):   # a per-run target's address (an IPv4 address; never part of a longer one)
         s = re.sub(r"(?<![\w.])" + re.escape(str(ctx["SSH_TARGET_ADDR"])) + ADDR_END, "${SSH_TARGET_ADDR}", s)
+    if _jump_addr(ctx):   # v22: the first bastion's address, the same way
+        s = re.sub(r"(?<![\w.])" + re.escape(_jump_addr(ctx)) + ADDR_END, "${SSH_JUMP_ADDR}", s)
     for name, port in _client_ports(ctx):   # version 18: a client port, a whole number (127.0.0.1:<port>, port <port>)
         s = re.sub(r"(?<![\d.])" + re.escape(port) + r"(?!\d|\.\d)", "${" + name + "}", s)
     if key == "source":

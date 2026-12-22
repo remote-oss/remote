@@ -26,12 +26,12 @@ import {
 
 import {holdLocal} from './forward-support.ts';
 import {
+  greetingOf,
   listenOnHost,
   REQUEST,
   showPorts,
   tunnelFor,
 } from '../windows/forward-support.ts';
-import {greetingOf} from './greeting.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -262,10 +262,10 @@ describe('the static forwards of the ssh configuration (card coverage-83)', func
       await new Promise(resolve => setTimeout(resolve, 5000));
       deepStrictEqual(
         [
-          readUserSettings() === settingsBefore,
+          readUserSettings(),
           readFileSync(configuration, 'utf8') === configurationBefore,
         ],
-        [true, true],
+        [settingsBefore, true],
       );
     } finally {
       await closeWindow('c83-s32');

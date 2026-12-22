@@ -6,6 +6,7 @@
 
 import path from 'node:path';
 import type {AcquireRequest} from 'lib-helper';
+import {helperLogFileOf} from './helper-log.ts';
 import {SHUTDOWN_END_POLICY} from './shutdown-handler.ts';
 import {REGISTER_ANSWER_MILLISECONDS} from './window-lease.ts';
 
@@ -52,7 +53,12 @@ export function shutdownHelperRequest(
       'helper-launcher.js',
     ),
     policy: SHUTDOWN_END_POLICY,
-    prepare: () => Promise.resolve({kind: 'ready', options: {}, payload: {}}),
+    prepare: () =>
+      Promise.resolve({
+        kind: 'ready',
+        options: {logFile: helperLogFileOf(places.storageFolder)},
+        payload: {},
+      }),
     cancellation,
   };
 }

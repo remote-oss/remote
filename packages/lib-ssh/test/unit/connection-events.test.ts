@@ -19,6 +19,15 @@ const REPLIES: PlainData[] = [
   {type: 'answered', accepted: true},
   {type: 'scriptEnded', status: 3},
   {type: 'scriptFailed', reason: 'timeout', detail: 'no end in time'},
+  {
+    type: 'sharedCliKept',
+    sharedCli: {
+      port: 31545,
+      controlToken: 'control-token',
+      connectionToken: 'server-token',
+      stopScript: 'stop it',
+    },
+  },
 ];
 
 const EVENTS: PlainData[] = [
@@ -29,6 +38,7 @@ const EVENTS: PlainData[] = [
   {type: 'connected', socksPort: 41000},
   {type: 'transportLost'},
   {type: 'localCommandLines', lines: ['out-marker', 'second']},
+  {type: 'profileLines', lines: ['f2704-marker-line']},
   {type: 'scriptLine', runId: 4, line: 'hello'},
   {type: 'spawnFailed', cause: 'clientVanished', detail: 'spawn ssh ENOENT'},
   {type: 'loginFailed', kind: 'unknown', hints: []},
@@ -66,8 +76,10 @@ describe('connection replies and events (contracts §4 S9)', () => {
         {type: 'scriptEnded', status: 'ok'},
         {type: 'scriptFailed', reason: 'because', detail: 'x'},
         {type: 'scriptFailed', reason: 'timeout'},
+        {type: 'sharedCliKept'},
+        {type: 'sharedCliKept', sharedCli: {port: 31545}},
       ].map(body => readConnectionReply(body)),
-      Array.from({length: 11}, () => undefined),
+      Array.from({length: 13}, () => undefined),
     );
   });
 
@@ -84,8 +96,11 @@ describe('connection replies and events (contracts §4 S9)', () => {
         {type: 'localCommandLines', lines: 'one'},
         {type: 'localCommandLines', lines: [1]},
         {type: 'localCommandLines'},
+        {type: 'profileLines', lines: 'one'},
+        {type: 'profileLines', lines: [1]},
+        {type: 'profileLines'},
       ].map(body => readConnectionEvent(body)),
-      [undefined, undefined, undefined],
+      [undefined, undefined, undefined, undefined, undefined, undefined],
     );
   });
 

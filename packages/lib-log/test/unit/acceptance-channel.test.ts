@@ -115,6 +115,43 @@ describe('acceptanceChannelPortFor (card containers-37)', () => {
     deepStrictEqual([real.channel.shown, real.channel.disposed], [[false], 1]);
   });
 
+  it('#3572: a copy that throws loses its line, the real channel still gets it, and no call throws', () => {
+    const real = new NotingChannels();
+    const channel = acceptanceChannelPortFor(
+      SWITCHED_ON,
+      VARIABLE,
+      real,
+      () => {
+        throw new Error('EBUSY: resource busy or locked');
+      },
+    ).createOutputChannel('Remote - SSH');
+    channel.appendLine('first');
+    channel.appendLine('second');
+    deepStrictEqual(real.channel.lines, ['first', 'second']);
+  });
+
+  it('#3572: the copy of a line is written after the real channel got it', () => {
+    const order: string[] = [];
+    const channel = acceptanceChannelPortFor(
+      SWITCHED_ON,
+      VARIABLE,
+      {
+        createOutputChannel: () => ({
+          appendLine: () => {
+            order.push('real');
+          },
+          show: () => undefined,
+          dispose: () => undefined,
+        }),
+      },
+      () => {
+        order.push('copy');
+      },
+    ).createOutputChannel('Remote - SSH');
+    channel.appendLine('line');
+    deepStrictEqual(order, ['real', 'copy']);
+  });
+
   it('the file is the one the named variable gives, and another variable is not read', () => {
     const files = new AppendedText();
     const channel = acceptanceChannelPortFor(

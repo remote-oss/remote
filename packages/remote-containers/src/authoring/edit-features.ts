@@ -104,8 +104,9 @@ function hasProperties(node: Node): boolean {
  * Edits the `"features"` object of the configuration's text: each checked entry is added, or replaced with its
  * value when its key is present, and each unchecked key is removed. No other byte of the file changes: comments,
  * indentation, line ends and every other key are kept, a trailing comment ending up after the last appended
- * entry. It gives `unchanged` when nothing is written and `notAnObject` when the `features` value is not an
- * object, the caller writing nothing and opening nothing in both cases.
+ * entry. It gives `unchanged` only when the file has no `"features"` and nothing is checked (BR-9), and
+ * `notAnObject` when the `features` value is not an object, the caller writing nothing and opening nothing in both
+ * cases.
  */
 export function editFeatures(text: string, picks: FeaturePicks): FeatureEdit {
   const tree = parseTree(text, []);
@@ -135,7 +136,9 @@ export function editFeatures(text: string, picks: FeaturePicks): FeatureEdit {
       entry => removedKeys.has(entry.key) || checkedKeys.has(entry.key),
     );
   if (!touched) {
-    return {kind: 'unchanged'};
+    return featuresNode === undefined
+      ? {kind: 'unchanged'}
+      : {kind: 'edited', text};
   }
 
   const lineEnds = lineEndsOf(text);
@@ -205,9 +208,7 @@ export function editFeatures(text: string, picks: FeaturePicks): FeatureEdit {
     text,
     edits.slice(0, 1).map(edit => ({...edit, content})),
   );
-  return newText === text
-    ? {kind: 'unchanged'}
-    : {kind: 'edited', text: newText};
+  return {kind: 'edited', text: newText};
 }
 
 /**

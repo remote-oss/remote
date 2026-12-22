@@ -25,12 +25,14 @@ function featureOf(
   name: string,
   owner: string | undefined,
   version = '1.0.0',
+  description?: string,
 ): CatalogueFeature {
   return {
     id: `ghcr.io/x/features/${name.toLowerCase().replaceAll(' ', '-')}`,
     version,
     name,
     ...(owner === undefined ? {} : {owner}),
+    ...(description === undefined ? {} : {description}),
     options: {},
   };
 }
@@ -110,6 +112,24 @@ describe('Select Features (card containers-88)', () => {
     );
   });
 
+  it('F-0804 AC-2: a Feature’s description is the second line of its row, and a Feature with none has no second line', async () => {
+    const {screen} = await asked(
+      pressEscape,
+      [],
+      [
+        featureOf('Described', 'someone', '1.0.0', 'Installs the thing.'),
+        featureOf('Bare', 'someone'),
+      ],
+    );
+    deepStrictEqual(
+      screen?.items.map(each => [each.label, each.detail]),
+      [
+        ['Bare', undefined],
+        ['Described', 'Installs the thing.'],
+      ],
+    );
+  });
+
   it('F-0804 AC-1: the screen is titled S301, holds S308 and lets the user pick several, with Back and Finish in its title bar', async () => {
     const {screen} = await asked(pressEscape);
     deepStrictEqual(
@@ -144,11 +164,11 @@ describe('Select Features (card containers-88)', () => {
     );
   });
 
-  it('F-0804 BR-5, AC-3: filtering matches the label only, so neither the description nor the detail is searched', async () => {
+  it('F-0804 BR-5, AC-30, F-0807 AC-12: filtering matches the label and the second-line sentence, and never the description, so an owner login matches nothing', async () => {
     const {screen} = await asked(pressEscape);
     deepStrictEqual(
       [screen?.matchOnDescription, screen?.matchOnDetail],
-      [false, false],
+      [false, true],
     );
   });
 

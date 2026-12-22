@@ -8,6 +8,7 @@ import {
   processRuns,
   recordedWindowNames,
   recordWindowName,
+  releaseWindowName,
   windowNameOf,
 } from '../tests/acceptance/window-agent/src/window-name.ts';
 import {TemporaryWorkspace} from './temporary-workspace.ts';
@@ -124,11 +125,64 @@ describe('window-names', () => {
     deepStrictEqual([...recordedWindowNames(pids)], []);
   });
 
-  it('tooling-91: a running process runs, the init process runs whoever may signal it, and one that ended does not', () => {
-    const ended = spawnSync('true').pid;
+  it('card-4624: a released name is the base again for the window that reloads, though the old process still runs', () => {
+    recordWindowName(pids, 12, 'proj');
+    releaseWindowName(pids, 12);
+    strictEqual(
+      folderWindowName('proj', recordedWindowNames(pids), () => true, 99),
+      'proj',
+    );
+  });
+
+  it('card-4624: a name that was not released is held while its process runs, the crash fallback', () => {
+    recordWindowName(pids, 12, 'proj');
+    strictEqual(
+      folderWindowName('proj', recordedWindowNames(pids), () => true, 99),
+      'proj-2',
+    );
+  });
+
+  it('card-4624: releasing keeps the other windows’ names and the authority files, and a missing file is no error', () => {
+    recordWindowName(pids, 12, 'proj');
+    recordWindowName(pids, 13, 'other');
+    workspace.write('agent/pids/12.authority', 'x');
+    releaseWindowName(pids, 12);
+    releaseWindowName(pids, 12);
+    releaseWindowName(pids, 14);
     deepStrictEqual(
-      [processRuns(process.pid), processRuns(1), processRuns(ended)],
-      [true, true, false],
+      {
+        names: [...recordedWindowNames(pids)],
+        authority: readFileSync(path.join(pids, '12.authority'), 'utf8'),
+      },
+      {names: [[13, 'other']], authority: 'x'},
+    );
+  });
+
+  it('card-4624: a pid file that cannot be removed is kept and reported, and the release does not throw', () => {
+    workspace.write('agent/pids/12/held', 'x');
+    strictEqual(releaseWindowName(pids, 12), false);
+  });
+
+  it('card-4624: a removed pid file is reported as released', () => {
+    recordWindowName(pids, 12, 'proj');
+    strictEqual(releaseWindowName(pids, 12), true);
+  });
+
+  it('tooling-91: a running process runs, one that another user owns runs whoever may signal it, and one that ended does not', () => {
+    const ended = spawnSync(process.execPath, ['-e', '']).pid;
+    function refusing(code: string): () => void {
+      return () => {
+        throw Object.assign(new Error(code), {code});
+      };
+    }
+    deepStrictEqual(
+      [
+        processRuns(process.pid),
+        processRuns(1, refusing('EPERM')),
+        processRuns(1, refusing('ESRCH')),
+        processRuns(ended),
+      ],
+      [true, true, false, false],
     );
   });
 });

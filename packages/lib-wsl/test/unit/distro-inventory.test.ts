@@ -81,7 +81,6 @@ function verbsOf(fake: ReturnType<typeof inventoryOver>['fake']): string[] {
 describe('D2: the presence of WSL', () => {
   it('F-6101 (D2): a WSL that is not found is absent', async () => {
     const {inventory} = inventoryOver({}, null, {
-      systemRoot: undefined,
       environment: {},
     });
     deepStrictEqual(await inventory.presence(NEVER), {kind: 'absent'});
@@ -94,6 +93,27 @@ describe('D2: the presence of WSL', () => {
     deepStrictEqual(
       [await inventory.presence(NEVER), verbsOf(fake)],
       [{kind: 'absent'}, ['--status']],
+    );
+  });
+
+  it('F-6101 (D2): the inbox wsl.exe of a machine whose WSL was uninstalled exits 50 and prints its text in UTF-16 without a mark: absent by the status alone, and the same text with status 0 changes nothing', async () => {
+    const stub = Buffer.from(
+      "The Windows Subsystem for Linux is not installed. You can install by running 'wsl.exe --install'.\r\n\r\nFor more information please visit https://aka.ms/wslinstall\r\n",
+      'utf16le',
+    );
+    const uninstalled = inventoryOver({
+      status: {kind: 'exits', stdout: stub, status: 50},
+    });
+    const speaking = inventoryOver({
+      status: {kind: 'exits', stdout: stub, status: 0},
+    });
+    deepStrictEqual(
+      [
+        await uninstalled.inventory.presence(NEVER),
+        verbsOf(uninstalled.fake),
+        (await speaking.inventory.presence(NEVER)).kind,
+      ],
+      [{kind: 'absent'}, ['--status'], 'present'],
     );
   });
 
@@ -277,7 +297,7 @@ describe('D2: the cancellation of the callers that share a list read', () => {
     );
   });
 
-  it('F-6102 (D2): when every caller of a read has aborted the process is cancelled, and a later call starts a new one', async () => {
+  it('F-6102 (D2): when every caller of a read has aborted before it started no process runs, and a later call starts one', async () => {
     const {inventory, fake} = inventoryOver({
       list: {kind: 'printsUntilKilled', lines: []},
     });
@@ -300,7 +320,7 @@ describe('D2: the cancellation of the callers that share a list read', () => {
         (await later).kind,
         fake.started.length,
       ],
-      [['cancelled', 'cancelled'], 1, 'failed', 1],
+      [['cancelled', 'cancelled'], 0, 'failed', 0],
     );
   });
 
@@ -326,7 +346,7 @@ describe('D2: the cancellation of the callers that share a list read', () => {
     leaving.abort();
     await cancelled;
     const again = await inventory.distros(options, NEVER);
-    deepStrictEqual([again.kind, fake.started.length], ['rows', 2]);
+    deepStrictEqual([again.kind, fake.started.length], ['rows', 1]);
   });
 });
 
@@ -480,7 +500,6 @@ describe('D2: the default distro', () => {
 
   it('F-6103 (D2): a failure of the runner is passed on', async () => {
     const {inventory} = inventoryOver({}, 18_362, {
-      systemRoot: undefined,
       environment: {},
     });
     const result = await inventory.setDefault('Debian', NEVER);

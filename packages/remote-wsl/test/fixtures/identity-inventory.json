@@ -1,0 +1,625 @@
+{
+  "settings": [
+    {
+      "key": "remote.WSL.debug",
+      "type": "boolean",
+      "default": false,
+      "description": "If set, the output in the WSL log shows debug information."
+    },
+    {
+      "key": "remote.WSL.downloadInBackground",
+      "type": "boolean",
+      "default": true,
+      "description": "If set, the WSL extension will download the latest server build in the background. It does this for all WSL platforms that were used in the last 2 weeks."
+    },
+    {
+      "key": "remote.WSL.experimental.scriptLessStartup",
+      "type": "boolean",
+      "default": false,
+      "description": "If set, the WSL extension will not use a script to start the server in WSL. This is an experimental feature to allow running in distros that have interop disabled."
+    },
+    {
+      "key": "remote.WSL.fileWatcher.polling",
+      "type": "boolean",
+      "default": false,
+      "description": "If set, polling is used for file watching inside WSL1. Polling can be CPU intensive but fixes the WSL1 issue that folders can not be renamed when watched. This option requires restart to take effect.",
+      "descriptionForm": "description"
+    },
+    {
+      "key": "remote.WSL.fileWatcher.pollingInterval",
+      "type": "number",
+      "default": 5000,
+      "description": "The file watcher polling interval in ms used inside WSL1 distros if `#remote.WSL.fileWatcher.polling#` is set. This option requires restart to take effect.",
+      "descriptionForm": "markdownDescription"
+    },
+    {
+      "key": "remote.WSL.serverDownloadUrlTemplate",
+      "type": "string",
+      "scope": "application",
+      "description": "URL template from which the VS Code Server is downloaded for WSL distros when the editor does not name its own server builds. Leave empty to use the editor's own template or built-in source. Placeholders: `${os}`, `${arch}` (from the distro), `${version}`, `${commit}`, `${quality}`, `${release}` (from the editor).",
+      "descriptionForm": "markdownDescription",
+      "invented": true
+    },
+    {
+      "key": "remote.WSL.useShellEnvironment",
+      "type": "boolean",
+      "default": true,
+      "description": "If set, the WSL windows gets the environment from the shell it was opened from."
+    },
+    {
+      "key": "remote.WSL1.connectionMethod",
+      "type": "string",
+      "description": "",
+      "deprecationMessage": "No longer used, 'wsl.exe' is now always used to forward the connection to WSL."
+    },
+    {
+      "key": "remote.WSL2.connectionMethod",
+      "type": "string",
+      "description": "",
+      "deprecationMessage": "No longer used, 'wsl.exe' is  now always used to forward the connection to WSL."
+    }
+  ],
+  "commands": [
+    {
+      "id": "remote-wsl.connect",
+      "title": "Connect to WSL",
+      "category": "WSL",
+      "palette": {
+        "menu": "commandPalette#0",
+        "when": "(isWindows && !isWeb) || wslFeatureInstalled"
+      }
+    },
+    {
+      "id": "remote-wsl.connectInNewWindow",
+      "title": "Connect to WSL in New Window",
+      "category": "WSL",
+      "palette": {
+        "menu": "commandPalette#2",
+        "when": "(isWindows && !isWeb)|| wslFeatureInstalled"
+      }
+    },
+    {
+      "id": "remote-wsl.connectUsingDistro",
+      "title": "Connect to WSL using Distro...",
+      "category": "WSL",
+      "palette": {
+        "menu": "commandPalette#1",
+        "when": "(isWindows && !isWeb) || wslFeatureInstalled"
+      }
+    },
+    {
+      "id": "remote-wsl.connectUsingDistroInNewWindow",
+      "title": "Connect to WSL using Distro in New Window...",
+      "category": "WSL",
+      "palette": {
+        "menu": "commandPalette#3",
+        "when": "(isWindows && !isWeb) || wslFeatureInstalled"
+      }
+    },
+    {
+      "id": "remote-wsl.explorer.addDistro",
+      "title": "Add a Distro",
+      "category": "WSL",
+      "icon": "$(plus)",
+      "palette": {
+        "menu": "commandPalette#21",
+        "when": "false"
+      }
+    },
+    {
+      "id": "remote-wsl.explorer.connectInCurrentWindow",
+      "title": "Connect in Current Window",
+      "category": "WSL",
+      "icon": "$(arrow-right)",
+      "palette": {
+        "menu": "commandPalette#13",
+        "when": "false"
+      }
+    },
+    {
+      "id": "remote-wsl.explorer.connectInNewWindow",
+      "title": "Connect in New Window",
+      "category": "WSL",
+      "icon": "$(empty-window)",
+      "palette": {
+        "menu": "commandPalette#14",
+        "when": "false"
+      }
+    },
+    {
+      "id": "remote-wsl.explorer.deleteDistro",
+      "title": "Delete Distro",
+      "category": "WSL",
+      "palette": {
+        "menu": "commandPalette#19",
+        "when": "false"
+      }
+    },
+    {
+      "id": "remote-wsl.explorer.openDistroInCurrentWindow",
+      "title": "Connect in Current Window",
+      "category": "WSL",
+      "icon": "$(arrow-right)",
+      "palette": {
+        "menu": "commandPalette#16",
+        "when": "false"
+      }
+    },
+    {
+      "id": "remote-wsl.explorer.openDistroInNewWindow",
+      "title": "Connect in New Window",
+      "category": "WSL",
+      "icon": "$(empty-window)",
+      "palette": {
+        "menu": "commandPalette#17",
+        "when": "false"
+      }
+    },
+    {
+      "id": "remote-wsl.explorer.refresh",
+      "title": "Refresh",
+      "category": "WSL",
+      "icon": "$(refresh)",
+      "palette": {
+        "menu": "commandPalette#20",
+        "when": "false"
+      }
+    },
+    {
+      "id": "remote-wsl.explorer.removeFolder",
+      "title": "Remove Recent Folder",
+      "category": "WSL",
+      "icon": "$(close)",
+      "palette": {
+        "menu": "commandPalette#15",
+        "when": "false"
+      }
+    },
+    {
+      "id": "remote-wsl.explorer.setDefaultDistro",
+      "title": "Set as Default Distro",
+      "category": "WSL",
+      "palette": {
+        "menu": "commandPalette#18",
+        "when": "false"
+      }
+    },
+    {
+      "id": "remote-wsl.getHelp",
+      "title": "Help",
+      "category": "WSL",
+      "palette": {
+        "menu": "commandPalette#9",
+        "when": "(isWindows && !isWeb) || wslFeatureInstalled"
+      }
+    },
+    {
+      "id": "remote-wsl.getStarted",
+      "title": "Get Started with WSL",
+      "category": "WSL",
+      "palette": {
+        "menu": "commandPalette#10",
+        "when": "false"
+      }
+    },
+    {
+      "id": "remote-wsl.openFolder",
+      "title": "Open Folder in WSL...",
+      "category": "WSL",
+      "palette": {
+        "menu": "commandPalette#5",
+        "when": "isWindows && !isWeb"
+      }
+    },
+    {
+      "id": "remote-wsl.provideFeedback",
+      "title": "Provide Feedback",
+      "category": "WSL",
+      "palette": {
+        "menu": "commandPalette#11",
+        "when": "(isWindows && !isWeb) || wslFeatureInstalled"
+      }
+    },
+    {
+      "id": "remote-wsl.reopenFromRecommendation",
+      "title": "Open Folder in WSL",
+      "category": "WSL",
+      "palette": {
+        "menu": "commandPalette#4",
+        "when": "false"
+      }
+    },
+    {
+      "id": "remote-wsl.reopenInWSL",
+      "title": "Reopen Folder in WSL",
+      "category": "WSL",
+      "palette": {
+        "menu": "commandPalette#6",
+        "when": "!wsl.noWSLPath && workspaceFolderCount != 0 && !virtualWorkspace && remoteName != wsl"
+      }
+    },
+    {
+      "id": "remote-wsl.reopenInWindows",
+      "title": "Reopen Folder in Windows",
+      "category": "WSL",
+      "palette": {
+        "menu": "commandPalette#7",
+        "when": "remoteName == wsl && !wsl.noWSLPath && workspaceFolderCount != 0"
+      }
+    },
+    {
+      "id": "remote-wsl.reportIssue",
+      "title": "Report Issue...",
+      "category": "WSL",
+      "palette": {
+        "menu": "commandPalette#12",
+        "when": "(isWindows && !isWeb) || wslFeatureInstalled"
+      }
+    },
+    {
+      "id": "remote-wsl.revealInExplorer",
+      "title": "Reveal in File Explorer",
+      "category": "File",
+      "palette": {
+        "menu": "commandPalette#22",
+        "when": "!isWeb && remoteName == wsl && !wsl.noWSLPath"
+      }
+    },
+    {
+      "id": "remote-wsl.showLog",
+      "title": "Show Log",
+      "category": "WSL",
+      "palette": "always"
+    }
+  ],
+  "menus": [
+    {
+      "menu": "statusBar/remoteIndicator",
+      "command": "remote-wsl.connect",
+      "group": "remote_10_wsl_0_local@1",
+      "when": "(((isWindows && !isWeb) || wslFeatureInstalled) && !wsl.openInNewWindow) && !wsl.standingDown"
+    },
+    {
+      "menu": "statusBar/remoteIndicator",
+      "command": "remote-wsl.connectUsingDistro",
+      "group": "remote_10_wsl_0_local@2",
+      "when": "((wslFeatureInstalled || wslFeatureInstalled) && !wsl.openInNewWindow) && !wsl.standingDown"
+    },
+    {
+      "menu": "statusBar/remoteIndicator",
+      "command": "remote-wsl.connectInNewWindow",
+      "group": "remote_10_wsl_0_local@1",
+      "when": "(((isWindows && !isWeb) || wslFeatureInstalled) && wsl.openInNewWindow) && !wsl.standingDown"
+    },
+    {
+      "menu": "statusBar/remoteIndicator",
+      "command": "remote-wsl.connectUsingDistroInNewWindow",
+      "group": "remote_10_wsl_0_local@2",
+      "when": "(wslFeatureInstalled && wsl.openInNewWindow) && !wsl.standingDown"
+    },
+    {
+      "menu": "statusBar/remoteIndicator",
+      "command": "remote-wsl.reopenInWindows",
+      "group": "remote_10_wsl_1_open@3",
+      "when": "(remoteName == wsl && workspaceFolderCount != 0) && !wsl.standingDown"
+    },
+    {
+      "menu": "statusBar/remoteIndicator",
+      "command": "remote-wsl.showLog",
+      "group": "remote_10_wsl_1_open@9",
+      "when": "(remoteName == wsl) && !wsl.standingDown"
+    },
+    {
+      "menu": "commandPalette",
+      "command": "remote-wsl.connect",
+      "when": "((isWindows && !isWeb) || wslFeatureInstalled) && !wsl.standingDown"
+    },
+    {
+      "menu": "commandPalette",
+      "command": "remote-wsl.connectUsingDistro",
+      "when": "((isWindows && !isWeb) || wslFeatureInstalled) && !wsl.standingDown"
+    },
+    {
+      "menu": "commandPalette",
+      "command": "remote-wsl.connectInNewWindow",
+      "when": "((isWindows && !isWeb)|| wslFeatureInstalled) && !wsl.standingDown"
+    },
+    {
+      "menu": "commandPalette",
+      "command": "remote-wsl.connectUsingDistroInNewWindow",
+      "when": "((isWindows && !isWeb) || wslFeatureInstalled) && !wsl.standingDown"
+    },
+    {
+      "menu": "commandPalette",
+      "command": "remote-wsl.reopenFromRecommendation",
+      "when": "(false) && !wsl.standingDown"
+    },
+    {
+      "menu": "commandPalette",
+      "command": "remote-wsl.openFolder",
+      "when": "(isWindows && !isWeb) && !wsl.standingDown"
+    },
+    {
+      "menu": "commandPalette",
+      "command": "remote-wsl.reopenInWSL",
+      "when": "(!wsl.noWSLPath && workspaceFolderCount != 0 && !virtualWorkspace && remoteName != wsl) && !wsl.standingDown"
+    },
+    {
+      "menu": "commandPalette",
+      "command": "remote-wsl.reopenInWindows",
+      "when": "(remoteName == wsl && !wsl.noWSLPath && workspaceFolderCount != 0) && !wsl.standingDown"
+    },
+    {
+      "menu": "commandPalette",
+      "command": "remote-wsl.showLog",
+      "when": "!wsl.standingDown"
+    },
+    {
+      "menu": "commandPalette",
+      "command": "remote-wsl.getHelp",
+      "when": "((isWindows && !isWeb) || wslFeatureInstalled) && !wsl.standingDown"
+    },
+    {
+      "menu": "commandPalette",
+      "command": "remote-wsl.getStarted",
+      "when": "(false) && !wsl.standingDown"
+    },
+    {
+      "menu": "commandPalette",
+      "command": "remote-wsl.provideFeedback",
+      "when": "((isWindows && !isWeb) || wslFeatureInstalled) && !wsl.standingDown"
+    },
+    {
+      "menu": "commandPalette",
+      "command": "remote-wsl.reportIssue",
+      "when": "((isWindows && !isWeb) || wslFeatureInstalled) && !wsl.standingDown"
+    },
+    {
+      "menu": "commandPalette",
+      "command": "remote-wsl.explorer.connectInCurrentWindow",
+      "when": "(false) && !wsl.standingDown"
+    },
+    {
+      "menu": "commandPalette",
+      "command": "remote-wsl.explorer.connectInNewWindow",
+      "when": "(false) && !wsl.standingDown"
+    },
+    {
+      "menu": "commandPalette",
+      "command": "remote-wsl.explorer.removeFolder",
+      "when": "(false) && !wsl.standingDown"
+    },
+    {
+      "menu": "commandPalette",
+      "command": "remote-wsl.explorer.openDistroInCurrentWindow",
+      "when": "(false) && !wsl.standingDown"
+    },
+    {
+      "menu": "commandPalette",
+      "command": "remote-wsl.explorer.openDistroInNewWindow",
+      "when": "(false) && !wsl.standingDown"
+    },
+    {
+      "menu": "commandPalette",
+      "command": "remote-wsl.explorer.setDefaultDistro",
+      "when": "(false) && !wsl.standingDown"
+    },
+    {
+      "menu": "commandPalette",
+      "command": "remote-wsl.explorer.deleteDistro",
+      "when": "(false) && !wsl.standingDown"
+    },
+    {
+      "menu": "commandPalette",
+      "command": "remote-wsl.explorer.refresh",
+      "when": "(false) && !wsl.standingDown"
+    },
+    {
+      "menu": "commandPalette",
+      "command": "remote-wsl.explorer.addDistro",
+      "when": "(false) && !wsl.standingDown"
+    },
+    {
+      "menu": "commandPalette",
+      "command": "remote-wsl.revealInExplorer",
+      "when": "(!isWeb && remoteName == wsl && !wsl.noWSLPath) && !wsl.standingDown"
+    },
+    {
+      "menu": "view/title",
+      "command": "remote-wsl.explorer.addDistro",
+      "group": "navigation@1",
+      "when": "(view == targetsWsl) && !wsl.standingDown"
+    },
+    {
+      "menu": "view/title",
+      "command": "remote-wsl.explorer.refresh",
+      "group": "navigation@2",
+      "when": "(view == targetsWsl) && !wsl.standingDown"
+    },
+    {
+      "menu": "view/item/context",
+      "command": "remote-wsl.explorer.connectInCurrentWindow",
+      "group": "1_folder@1",
+      "when": "(view == targetsWsl && viewItem == folder) && !wsl.standingDown"
+    },
+    {
+      "menu": "view/item/context",
+      "command": "remote-wsl.explorer.connectInCurrentWindow",
+      "group": "inline@1",
+      "when": "(view == targetsWsl && viewItem == folder) && !wsl.standingDown"
+    },
+    {
+      "menu": "view/item/context",
+      "command": "remote-wsl.explorer.connectInNewWindow",
+      "group": "1_folder@1",
+      "when": "(view == targetsWsl && viewItem == folder) && !wsl.standingDown"
+    },
+    {
+      "menu": "view/item/context",
+      "command": "remote-wsl.explorer.connectInNewWindow",
+      "group": "inline@2",
+      "when": "(view == targetsWsl && viewItem == folder) && !wsl.standingDown"
+    },
+    {
+      "menu": "view/item/context",
+      "command": "remote-wsl.explorer.removeFolder",
+      "group": "2_folder@",
+      "when": "(view == targetsWsl && viewItem == folder) && !wsl.standingDown"
+    },
+    {
+      "menu": "view/item/context",
+      "command": "remote-wsl.explorer.removeFolder",
+      "group": "inline@2",
+      "when": "(view == targetsWsl && viewItem == folder) && !wsl.standingDown"
+    },
+    {
+      "menu": "view/item/context",
+      "command": "remote-wsl.explorer.openDistroInCurrentWindow",
+      "group": "1_distro@1",
+      "when": "(view == targetsWsl && viewItem == inactiveDistro) && !wsl.standingDown"
+    },
+    {
+      "menu": "view/item/context",
+      "command": "remote-wsl.explorer.openDistroInCurrentWindow",
+      "group": "inline@1",
+      "when": "(view == targetsWsl && viewItem == inactiveDistro) && !wsl.standingDown"
+    },
+    {
+      "menu": "view/item/context",
+      "command": "remote-wsl.explorer.openDistroInNewWindow",
+      "group": "1_distro@1",
+      "when": "(view == targetsWsl && viewItem == inactiveDistro) && !wsl.standingDown"
+    },
+    {
+      "menu": "view/item/context",
+      "command": "remote-wsl.explorer.openDistroInNewWindow",
+      "group": "inline@2",
+      "when": "(view == targetsWsl && viewItem == inactiveDistro) && !wsl.standingDown"
+    },
+    {
+      "menu": "view/item/context",
+      "command": "remote-wsl.explorer.setDefaultDistro",
+      "group": "2_distro@2",
+      "when": "(view == targetsWsl && viewItem =~ /^(inactive|active)Distro$/) && !wsl.standingDown"
+    },
+    {
+      "menu": "view/item/context",
+      "command": "remote-wsl.explorer.deleteDistro",
+      "group": "2_distro@2",
+      "when": "(view == targetsWsl && viewItem =~ /^(inactive|active)Distro$/) && !wsl.standingDown"
+    },
+    {
+      "menu": "explorer/context",
+      "command": "remote-wsl.revealInExplorer",
+      "group": "navigation@20",
+      "when": "(!isWeb && remoteName == wsl && !wsl.noWSLPath) && !wsl.standingDown"
+    },
+    {
+      "menu": "editor/title/context",
+      "command": "remote-wsl.revealInExplorer",
+      "group": "2_files@20",
+      "when": "(!isWeb && remoteName == wsl && !wsl.noWSLPath) && !wsl.standingDown"
+    }
+  ],
+  "contextKeys": {
+    "own": [
+      {
+        "id": "wsl.standingDown",
+        "setBy": "extension",
+        "invented": true
+      },
+      {
+        "id": "wslFeatureInstalled",
+        "setBy": "extension"
+      },
+      {
+        "id": "wsl.openInNewWindow",
+        "setBy": "extension"
+      },
+      {
+        "id": "wsl.noWSLPath",
+        "setBy": "extension"
+      },
+      {
+        "id": "wsl.noWSLDistrosInstalled",
+        "setBy": "extension"
+      }
+    ],
+    "read": [
+      {
+        "id": "isWindows",
+        "setBy": "editor"
+      },
+      {
+        "id": "isWeb",
+        "setBy": "editor"
+      },
+      {
+        "id": "remoteName",
+        "setBy": "editor"
+      },
+      {
+        "id": "workspaceFolderCount",
+        "setBy": "editor"
+      },
+      {
+        "id": "virtualWorkspace",
+        "setBy": "editor"
+      },
+      {
+        "id": "editorFocus",
+        "setBy": "editor"
+      },
+      {
+        "id": "view",
+        "setBy": "editor"
+      },
+      {
+        "id": "viewItem",
+        "setBy": "editor"
+      }
+    ]
+  },
+  "activationEvents": [
+    "onCommand:remote-wsl.newWindow",
+    "onCommand:remote-wsl.newWindowForDistro",
+    "onResolveRemoteAuthority:wsl",
+    "onStartupFinished"
+  ],
+  "internalCommands": [
+    {
+      "id": "remote-wsl.newWindow",
+      "role": "served"
+    },
+    {
+      "id": "remote-wsl.newWindowForDistro",
+      "role": "served"
+    },
+    {
+      "id": "remote-wsl.connectToWSLDefault",
+      "role": "served"
+    }
+  ],
+  "remoteHelp": {
+    "remoteName": ["wsl"],
+    "documentation": "https://github.com/remote-oss/remote/tree/main/docs/remote-wsl",
+    "issues": "https://github.com/remote-oss/remote/issues?q=is%3Aissue%20label%3Aext%3Aremote-wsl",
+    "feedback": "https://github.com/remote-oss/remote/issues/new/choose",
+    "bugs": "https://github.com/remote-oss/remote/issues"
+  },
+  "counts": {
+    "commands": 23,
+    "settingsListed": 9,
+    "settingsDeclared": 8,
+    "settingsInvented": 1,
+    "menus": 45,
+    "activationEvents": 4,
+    "internalCommandsServed": 3,
+    "views": 1,
+    "viewsWelcome": 2,
+    "keybindings": 1,
+    "walkthroughSteps": 8,
+    "contextKeysOwn": 5,
+    "contextKeysInvented": 1
+  }
+}

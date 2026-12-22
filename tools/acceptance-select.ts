@@ -124,9 +124,6 @@ export interface PullRequestPlan {
  */
 export const FILE_PART_MINUTES = 120;
 
-/** The most file parts a test-only change runs one file each; past it, each launch's files run as one part. */
-export const FILE_PARTS = 20;
-
 /**
  * The part a narrowed pull request runs beside its file parts, so a narrow selection still starts the editor: an
  * activation (`local`), a plain connect (`remote`) and a Reopen Folder Locally (`c101-reopen-locally`), about three
@@ -139,10 +136,10 @@ export const SMOKE_PART: Part = {
 };
 
 /**
- * The parts of a test-only change: each changed test file of a plain launch's suite runs alone in every launch that runs
- * it, then the smoke part, which a change that only removes test files runs alone. Undefined when the change is not
- * test-only, when a test file belongs to a launch run in the editor, or when no launch runs it: its launches' parts run
- * then. Documentation and unit tests alone run nothing.
+ * The parts of a test-only change: each changed test file of a plain launch's suite runs in every launch that runs it, a
+ * launch's files together as one part in the change's order, then the smoke part, which a change that only removes test
+ * files runs alone. Undefined when the change is not test-only, when a test file belongs to a launch run in the editor,
+ * or when no launch runs it: its launches' parts run then. Documentation and unit tests alone run nothing.
  */
 export function narrowedParts(
   changed: readonly string[],
@@ -184,19 +181,24 @@ export function narrowedParts(
       ]);
     }
   }
-  const entries = [...byLaunch].map(([label, files]) => ({label, files}));
-  const count = entries.reduce((total, entry) => total + entry.files.length, 0);
-  const parts = entries.flatMap(({label, files}) =>
-    (count <= FILE_PARTS ? files.map(file => [file]) : [files]).map(group => {
-      const launchesOfPart = `${label}:${group.join('+')}`;
-      return {
-        name: launchesOfPart,
-        launches: launchesOfPart,
-        minutes: FILE_PART_MINUTES,
-      };
-    }),
-  );
+  const parts = [...byLaunch].map(([label, files]) => {
+    const launchesOfPart = `${label}:${files.join('+')}`;
+    return {
+      name: launchesOfPart,
+      launches: launchesOfPart,
+      minutes: FILE_PART_MINUTES,
+    };
+  });
   return touchesTests ? [...parts, SMOKE_PART] : [];
+}
+
+/** The launches a part of the table makes; a part that names no launch stops the plan, naming the part. */
+function launchesOfPart(part: Part, launches: readonly Launch[]): Launch[] {
+  const made = chosenLaunches(launches, part.launches.split(','));
+  if (typeof made === 'string') {
+    throw new Error(`the part ${part.name}: ${made}`);
+  }
+  return made;
 }
 
 /** The parts of the run's table that make at least one launch of the selection, in the table's order. */
@@ -206,20 +208,30 @@ export function selectedParts(
   tableParts: readonly Part[],
 ): Part[] {
   const selected = new Set(selection.labels);
-  return tableParts.filter(part => {
-    const made = chosenLaunches(launches, part.launches.split(','));
-    if (typeof made === 'string') {
-      throw new Error(`the part ${part.name}: ${made}`);
-    }
-    return made.some(launch => selected.has(launch.label));
-  });
+  return tableParts.filter(part =>
+    launchesOfPart(part, launches).some(launch => selected.has(launch.label)),
+  );
 }
 
 /**
- * The plan of a pull request's acceptance run for its changed paths: the narrowed parts of a test-only change, unless
- * the full label asks for more; else every part of the table that makes a launch the change reaches, side by side. A
- * narrowed file of a launch that runs only with others (`held`) runs in the table's part of that launch instead, so it
- * keeps the launch before it.
+ * Whether a changed path is a test file in the folder of a launch's suite, at any depth: the acceptance tests of the
+ * other folders (server, containers-cli, slice 1's suite) run in the pull request's own jobs, not in a launch.
+ */
+function isLaunchTest(file: string, launches: readonly Launch[]): boolean {
+  const suite = /^tests\/acceptance\/([^/]+)\/.+\.test\.ts$/.exec(file)?.[1];
+  return launches.some(launch => launch.suite === suite);
+}
+
+/**
+ * The plan of a pull request's acceptance run for its changed paths (#4706). Without `full` it reads the test files
+ * of the launches' suites alone, whatever else changed: their narrowed parts, or, when they don't narrow, the table's
+ * parts of the launches they reach. A change with no such test file that still reaches a launch runs the smoke part
+ * alone, and one that reaches none runs nothing: a pull request's run is the short set, and the nightly run proves
+ * every launch. With `full`, every part of the table that makes a launch the change reaches, side by side. A narrowed
+ * file of a launch that runs only with others (`held`) runs in the table's part of that launch instead, so it keeps the
+ * launch before it. A pull request's parts name only the launches some part of the table makes, the Linux run's: a
+ * launch the table leaves out (a Windows or macOS client or host, WSL, the genuine group) runs in the platform workflow
+ * or the genuine job at night, so a test file only such launches run plans nothing, and reaches no smoke part.
  */
 export function planOfChange(
   changed: readonly string[],
@@ -230,8 +242,7 @@ export function planOfChange(
   measured: ReadonlyMap<string, readonly string[]> = new Map(),
   held: (launch: Launch) => boolean = () => false,
 ): PullRequestPlan {
-  const narrowed = full ? undefined : narrowedParts(changed, launches, exists);
-  if (narrowed === undefined) {
+  if (full) {
     return {
       parts: selectedParts(
         selectLaunches(changed, launches, measured),
@@ -239,6 +250,36 @@ export function planOfChange(
         tableParts,
       ),
     };
+  }
+  const onLinux = new Set(
+    tableParts.flatMap(part =>
+      launchesOfPart(part, launches).map(launch => launch.label),
+    ),
+  );
+  function reachesLinux(paths: readonly string[]): string[] {
+    return selectLaunches(paths, launches, measured).labels.filter(label =>
+      onLinux.has(label),
+    );
+  }
+  const tests = changed.filter(
+    file => isLaunchTest(file, launches) && reachesLinux([file]).length > 0,
+  );
+  const narrowed = narrowedParts(
+    tests,
+    launches.filter(launch => onLinux.has(launch.label)),
+    exists,
+  );
+  if (narrowed === undefined) {
+    return {
+      parts: selectedParts(
+        selectLaunches(tests, launches, measured),
+        launches,
+        tableParts,
+      ),
+    };
+  }
+  if (narrowed.length === 0) {
+    return {parts: reachesLinux(changed).length > 0 ? [SMOKE_PART] : []};
   }
   const heldLabels = launches
     .filter(launch => held(launch))
@@ -300,11 +341,48 @@ function changedFiles(base: string, head: string): string[] {
     .filter(line => line !== '');
 }
 
+/**
+ * The plan of a pull request's acceptance run for `base`...`head` in this repository, as acceptance-launches.yml runs it:
+ * the table's parts as `planOfChange` picks them. Each line of the selection's reasons goes to `report`.
+ */
+export async function repositoryPlan(
+  base: string,
+  head: string,
+  full: boolean,
+  report: (line: string) => void,
+): Promise<PullRequestPlan> {
+  const launches = launchesOf(REPOSITORY_ROOT);
+  const {changed, measured} = await measuredChange(base, head, launches);
+  for (const line of selectLaunches(changed, launches, measured).reasons) {
+    report(`selected ${line}`);
+  }
+  const table = JSON.parse(readFileSync(PARTS_TABLE, 'utf8')) as PartsTable;
+  return planOfChange(
+    changed,
+    launches,
+    partsOfTable(launches, table, suiteFilesIn(REPOSITORY_ROOT)),
+    full,
+    file => existsSync(path.join(REPOSITORY_ROOT, file)),
+    measured,
+    heldTogether(table),
+  );
+}
+
 const SELECT_USAGE =
   'usage: node tools/acceptance-select.ts --base <sha> --head <sha> [--pull-request [--full]]';
 
-if (isMainModule(import.meta.url)) {
-  const commandArguments = process.argv.slice(2);
+/** What the program is asked for: the two commits, and whether it plans a pull request's run, with every part. */
+export interface SelectRequest {
+  base: string;
+  head: string;
+  forPullRequest: boolean;
+  full: boolean;
+}
+
+/** The request `commandArguments` make, or nothing when they are not the usage's. */
+export function selectRequestOf(
+  commandArguments: readonly string[],
+): SelectRequest | undefined {
   const base = commandArguments[commandArguments.indexOf('--base') + 1];
   const head = commandArguments[commandArguments.indexOf('--head') + 1];
   const forPullRequest = commandArguments.includes('--pull-request');
@@ -318,32 +396,35 @@ if (isMainModule(import.meta.url)) {
     base === undefined ||
     head === undefined
   ) {
+    return undefined;
+  }
+  return {base, head, forPullRequest, full};
+}
+
+if (isMainModule(import.meta.url)) {
+  const request = selectRequestOf(process.argv.slice(2));
+  if (request === undefined) {
     console.error(SELECT_USAGE);
     process.exitCode = 2;
+  } else if (request.forPullRequest) {
+    console.log(
+      JSON.stringify(
+        await repositoryPlan(request.base, request.head, request.full, line => {
+          console.error(line);
+        }),
+      ),
+    );
   } else {
     const launches = launchesOf(REPOSITORY_ROOT);
-    const {changed, measured} = await measuredChange(base, head, launches);
+    const {changed, measured} = await measuredChange(
+      request.base,
+      request.head,
+      launches,
+    );
     const selection = selectLaunches(changed, launches, measured);
     for (const line of selection.reasons) {
       console.error(`selected ${line}`);
     }
-    if (forPullRequest) {
-      const table = JSON.parse(readFileSync(PARTS_TABLE, 'utf8')) as PartsTable;
-      console.log(
-        JSON.stringify(
-          planOfChange(
-            changed,
-            launches,
-            partsOfTable(launches, table, suiteFilesIn(REPOSITORY_ROOT)),
-            full,
-            file => existsSync(path.join(REPOSITORY_ROOT, file)),
-            measured,
-            heldTogether(table),
-          ),
-        ),
-      );
-    } else {
-      console.log(launchesInput(selection, launches));
-    }
+    console.log(launchesInput(selection, launches));
   }
 }

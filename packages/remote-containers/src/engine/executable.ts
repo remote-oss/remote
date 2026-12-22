@@ -1,4 +1,4 @@
-import path from 'node:path';
+import {type HostPath, hostPathOf, hostPathOfFolder} from '../host-path.ts';
 
 /** The program a check spawns, or the news that the written value names none. */
 export type Executable =
@@ -27,24 +27,39 @@ export function engineBaseOf(window: WindowFolder): string | undefined {
 }
 
 /**
+ * Whether `written` is relative by the rules of `paths`: it holds one of the host's separators and is not absolute
+ * there.
+ */
+function relativeOn(paths: HostPath, written: string): boolean {
+  return paths.holdsSeparator(written) && !paths.isAbsolute(written);
+}
+
+/**
  * The program that `dev.containers.dockerPath` names. The value is literal: nothing is expanded or split, and no
  * shell reads it. An absolute or bare name is spawned as written (a bare name is searched for on the PATH by the
- * spawn); a relative one is resolved against `base`, and has no program when there is none. An empty or absent value
- * names `defaultProgram`.
+ * spawn). A relative one is resolved against `base` by the rules of the host that holds it, so a Windows folder takes
+ * `\` as well as `/`, and a POSIX folder, a WSL one in a Windows UI included, only `/`. With no `base`, a value that
+ * is relative by the rules of the host on `platform`, where the program would run, has no program. An empty or absent
+ * value names `defaultProgram`.
  */
 export function executableOf(
   value: unknown,
   base: string | undefined,
+  platform: string,
   defaultProgram: string = DEFAULT_PROGRAM,
 ): Executable {
   const written =
     typeof value === 'string' && value !== '' ? value : defaultProgram;
-  const relative =
-    written.includes('/') && !written.startsWith('/') && !isShellForm(written);
-  if (!relative) {
+  if (isShellForm(written)) {
     return {kind: 'spawn', file: written, written};
   }
-  return base === undefined
-    ? {kind: 'notFound', written}
-    : {kind: 'spawn', file: path.resolve(base, written), written};
+  if (base === undefined) {
+    return relativeOn(hostPathOf(platform), written)
+      ? {kind: 'notFound', written}
+      : {kind: 'spawn', file: written, written};
+  }
+  const paths = hostPathOfFolder(base);
+  return relativeOn(paths, written)
+    ? {kind: 'spawn', file: paths.resolve(base, written), written}
+    : {kind: 'spawn', file: written, written};
 }

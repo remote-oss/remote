@@ -10,11 +10,14 @@ import type {
   CliInstallOutcome,
   CliServeParams,
   GateOutcome,
+  HeldServerOutcome,
   MaintenanceOutcome,
   Plan,
   PlanFailure,
   ProbeOutcome,
   ProbedHost,
+  RelayOutcome,
+  RelaySink,
   ServerLogLine,
   StartedServer,
   StartOutcome,
@@ -31,6 +34,7 @@ import type {
   ConnectionNotice,
   FailureHint,
   SessionCheck,
+  SharedCliStore,
   SharedRecord,
 } from 'lib-ssh';
 import type {FailureDetail} from './failure.ts';
@@ -60,6 +64,8 @@ export interface ConnectInput {
 export interface ClientLockHold {
   /** Ends the hold, which removes the lock file; a second call does nothing. */
   release(): void;
+  /** Whether the lock was taken over from a file four minutes old. */
+  readonly takenOver: boolean;
 }
 
 /** A step that did not work: the failure and whatever the step knows to tell around it. */
@@ -104,8 +110,21 @@ export interface ConnectionLease {
   startedLogin: boolean;
   /** What an earlier window of the connection left for reuse; none when nothing was stored. */
   storedRecord: SharedRecord | undefined;
+  /**
+   * Whether this connect started the connection server, so that its start checked the install folder; a connect that
+   * joined one another window started did not. The terminal mode's own session counts as started.
+   */
+  startedHelper: boolean;
   /** Leaves what a later window needs to reuse the server; true when the connection took it. */
   storeSharedRecord(record: SharedRecord): Promise<boolean>;
+  /**
+   * Offers the command-line program this window started in place of the one it found, named by its control token, or
+   * of none; the connection keeps a program that replaced the one the window found, and names it.
+   */
+  storeSharedCli(
+    record: SharedRecord,
+    replacing: string | null,
+  ): Promise<SharedCliStore>;
   /**
    * Asks the connection whether its session still answers, when the window's transport was lost: a session that does
    * not is ended. A connection with no helper to ask, the terminal mode's own session, is `unchecked`.
@@ -134,6 +153,15 @@ export interface TunnelOpening {
    * ended), at once if it already has. A `close()` the caller asked for never calls it.
    */
   onClosed(listener: (detail: string) => void): void;
+}
+
+/** The server archive a connect downloads for the CLI: its address, and its relay, which reports each share received. */
+export interface DelegatedArchive {
+  address: string;
+  relay(
+    sink: RelaySink,
+    onPercent: (percent: number) => void,
+  ): Promise<RelayOutcome>;
 }
 
 /** The steps of one connect, each over the real thing in the extension and over a fake in a test. */
@@ -211,6 +239,15 @@ export interface ConnectSteps {
     terms: ConnectionTerms,
     cancellation: AbortSignal,
   ): Promise<StepResult<ConnectionLease>>;
+  /**
+   * The connection of its own a connect makes after it took the client lock over: the shared mode's own login and
+   * forward, kept for this window; none in terminal mode, whose connection is its own already.
+   */
+  openOwnConnection(
+    input: ConnectInput,
+    terms: ConnectionTerms,
+    cancellation: AbortSignal,
+  ): Promise<StepResult<ConnectionLease> | undefined>;
   probe(
     input: ConnectInput,
     lease: ConnectionLease,
@@ -289,11 +326,27 @@ export interface ConnectSteps {
     plan: Extract<Plan, {kind: 'cli'}>,
     processId: number,
   ): Promise<void>;
+  /** The script that stops the CLI of `processId`, which the connection server runs when it ends. */
+  stopCliScript(
+    input: ConnectInput,
+    lease: ConnectionLease,
+    host: ProbedHost,
+    plan: Extract<Plan, {kind: 'cli'}>,
+    processId: number,
+  ): string;
+  /**
+   * The server archive the CLI may ask the window to download, as the plan resolved it; nothing when the plan
+   * resolved no source.
+   */
+  delegatedArchive(
+    input: ConnectInput,
+    cancellation: AbortSignal,
+  ): DelegatedArchive | undefined;
   /** Connects to the CLI's control port through a local port the tunnel opened; nothing when it refused. */
   connectControl(localPort: number): Promise<ByteStream | undefined>;
   /**
    * Opens the window's bridge over the authenticated control connection; the configured range when every port of it
-   * was busy, and nothing when no other local port could be had.
+   * was busy, and nothing when no other local port could be had. The first `serve` may delegate `archive`'s download.
    */
   openBridge(
     control: CliControl,
@@ -302,6 +355,8 @@ export interface ConnectSteps {
       onServeLog(line: ServerLogLine): void;
       onControlEnded(listener: () => void): void;
     },
+    cliDataFolder: string,
+    archive?: DelegatedArchive,
   ): Promise<CliBridge | {busyRange: PortRange} | undefined>;
   /** A secret no earlier connect used: a control token, a server's connection token, or a token the CLI must refuse. */
   newSecret(): string;
@@ -317,18 +372,45 @@ export interface ConnectSteps {
     action: 'kill' | 'uninstall' | 'cleanup',
     cancellation: AbortSignal,
     host?: ProbedHost,
+    dataFolder?: string,
   ): Promise<MaintenanceOutcome>;
+  /**
+   * Whether this connect's plan for `host` is certainly the direct install, read from the plan's own inputs: the setting
+   * off, a socket-mode start, a manual bootstrap, or no usable CLI source. False wherever it might be the CLI.
+   */
+  certainlyDirect(input: ConnectInput, host: ProbedHost): boolean;
+  /**
+   * Whether the server a shared record holds still runs in `dataFolder`, the record's, read on the host over the lease's
+   * session; it starts nothing and takes no lock.
+   */
+  heldServer(
+    input: ConnectInput,
+    lease: ConnectionLease,
+    host: ProbedHost,
+    dataFolder: string,
+    cancellation: AbortSignal,
+  ): Promise<HeldServerOutcome>;
   /** Installs the default extensions on a server that was already running; a failure never fails the connect. */
   installExtensions(
     input: ConnectInput,
     lease: ConnectionLease,
     cancellation: AbortSignal,
+    dataFolder?: string,
   ): Promise<void>;
   /**
    * The path the window's tunnel takes, read once for the connect. The pipeline bounds the tunnel step itself only
    * on the SOCKS path: a second `ssh` has its own bounds, and a login to wait for.
    */
   tunnelPath(): TunnelPath;
+  /**
+   * Whether the server at `address` answers with `connectionToken` as its own: any reply of the server but its refusal
+   * of the token, within a bound of a few seconds. A server that is gone, hangs or refuses the token does not.
+   */
+  serverAnswers(
+    address: {host: string; port: number},
+    connectionToken: string,
+    cancellation: AbortSignal,
+  ): Promise<boolean>;
   /** Opens the window's port to the server through the connection; `onWaiting` fires if the port is slow to answer. */
   openTunnel(
     input: ConnectInput,

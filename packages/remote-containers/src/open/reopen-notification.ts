@@ -8,10 +8,7 @@ import {externalSourcesApply} from '../config/external-sources.ts';
 import type {Logger} from 'lib-log';
 import type {Translate} from '../surfaces/engine-dialogs.ts';
 import {filled} from '../surfaces/filled.ts';
-import {
-  CONTAINERS_INTRODUCTION,
-  MOUNT_PERFORMANCE_PAGE,
-} from '../surfaces/recovery-presenter.ts';
+import {CONTAINERS_INTRODUCTION} from '../surfaces/recovery-presenter.ts';
 import type {IntentMemento} from '../state/timed-store.ts';
 
 /** Our key in the global and the workspace storage; neither is synced. */
@@ -20,14 +17,11 @@ export const REOPEN_NOTIFICATION_KEY =
 
 /** The English templates of the notification, by their string ids. */
 const REOPEN_TEMPLATES = {
+  // {1} is where a sentence offering the clone would go: no host fills it.
   S426: '{0} Reopen folder to develop in a container ([learn more]({2})).{1}',
   S427: '{0} Reopen workspace to develop in a container ([learn more]({2})).{1}',
   S186: 'Folder contains a Dev Container configuration file.',
   S405: 'Workspace contains a Dev Container configuration file.',
-  S073: 'Clone in Volume',
-  /** The sentence that offers the clone; the tail of the notification's first one, so it starts with a space. */
-  cloneOffer:
-    ' Or: Clone repository in Docker volume for [better I/O performance]({0}).',
   S368: 'There is a [Dev Container configuration](command:remote-containers.openDevContainerFile) available for this repository.',
   S293: 'Reopen in Container',
   S150: "Don't Show Again...",
@@ -39,13 +33,33 @@ const REOPEN_TEMPLATES = {
   S102: 'Current Workspace',
 } as const;
 
+/** A root of the window's workspace: a folder of this machine, or of the host a plain remote window is on. */
+export interface NotificationRoot {
+  scheme: string;
+  fsPath: string;
+  /** The path of the root's URI: the host's path of a `vscode-remote` root, in URI form. */
+  path: string;
+  /** The remote authority of a `vscode-remote` root, which names the host; empty for a `file` root. */
+  authority: string;
+}
+
+/** The remote names whose windows hold a container: the notification is for the windows of every other kind. */
+const CONTAINER_REMOTES: ReadonlySet<string> = new Set([
+  'dev-container',
+  'attached-container',
+]);
+
+/** The schemes of a root the notification offers for: this machine's folders and a plain remote window's host's. */
+const OFFERED_SCHEMES: ReadonlySet<string> = new Set(['file', 'vscode-remote']);
+
 /** What a window is, as far as the notification cares. */
 interface NotificationWindow {
-  remote: boolean;
+  /** The window's remote name (`ssh-remote`, `wsl`, `dev-container`…); none for a local window. */
+  remoteName: string | undefined;
   /** Whether the window shows no workspace file, a saved `.code-workspace` file, or an unsaved multi-root workspace. */
   workspace: 'none' | 'saved' | 'untitled';
   /** The workspace folders, in order. */
-  folders: ReadonlyArray<{scheme: string; fsPath: string}>;
+  folders: readonly NotificationRoot[];
 }
 
 /** Everything the notification needs. */
@@ -53,19 +67,14 @@ export interface ReopenNotificationPorts {
   window: NotificationWindow;
   global: IntentMemento;
   workspace: IntentMemento;
-  /** Where the folder's configuration is: none, the folder's own, or an external one (stored or mirrored), which wins when both exist. */
+  /**
+   * Where the root's configuration is: none, the root's own, or an external one (stored or mirrored), which wins when
+   * both exist. A `file` root is read on this machine, a `vscode-remote` root through the editor's file system.
+   */
   configurationKind(
-    folder: string,
+    root: NotificationRoot,
     external: boolean,
   ): Promise<'none' | 'folder' | 'external'>;
-  /**
-   * The clone in a volume that the notification offers a folder with a Git remote, on a host that is not Linux; none on
-   * a Linux host. It names the remote a folder can be cloned from, and starts the clone of that remote.
-   */
-  cloning?: {
-    remoteOf(folder: string): Promise<string | undefined>;
-    start(remote: string): PromiseLike<unknown>;
-  };
   show(
     message: string,
     buttons: readonly string[],
@@ -181,7 +190,9 @@ function offerFor(
 /**
  * Offers to reopen the window in its container, once: the folder of a window with one, or a saved or unsaved workspace
  * when any of its roots has a configuration. The user data variant is for a configuration newly written to the store,
- * which the folder's own files do not show, and is for a window with one folder only.
+ * which the folder's own files do not show, and is for a window with one folder or a saved workspace of two or more
+ * roots, and only for a local window: the store is this machine's, so a write to it says nothing of the folder a plain
+ * remote window has open.
  */
 export async function offerReopen(
   ports: ReopenNotificationPorts,
@@ -189,13 +200,18 @@ export async function offerReopen(
 ): Promise<void> {
   const {window, translate, logger} = ports;
   const roots = window.folders;
+  const userDataOffered =
+    window.workspace === 'none' ||
+    (window.workspace === 'saved' && roots.length > 1);
   if (
-    window.remote ||
+    (window.remoteName !== undefined &&
+      CONTAINER_REMOTES.has(window.remoteName)) ||
     roots.length === 0 ||
-    roots.some(root => root.scheme !== 'file') ||
+    roots.some(root => !OFFERED_SCHEMES.has(root.scheme)) ||
     (window.workspace === 'none' && roots.length !== 1) ||
     (window.workspace === 'untitled' && roots.length < 2) ||
-    (variant === 'userData' && window.workspace !== 'none') ||
+    (variant === 'userData' &&
+      (!userDataOffered || window.remoteName !== undefined)) ||
     isSuppressed(
       ports.global.get(REOPEN_NOTIFICATION_KEY),
       ports.workspace.get(REOPEN_NOTIFICATION_KEY),
@@ -208,10 +224,7 @@ export async function offerReopen(
       ? ['external' as const]
       : await Promise.all(
           roots.map(root =>
-            ports.configurationKind(
-              root.fsPath,
-              externalSourcesApply(roots.length),
-            ),
+            ports.configurationKind(root, externalSourcesApply(roots.length)),
           ),
         );
   const offer = offerFor(window.workspace, kinds);
@@ -227,29 +240,14 @@ export async function offerReopen(
       : offer.plain
         ? REOPEN_TEMPLATES.S186
         : REOPEN_TEMPLATES.S368;
-  const [only] = roots;
-  const remote =
-    window.workspace === 'none' && only !== undefined
-      ? await ports.cloning?.remoteOf(only.fsPath)
-      : undefined;
-  const clone = translate(REOPEN_TEMPLATES.S073);
   const answer = await ports.show(
     filled(translate, wording.skeleton, [
       translate(first),
-      remote === undefined
-        ? ''
-        : filled(translate, REOPEN_TEMPLATES.cloneOffer, [
-            MOUNT_PERFORMANCE_PAGE,
-          ]),
+      '',
       CONTAINERS_INTRODUCTION,
     ]),
-    remote === undefined ? [reopen, suppress] : [reopen, clone, suppress],
+    [reopen, suppress],
   );
-  if (remote !== undefined && answer === clone) {
-    logger.info('the reopen notification: clone in a volume');
-    await ports.cloning?.start(remote);
-    return;
-  }
   if (answer === reopen) {
     logger.info('the reopen notification: reopen');
     await ports.reopen();

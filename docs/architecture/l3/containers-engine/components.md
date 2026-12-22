@@ -30,7 +30,7 @@ C2 (the engine CLI).
 | C20 config-watch (F-0303, `brief-rebuild-prompt.md`) | in a connected dev-container window: watches the configuration's files (`devcontainer.json` live, its build files once per activation), keeps their content acknowledgment in the window's workspace state, and raises STR:S083 with Rebuild (C6's rebuild) and Ignore | F-0303 | C4's JSONC reader, C6, the payload's `configFile` |
 
 C12 (attach), C17 (ports), C18 (diagnostics) and
-C19 (remote engines) aren't built in release 1; C16 (personalization) is built with group 15's cards, the relay host first (#2086); C13 (volumes) is built with group 13 (`brief-volumes.md`); C14 (authoring) is built in increment 2. The brief's increment 2 and "Later" lists say when. C15 is built for
+C19 (remote engines) aren't built in release 1; C19's SSH host (the engine and CLI over an exec server, `connect/ssh-connect.ts`) is built with group 16 (#3245); C16 (personalization) is built with group 15's cards, the relay host first (#2086); C13 (volumes) is built with group 13 (`brief-volumes.md`); C14 (authoring) is built in increment 2. The brief's increment 2 and "Later" lists say when. C15 is built for
 0.4 without F-0904 (Dev Volumes, with C13), F-0905 (Clean Up) and F-0902's attach and recent-folder actions (with C12).
 C15 spawns nothing itself: its `docker events` process is C2's.
 

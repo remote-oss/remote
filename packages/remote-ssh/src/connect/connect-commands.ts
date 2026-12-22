@@ -89,11 +89,11 @@ export function payloadOf(target: SshTarget): string {
   return sshRemoteCodec.encode(connectTargetOf(target));
 }
 
-/** The rows for a typed text over a host list that parsed; a list that did not parse stops the command. */
+/** The rows for a typed text over a host list that parsed; a list that did not parse stops the command with the reader's message alone. */
 function modelFor(listing: HostListResult, typedText: string): PickerModel {
   const model = pickerModel(listing, typedText);
   if ('parseError' in model) {
-    throw new Error(`${model.parseError.file}: ${model.parseError.reason}`);
+    throw new Error(model.parseError.reason);
   }
   return model;
 }

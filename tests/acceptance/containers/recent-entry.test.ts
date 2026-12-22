@@ -54,6 +54,7 @@ import {
   waitForQuickPick,
   windowTitle,
 } from '../windows/renderer.ts';
+import {recoveryButtons} from '../windows/dialog-reading.ts';
 
 /** The texts a setup that fails may show in its dialog: the general one of F-0410 (STR:S034) or, as in the reference, the missing-Docker one (STR:S339). */
 const SETUP_DETAILS = [
@@ -64,7 +65,7 @@ const SETUP_DETAILS = [
 /** The setup-failure dialog as the rows compare it, its details excepted: the message and its buttons. */
 const SETUP_FAILED = {
   message: '',
-  buttons: ['Edit devcontainer.json Locally', 'More Actions...', 'Retry'],
+  buttons: recoveryButtons(),
 };
 
 async function statesRead(folder: string): Promise<StatesRead> {
@@ -98,7 +99,10 @@ describe('The Open Recent entry and the label of a connected window (cards conta
   this.timeout(600_000);
 
   it('F-0502 AC-23 (ruling-1053-folder): picking a stored dev-container entry whose host folder was deleted makes no connection and creates nothing, shows the remembered title and indicator, the setup error with its buttons and Retry primary, More Actions... with its four items, the same error again after Retry and after Reload Window, and, once the dialog is dismissed, the Disconnected status with the container named', async () => {
-    const folder = devContainerFolder('c43-recent', {name: 'C43 Recent'});
+    const folder = devContainerFolder('c43-recent', {
+      name: 'C43 Recent',
+      shutdownAction: 'none',
+    });
     const starter = await openFolderWindow(
       devContainerFolder('c43-recent-starter'),
     );
@@ -241,7 +245,10 @@ describe('The Open Recent entry and the label of a connected window (cards conta
   });
 
   it('F-0501 AC-7 (c74-legacy-payload): a dev-container URI whose authority is the hex of the plain host path opens the folder in its dev container', async () => {
-    const folder = devContainerFolder('c74-legacy', {name: 'Legacy Payload'});
+    const folder = devContainerFolder('c74-legacy', {
+      name: 'Legacy Payload',
+      shutdownAction: 'none',
+    });
     const starter = await openFolderWindow(
       devContainerFolder('c74-legacy-starter'),
     );

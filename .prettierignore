@@ -4,11 +4,14 @@ docs/
 tests/conformance/runner/
 tests/conformance/packages/
 pnpm-lock.yaml
+tools/publish/package-lock.json
 dist/
 dist-*/
 .vscode-test/
 # The editor's own declaration files, kept as published.
 vscode-dts/
+# The delivered extension icons, kept byte-exact (card #3361).
+packages/*/icon.svg
 # The tooling-46 golden is byte-exact data the rows assert (#824).
 tools/fixtures/
 # The run's template index, written by tools/trim-template-index.ts from the public one.

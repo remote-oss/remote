@@ -17,7 +17,8 @@ export function acceptanceLogFileOf(
 /**
  * The channel port an extension opens its log over: the real one, whose every line the file named by `variableName`
  * also gets, when the harness's switch is on and the variable names a file; the real one itself in every other case.
- * The lines are the ones the logger writes, after its masking of secrets.
+ * The lines are the ones the logger writes, after its masking of secrets. The real channel gets each line first, and a
+ * copy that cannot be written drops its line without a throw.
  */
 export function acceptanceChannelPortFor(
   environment: Readonly<Record<string, string | undefined>>,
@@ -34,8 +35,13 @@ export function acceptanceChannelPortFor(
       const channel = real.createOutputChannel(name);
       return {
         appendLine: text => {
-          append(logFile, `${text}\n`);
           channel.appendLine(text);
+          try {
+            append(logFile, `${text}\n`);
+          } catch {
+            // The harness's copy is best effort: a file another process holds (a copier, an indexer) loses this line,
+            // and neither the real log nor the code that logged it is touched by that.
+          }
         },
         show: preserveFocus => {
           channel.show(preserveFocus);

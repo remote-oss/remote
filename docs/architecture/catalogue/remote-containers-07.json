@@ -7,7 +7,7 @@
   "label": "spec:draft",
   "title": "Attach to Running Container",
   "epic": "E06",
-  "acCount": 68,
+  "acCount": 70,
   "surfaces": {
    "commands": [
     "remote-containers.attachToRunningContainer"
@@ -115,7 +115,7 @@
   "label": "spec:reviewed",
   "title": "Integration with the Docker and Container Tools extensions",
   "epic": "E06",
-  "acCount": 25,
+  "acCount": 24,
   "surfaces": {
    "commands": [
     "remote-containers.attachToRunningContainerFromViewlet",
@@ -199,7 +199,7 @@
   "label": "spec:draft",
   "title": "Attached container configuration files",
   "epic": "E06",
-  "acCount": 54,
+  "acCount": 58,
   "surfaces": {
    "commands": [
     "remote-containers.openAttachConfigByNameFile",
@@ -440,10 +440,9 @@
   "area": "C",
   "reuse": [],
   "errorPaths": 5,
-  "notes": "Experimental, setting-gated, macOS-only. Only the non-macOS and missing-CLI paths were observed; listing, picking and attach are closed by analogy with F-0604 and F-0601, including metadata label merge.",
+  "notes": "Experimental, setting-gated, macOS-only. Only the non-macOS and missing-CLI paths were observed; listing, picking and attach are closed by analogy with F-0604 and F-0601, including metadata label merge. Superseded by remote-containers#111 as republished: an Apple-container attach applies no devcontainer.metadata label, so the server runs as the image's default user (BR-11 and AC-18 reversed).",
   "questions": [
    "Which CLI subcommands and output format should listing and exec use, given they were never observed?",
-   "Is the metadata label merge decision acceptable without observation on a real Apple-Silicon host?",
    "Does the apple-container authority share the F-0601 server install path unchanged?"
   ]
  }

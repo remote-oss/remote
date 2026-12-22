@@ -20,6 +20,8 @@ import {
   waitForDialog,
 } from '../windows/renderer.ts';
 import {openFolderWindow, removeContainers} from '../windows/folder-windows.ts';
+import {cliReadsImageWithoutPull} from '../windows/platform-forms.ts';
+import {recoveryButtons} from '../windows/dialog-reading.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -193,7 +195,7 @@ describe('Host requirements rows (card containers-202, F-0206)', function () {
     }
   });
 
-  it('F-0206 AC-37 (c217-hub): BR-13, an image the registry gives its details for is not pulled before the dialog, which shows the file’s requirements', async () => {
+  it('F-0206 AC-37 (c217-hub): BR-13, an image the registry gives its details for: the pull and the requirements dialog are ordered by the platform’s form, and a cancelled dialog leaves no container', async () => {
     const reference = 'alpine:3.22';
     await execFileAsync('docker', ['image', 'rm', reference]).catch(
       () => undefined,
@@ -222,13 +224,18 @@ describe('Host requirements rows (card containers-202, F-0206)', function () {
       ]);
       await answerDialog(name, 'Cancel');
       await running;
+      const readsWithoutPull = cliReadsImageWithoutPull();
       deepStrictEqual(
         {
-          pulls: pulls.trim(),
+          pulled: pulls.trim() !== '',
           cpus: dialog.details.endsWith('devcontainer.json: CPUs 4096'),
           containers: await devContainersOf(folder),
         },
-        {pulls: '', cpus: true, containers: []},
+        {
+          pulled: !readsWithoutPull,
+          cpus: true,
+          containers: [],
+        },
       );
       await closeWindow(name);
     } finally {
@@ -260,7 +267,7 @@ describe('Host requirements rows (card containers-202, F-0206)', function () {
         containers: 0,
         message: '',
         details: 'An error occurred setting up the container.',
-        buttons: ['Edit devcontainer.json Locally', 'More Actions...', 'Retry'],
+        buttons: [...recoveryButtons()].sort(),
       });
     } finally {
       await removeContainers(folder);

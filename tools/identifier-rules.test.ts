@@ -1,6 +1,14 @@
 import {deepStrictEqual} from 'node:assert';
+import {
+  emptyReference,
+  type ReferenceIdentifiers,
+  type ReferenceKind,
+} from './identifier-reference.ts';
 import {syntheticSources} from './identifier-fixtures.ts';
-import {checkPackageRules} from './identifier-rules.ts';
+import {
+  checkPackageRules,
+  manifestReferenceProblems,
+} from './identifier-rules.ts';
 
 const STANDING_DOWN_KEY = 'remote-x.standingDown';
 
@@ -286,6 +294,60 @@ describe('identifier-rules', () => {
         }),
       );
       deepStrictEqual(outcome.problems, []);
+    });
+  });
+
+  describe('unregistered commands (F-0603 7.E3)', () => {
+    const clone = 'remote-x.cloneFromViewlet';
+    const contributed = {id: clone, title: 'Clone', palette: false};
+
+    it('passes a contributed command that is hidden from the palette and in no menu', () => {
+      const outcome = checkPackageRules(
+        syntheticSources({
+          manifest: {commands: [contributed]},
+          declared: {unregisteredCommands: [clone]},
+        }),
+      );
+      deepStrictEqual(outcome.problems, []);
+    });
+
+    it('reports a command that is not contributed', () => {
+      const outcome = checkPackageRules(
+        syntheticSources({declared: {unregisteredCommands: [clone]}}),
+      );
+      deepStrictEqual(outcome.problems, [
+        `unregistered command '${clone}' is not contributed in contributes.commands`,
+      ]);
+    });
+
+    it('reports a command the palette shows', () => {
+      const outcome = checkPackageRules(
+        syntheticSources({
+          manifest: {commands: [{...contributed, palette: true}]},
+          declared: {unregisteredCommands: [clone]},
+        }),
+      );
+      deepStrictEqual(outcome.problems, [
+        `unregistered command '${clone}' is not hidden from the palette (when: false)`,
+      ]);
+    });
+
+    it('reports a command placed in a menu, and leaves its palette entry alone', () => {
+      const outcome = checkPackageRules(
+        syntheticSources({
+          manifest: {
+            commands: [contributed],
+            menuEntries: [
+              {menu: 'commandPalette', item: clone, when: 'false'},
+              {menu: 'view/item/context', item: clone},
+            ],
+          },
+          declared: {unregisteredCommands: [clone]},
+        }),
+      );
+      deepStrictEqual(outcome.problems, [
+        `unregistered command '${clone}' is placed in the view/item/context menu`,
+      ]);
     });
   });
 
@@ -757,6 +819,151 @@ describe('identifier-rules', () => {
         ),
         [
           "ungated names commandPalette entry 'remote-x.gone', which the manifest does not contribute",
+        ],
+      );
+    });
+  });
+
+  describe('the reference direction (card #3987)', () => {
+    /** The record holding the given kind's ids. */
+    function withIds(
+      pairs: Array<[ReferenceKind, string]>,
+    ): ReferenceIdentifiers {
+      const reference = emptyReference();
+      for (const [kind, identifier] of pairs) {
+        reference[kind].add(identifier);
+      }
+      return reference;
+    }
+
+    it('passes a manifest identifier the reference records', () => {
+      deepStrictEqual(
+        manifestReferenceProblems(
+          syntheticSources({
+            manifest: {
+              commands: [{id: 'remote-x.open', title: 'Open', palette: true}],
+            },
+          }),
+          withIds([['commands', 'remote-x.open']]),
+        ),
+        [],
+      );
+    });
+
+    it('passes a manifest identifier that is only in the invented ledger', () => {
+      deepStrictEqual(
+        manifestReferenceProblems(
+          syntheticSources({
+            manifest: {settings: [{id: 'remote.x.new', scope: 'window'}]},
+            declared: {
+              invented: [
+                {
+                  id: 'remote.x.new',
+                  kind: 'settings',
+                  spec: 'F-0001',
+                  date: '2026-10-06',
+                },
+              ],
+            },
+          }),
+          withIds([]),
+        ),
+        [],
+      );
+    });
+
+    it('fails a manifest identifier that is in neither, naming it', () => {
+      deepStrictEqual(
+        manifestReferenceProblems(
+          syntheticSources({
+            manifest: {views: ['remote-x.view']},
+          }),
+          withIds([['commands', 'remote-x.other']]),
+        ),
+        [
+          "manifest views id 'remote-x.view' is in neither the reference (the catalogue and the published inventory) nor the invented ledger",
+        ],
+      );
+    });
+
+    it('lets an invented entry clear its own kind only', () => {
+      deepStrictEqual(
+        manifestReferenceProblems(
+          syntheticSources({
+            manifest: {
+              commands: [{id: 'remote-x.open', title: 'Open', palette: true}],
+              settings: [{id: 'remote.x.new', scope: 'window'}],
+            },
+            declared: {
+              invented: [
+                {
+                  id: 'remote.x.new',
+                  kind: 'commands',
+                  spec: 'F-0001',
+                  date: '2026-10-06',
+                },
+              ],
+            },
+          }),
+          withIds([['commands', 'remote-x.open']]),
+        ),
+        [
+          "manifest settings id 'remote.x.new' is in neither the reference (the catalogue and the published inventory) nor the invented ledger",
+        ],
+      );
+    });
+
+    it('ignores ledger kinds the manifest does not contribute', () => {
+      deepStrictEqual(
+        manifestReferenceProblems(
+          syntheticSources({
+            manifest: {},
+            declared: {
+              invented: [
+                {
+                  id: 'remote-x:state',
+                  kind: 'contextKeys',
+                  spec: 'F-0001',
+                  date: '2026-10-06',
+                },
+                {
+                  id: 'remote-x.gone',
+                  kind: 'internalCommands',
+                  spec: 'F-0001',
+                  date: '2026-10-06',
+                },
+              ],
+            },
+          }),
+          withIds([]),
+        ),
+        [],
+      );
+    });
+
+    it('has no problem for a manifest that contributes no identifier of a kind', () => {
+      deepStrictEqual(
+        manifestReferenceProblems(syntheticSources(), withIds([])),
+        [],
+      );
+    });
+
+    it('reports each unlisted identifier, kind by kind in the reference order', () => {
+      deepStrictEqual(
+        manifestReferenceProblems(
+          syntheticSources({
+            manifest: {
+              commands: [{id: 'remote-x.two', title: 'Two', palette: true}],
+              settings: [{id: 'remote.x.one', scope: 'window'}],
+              authorities: ['remote-x-authority'],
+            },
+          }),
+          withIds([]),
+        ),
+        [
+          "manifest commands id 'remote-x.two' is in neither the reference (the catalogue and the published inventory) nor the invented ledger",
+          "manifest settings id 'remote.x.one' is in neither the reference (the catalogue and the published inventory) nor the invented ledger",
+          "manifest authorities id 'remote-x-authority' is in neither the reference (the catalogue and the published inventory) nor the invented ledger",
         ],
       );
     });

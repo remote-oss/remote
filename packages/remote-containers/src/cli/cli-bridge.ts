@@ -48,6 +48,7 @@ import {rawHoldOf} from './cli-raw-lines.ts';
 import {referencedSecrets, scrubbed, type Secret} from './cli-secrets.ts';
 import {dropsImage, overrideText} from './override-pre-pass.ts';
 import type {OverrideStore} from './override-files.ts';
+import {movedCwdOf, movedCwdWarning} from './spawn-cwd.ts';
 
 /** How long the CLI may keep running after its result line before it is ended. */
 const GUARD_MILLISECONDS = 30_000;
@@ -209,7 +210,7 @@ export function cliBridgeOf(
     const {own, release} = linkedAbort(cancellation);
     let lastError: string | undefined;
     let refusal: DaemonRefusal | undefined;
-    const rawHold = rawHoldOf();
+    const rawHold = rawHoldOf(secrets);
     function deliver(unscrubbed: CliEvent): void {
       const event = scrubbedEvent(unscrubbed, secrets);
       if (event.kind === 'log') {
@@ -234,6 +235,11 @@ export function cliBridgeOf(
               );
               own.abort();
             }, GUARD_MILLISECONDS);
+            return;
+          }
+          const moved = movedCwdOf(line);
+          if (moved !== undefined) {
+            logger.warn(movedCwdWarning(moved.folder, moved.temporary));
             return;
           }
           const read = readStderrLine(line);

@@ -19,7 +19,7 @@
       "id": "adobe-community-kit",
       "version": "1.0.0",
       "name": "Adobe Community Kit",
-      "description": "The acceptance run's own Feature, named to sort differently without regard to case than by code unit."
+      "description": "The acceptance run's own Feature, named to sort differently without regard to case than by code unit, and described at a length that runs past the width of any quick pick the editor draws, so that the list of Features has to cut this second line short where its row ends."
     }
   ]
 }

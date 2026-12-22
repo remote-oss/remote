@@ -71,7 +71,12 @@ describe('the Ports view readout (card tooling-56)', function () {
           return rows.length === 1 && rows[0]?.runningProcess !== '';
         },
         10_000,
-      );
+      ).catch((caught: unknown) => {
+        throw new Error(
+          `${String(caught)}; the last rows read: ${JSON.stringify(rows.map(shown => [shown.port, shown.origin, shown.runningProcess]))}`,
+          {cause: caught},
+        );
+      });
       const actions = await portRowActions(name, '41999');
       deepStrictEqual(
         {

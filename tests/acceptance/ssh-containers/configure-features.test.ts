@@ -28,6 +28,7 @@ import {
   FEATURES_PLACEHOLDER,
   screenWith,
 } from '../windows/authoring-support.ts';
+import {hostFolder} from './host-folder.ts';
 
 const COMMAND = 'remote-containers.configureContainerFeatures';
 const PLAIN = 'Lab Plain';
@@ -35,21 +36,6 @@ const PLAIN = 'Lab Plain';
 /** The placeholder of the step that picks the template of a configuration. */
 const TEMPLATE_PLACEHOLDER =
   'Select a container configuration template or enter a custom template id';
-
-/** Makes the folder `name` of the host's home with the configuration `text`, or none, and gives its path on the host. */
-async function hostFolder(name: string, text?: string): Promise<string> {
-  const folder = `/home/harness/${name}`;
-  await onHost('rm', '-rf', folder);
-  await onHost('mkdir', '-p', `${folder}/.devcontainer`);
-  if (text !== undefined) {
-    await onHost(
-      'sh',
-      '-c',
-      `printf '%s' '${text}' > ${folder}/.devcontainer/devcontainer.json`,
-    );
-  }
-  return folder;
-}
 
 describe('Configure Container Features in a window on an SSH host (card containers-150, part E)', function () {
   this.timeout(600_000);
@@ -85,6 +71,17 @@ describe('Configure Container Features in a window on an SSH host (card containe
     const file = `${folder}/.devcontainer/devcontainer.json`;
     await openWindow('harness', 'c150-ssh-pick');
     try {
+      // The window's file system provider registers after its agent activates; a command sent before then finds no
+      // configuration, and its dialog holds the agent.
+      await waitFor(
+        'the window to read its folder',
+        () =>
+          inWindow('c150-ssh-pick', 'acceptance.agent.statFolder').then(
+            () => true,
+            () => false,
+          ),
+        60_000,
+      );
       inWindow('c150-ssh-pick', COMMAND).catch(() => undefined);
       await screenWith('c150-ssh-pick', FEATURES_PLACEHOLDER);
       const facts = await quickPickFacts('c150-ssh-pick');

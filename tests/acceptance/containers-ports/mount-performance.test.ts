@@ -17,12 +17,8 @@ import {
   waitForDialog,
   viewRows,
 } from '../windows/renderer.ts';
-import {
-  browserOpens,
-  folderOf,
-  portsWindows,
-  recordBrowserOpens,
-} from './ports-support.ts';
+import {folderOf, portsWindows} from './ports-support.ts';
+import {installBrowser, openedUrls} from '../windows/web-ui-support.ts';
 
 /** The command of the information about mount performance. */
 const COMMAND = 'remote-containers.openInformationAboutMountPerformance';
@@ -45,7 +41,7 @@ describe('the information about mount performance (card containers-156)', functi
   before(() => rememberPage('local'));
 
   it('F-0708 AC-3, AC-4, AC-6, AC-7, AC-8 (c156-command): in a window before the Dev Containers view has loaded the command is missing and core says so; once the view has loaded it is registered and opens the one page with no other effect', async () => {
-    const opens = recordBrowserOpens();
+    installBrowser();
     const window = await nextEmptyWindow(() =>
       inWindow('local', 'workbench.action.newWindow'),
     );
@@ -59,7 +55,7 @@ describe('the information about mount performance (card containers-156)', functi
       );
       await new Promise(resolve => setTimeout(resolve, 3000));
       const warnings = [refusal].filter(text => text.includes(NOT_FOUND));
-      const afterWarning = browserOpens(opens);
+      const afterWarning = openedUrls();
       await inWindow(window, 'workbench.view.remote');
       await new Promise(resolve => setTimeout(resolve, 8000));
       const loaded = (await commandsOf(window, COMMAND)).includes(COMMAND);
@@ -76,7 +72,7 @@ describe('the information about mount performance (card containers-156)', functi
       await invoked();
       await waitFor(
         'the page to be opened twice',
-        () => Promise.resolve(browserOpens(opens).length >= 2),
+        () => Promise.resolve(openedUrls().length >= 2),
         20_000,
       ).catch(() => undefined);
       deepStrictEqual(
@@ -85,7 +81,7 @@ describe('the information about mount performance (card containers-156)', functi
           warnings: warnings.length,
           afterWarning,
           loaded,
-          opened: browserOpens(opens),
+          opened: openedUrls(),
           asked,
           dialog: await dialogOf(window),
           noticesAdded:

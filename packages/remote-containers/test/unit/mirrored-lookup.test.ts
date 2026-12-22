@@ -57,6 +57,11 @@ function sceneOf(
   };
 }
 
+/** `value` as it stands inside a JSON string, where a Windows path's backslashes are doubled. */
+function escaped(value: string): string {
+  return JSON.stringify(value).slice(1, -1);
+}
+
 const ROOT = path.resolve('/roots/one');
 const MIRRORED = path.join(ROOT, 'github.com', 'o', 'n');
 
@@ -72,7 +77,7 @@ describe('the lookup of a repository’s configuration (card containers-161, F-0
     });
     deepStrictEqual(
       (await mirroredCandidatesOf(scene.ports, '/w/p')).map(each => each.file),
-      [`${MIRRORED}/.devcontainer/devcontainer.json`],
+      [path.join(MIRRORED, '.devcontainer', 'devcontainer.json')],
     );
   });
 
@@ -123,7 +128,30 @@ describe('the lookup of a repository’s configuration (card containers-161, F-0
     });
     deepStrictEqual(
       (await mirroredCandidatesOf(scene.ports, '/w/p')).map(each => each.file),
-      [`${MIRRORED}/.devcontainer.json`, `${other}/.devcontainer.json`],
+      [
+        path.join(MIRRORED, '.devcontainer.json'),
+        path.join(other, '.devcontainer.json'),
+      ],
+    );
+  });
+
+  it('F-0302 BR-1: a remote whose mapped folder the host cannot hold, as a Windows folder cannot hold the colon of a port, finds nothing with no error, and the lookup goes on to the next remote', async () => {
+    const scene = sceneOf({
+      printed: [
+        'remote.origin.url https://example.com:8443/o/r.git',
+        'remote.upstream.url https://github.com/o/n.git',
+      ].join('\n'),
+      roots: [ROOT],
+      files: {[MIRRORED]: ['.devcontainer.json']},
+    });
+    deepStrictEqual(
+      [
+        (await mirroredCandidatesOf(scene.ports, '/w/p')).map(
+          each => each.file,
+        ),
+        scene.sink.lines.filter(line => line.level === 'error'),
+      ],
+      [[path.join(MIRRORED, '.devcontainer.json')], []],
     );
   });
 
@@ -140,8 +168,8 @@ describe('the lookup of a repository’s configuration (card containers-161, F-0
     deepStrictEqual(
       (await mirroredCandidatesOf(scene.ports, '/w/p')).map(each => each.file),
       [
-        `${path.join(second, 'github.com', 'o', 'n')}/.devcontainer.json`,
-        `${MIRRORED}/.devcontainer.json`,
+        path.join(second, 'github.com', 'o', 'n', '.devcontainer.json'),
+        path.join(MIRRORED, '.devcontainer.json'),
       ],
     );
   });
@@ -196,8 +224,8 @@ describe('the lookup of a repository’s configuration (card containers-161, F-0
     deepStrictEqual(
       [
         logged.includes('s3cr3t-token'),
-        logged.includes(path.join(ROOT, 'gitlab.com', 'o', 'n')),
-        logged.includes(path.join(ROOT, 'github.com', 'o', 'n')),
+        logged.includes(escaped(path.join(ROOT, 'gitlab.com', 'o', 'n'))),
+        logged.includes(escaped(path.join(ROOT, 'github.com', 'o', 'n'))),
         logged.includes('https://host/../../etc'),
       ],
       [false, true, true, true],
@@ -219,7 +247,7 @@ describe('the lookup of a repository’s configuration (card containers-161, F-0
         each => each.relative,
       ),
       [
-        `${MIRRORED}/.devcontainer.json`,
+        path.join(MIRRORED, '.devcontainer.json'),
         '~/roots/github.com/o/n/.devcontainer.json',
       ].map(each => path.normalize(each)),
     );

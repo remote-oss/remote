@@ -165,7 +165,6 @@ export function withEnvironment(
   environment: () => EngineEnvironment,
 ): EngineHost {
   return {
-    // eslint-disable-next-line id-length -- the port's method is named run
     run: (argv, input, options) =>
       engine.run(argv, input, {
         ...options,

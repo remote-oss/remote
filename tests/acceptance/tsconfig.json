@@ -18,6 +18,7 @@
     "${configDir}/suite-terminal",
     "${configDir}/suite-socket",
     "${configDir}/suite-socket-prime",
+    "${configDir}/suite-ssh-config",
     "${configDir}/suite-client",
     "${configDir}/suite-slow",
     "${configDir}/slow-remote/src",

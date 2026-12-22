@@ -21,8 +21,9 @@ Install **Remote - SSH** from the Extensions view. It comes with companion exten
 Configuration Files**, which colours and completes your SSH config file, and **Remote Explorer**, which lists your
 hosts in a side bar view. You do not need to configure anything to start.
 
-If another extension that provides the same remote connection is installed, Remote - SSH steps aside and tells you
-so, rather than running twice. Disable the other one and reload the window to use this one.
+If another publisher's Remote - SSH extension is enabled, this one steps aside and tells you so, rather than running
+twice. Disable the other one and reload the window to use this one. An extension of another name for the `ssh-remote`
+connection isn't detected, and running one beside this extension isn't supported.
 
 ## 2. Describe your host (optional)
 

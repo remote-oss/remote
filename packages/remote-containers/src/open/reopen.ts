@@ -13,11 +13,14 @@ import type {RebuildOptions} from './rebuild-intent.ts';
 import {invocationGuardOf} from './invocation-guard.ts';
 import {reloadIntoContainer} from './reload.ts';
 import type {ReopenPorts} from './reopen-ports.ts';
-import {workspaceFoldersAccepted} from './workspace-folders.ts';
+import {
+  untitledWorkspaceRefusal,
+  workspaceFoldersAccepted,
+} from './workspace-folders.ts';
 
-/** The English text of the modal an unsaved multi-root workspace gets, by its string id. */
-const WORKSPACE_TEMPLATES = {
-  S415: 'You need to first save your workspace in a folder containing all its workspace folders.',
+/** The English text of the modal a window whose remote host gave no exec server gets. */
+export const HOST_TEMPLATES = {
+  refused: 'Dev Containers could not use the remote host of this window.',
 } as const;
 
 /** What the command reopens: a folder, or a saved workspace by the folder that holds its file and the file's path in it. */
@@ -37,6 +40,16 @@ function titleOf(rebuild: RebuildOptions | undefined): string {
     : 'Rebuild and Reopen in Container';
 }
 
+/** The id of the command that runs: Reopen in Container, or one of its two rebuild variants. */
+function commandIdOf(rebuild: RebuildOptions | undefined): string {
+  if (rebuild === undefined) {
+    return 'remote-containers.reopenInContainer';
+  }
+  return rebuild.buildNoCache
+    ? 'remote-containers.rebuildNoCacheAndReopenInContainer'
+    : 'remote-containers.rebuildAndReopenInContainer';
+}
+
 /**
  * The handlers of the command over `ports`: the one it gives for `rebuild` is that rebuild variant, which leaves the
  * intent for the resolve right before the reload. The handlers share one flag, so a call made while any of them runs
@@ -50,19 +63,22 @@ export function reopenHandlersOf(
 
   /**
    * What to reopen in this window: its one `file` folder; or, in a saved workspace, whatever its roots, the folder of
-   * the workspace file and the file in it. An unsaved workspace is told to be saved first, and any other window gets
-   * nothing.
+   * the workspace file and the file in it. An untitled workspace that has no single on-disk folder holding all its
+   * roots is told to save first; one with a single on-disk root takes the folder route on that root. Any other window
+   * gets nothing.
    */
   async function targetToReopen(title: string): Promise<Target | undefined> {
     const folders = window.folders();
     const [only] = folders;
     const workspaceFile = window.workspaceFile();
     if (window.remoteName() !== undefined) {
-      logger.info(`${title} does nothing in this window`);
-      return undefined;
-    }
-    // A root that is not a local folder (a virtual one) is out of both workspace routes, as it is out of the folder one.
-    if (folders.some(folder => folder.scheme !== 'file')) {
+      if (
+        only?.scheme === 'vscode-remote' &&
+        folders.length === 1 &&
+        workspaceFile === undefined
+      ) {
+        return {folder: only.path};
+      }
       logger.info(`${title} does nothing in this window`);
       return undefined;
     }
@@ -77,11 +93,13 @@ export function reopenHandlersOf(
       };
     }
     if (workspaceFile?.scheme === 'untitled') {
-      await ports.informModal(ports.translate(WORKSPACE_TEMPLATES.S415));
-      return undefined;
+      if (folders.length > 1 || only?.scheme !== 'file') {
+        await untitledWorkspaceRefusal(ports);
+        return undefined;
+      }
     }
     if (
-      workspaceFile === undefined &&
+      (workspaceFile === undefined || workspaceFile.scheme === 'untitled') &&
       folders.length === 1 &&
       only?.scheme === 'file'
     ) {
@@ -99,10 +117,31 @@ export function reopenHandlersOf(
     if (!(await openPathAllowed(ports.gate, title))) {
       return;
     }
+    if (!window.admits(commandIdOf(rebuild))) {
+      logger.info(`${title} does nothing in this window`);
+      return;
+    }
+    // The window's host is reached before anything else, so a refusal leaves the window as it was.
+    const remoteName = window.remoteName();
+    const hostRouted =
+      remoteName === undefined || remoteName === 'wsl'
+        ? undefined
+        : await ports.hostRoute();
+    const routed =
+      remoteName === 'wsl' ? await ports.distroRoute() : hostRouted;
+    if (routed?.kind === 'refused') {
+      await ports.dialogs.showError(
+        ports.translate(HOST_TEMPLATES.refused),
+        routed.reason,
+        [],
+      );
+      return;
+    }
+    const active = routed === undefined ? ports : routed.ports;
     const target = await targetToReopen(title);
     if (
       target === undefined ||
-      (await ports.ensureTrusted(title)) !== 'trusted'
+      (await active.ensureTrusted(title)) !== 'trusted'
     ) {
       return;
     }
@@ -110,21 +149,29 @@ export function reopenHandlersOf(
     if (
       target.workspaceFile !== undefined &&
       !(await workspaceFoldersAccepted(
-        ports,
+        active,
         path.join(folder, target.workspaceFile),
       ))
     ) {
       return;
     }
+    // The command fails at its first WSL step, before any Docker check; the palette shows the rejection itself.
+    const refusal =
+      routed === undefined ? await ports.distroRefusal(folder) : undefined;
+    if (refusal !== undefined) {
+      logger.error(`${title} failed: ${refusal}`);
+      throw new Error(refusal);
+    }
     // With the folder as base, the setting always names a program.
     const executable = executableOf(
-      ports.settings.dockerPath(),
+      active.settings.dockerPath(),
       folder,
+      active.platform,
     ) as Extract<Executable, {kind: 'spawn'}>;
     const {choice, progress} = await chooseOrAuthor(
-      ports,
+      active,
       async (base, dialogs, cancellation) => {
-        const checked = await ports.engine.firstCheck(
+        const checked = await active.engine.firstCheck(
           base,
           dialogs,
           cancellation,
@@ -138,19 +185,21 @@ export function reopenHandlersOf(
         external: externalSourcesApply(window.folders().length),
         hostRequirements: {
           stage: 'merged',
-          ports: ports.requirements,
+          ports: active.requirements,
           base: folder,
         },
       },
     );
+    let reloaded = false;
     try {
       if (choice.kind !== 'chosen') {
         return;
       }
-      await reloadIntoContainer(ports, {
+      reloaded = await reloadIntoContainer(active, {
         title,
         target: 'current',
         folder,
+        ...(hostRouted?.kind === 'routed' ? {outer: hostRouted.outer} : {}),
         ...(target.workspaceFile === undefined
           ? {}
           : {workspaceFile: target.workspaceFile}),
@@ -160,15 +209,14 @@ export function reopenHandlersOf(
         ...(rebuild === undefined
           ? {}
           : {
-              rebuild: {
-                options: rebuild,
-                intents: ports.intents,
-                now: () => ports.now(),
-              },
+              rebuild: {options: rebuild, intents: active.intents},
             }),
       });
     } finally {
       progress.close();
+      if (!reloaded) {
+        await active.shutdown.releaseHandOver();
+      }
     }
   }
 

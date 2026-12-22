@@ -1,6 +1,6 @@
 import {deepStrictEqual} from 'node:assert';
 import {execFile} from 'node:child_process';
-import {readdirSync, writeFileSync} from 'node:fs';
+import {mkdirSync, readdirSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
 import {promisify} from 'node:util';
 import {
@@ -11,6 +11,7 @@ import {
   dockerVolumes,
   extensionPresent,
   inWindow,
+  readUserSettings,
   reopenInContainer,
   reopenStarted,
   startInWindow,
@@ -25,13 +26,33 @@ import {
   notificationButtons,
   notificationCentre,
   notifications,
-  primaryButtonOf,
   statusItem,
   waitForDialog,
+  waitForDialogReading,
   waitForQuickPick,
   welcomeText,
   windowTitle,
+  withoutAdministratorMark,
 } from '../windows/renderer.ts';
+import {
+  missingDockerReading,
+  recoveryDialog,
+  type DialogReading,
+} from '../windows/dialog-reading.ts';
+import {
+  cliReadsImageWithoutPull,
+  containerLabel,
+  engineSuffix,
+  skipUntilEngineFakes,
+} from '../windows/platform-forms.ts';
+import {
+  absentPulledImage,
+  PULLED_IMAGE,
+  pulledImageIsLocal,
+  removePulledImage,
+} from './pulled-image.ts';
+import {pullsSince} from './resolve-support.ts';
+import {editorFolderOf} from '../windows/editor-folder.ts';
 import {VIEW} from '../windows/dev-containers-view.ts';
 import {folderWrapper, recordedCalls} from '../windows/folder-wrapper.ts';
 import {
@@ -63,57 +84,127 @@ async function containerIds(): Promise<string[]> {
 /** The text the pre-reload progress shows once its link is rendered (S087). */
 const PRE_RELOAD_TOAST = 'Reading Dev Container Configuration (show log)';
 
+/**
+ * Sets the setting `key` to a program that does not exist, runs Reopen in Container twice and answers each pre-flight
+ * dialog with Cancel: the dialog names the program, the window stays local and nothing is made.
+ */
+async function bogusDockerPathShowsDialog(
+  key: string,
+  label: string,
+): Promise<void> {
+  const bogus = path.join(variable('HARNESS_RUN_FOLDER'), 'no-such-docker');
+  const folder = devContainerFolder(`gate-docker-${label}`, {
+    name: 'Gate Eight',
+  });
+  await setUserSetting(key, bogus);
+  try {
+    const name = await openFolderWindow(folder);
+    const volumes = await dockerVolumes();
+    const activated = activations(name);
+    const shown = [];
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      // The command waits on its dialog, so it's answered before the command is awaited.
+      const running = inWindow(name, 'remote-containers.reopenInContainer');
+      const dialog = await waitForDialogReading(name);
+      shown.push(dialog);
+      await answerDialog(name, 'Cancel');
+      await running;
+    }
+    console.log(
+      `containers-09 row 8: the dialog's buttons in DOM order: ${JSON.stringify(shown[0]?.buttons)}`,
+    );
+    const expectedDialog: DialogReading = missingDockerReading(bogus);
+    deepStrictEqual(
+      {
+        dialogs: shown,
+        activated: activations(name),
+        remoteName: (await windowState(name)).remoteName,
+        containers: await devContainersOf(folder),
+        volumes: await dockerVolumes(),
+      },
+      {
+        dialogs: [expectedDialog, expectedDialog],
+        activated,
+        remoteName: null,
+        containers: [],
+        volumes,
+      },
+    );
+    await closeWindow(name);
+  } finally {
+    await setUserSetting(key, undefined);
+  }
+}
+
 describe('Dev Containers release 1 gate rows (card containers-09)', function () {
   this.timeout(600_000);
 
   it('F-0201 AC-2, F-0401 AC-13 (gate-row-8): a bogus dockerPath shows the pre-flight dialog before any reload, twice, and changes nothing', async () => {
-    const bogus = path.join(variable('HARNESS_RUN_FOLDER'), 'no-such-docker');
-    const folder = devContainerFolder('gate-docker', {name: 'Gate Eight'});
-    await setUserSetting('dev.containers.dockerPath', bogus);
+    await bogusDockerPathShowsDialog('dev.containers.dockerPath', 'new');
+  });
+
+  it('F-0102 AC-9, F-0201 AC-2 (gate-row-8-legacy): a bogus remote.containers.dockerPath shows the same pre-flight dialog, quoting the path, and Cancel leaves the window local', async () => {
+    await bogusDockerPathShowsDialog('remote.containers.dockerPath', 'legacy');
+  });
+
+  it('F-0102 AC-8, AC-31 (gate-row-8-both): a bogus remote.containers.dockerPath beside a dev.containers.dockerPath of docker, which is the default, connects with no dialog: the new key wins when it equals its default', async () => {
+    const folder = devContainerFolder('gate-docker-both', {name: 'Gate Both'});
+    await setUserSetting(
+      'remote.containers.dockerPath',
+      path.join(variable('HARNESS_RUN_FOLDER'), 'no-such-docker'),
+    );
+    await setUserSetting('dev.containers.dockerPath', 'docker');
     try {
       const name = await openFolderWindow(folder);
-      const volumes = await dockerVolumes();
-      const activated = activations(name);
-      const shown = [];
-      for (let attempt = 0; attempt < 2; attempt += 1) {
-        // The command waits on its dialog, so it's answered before the command is awaited.
-        const running = inWindow(name, 'remote-containers.reopenInContainer');
-        const dialog = await waitForDialog(name);
-        shown.push(dialog);
-        await answerDialog(name, 'Cancel');
-        await running;
-      }
-      console.log(
-        `containers-09 row 8: the dialog's buttons in DOM order: ${JSON.stringify(shown[0]?.buttons)}`,
-      );
-      const expectedDialog = [
-        'Docker version 17.12.0 or later required.',
-        `Command not found: '${bogus}'. Check the license for details.`,
-        ['Cancel', 'Install', 'License'],
-      ];
-      deepStrictEqual(
-        {
-          dialogs: shown.map(dialog => [
-            dialog.message,
-            dialog.details,
-            [...dialog.buttons].sort(),
-          ]),
-          activated: activations(name),
-          remoteName: (await windowState(name)).remoteName,
-          containers: await devContainersOf(folder),
-          volumes: await dockerVolumes(),
-        },
-        {
-          dialogs: [expectedDialog, expectedDialog],
-          activated,
-          remoteName: null,
-          containers: [],
-          volumes,
-        },
-      );
+      await reopenInContainer(name);
+      const outcome = {
+        remoteName: (await windowState(name)).remoteName,
+        containers: (await devContainersOf(folder)).length,
+        dialog: await dialogOf(name),
+      };
       await closeWindow(name);
+      deepStrictEqual(outcome, {
+        remoteName: 'dev-container',
+        containers: 1,
+        dialog: undefined,
+      });
     } finally {
+      await setUserSetting('remote.containers.dockerPath', undefined);
       await setUserSetting('dev.containers.dockerPath', undefined);
+      await removeContainers(folder);
+    }
+  });
+
+  it('F-0102 AC-25 (gate-row-8-workspace): per BR-12 a bogus remote.containers.dockerPath set only in the folder’s .vscode/settings.json is ignored: the connect proceeds with the normal Docker and shows no dialog', async () => {
+    const folder = devContainerFolder('gate-docker-workspace', {
+      name: 'Gate Workspace',
+    });
+    mkdirSync(path.join(folder, '.vscode'), {recursive: true});
+    writeFileSync(
+      path.join(folder, '.vscode', 'settings.json'),
+      JSON.stringify({
+        'remote.containers.dockerPath': path.join(
+          variable('HARNESS_RUN_FOLDER'),
+          'no-such-docker',
+        ),
+      }),
+    );
+    try {
+      const name = await openFolderWindow(folder);
+      await reopenInContainer(name);
+      const outcome = {
+        remoteName: (await windowState(name)).remoteName,
+        containers: (await devContainersOf(folder)).length,
+        dialog: await dialogOf(name),
+      };
+      await closeWindow(name);
+      deepStrictEqual(outcome, {
+        remoteName: 'dev-container',
+        containers: 1,
+        dialog: undefined,
+      });
+    } finally {
+      await removeContainers(folder);
     }
   });
 
@@ -130,7 +221,7 @@ describe('Dev Containers release 1 gate rows (card containers-09)', function () 
     const name = await openFolderWindow(folder);
     await reopenInContainer(name);
     const state = await windowState(name);
-    const title = await windowTitle(name);
+    const title = withoutAdministratorMark(await windowTitle(name));
     const indicator = await statusItem(name, 'status.host');
     await new Promise(resolve => setTimeout(resolve, 10_000));
     const centre = await notificationCentre(name);
@@ -177,16 +268,16 @@ describe('Dev Containers release 1 gate rows (card containers-09)', function () 
         otherEnabled: false,
         remoteName: 'dev-container',
         folders: [true],
-        title: '[gate-image [Dev Container: Gate One]]',
+        title: `[gate-image [Dev Container: Gate One${engineSuffix()}]]`,
         indicator: {
-          text: 'Dev Container: Gate One',
-          ariaLabel: 'remote  Dev Container: Gate One',
-          hover: 'Editing on Dev Container: Gate One',
+          text: containerLabel('Gate One'),
+          ariaLabel: `remote  ${containerLabel('Gate One')}`,
+          hover: `Editing on Dev Container: Gate One${engineSuffix()}`,
         },
         centre: [],
         containerCount: 1,
         probe: 'x',
-        labels: `${folder}|${path.join(folder, '.devcontainer', 'devcontainer.json')}`,
+        labels: `${editorFolderOf(folder)}|${path.join(editorFolderOf(folder), '.devcontainer', 'devcontainer.json')}`,
         reopenRegistered: true,
       },
     );
@@ -206,29 +297,22 @@ describe('Dev Containers release 1 gate rows (card containers-09)', function () 
     const name = await openFolderWindow(folder);
     try {
       await reopenStarted(name);
-      const dialog = await waitForDialog(name, 300_000);
-      const primary = await primaryButtonOf(name);
-      const title = await windowTitle(name);
+      const dialog = await waitForDialogReading(name, 300_000);
+      const title = withoutAdministratorMark(await windowTitle(name));
       const indicator = (await statusItem(name, 'status.host')).text;
       const containers = await devContainersOf(folder);
       await answerDialog(name, 'More Actions...');
       const pick = await waitForQuickPick(name, 30_000);
       deepStrictEqual(
         {
-          dialog: [dialog.message, dialog.details, [...dialog.buttons].sort()],
-          primary,
+          dialog,
           title,
           indicator,
           containers,
           pick,
         },
         {
-          dialog: [
-            '',
-            'An error occurred setting up the container.',
-            ['Edit devcontainer.json Locally', 'More Actions...', 'Retry'],
-          ],
-          primary: 'Retry',
+          dialog: recoveryDialog('An error occurred setting up the container.'),
           title: '[gate-build]',
           indicator: 'Opening Remote...',
           containers: [],
@@ -249,7 +333,8 @@ describe('Dev Containers release 1 gate rows (card containers-09)', function () 
     }
   });
 
-  it('ruling (c) (P1), containers-24: with a Docker whose engine check is quick and whose other calls answer after a second, the Reading Dev Container Configuration toast is on screen before the window reloads, and then it connects', async () => {
+  it('ruling (c) (P1), containers-24: with a Docker whose engine check is quick and whose other calls answer after a second, the Reading Dev Container Configuration toast is on screen before the window reloads, and then it connects', async function () {
+    skipUntilEngineFakes(this);
     const wrapper = path.join(variable('HARNESS_RUN_FOLDER'), 'slow-docker');
     writeFileSync(
       wrapper,
@@ -289,7 +374,8 @@ describe('Dev Containers release 1 gate rows (card containers-09)', function () 
     }
   });
 
-  it('F-0408 AC-7 (c114-cancel): Cancel on the Reading Dev Container Configuration toast, shown with a primary Cancel, removes it, and the window does not reload, no container is made and no other notification or dialog shows', async () => {
+  it('F-0408 AC-7 (c114-cancel): Cancel on the Reading Dev Container Configuration toast, shown with a primary Cancel, removes it, and the window does not reload, no container is made, no other notification or dialog shows, and on Linux the image is not pulled', async function () {
+    skipUntilEngineFakes(this);
     const wrapper = path.join(variable('HARNESS_RUN_FOLDER'), 'slow-docker-8');
     writeFileSync(
       wrapper,
@@ -298,7 +384,12 @@ describe('Dev Containers release 1 gate rows (card containers-09)', function () 
         mode: 0o755,
       },
     );
-    const folder = devContainerFolder('c114-cancel', {name: 'Cancel Reading'});
+    await absentPulledImage();
+    const folder = devContainerFolder('c114-cancel', {
+      name: 'Cancel Reading',
+      image: PULLED_IMAGE,
+    });
+    const since = Math.floor(Date.now() / 1000);
     await setUserSetting('dev.containers.dockerPath', wrapper);
     try {
       const name = await openFolderWindow(folder);
@@ -315,6 +406,7 @@ describe('Dev Containers release 1 gate rows (card containers-09)', function () 
       await answerNotification(name, PRE_RELOAD_TOAST, 'Cancel');
       await running;
       await new Promise(resolve => setTimeout(resolve, 12_000));
+      const readsWithoutPull = cliReadsImageWithoutPull();
       deepStrictEqual(
         {
           buttons,
@@ -323,6 +415,12 @@ describe('Dev Containers release 1 gate rows (card containers-09)', function () 
           dialog: await dialogOf(name),
           remoteName: (await windowState(name)).remoteName,
           containers: await devContainersOf(folder),
+          image: readsWithoutPull
+            ? {
+                pulls: (await pullsSince(since)).trim(),
+                local: await pulledImageIsLocal(),
+              }
+            : 'not asserted',
         },
         {
           buttons: ['Cancel'],
@@ -331,11 +429,13 @@ describe('Dev Containers release 1 gate rows (card containers-09)', function () 
           dialog: undefined,
           remoteName: null,
           containers: [],
+          image: readsWithoutPull ? {pulls: '', local: false} : 'not asserted',
         },
       );
       await closeWindow(name);
     } finally {
       await setUserSetting('dev.containers.dockerPath', undefined);
+      await removePulledImage();
     }
   });
 
@@ -426,39 +526,43 @@ describe('Dev Containers release 1 gate rows (card containers-09)', function () 
     await closeWindow(name);
   });
 
-  it('F-0201 AC-37 (t37): a relative dockerPath, with ./ or without, is the folder’s own file: the wrapper runs the checks and the setup and the window connects with no dialog; in an empty window the same value is not found, with the dialog and the Docker welcome', async () => {
+  it('F-0201 AC-37 (t37-part): a relative dockerPath, with ./ or without, is the folder’s own file: the wrapper runs the checks and the setup and the window connects with no dialog; in an empty window the same value is not found, with the dialog and the Docker welcome', async () => {
     const connectedWith: Array<[string, boolean, boolean, string | undefined]> =
       [];
-    for (const value of ['tools/dk', './tools/dk']) {
-      const calls = path.join(
-        variable('HARNESS_RUN_FOLDER'),
-        `t37-calls-${value.replace(/\W/g, '')}`,
-      );
-      const folder = devContainerFolder(
-        `gate-wrapper-${String(value.length)}`,
-        {
-          name: 'Wrapper',
-        },
-      );
-      folderWrapper(folder, calls);
-      await setUserSetting('dev.containers.dockerPath', value);
-      try {
-        const name = await openFolderWindow(folder);
-        await reopenInContainer(name);
-        const recorded = recordedCalls(calls);
-        connectedWith.push([
-          (await windowState(name)).remoteName ?? '',
-          recorded.some(call => call.startsWith('version')),
-          recorded.some(call => call.startsWith('run ')),
-          (await dialogOf(name))?.message,
-        ]);
-        await closeWindow(name);
-      } finally {
-        await removeContainers(folder);
-      }
-    }
-    await setUserSetting('dev.containers.dockerPath', 'tools/dk');
     try {
+      for (const value of ['tools/dk', './tools/dk']) {
+        const calls = path.join(
+          variable('HARNESS_RUN_FOLDER'),
+          `t37-calls-${value.replace(/\W/g, '')}`,
+        );
+        const folder = devContainerFolder(
+          `gate-wrapper-${String(value.length)}`,
+          {
+            name: 'Wrapper',
+          },
+        );
+        folderWrapper(folder, calls);
+        await setUserSetting('dev.containers.dockerPath', value);
+        try {
+          const name = await openFolderWindow(folder);
+          await reopenInContainer(name);
+          const recorded = recordedCalls(calls);
+          connectedWith.push([
+            (await windowState(name)).remoteName ?? '',
+            // Both checks went through the wrapper: the client and structured version queries of the first, the plain version
+            // query of the second.
+            ['--version', 'version --format {{json .}}', 'version'].every(
+              call => recorded.includes(call),
+            ),
+            recorded.some(call => call.startsWith('run ')),
+            (await dialogOf(name))?.message,
+          ]);
+          await closeWindow(name);
+        } finally {
+          await removeContainers(folder);
+        }
+      }
+      await setUserSetting('dev.containers.dockerPath', 'tools/dk');
       await startInWindow('local', 'remote-containers.openFolder');
       const shown = await waitForDialog('local');
       await answerDialog('local', 'Cancel');
@@ -476,8 +580,8 @@ describe('Dev Containers release 1 gate rows (card containers-09)', function () 
             ['dev-container', true, true, undefined],
           ],
           dialog: [
-            'Docker version 17.12.0 or later required.',
-            "Command not found: 'tools/dk'. Check the license for details.",
+            missingDockerReading('tools/dk').message,
+            missingDockerReading('tools/dk').details,
           ],
           welcome:
             'Get started with containers by installing Docker or by visiting the help view. Refresh after installation and startup.',
@@ -486,5 +590,13 @@ describe('Dev Containers release 1 gate rows (card containers-09)', function () 
     } finally {
       await setUserSetting('dev.containers.dockerPath', undefined);
     }
+  });
+
+  it('#4508 (t37-after): the row after t37 starts with no dockerPath in the user settings, whether t37 passed or failed', () => {
+    deepStrictEqual(
+      'dev.containers.dockerPath' in
+        (JSON.parse(readUserSettings() ?? '{}') as object),
+      false,
+    );
   });
 });

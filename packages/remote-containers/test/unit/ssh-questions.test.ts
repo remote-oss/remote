@@ -1,45 +1,15 @@
 import {deepStrictEqual} from 'node:assert';
 import {
-  createQuestionRouter,
   operationOf,
   type QuestionMode,
-  type QuestionRouter,
 } from '../../src/engine/ssh-questions.ts';
+import {routerSceneOf} from './ssh-questions.fixture.ts';
 
 const ENDPOINT = 'ssh://first';
 const OTHER_ENDPOINT = 'ssh://second';
 const PASSWORD = "pwuser@host's password: ";
 const HOST_KEY =
   "The authenticity of host 'h (1.2.3.4)' can't be established.\nAre you sure you want to continue connecting (yes/no/[fingerprint])? ";
-
-/** One box the router opened: what it showed, and the way to close it. */
-interface OpenedBox {
-  prompt: string;
-  masked: boolean;
-  close(text: string | undefined): void;
-}
-
-/** A router over a window whose boxes the test closes, with what it opened and showed. */
-function sceneOf(focused = true): {
-  router: QuestionRouter;
-  boxes: OpenedBox[];
-  pointers: Array<Promise<void>>;
-} {
-  const boxes: OpenedBox[] = [];
-  const pointers: Array<Promise<void>> = [];
-  const router = createQuestionRouter({
-    openBox: (prompt, masked) =>
-      new Promise<string | undefined>(resolve => {
-        boxes.push({prompt, masked, close: resolve});
-      }),
-    windowFocused: () => focused,
-    pointAtBox: closed => {
-      pointers.push(closed);
-    },
-    emptyPrompt: 'Enter password',
-  });
-  return {router, boxes, pointers};
-}
 
 /** Lets the promises that are ready run. */
 function settled(): Promise<void> {
@@ -48,8 +18,8 @@ function settled(): Promise<void> {
 
 /** Asks the password question for the first endpoint and answers its box with `secret`. */
 async function answeredOnce(
-  router: ReturnType<typeof sceneOf>['router'],
-  boxes: ReturnType<typeof sceneOf>['boxes'],
+  router: ReturnType<typeof routerSceneOf>['router'],
+  boxes: ReturnType<typeof routerSceneOf>['boxes'],
 ): Promise<void> {
   const first = router.askQuestion(operationOf('command', ENDPOINT), PASSWORD);
   await settled();
@@ -59,7 +29,7 @@ async function answeredOnce(
 
 describe('the questions of an SSH Docker endpoint (card containers-172, §2)', () => {
   it('F-0205 AC-25, BR-14: an answer given once is given again at once with no box, for any mode, and the operation says it was replayed', async () => {
-    const {router, boxes} = sceneOf();
+    const {router, boxes} = routerSceneOf();
     await answeredOnce(router, boxes);
     const results = [];
     const operations = (['command', 'view', 'automatic'] as const).map(mode =>
@@ -79,7 +49,7 @@ describe('the questions of an SSH Docker endpoint (card containers-172, §2)', (
   });
 
   it('F-0205 BR-14: an empty answer is an answer, and a wrong one is remembered as given', async () => {
-    const {router, boxes} = sceneOf();
+    const {router, boxes} = routerSceneOf();
     const empty = router.askQuestion(
       operationOf('view', ENDPOINT),
       'Enter passphrase: ',
@@ -106,7 +76,7 @@ describe('the questions of an SSH Docker endpoint (card containers-172, §2)', (
   });
 
   it('F-0205 AC-26, BR-14: a box closed without Enter is a decline, refused at once afterwards with no new box, and the first asker is refused too', async () => {
-    const {router, boxes} = sceneOf();
+    const {router, boxes} = routerSceneOf();
     const first = operationOf('view', ENDPOINT);
     const asked = router.askQuestion(first, PASSWORD);
     await settled();
@@ -141,7 +111,7 @@ describe('the questions of an SSH Docker endpoint (card containers-172, §2)', (
   });
 
   it('F-0205 BR-4: two questions of one text share one box and get the one answer, and two texts get two boxes', async () => {
-    const {router, boxes} = sceneOf();
+    const {router, boxes} = routerSceneOf();
     const operation = operationOf('command', ENDPOINT);
     const first = router.askQuestion(operation, PASSWORD);
     const second = router.askQuestion(operation, PASSWORD);
@@ -162,7 +132,7 @@ describe('the questions of an SSH Docker endpoint (card containers-172, §2)', (
   });
 
   it('F-0205 BR-20, 7.E8: an automatic operation with no remembered answer is refused at once with no box, and marked', async () => {
-    const {router, boxes} = sceneOf();
+    const {router, boxes} = routerSceneOf();
     const operation = operationOf('automatic', ENDPOINT);
     deepStrictEqual(
       [
@@ -176,7 +146,7 @@ describe('the questions of an SSH Docker endpoint (card containers-172, §2)', (
   });
 
   it('F-0205 BR-20: an automatic operation joins a box that a command opened, and takes its answer', async () => {
-    const {router, boxes} = sceneOf();
+    const {router, boxes} = routerSceneOf();
     const opened = router.askQuestion(
       operationOf('command', ENDPOINT),
       PASSWORD,
@@ -194,7 +164,7 @@ describe('the questions of an SSH Docker endpoint (card containers-172, §2)', (
   });
 
   it('F-0205 AC-3, AC-22, AC-53: a password box is masked, a host-key box is plain text, and a question with no text shows the empty prompt, masked', async () => {
-    const {router, boxes} = sceneOf();
+    const {router, boxes} = routerSceneOf();
     void router.askQuestion(operationOf('command', ENDPOINT), PASSWORD);
     void router.askQuestion(operationOf('command', ENDPOINT), HOST_KEY);
     void router.askQuestion(operationOf('command', ENDPOINT), '');
@@ -210,7 +180,7 @@ describe('the questions of an SSH Docker endpoint (card containers-172, §2)', (
   });
 
   it('F-0205 AC-54, BR-4: an unfocused window points at a box once, however many questions join it, and the pointer ends when the box closes; a focused one never does', async () => {
-    const unfocused = sceneOf(false);
+    const unfocused = routerSceneOf(false);
     void unfocused.router.askQuestion(
       operationOf('command', ENDPOINT),
       PASSWORD,
@@ -228,7 +198,7 @@ describe('the questions of an SSH Docker endpoint (card containers-172, §2)', (
     const beforeClose = ended;
     unfocused.boxes[0]?.close('x');
     await settled();
-    const focused = sceneOf(true);
+    const focused = routerSceneOf(true);
     void focused.router.askQuestion(operationOf('command', ENDPOINT), PASSWORD);
     await settled();
     deepStrictEqual(
@@ -238,7 +208,7 @@ describe('the questions of an SSH Docker endpoint (card containers-172, §2)', (
   });
 
   it('F-0205 BR-15: a question that is dropped leaves its box open, and an answer typed later is still remembered', async () => {
-    const {router, boxes} = sceneOf();
+    const {router, boxes} = routerSceneOf();
     void router.askQuestion(operationOf('command', ENDPOINT), PASSWORD);
     await settled();
     const openWhileDropped = router.openBoxes();
@@ -255,7 +225,7 @@ describe('the questions of an SSH Docker endpoint (card containers-172, §2)', (
   });
 
   it('F-0205 BR-15: the listeners hear the count of open boxes as it changes, until they stop', async () => {
-    const {router, boxes} = sceneOf();
+    const {router, boxes} = routerSceneOf();
     const heard: number[] = [];
     const stop = router.onBoxes(open => heard.push(open));
     void router.askQuestion(operationOf('command', ENDPOINT), PASSWORD);
@@ -277,7 +247,7 @@ describe('the questions of an SSH Docker endpoint (card containers-172, §2)', (
   });
 
   it('F-0205 BR-14: an answer typed for one endpoint is not replayed to another endpoint that asks the same text, which opens its own box', async () => {
-    const {router, boxes} = sceneOf();
+    const {router, boxes} = routerSceneOf();
     await answeredOnce(router, boxes);
     const second = router.askQuestion(
       operationOf('command', OTHER_ENDPOINT),
@@ -303,7 +273,7 @@ describe('the questions of an SSH Docker endpoint (card containers-172, §2)', (
   });
 
   it('F-0205 BR-14: a box open for one endpoint is not joined by another endpoint asking the same text, and an automatic one of the other endpoint is refused', async () => {
-    const {router, boxes} = sceneOf();
+    const {router, boxes} = routerSceneOf();
     void router.askQuestion(operationOf('command', ENDPOINT), PASSWORD);
     const other = router.askQuestion(
       operationOf('command', OTHER_ENDPOINT),

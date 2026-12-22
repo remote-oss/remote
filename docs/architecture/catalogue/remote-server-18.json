@@ -109,10 +109,10 @@
   "issue": 9,
   "repo": "remote-server",
   "kind": "feature",
-  "label": "spec:needs-revision",
+  "label": "spec:reviewed",
   "title": "Help, settings and issue-reporting commands",
   "epic": "E80",
-  "acCount": 19,
+  "acCount": 21,
   "surfaces": {
    "commands": [
     "remote-tunnels.getStarted",
@@ -183,10 +183,10 @@
   "issue": 10,
   "repo": "remote-server",
   "kind": "feature",
-  "label": "spec:draft",
+  "label": "spec:reviewed",
   "title": "Connect to Tunnel: command, entry points and the tunnel picker",
   "epic": "E81",
-  "acCount": 26,
+  "acCount": 29,
   "surfaces": {
    "commands": [
     "remote-tunnels.connectCurrentWindowToTunnel",
@@ -274,10 +274,10 @@
   "issue": 11,
   "repo": "remote-server",
   "kind": "feature",
-  "label": "spec:draft",
+  "label": "spec:reviewed",
   "title": "Tunnel sign-in: GitHub or Microsoft account and switching accounts",
   "epic": "E81",
-  "acCount": 26,
+  "acCount": 29,
   "surfaces": {
    "commands": [
     "remote-tunnels.signIntoTunnelWithDifferentAccount"
@@ -348,10 +348,10 @@
   "issue": 12,
   "repo": "remote-server",
   "kind": "feature",
-  "label": "spec:draft",
+  "label": "spec:reviewed",
   "title": "The tunnel remote authority, the connected window and connection errors",
   "epic": "E81",
-  "acCount": 30,
+  "acCount": 32,
   "surfaces": {
    "commands": [
     "workbench.action.remote.close (core)",
@@ -436,10 +436,10 @@
   "issue": 13,
   "repo": "remote-server",
   "kind": "feature",
-  "label": "spec:draft",
+  "label": "spec:reviewed",
   "title": "VS Code Server and CLI on the tunnel host: download, CLI updates, default extensions",
   "epic": "E81",
-  "acCount": 30,
+  "acCount": 35,
   "surfaces": {
    "commands": [],
    "settings": [
@@ -517,10 +517,10 @@
   "issue": 14,
   "repo": "remote-server",
   "kind": "feature",
-  "label": "spec:draft",
+  "label": "spec:reviewed",
   "title": "Tunnel data and actions behind the Remotes view",
   "epic": "E82",
-  "acCount": 34,
+  "acCount": 43,
   "surfaces": {
    "commands": [
     "remote-tunnels.internal.isAuthenticated",
@@ -613,10 +613,10 @@
   "issue": 15,
   "repo": "remote-server",
   "kind": "feature",
-  "label": "spec:needs-revision",
+  "label": "spec:reviewed",
   "title": "Port forwarding over a tunnel: Private and Public ports",
   "epic": "E82",
-  "acCount": 17,
+  "acCount": 28,
   "surfaces": {
    "commands": [
     "remote.tunnel.privacyprivate",
@@ -699,10 +699,10 @@
   "issue": 16,
   "repo": "remote-server",
   "kind": "feature",
-  "label": "spec:needs-revision",
+  "label": "spec:reviewed",
   "title": "Tunnel usage limits",
   "epic": "E82",
-  "acCount": 19,
+  "acCount": 30,
   "surfaces": {
    "commands": [
     "remote-tunnels.showUsageLimits"

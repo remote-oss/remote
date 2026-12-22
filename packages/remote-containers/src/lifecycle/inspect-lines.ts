@@ -95,3 +95,27 @@ export function hasVscodeVolume(stdout: string): boolean {
     })
   );
 }
+
+/** The mount of the host's Wayland socket in a container: `/tmp/vscode-wayland-<uuid>.sock`. */
+const WAYLAND_TARGET = /^\/tmp\/vscode-wayland-[0-9a-f-]+\.sock$/;
+
+/** Where the first inspected container carries the host's Wayland socket, if it does. */
+export function waylandTargetOfInspect(stdout: string): string | undefined {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(stdout);
+  } catch {
+    return undefined;
+  }
+  const first = Array.isArray(parsed)
+    ? recordOf((parsed as unknown[])[0])
+    : undefined;
+  const mounts = first?.Mounts;
+  for (const mount of Array.isArray(mounts) ? (mounts as unknown[]) : []) {
+    const destination = recordOf(mount)?.Destination;
+    if (typeof destination === 'string' && WAYLAND_TARGET.test(destination)) {
+      return destination;
+    }
+  }
+  return undefined;
+}

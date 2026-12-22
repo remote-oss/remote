@@ -1,7 +1,12 @@
 import {deepStrictEqual} from 'node:assert';
 import {createLogger} from 'lib-log';
 import {MemorySink} from 'lib-log/testing/memory-sink';
-import type {SessionHint} from '../../src/diagnostics/hint-store.ts';
+import type {FailureHint} from 'lib-ssh';
+import {hintRecorderOf} from '../../src/diagnostics/hint-recorder.ts';
+import type {
+  SessionHint,
+  SessionRecord,
+} from '../../src/diagnostics/hint-store.ts';
 import type {ResolveOutcome} from '../../src/pipeline/connector.ts';
 import {
   outputLogLinks,
@@ -125,6 +130,55 @@ describe('the session troubleshooting terminal (card connect-136, F-2605)', () =
     const {check, logged, terminals} = scene();
     check([ENVIRONMENT], true);
     deepStrictEqual([logged(), terminals.length], [[NO_HINTS_LINE], 0]);
+  });
+
+  it('F-2605.AC-12: an error recognised only after the check has ended its resolve step opens no terminal, and it is in the attempt’s record after the log hint and among its errors', async () => {
+    const {check, logged, terminals} = scene();
+    const stored: SessionRecord[] = [];
+    const recorder = hintRecorderOf(
+      {
+        record: snapshot => {
+          stored.push(snapshot);
+          return Promise.resolve();
+        },
+      },
+      {
+        translate: template => template,
+        documentation: () => 'https://docs.example/ssh',
+        now: () => new Date('2026-11-02T00:00:00Z'),
+        environmentHints: () => [{kind: 'environment', message: 'one'}],
+        logMark: () => 0,
+        logText: () => 'the log',
+      },
+    );
+    const late: FailureHint = {
+      status: 'AllowTcpForwardingDisabled',
+      message: {id: 'S150', values: []},
+      mitigations: [],
+      resources: [],
+    };
+    recorder.begin();
+    // The step ends as the connect ends it: the log hint, then the check over the errors so far.
+    recorder.end();
+    check(recorder.errors(), true);
+    recorder.record(late);
+    await new Promise(resolve => setTimeout(resolve, 0));
+    deepStrictEqual(
+      [
+        terminals.length,
+        logged(),
+        stored.at(-1)?.hints.map(hint => hint.kind),
+        recorder
+          .errors()
+          .map(hint => (hint.kind === 'error' ? hint.status : '')),
+      ],
+      [
+        0,
+        [NO_HINTS_LINE],
+        ['environment', 'log', 'error'],
+        ['AllowTcpForwardingDisabled'],
+      ],
+    );
   });
 
   it('#2537, F-2003 AC-8: a failure with no error hint reveals the log channel once, with the keyboard left where it is behind a dialog, and takes it when no dialog is shown', () => {

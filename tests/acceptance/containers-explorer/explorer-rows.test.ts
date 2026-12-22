@@ -58,6 +58,7 @@ describe('the Remote Explorer beside Dev Containers (card coverage-25c, part b)'
         sections: [
           'Remotes (Tunnels/SSH)',
           'Dev Containers',
+          'Dev Volumes',
           'Help and feedback',
         ],
         selected: 'Dev Containers',

@@ -10,17 +10,22 @@ import {
   closeWindow,
   connectedWithin,
   connectionLog,
+  cutHostNetwork,
+  hostConnections,
   inWindow,
   openWindow,
   readUserSettings,
   recordLines,
+  restoreHostNetwork,
   restoreUserSettings,
+  signal,
   terminalNames,
   userSettings,
   variable,
   waitFor,
 } from '../windows/harness.ts';
 import {hintRecords, waitForRecords} from '../windows/hint-store.ts';
+import {keepingSettings, PLATFORMS} from '../windows/tunnel-support.ts';
 import {
   closeAllButLocal,
   dismissals,
@@ -38,6 +43,7 @@ import {
   firstRowOf,
   tableOf,
   TERMINAL_MILLISECONDS,
+  TROUBLESHOOTING_NAME,
   troubleshootingTabs,
 } from '../windows/troubleshooting-support.ts';
 
@@ -147,6 +153,99 @@ describe('the session troubleshooting terminal (card connect-136)', function () 
     } finally {
       await closeWindow('c136-b').catch(() => undefined);
     }
+  });
+
+  it('F-2605 AC-9 (c3869-retry): after Retry on the dialog of an attempt that failed with its table, the new attempt fails again with another recognised issue, and exactly one troubleshooting terminal exists and it shows the new attempt’s table alone', async () => {
+    const name = 'c3869-retry';
+    const release = 'c3869-retry-go';
+    await keepingSettings(async () => {
+      // Core hides the tab list of a single terminal; the rows read what the panel lists.
+      await userSettings({
+        ...PLATFORMS,
+        'terminal.integrated.tabs.hideCondition': 'never',
+      });
+      await inWindow('local', CLEAR);
+      await waitFor('an empty store', () => hintRecords().length === 0, 60_000);
+      // The first dialog is answered with Retry once the test lets it, so that the first table can be read and the host cut.
+      appendScript([
+        {
+          surface: 'failureDialog',
+          match: 'Could not establish connection',
+          answer: {button: 'Retry'},
+          window: name,
+          after: release,
+        },
+        ...dismissals(name),
+      ]);
+      await openWindow('noforward', name);
+      try {
+        await waitFor(
+          'the first failure dialog',
+          () => recordLines('failureDialog', name).length >= 1,
+          INSTALL_MILLISECONDS,
+        );
+        // The first attempt's terminal is made behind the dialog, which is held: it is among the window's terminals, and
+        // the store holds the attempt's error.
+        await waitFor(
+          'the first terminal among the window’s terminals',
+          async () =>
+            (await terminalNames(name)).some(each =>
+              each.includes(TROUBLESHOOTING_NAME),
+            ),
+          TERMINAL_MILLISECONDS,
+        );
+        const first = hintRecords()
+          .flatMap(record => record.hints)
+          .filter(hint => hint.kind === 'error')
+          .map(hint => hint.status);
+        // The second attempt cannot reach the host, so it fails with another recognised issue: the network is cut, and
+        // the connection the local server holds is ended, so that the attempt opens a new one.
+        cutHostNetwork();
+        for (const connection of await hostConnections()) {
+          if (connection.program === 'ssh') {
+            process.kill(connection.processId);
+          }
+        }
+        signal(release);
+        await waitFor(
+          'the second failure dialog, of another issue',
+          () =>
+            recordLines('failureDialog', name).some(
+              line => !line.question.includes('TCP port forwarding'),
+            ),
+          INSTALL_MILLISECONDS * 2,
+        );
+        const second = await tableOf(name);
+        await new Promise(resolve => setTimeout(resolve, 3_000));
+        const text = await terminalText(name);
+        deepStrictEqual(
+          {
+            first,
+            tabs: (await troubleshootingTabs(name)).length,
+            headings: text
+              .split('\n')
+              .filter(line =>
+                line.includes(
+                  'The following issues were detected in your most recent Remote - SSH session',
+                ),
+              ).length,
+            offline: second.filter(line => line.includes('OfflineError'))
+              .length,
+            forwarding: second.filter(line => line.includes('Disabled')).length,
+          },
+          {
+            first: ['AllowTcpForwardingDisabled'],
+            tabs: 1,
+            headings: 1,
+            offline: 1,
+            forwarding: 0,
+          },
+        );
+      } finally {
+        restoreHostNetwork();
+        await closeWindow(name).catch(() => undefined);
+      }
+    });
   });
 
   it('F-2605 AC-15 (c136-kill): killing the terminal removes it and leaves the stored records as they were', async () => {

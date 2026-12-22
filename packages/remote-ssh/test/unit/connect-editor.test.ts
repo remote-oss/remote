@@ -67,11 +67,20 @@ function fakeEditor(remoteName?: string, refuse?: Error) {
 }
 
 /** The adapter over a fake editor with the strings left as their templates. */
-function adapterOf(fake: ReturnType<typeof fakeEditor>) {
+function adapterOf(
+  fake: ReturnType<typeof fakeEditor>,
+  listing: HostListResult = HOSTS,
+  warnings: string[] = [],
+) {
   return connectCommandEditorOf(
     fake.editor,
-    () => HOSTS,
+    () => listing,
     hostPickPortOf(fake.editor, template => template),
+    {
+      warn: message => {
+        warnings.push(message);
+      },
+    },
   );
 }
 
@@ -103,6 +112,34 @@ describe('the host pick of the connect commands (card connect-21)', () => {
     deepStrictEqual(
       pick.items.map(item => item.label),
       ['dev', 'prod', '$(plus) Add New SSH Host...', 'Configure SSH Hosts...'],
+    );
+    pick.hide();
+  });
+
+  it('F-2301 AC-4: the pick is a single-select with no title and no buttons, the placeholder of the spec, the labels of the hosts in order and the two fixed rows after them with no separator, detail or item button, and the first row focused', () => {
+    const {pick} = started(fakeEditor());
+    deepStrictEqual(
+      [
+        pick.title,
+        pick.buttons,
+        pick.canSelectMany,
+        pick.placeholder,
+        pick.items,
+        pick.activeItems,
+      ],
+      [
+        undefined,
+        undefined,
+        false,
+        'Select configured SSH host or enter user@host',
+        [
+          {label: 'dev', alwaysShow: false},
+          {label: 'prod', alwaysShow: false},
+          {label: '$(plus) Add New SSH Host...', alwaysShow: true},
+          {label: 'Configure SSH Hosts...', alwaysShow: true},
+        ],
+        [{label: 'dev', alwaysShow: false}],
+      ],
     );
     pick.hide();
   });
@@ -198,6 +235,26 @@ describe('the host pick of the connect commands (card connect-21)', () => {
 describe('the opening and the commands of the connect commands (card connect-21)', () => {
   it('connect-21: the host list is the one the adapter was given', () => {
     strictEqual(adapterOf(fakeEditor()).listHosts(), HOSTS);
+  });
+
+  it("F-2201 AC-19: a host list that can't be parsed is given as it is and its file and reason are logged, since the command's error carries the reason alone", () => {
+    const warnings: string[] = [];
+    const listing = {parseError: {file: '/h/.ssh/config', reason: 'bad line'}};
+    deepStrictEqual(
+      [adapterOf(fakeEditor(), listing, warnings).listHosts(), warnings],
+      [
+        listing,
+        [
+          'The SSH configuration file cannot be parsed: /h/.ssh/config: bad line',
+        ],
+      ],
+    );
+  });
+
+  it('connect-21: a host list that parsed logs nothing', () => {
+    const warnings: string[] = [];
+    adapterOf(fakeEditor(), HOSTS, warnings).listHosts();
+    deepStrictEqual(warnings, []);
   });
 
   it('connect-21: the pick the commands show is the port they were given', async () => {

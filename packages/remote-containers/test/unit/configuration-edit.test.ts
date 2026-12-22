@@ -184,6 +184,56 @@ describe('the document-edit seam (card containers-206, brief-authoring-edits §2
     );
   });
 
+  it('card #4496: diskOrSaveUnlessDirty replaces a file no tab holds on disk, never opening or saving a document', async () => {
+    const folder = '/work/proj/.devcontainer';
+    deepStrictEqual(await resultsOf('diskOrSaveUnlessDirty', {disk: OBJECT}), {
+      result: {kind: 'written', durable: true},
+      calls: [
+        `read ${FILE.fsPath}`,
+        `write ${folder}/.u1.tmp ${JSON.stringify(`${OBJECT}!`)}`,
+        `rename ${folder}/.u1.tmp ${FILE.fsPath}`,
+      ],
+    });
+  });
+
+  it('card #4496: diskOrSaveUnlessDirty edits a tab that holds the file unchanged and saves it', async () => {
+    deepStrictEqual(
+      await resultsOf('diskOrSaveUnlessDirty', {
+        editorTab: {text: OBJECT, dirty: false},
+      }),
+      {
+        result: {kind: 'saved', durable: true},
+        calls: [
+          `edit ${FILE.fsPath} ${JSON.stringify(`${OBJECT}!`)}`,
+          `save ${FILE.fsPath}`,
+        ],
+      },
+    );
+  });
+
+  it("card #4496: diskOrSaveUnlessDirty edits a tab with the user's unsaved changes in its buffer and never saves it", async () => {
+    deepStrictEqual(
+      await resultsOf('diskOrSaveUnlessDirty', {
+        editorTab: {text: OBJECT, dirty: true},
+      }),
+      {
+        result: {kind: 'inBuffer', durable: false},
+        calls: [`edit ${FILE.fsPath} ${JSON.stringify(`${OBJECT}!`)}`],
+      },
+    );
+  });
+
+  it('card #4496: diskOrSaveUnlessDirty leaves a held file that needs no change untouched', async () => {
+    deepStrictEqual(
+      await resultsOf(
+        'diskOrSaveUnlessDirty',
+        {editorTab: {text: OBJECT, dirty: false}},
+        () => undefined,
+      ),
+      {result: {kind: 'unchanged'}, calls: []},
+    );
+  });
+
   it('F-1103 AC-24, AC-25 (c206-save-if-clean): a dirty editorTab is edited in the buffer and not saved; a clean editorTab, and a file no editorTab holds, are edited through the editor and saved', async () => {
     const dirty = await resultsOf('diskOrSaveIfClean', {
       editorTab: {text: OBJECT, dirty: true},

@@ -1,6 +1,9 @@
 import {deepStrictEqual} from 'node:assert';
+import {mkdtempSync, realpathSync, rmSync} from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import {createNodeProcessSpawner} from '../../src/process/node-spawner.ts';
-import type {GroupSystem} from '../../src/process/process-group.ts';
+import type {GroupSystem} from 'lib-host';
 
 /** A system for a client of `posix` kind that records what it was asked to end and does nothing about it. */
 function recording(posix: boolean): {system: GroupSystem; done: string[]} {
@@ -69,5 +72,34 @@ describe('the Node.js process spawner over a system that ends groups and trees (
       made.done.map(each => each.split(' ')[0]),
       ['SIGTERM'],
     );
+  });
+
+  it('(c2108-cwd) a client starts in the folder its specification names, and in the starting process’s own when it names none', async () => {
+    const folder = realpathSync(
+      mkdtempSync(path.join(os.tmpdir(), 'spawner-cwd-')),
+    );
+    try {
+      const printed: string[] = [];
+      for (const cwd of [folder, undefined]) {
+        const handle = await createNodeProcessSpawner(recording(true).system)({
+          ...IDLE,
+          programArguments: ['-e', 'process.stdout.write(process.cwd())'],
+          ...(cwd === undefined ? {} : {cwd}),
+        });
+        let text = '';
+        handle.onOutput(chunk => {
+          text += chunk;
+        });
+        await new Promise<void>(resolve => {
+          handle.onExit(() => {
+            resolve();
+          });
+        });
+        printed.push(text);
+      }
+      deepStrictEqual(printed, [folder, realpathSync(process.cwd())]);
+    } finally {
+      rmSync(folder, {recursive: true, force: true});
+    }
   });
 });

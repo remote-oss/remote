@@ -151,6 +151,37 @@ describe('the template catalogue (card containers-77)', () => {
     );
   });
 
+  it('F-0804 AC-2: a Feature’s description is what the index says, and a Feature whose entry has none, or one that is no text, has none', () => {
+    const result = parseCatalogue(
+      JSON.stringify({
+        collections: [
+          {
+            features: [
+              {
+                id: 'x/features/with',
+                version: '1',
+                name: 'With',
+                description: 'Does it.',
+              },
+              {id: 'x/features/without', version: '1', name: 'Without'},
+              {id: 'x/features/odd', version: '1', name: 'Odd', description: 7},
+            ],
+          },
+        ],
+      }),
+    );
+    deepStrictEqual(
+      result.kind === 'catalogue'
+        ? result.features.map(each => [each.name, each.description])
+        : [],
+      [
+        ['With', 'Does it.'],
+        ['Without', undefined],
+        ['Odd', undefined],
+      ],
+    );
+  });
+
   it('F-0802 BR-5: a collection with no repository, or one that is not on github.com or is not an address, leaves the owner to the reference and the publisher', () => {
     function owners(repository: unknown): string[] {
       const result = parseCatalogue(
@@ -424,6 +455,31 @@ describe('the template catalogue (card containers-77)', () => {
       kind: 'failed',
       cause: 'refused',
     });
+  });
+
+  it('F-0801 AC-35 (recovery): a download that rejects and then one that resolves, through the same ports, give a failure and then the catalogue, from two downloads, each with its own timer started and stopped', async () => {
+    const answers = [
+      () => Promise.reject(new Error('fetch failed')),
+      () => Promise.resolve(INDEX),
+    ];
+    let downloads = 0;
+    const {ports, timers, stopped} = portsOf(() => {
+      const answer = answers[downloads] ?? answers[1];
+      downloads += 1;
+      return (answer ?? (() => Promise.resolve(INDEX)))();
+    });
+    const first = await fetchCatalogue(ports, NEVER);
+    const second = await fetchCatalogue(ports, NEVER);
+    deepStrictEqual(
+      [first, second.kind, downloads, timers, stopped],
+      [
+        {kind: 'failed', cause: 'fetch failed'},
+        'catalogue',
+        2,
+        [DOWNLOAD_MILLISECONDS, DOWNLOAD_MILLISECONDS],
+        [DOWNLOAD_MILLISECONDS, DOWNLOAD_MILLISECONDS],
+      ],
+    );
   });
 
   it('F-0801 7.E10: a download that takes 30 s is ended and fails as timed out', async () => {

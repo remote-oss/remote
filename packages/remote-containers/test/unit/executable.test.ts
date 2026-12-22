@@ -21,7 +21,10 @@ describe('the executable of dev.containers.dockerPath', () => {
     it(`F-0201 BR-1: ${JSON.stringify(value)} with base ${String(base)} is ${JSON.stringify(expected)}`, () => {
       const written =
         typeof value === 'string' && value !== '' ? value : 'docker';
-      deepStrictEqual(executableOf(value, base), {...expected, written});
+      deepStrictEqual(executableOf(value, base, 'linux'), {
+        ...expected,
+        written,
+      });
     });
   }
 });
@@ -34,11 +37,20 @@ describe('the base of a relative dockerPath (card containers-142, F-0201 AC-55)'
         engineBaseOf({folder, trusted: true}),
         engineBaseOf({folder, trusted: false}),
         engineBaseOf({folder: undefined, trusted: true}),
-        executableOf('tools/dk', engineBaseOf({folder, trusted: false})).kind,
-        executableOf('tools/dk', engineBaseOf({folder, trusted: true})).kind,
-        executableOf('/opt/docker', engineBaseOf({folder, trusted: false}))
+        executableOf(
+          'tools/dk',
+          engineBaseOf({folder, trusted: false}),
+          'linux',
+        ).kind,
+        executableOf('tools/dk', engineBaseOf({folder, trusted: true}), 'linux')
           .kind,
-        executableOf('docker', engineBaseOf({folder, trusted: false})).kind,
+        executableOf(
+          '/opt/docker',
+          engineBaseOf({folder, trusted: false}),
+          'linux',
+        ).kind,
+        executableOf('docker', engineBaseOf({folder, trusted: false}), 'linux')
+          .kind,
       ],
       [
         '/work/proj',
@@ -54,12 +66,74 @@ describe('the base of a relative dockerPath (card containers-142, F-0201 AC-55)'
 });
 
 describe('the executable of dev.containers.dockerComposePath', () => {
+  it('F-0201 AC-55: with a Windows folder as the base, a value with a backslash is relative to it, as one with a slash is, and a drive or rooted path is spawned as written', () => {
+    const base = 'c:\\Users\\u\\proj';
+    const values = [
+      'tools\\dk.exe',
+      'tools/dk.exe',
+      'C:\\Program Files\\Docker\\docker.exe',
+      'C:/docker/docker.exe',
+      '\\tools\\dk.exe',
+      'docker',
+    ];
+    const files = [
+      'c:\\Users\\u\\proj\\tools\\dk.exe',
+      'c:\\Users\\u\\proj\\tools\\dk.exe',
+      'C:\\Program Files\\Docker\\docker.exe',
+      'C:/docker/docker.exe',
+      '\\tools\\dk.exe',
+      'docker',
+    ];
+    deepStrictEqual(
+      values.map(value => executableOf(value, base, 'win32')),
+      values.map((value, index) => ({
+        kind: 'spawn',
+        file: files[index],
+        written: value,
+      })),
+    );
+  });
+
+  it("F-0201 AC-55: in a Windows UI a POSIX folder, such as a WSL folder, is the base by its own host's rules, and a backslash there is part of a bare name", () => {
+    deepStrictEqual(
+      [
+        executableOf('tools/dk', '/home/u/proj', 'win32'),
+        executableOf('tools\\dk', '/home/u/proj', 'win32'),
+      ],
+      [
+        {kind: 'spawn', file: '/home/u/proj/tools/dk', written: 'tools/dk'},
+        {kind: 'spawn', file: 'tools\\dk', written: 'tools\\dk'},
+      ],
+    );
+  });
+
+  it('F-0201 AC-55: with no base, a value is read by the rules of the platform the program runs on: relative there, it names no program', () => {
+    const values = [
+      'tools\\dk.exe',
+      'tools/dk',
+      'C:/docker/docker.exe',
+      'C:\\docker\\docker.exe',
+      '/usr/bin/docker',
+      'docker',
+    ];
+    deepStrictEqual(
+      ['win32', 'linux', 'darwin'].map(platform =>
+        values.map(value => executableOf(value, undefined, platform).kind),
+      ),
+      [
+        ['notFound', 'notFound', 'spawn', 'spawn', 'spawn', 'spawn'],
+        ['spawn', 'notFound', 'notFound', 'spawn', 'spawn', 'spawn'],
+        ['spawn', 'notFound', 'notFound', 'spawn', 'spawn', 'spawn'],
+      ],
+    );
+  });
+
   it('F-0201 AC-44: an empty or absent value names the default program given, and a written one is itself', () => {
     deepStrictEqual(
       [
-        executableOf('', undefined, 'docker-compose'),
-        executableOf(undefined, undefined, 'docker-compose'),
-        executableOf('tools/dc', '/w', 'docker-compose'),
+        executableOf('', undefined, 'linux', 'docker-compose'),
+        executableOf(undefined, undefined, 'linux', 'docker-compose'),
+        executableOf('tools/dc', '/w', 'linux', 'docker-compose'),
       ],
       [
         {kind: 'spawn', file: 'docker-compose', written: 'docker-compose'},

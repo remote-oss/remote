@@ -1,13 +1,9 @@
 import {deepStrictEqual} from 'node:assert';
+import {parsedAddress} from 'lib-authority/testing/recent-list-fake';
 import {
   type RecentEditor,
   recentLabelPortsOf,
 } from '../../src/connect/recent-editor.ts';
-
-/** An address of the editor, known by its text. */
-function address(text: string) {
-  return {toString: () => text};
-}
 
 /** The editor over fakes: the window's authority, folders and workspace file, the recent list, and the commands run. */
 function editing(
@@ -25,19 +21,22 @@ function editing(
       workspaceFile:
         options.workspaceFile === undefined
           ? undefined
-          : address(options.workspaceFile),
+          : parsedAddress(options.workspaceFile),
       workspaceFolders: options.folders?.map(folder => ({
-        uri: address(folder),
+        uri: parsedAddress(folder),
       })),
     },
     commands: {
       executeCommand: (command, ...parameters) => {
         commands.push([command, parameters]);
-        return Promise.resolve({workspaces: options.workspaces ?? []});
+        return Promise.resolve({
+          workspaces: options.workspaces ?? [],
+          files: [{fileUri: parsedAddress('file:///recent.txt')}],
+        });
       },
     },
     // eslint-disable-next-line id-length -- the editor's API names its URI helper Uri
-    Uri: {parse: text => ({...address(text), parsed: true})},
+    Uri: {parse: text => ({...parsedAddress(text), parsed: true})},
   };
   return {ports: recentLabelPortsOf(editor, () => '/home/al'), commands};
 }
@@ -82,10 +81,10 @@ describe('the Open Recent label over the editor', () => {
     const seen = editing({
       workspaces: [
         {
-          folderUri: address('vscode-remote://a/w'),
+          folderUri: parsedAddress('vscode-remote://a/w'),
           label: '~/w [Dev Container]',
         },
-        {workspace: {configPath: address('file:///x.code-workspace')}},
+        {workspace: {configPath: parsedAddress('file:///x.code-workspace')}},
         {label: 'neither'},
       ],
     });
@@ -117,7 +116,12 @@ describe('the Open Recent label over the editor', () => {
         '_workbench.addToRecentlyOpened',
         {
           type: 'folder',
-          uri: {parsed: true},
+          uri: {
+            scheme: 'vscode-remote',
+            authority: 'a',
+            path: '/w',
+            parsed: true,
+          },
           remoteAuthority: 'dev-container+7b7d',
           label: '~/w [Dev Container]',
         },

@@ -252,12 +252,13 @@ describe('Add New SSH Host... in a window of the editor with its own home (card 
     await inWindow('local', 'workbench.action.closeAllEditors');
   });
 
-  it('F-2204 AC-9: Connect opens a new window on ssh-remote+gamma with no folder, and the window that ran the flow is unchanged', async () => {
+  it('F-2204 AC-9, F-2301 AC-17: Host added! offers Open Config and then Connect, and Connect opens a new window on ssh-remote+gamma with no folder, and the window that ran the flow is unchanged', async () => {
     const before = await shown('local');
     const next = nextEmptyName();
     appendScript(failureEntries(next));
+    let lines: RecordLine[] = [];
     const name = await nextEmptyWindow(async () => {
-      await addHost({
+      lines = await addHost({
         command: 'gamma',
         file: USER_FILE,
         notice: {button: 'Connect'},
@@ -265,8 +266,18 @@ describe('Add New SSH Host... in a window of the editor with its own home (card 
     });
     const opened = await windowState(name);
     deepStrictEqual(
-      [opened.remoteAuthority, opened.folders, await shown('local')],
-      ['ssh-remote+gamma', [], before],
+      [
+        ofSurface(lines, 'notice').map(line => [line.question, line.buttons]),
+        opened.remoteAuthority,
+        opened.folders,
+        await shown('local'),
+      ],
+      [
+        [[NOTICE_TEXT, ['Open Config', 'Connect']]],
+        'ssh-remote+gamma',
+        [],
+        before,
+      ],
     );
     await closeWindow(name);
   });
@@ -294,7 +305,7 @@ describe('Add New SSH Host... in a window of the editor with its own home (card 
     );
   });
 
-  it('F-2204 AC-27: the Connect pick lists Add New SSH Host... after every host and before Configure SSH Hosts..., and picking it opens the input', async () => {
+  it('F-2204 AC-27, F-2301 AC-16: the Connect pick lists Add New SSH Host... after every host and before Configure SSH Hosts..., and picking it opens the input, after which the pick does not come back', async () => {
     mkdirSync(SSH_FOLDER, {recursive: true});
     writeFileSync(USER_FILE, 'Host first-host\nHost second-host\n');
     appendScript([
@@ -321,12 +332,14 @@ describe('Add New SSH Host... in a window of the editor with its own home (card 
         items.slice(-2),
         items.length,
         ofSurface(lines, 'textInput').map(line => line.question),
+        ofSurface(lines, 'hostPick').length,
       ],
       [
         ['first-host', 'second-host'],
         [ADD_ROW, CONFIGURE_ROW],
         items.length,
         [INPUT_QUESTION],
+        1,
       ],
     );
   });

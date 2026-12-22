@@ -17,9 +17,9 @@ import {
 } from '../windows/harness.ts';
 import {runFromPalette} from '../windows/palette.ts';
 import {
+  connectedIndicator,
   notifications,
   pressEscape,
-  statusBarText,
   windowTitle,
 } from '../windows/renderer.ts';
 import {
@@ -33,10 +33,13 @@ import {
   type AgentFiles,
 } from './support.ts';
 
-/** What the window shows of its connection: the indicator, the title and the notifications. */
+/**
+ * What the window shows of its connection, once it has connected: the indicator (read after it has left
+ * `Opening Remote...`), the title and the notifications.
+ */
 async function shownBy(window: string) {
   return {
-    indicator: await statusBarText(window, 'status.host'),
+    indicator: await connectedIndicator(window),
     title: await windowTitle(window),
     notifications: await notifications(window),
   };

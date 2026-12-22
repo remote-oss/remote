@@ -23,6 +23,11 @@ import {
   variable,
 } from './harness.ts';
 import {inputBoxOf, pressEscape, quickPickOf} from './renderer.ts';
+import {
+  compileWindowsProgram,
+  windowsAnswerSource,
+  windowsRecorderSource,
+} from './windows-stand-ins.ts';
 
 /** The folder the launch's `SSH_ASKPASS` and `PATH` name. */
 function askpassFolder(): string {
@@ -31,7 +36,10 @@ function askpassFolder(): string {
 
 /** The `ssh` recorder, for a launch whose `PATH` does not name it: the value of `remote.SSH.path`. */
 export function recorderPath(): string {
-  return path.join(askpassFolder(), 'ssh');
+  return path.join(
+    askpassFolder(),
+    process.platform === 'win32' ? 'ssh.exe' : 'ssh',
+  );
 }
 
 /** The file the stand-in askpass appends one line to for each call. */
@@ -116,12 +124,31 @@ appendFileSync(process.argv[2], JSON.stringify({
 
 /**
  * Writes the stand-ins into the run's folder: the askpass program, which logs each call and answers from the answers
- * file, and an `ssh` that logs the variables of its own environment and then runs the real one.
+ * file, and an `ssh` that logs the variables of its own environment and then runs the real one. On a Windows client they
+ * are programs, `answer.exe` and `ssh.exe`, built here, since neither a script nor a shim of another kind can be started
+ * by `ssh` or found by the extension as the client.
  */
 export function writeStandIns(): void {
   const folder = askpassFolder();
   mkdirSync(folder, {recursive: true});
   writeFileSync(path.join(folder, 'answer.cjs'), ANSWER_PROGRAM);
+  if (process.platform === 'win32') {
+    compileWindowsProgram(
+      windowsAnswerSource(
+        process.execPath,
+        path.join(folder, 'answer.cjs'),
+        callsFile(),
+        answersFile(),
+      ),
+      path.join(folder, 'answer.exe'),
+    );
+    compileWindowsProgram(
+      windowsRecorderSource(sshFile()),
+      path.join(folder, 'ssh.exe'),
+    );
+    clearRecords();
+    return;
+  }
   writeFileSync(
     path.join(folder, 'answer'),
     `#!/bin/sh\nexec '${process.execPath}' '${path.join(folder, 'answer.cjs')}' "$1" '${callsFile()}' '${answersFile()}'\n`,

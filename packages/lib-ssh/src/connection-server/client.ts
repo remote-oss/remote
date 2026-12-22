@@ -31,6 +31,7 @@ import {
   type Refusal,
   type ScriptFailureReason,
   SESSION_PROBE_MILLISECONDS,
+  type SharedCliStore,
   type SharedRecord,
 } from './messages.ts';
 
@@ -119,6 +120,8 @@ export type ConnectionNotice =
   | {type: 'sshLines'; lines: string[]}
   /** Lines a `LocalCommand` wrote to ssh's standard output, for the window's log alone. */
   | {type: 'localCommandLines'; lines: string[]}
+  /** Lines the host's login shell wrote to its standard output after ssh entered the session, for the window's log alone. */
+  | {type: 'profileLines'; lines: string[]}
   | {type: 'helperGone'};
 
 /** Why the connection is not there. */
@@ -485,6 +488,32 @@ export class SharedConnection {
   }
 
   /**
+   * Offers the program this window started in place of the one it found in the record, named by its control token,
+   * or of none. An earlier helper takes it as it comes, which reads as stored.
+   */
+  async storeSharedCli(
+    record: SharedRecord,
+    replacing: string | null,
+  ): Promise<SharedCliStore> {
+    const asked = await this.askHelper({
+      type: 'setSharedRecord',
+      record: {...record},
+      replacing,
+    });
+    if (asked.kind !== 'answered') {
+      return {kind: 'declined'};
+    }
+    switch (asked.reply.type) {
+      case 'accepted':
+        return {kind: 'stored'};
+      case 'sharedCliKept':
+        return {kind: 'kept', sharedCli: asked.reply.sharedCli};
+      default:
+        return {kind: 'declined'};
+    }
+  }
+
+  /**
    * Runs a script on the shared `ssh` session, after the runs that came before it. `onLine` receives each line the
    * script writes before the end is known; `waitMilliseconds` bounds the whole wait, the wait for earlier runs
    * included.
@@ -667,6 +696,7 @@ export class SharedConnection {
       case 'transportLost':
       case 'sshLines':
       case 'localCommandLines':
+      case 'profileLines':
         this.notify(event);
         break;
       default:

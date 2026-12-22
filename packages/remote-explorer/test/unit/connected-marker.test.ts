@@ -96,10 +96,11 @@ describe('the connected marker of a host row', () => {
     deepStrictEqual(markedRowIds(ROWS, pull), markedRowIds(ROWS, pull));
   });
 
-  it('F-5103.BR-6: the marker is the description id and the icon', () => {
+  it('F-5103.BR-6: the marker is the description id, the icon and the theme color of the icon', () => {
     deepStrictEqual(CONNECTED_MARKER, {
       descriptionId: 'S003',
       icon: 'vm-active',
+      colour: 'charts.green',
     });
   });
 });

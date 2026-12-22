@@ -7,7 +7,7 @@
   "label": "spec:reviewed",
   "title": "Git configuration copy",
   "epic": "E10",
-  "acCount": 43,
+  "acCount": 42,
   "surfaces": {
    "commands": [],
    "settings": [
@@ -87,7 +87,7 @@
   "label": "spec:reviewed",
   "title": "Git credential forwarding",
   "epic": "E10",
-  "acCount": 37,
+  "acCount": 39,
   "surfaces": {
    "commands": [],
    "settings": [
@@ -169,7 +169,7 @@
   "label": "spec:reviewed",
   "title": "SSH agent forwarding",
   "epic": "E10",
-  "acCount": 28,
+  "acCount": 29,
   "surfaces": {
    "commands": [],
    "settings": [],
@@ -323,7 +323,7 @@
   "label": "spec:reviewed",
   "title": "Dotfiles",
   "epic": "E10",
-  "acCount": 39,
+  "acCount": 40,
   "surfaces": {
    "commands": [],
    "settings": [
@@ -548,7 +548,7 @@
   "label": "spec:reviewed",
   "title": "GitHub CLI authentication in the container",
   "epic": "E10",
-  "acCount": 28,
+  "acCount": 29,
   "surfaces": {
    "commands": [],
    "settings": [

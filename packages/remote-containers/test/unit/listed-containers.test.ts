@@ -46,7 +46,7 @@ describe('the containers the Dev Containers view lists (card containers-29)', ()
     );
   });
 
-  it('listedContainersOf: a recorded docker inspect array gives the facts the view reads', () => {
+  it('F-0901 AC-24, AC-55: a recorded docker inspect array gives the facts the view reads', () => {
     const listed = listedContainersOf(RECORDED) ?? [];
     deepStrictEqual(
       listed.map(container => ({

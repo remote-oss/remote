@@ -85,11 +85,15 @@ export async function askFeatures(
       title: text(ports.quick.translate, FEATURE_TEMPLATES.S301),
       placeholder: text(ports.quick.translate, FEATURE_TEMPLATES.S308),
       finishButton: true,
+      matchOnDetail: true,
       ...(ports.withoutBack === true ? {withoutBack: true as const} : {}),
       items: listed.map(feature => ({
         key: featureKeyOf(feature),
         label: feature.name,
         ...(feature.owner === undefined ? {} : {description: feature.owner}),
+        ...(feature.description === undefined
+          ? {}
+          : {detail: feature.description}),
         checked: kept.has(featureKeyOf(feature)),
         verified: feature.owner === VERIFIED_OWNER,
       })),
