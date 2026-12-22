@@ -215,7 +215,7 @@ export function installUserCliCommandOf(
     const addLabel = translate(INSTALL_TEMPLATES.S023);
     await asked(
       {
-        message: translate(INSTALL_TEMPLATES.S352),
+        message: `${translate(INSTALL_TEMPLATES.S352)}: ${ports.cliBinFolder}`,
         detail: '',
         buttons: [
           addLabel,
