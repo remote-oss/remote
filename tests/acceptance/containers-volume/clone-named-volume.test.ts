@@ -1,6 +1,6 @@
 import {deepStrictEqual, strictEqual} from 'node:assert';
 import {execFile} from 'node:child_process';
-import {mkdtempSync, rmSync} from 'node:fs';
+import {mkdtempSync, readFileSync, rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {promisify} from 'node:util';
@@ -20,9 +20,13 @@ import {
 import {
   acceptQuickPick,
   answerDialog,
+  answerFileDialog,
   answerInputBox,
+  cancelFolderDialog,
   chooseQuickPickItem,
   detailedQuickPickRows,
+  folderDialogOpen,
+  hasStatusItem,
   inputBoxOf,
   notifications,
   pageCount,
@@ -31,12 +35,15 @@ import {
   quickPickFacts,
   quickPickOf,
   statusBarText,
+  toastDetails,
   toastsOfPages,
   windowTitle,
   typeInQuickPick,
   waitForDialog,
   waitForQuickPick,
 } from '../windows/renderer.ts';
+import {coreButtons} from '../windows/platform-forms.ts';
+import {sampledWindow} from './volume-clones.ts';
 import {
   containerLabels,
   containersWith,
@@ -128,6 +135,41 @@ async function namedVolumes(): Promise<NamedVolume[]> {
     const [name, created] = line.split('|');
     return {name: String(name), created: String(created)};
   });
+}
+
+/** The creation time Docker holds for the volume `name`. */
+function createdAtOfVolume(name: string): Promise<string> {
+  return docker('volume', 'inspect', '--format', '{{.CreatedAt}}', name);
+}
+
+/** What the window of `name` showed beside its connecting toast while it reloaded: the toast's toolbars, and whether the Restricted Mode item was ever there. */
+interface SampledChrome {
+  toolbars: string[];
+  restricted: boolean;
+}
+
+/** Samples window `name` every 80 ms for the toolbar of the connecting toast and the Restricted Mode item, until the returned function is called. */
+function sampledChrome(name: string): () => Promise<SampledChrome> {
+  const toolbars = new Set<string>();
+  const watch = {done: false, restricted: false};
+  const sampling = (async () => {
+    while (!watch.done) {
+      for (const toast of await toastDetails(name).catch(() => [])) {
+        if (toast.message.startsWith('Connecting to Dev Container')) {
+          toolbars.add(JSON.stringify(toast.toolbar));
+        }
+      }
+      watch.restricted =
+        watch.restricted ||
+        (await hasStatusItem(name, 'status.workspaceTrust').catch(() => false));
+      await new Promise(resolve => setTimeout(resolve, 80));
+    }
+  })();
+  return async () => {
+    watch.done = true;
+    await sampling;
+    return {toolbars: [...toolbars].sort(), restricted: watch.restricted};
+  };
 }
 
 /** Has `win` start the named-volume command, settling the trust confirmation the first time. */
@@ -249,6 +291,153 @@ async function refusedName(
     );
   }
   return [text, await liveMessageOf(window), await boxValueOf(window)];
+}
+
+/** The window that holds an untitled workspace, and what core asks about saving it once the command's folder name is accepted. */
+interface SaveQuestion {
+  window: string;
+  folder: string;
+  titleBefore: string;
+  dialog: Awaited<ReturnType<typeof waitForDialog>>;
+}
+
+/**
+ * Opens a window with an untitled workspace (a folder added to the memory window) and takes the command to the folder
+ * box with a new volume `volume`, accepts the folder name, and gives core's question about saving the workspace.
+ */
+async function reachSaveQuestion(volume: string): Promise<SaveQuestion> {
+  const window = await openMemoryWindow();
+  const folder = mkdtempSync(join(tmpdir(), `${volume}-`));
+  await inWindow(window, 'acceptance.agent.addFolder', folder);
+  await waitFor(
+    `window ${window} to hold an untitled workspace`,
+    async () =>
+      (
+        await windowState(window).catch(() => undefined)
+      )?.workspaceFile?.startsWith('untitled:') === true,
+    60_000,
+  );
+  const titleBefore = await windowTitle(window);
+  await start(window);
+  await pickSource(window, REPOSITORY);
+  await volumePick(window);
+  await acceptQuickPick(window);
+  await boxOf(window, VOLUME_NAME_PROMPT);
+  await typeInBox(window, volume);
+  await acceptQuickPick(window);
+  const folderBox = await boxOf(window, FOLDER_NAME_PROMPT);
+  await answerInputBox(window, folderBox.value);
+  return {
+    window,
+    folder,
+    titleBefore,
+    dialog: await waitForDialog(window, 60_000),
+  };
+}
+
+/** What the window of an untitled workspace shows after the save question ended without a reload. */
+interface UntouchedWindow {
+  remoteName: string | null;
+  title: boolean;
+  toasts: string[];
+  dialog: string;
+  volume: string;
+  containers: string[];
+}
+
+/** The window of an untitled workspace as the row reads it after the question ended with no reload. */
+const UNTOUCHED: UntouchedWindow = {
+  remoteName: null,
+  title: true,
+  toasts: [],
+  dialog: 'none',
+  volume: 'absent',
+  containers: [],
+};
+
+/** Reads the window `window` against `UNTOUCHED`: local, titled as before, with no toast or dialog and no volume or container of `volume`. */
+async function untouchedAfter(
+  window: string,
+  volume: string,
+  titleBefore: string,
+): Promise<UntouchedWindow> {
+  await waitFor(
+    'the window to stay local',
+    async () => (await windowState(window)).remoteName === null,
+    10_000,
+  );
+  return {
+    remoteName: (await windowState(window)).remoteName,
+    title: (await windowTitle(window)) === titleBefore,
+    toasts: await notifications(window),
+    dialog: await waitForDialog(window, 2_000).then(
+      () => 'shown',
+      () => 'none',
+    ),
+    volume: await docker(
+      'volume',
+      'inspect',
+      '--format',
+      '{{.Name}}',
+      volume,
+    ).catch(() => 'absent'),
+    containers: await containersWith(`vsch.local.repository.volume=${volume}`),
+  };
+}
+
+/** What the replaced window shows once connected from an untitled workspace: the volume made, one container, the window count one more than at the start of the row's window, the labels the first clone gives. */
+interface ConnectedWindow {
+  windows: boolean;
+  remoteName: string | null;
+  volumeLabels: Labels;
+  containers: number;
+}
+
+/** The window of an untitled workspace as the row reads it once connected. */
+const CONNECTED: ConnectedWindow = {
+  windows: true,
+  remoteName: 'dev-container',
+  volumeLabels: {
+    'vsch.local.repository': REPOSITORY,
+    'vsch.local.repository.unique': 'false',
+  },
+  containers: 1,
+};
+
+/** Reads the connected window against `CONNECTED`; `windows` is whether the page count is the one it should be. */
+async function connectedAfter(
+  volume: string,
+  windows: number,
+): Promise<ConnectedWindow> {
+  return {
+    windows: (await pageCount()) === windows,
+    remoteName: (await windowState('vscode-remote-try-node')).remoteName,
+    volumeLabels: await volumeLabels(volume),
+    containers: (await containersWith(`vsch.local.repository.volume=${volume}`))
+      .length,
+  };
+}
+
+/** Closes the window of an untitled workspace after a row, answering core's question about saving it, and removes what the row made. */
+async function leaveUntitled(
+  window: string,
+  volume: string,
+  folder: string,
+): Promise<void> {
+  await closeWindow(window).catch(async () => {
+    // Closing the window that holds an unsaved untitled workspace makes core prompt to save it first.
+    const dialog = await waitForDialog(window, 30_000).catch(() => undefined);
+    if (dialog !== undefined) {
+      const button = dialog.buttons.includes("Don't Save")
+        ? "Don't Save"
+        : (dialog.buttons[0] ?? '');
+      await answerDialog(window, button).catch(() => undefined);
+    }
+    await closeWindow(window).catch(() => undefined);
+  });
+  await removeContainers(volume);
+  await removeVolume(volume);
+  rmSync(folder, {recursive: true, force: true});
 }
 
 describe('Clone Repository in Named Container Volume (card containers-152)', function () {
@@ -659,6 +848,12 @@ describe('Clone Repository in Named Container Volume (card containers-152)', fun
       await acceptQuickPick(window);
       const folderBox = await boxOf(window, FOLDER_NAME_PROMPT);
       seen.push(folderBox.value);
+      const restrictedBefore = await hasStatusItem(
+        window,
+        'status.workspaceTrust',
+      );
+      const stopSampling = sampledWindow('vscode-remote-try-node');
+      const stopChrome = sampledChrome('vscode-remote-try-node');
       await answerInputBox(window, folderBox.value);
       let cloneSuffix = false;
       await waitFor(
@@ -675,6 +870,16 @@ describe('Clone Repository in Named Container Volume (card containers-152)', fun
       );
       seen.push(cloneSuffix);
       await connectedToContainer('vscode-remote-try-node', 900_000);
+      const sampled = await stopSampling();
+      const chrome = await stopChrome();
+      seen.push({
+        titleChanged: sampled.titles.includes('[vscode-remote-try-node]'),
+        indicator: sampled.hosts.includes('Opening Remote...'),
+        restrictedBefore,
+        restrictedDuring: chrome.restricted,
+        bars: sampled.bars,
+        toolbars: chrome.toolbars,
+      });
       await waitFor(
         'the branch item',
         async () =>
@@ -756,6 +961,19 @@ describe('Clone Repository in Named Container Volume (card containers-152)', fun
         'vscode-remote-try-node',
         true,
         {
+          titleChanged: true,
+          indicator: true,
+          restrictedBefore: false,
+          restrictedDuring: false,
+          bars: [
+            'Connecting to Dev Container (show log) | infinite',
+            'Connecting to Dev Container (show log): Cloning Repository | discrete',
+          ],
+          toolbars: [
+            JSON.stringify(['More Actions...', 'Expand Notification']),
+          ],
+        },
+        {
           windows: windowsAtStart,
           remoteName: 'dev-container',
           title: '[vscode-remote-try-node [Dev Container: Node.js]]',
@@ -811,6 +1029,7 @@ describe('Clone Repository in Named Container Volume (card containers-152)', fun
       await answerInputBox(window, firstBox.value);
       await connectedToContainer('vscode-remote-try-node', 900_000);
       seen.push(await volumeLabels('c152-shared'));
+      const createdAtFirst = await createdAtOfVolume('c152-shared');
       await closeWindow('vscode-remote-try-node');
       // A second repository into the same volume, under its own folder.
       const secondWindow = await openMemoryWindow();
@@ -833,6 +1052,8 @@ describe('Clone Repository in Named Container Volume (card containers-152)', fun
           'test -d /workspaces/vscode-remote-try-node/.git && test -f /workspaces/vscode-remote-try-node/.devcontainer/devcontainer.json && test -d /workspaces/vscode-remote-try-python/.git && test -f /workspaces/vscode-remote-try-python/.devcontainer/devcontainer.json && echo ok',
         ),
         labels: await volumeLabels('c152-shared'),
+        createdUnchanged:
+          (await createdAtOfVolume('c152-shared')) === createdAtFirst,
         triples: (
           await Promise.all(
             siblings.map(async containerId => {
@@ -893,6 +1114,9 @@ describe('Clone Repository in Named Container Volume (card containers-152)', fun
             'c152-shared',
             'ls -A /workspaces/vscode-remote-try-node',
           )) === beforeResubmit,
+        labels: await volumeLabels('c152-shared'),
+        createdUnchanged:
+          (await createdAtOfVolume('c152-shared')) === createdAtFirst,
         containers: resubmitted.length,
         newTripleContainers,
       });
@@ -917,6 +1141,7 @@ describe('Clone Repository in Named Container Volume (card containers-152)', fun
             'vsch.local.repository': REPOSITORY,
             'vsch.local.repository.unique': 'false',
           },
+          createdUnchanged: true,
           triples: [
             [REPOSITORY, 'vscode-remote-try-node', 'c152-shared'],
             [SECOND, 'vscode-remote-try-python', 'c152-shared'],
@@ -928,6 +1153,11 @@ describe('Clone Repository in Named Container Volume (card containers-152)', fun
           dialog: 'none',
           host: 'Dev Container: Node.js',
           unchanged: true,
+          labels: {
+            'vsch.local.repository': REPOSITORY,
+            'vsch.local.repository.unique': 'false',
+          },
+          createdUnchanged: true,
           containers: 3,
           newTripleContainers: 1,
         },
@@ -1388,88 +1618,99 @@ describe('Clone Repository in Named Container Volume (card containers-152)', fun
     }
   });
 
-  it('F-0702 AC-36 (c152-untitled): the command run from an untitled, virtual-workspace window asks VS Code core to save that workspace before it reloads, and Cancel leaves the window local with no volume and no container created', async () => {
-    const window = await openMemoryWindow();
-    // The trigger window holds an untitled workspace: adding a folder to the single-folder window makes core's
-    // untitled workspace, titled "Untitled (Workspace)".
-    const added = mkdtempSync(join(tmpdir(), 'c152-untitled-'));
+  it('F-0702 AC-36 (c152-untitled): the command run from an untitled, virtual-workspace window asks VS Code core to save that workspace before it reloads, and Cancel leaves the window "Untitled (Workspace)" as it was, local, with no notification and no volume or container created', async () => {
+    const volume = 'c152-untitled';
+    const {window, folder, titleBefore, dialog} =
+      await reachSaveQuestion(volume);
     const seen: unknown[] = [];
     try {
-      await inWindow(window, 'acceptance.agent.addFolder', added);
-      await waitFor(
-        `window ${window} to hold an untitled workspace`,
-        async () =>
-          (
-            await windowState(window).catch(() => undefined)
-          )?.workspaceFile?.startsWith('untitled:') === true,
-        60_000,
-      );
-      await start(window);
-      await pickSource(window, REPOSITORY);
-      await volumePick(window);
-      await acceptQuickPick(window);
-      await boxOf(window, VOLUME_NAME_PROMPT);
-      await typeInBox(window, 'c152-untitled');
-      await acceptQuickPick(window);
-      const folderBox = await boxOf(window, FOLDER_NAME_PROMPT);
-      await answerInputBox(window, folderBox.value);
-      const dialog = await waitForDialog(window, 60_000);
       seen.push({
         message: dialog.message,
         details: dialog.details,
         buttons: dialog.buttons,
+        untitledTitle: titleBefore.includes('Untitled (Workspace)'),
       });
       await answerDialog(window, 'Cancel');
-      await waitFor(
-        'the window to stay local',
-        async () => (await windowState(window)).remoteName === null,
-        10_000,
-      );
-      seen.push({
-        remoteName: (await windowState(window)).remoteName,
-        toasts: await notifications(window),
-        volume: await docker(
-          'volume',
-          'inspect',
-          '--format',
-          '{{.Name}}',
-          'c152-untitled',
-        ).catch(() => 'absent'),
-        containers: await containersWith(
-          'vsch.local.repository.volume=c152-untitled',
-        ),
-      });
+      seen.push(await untouchedAfter(window, volume, titleBefore));
       deepStrictEqual(seen, [
         {
           message:
             'Do you want to save your workspace configuration as a file?',
           details: 'Save your workspace if you plan to open it again.',
-          buttons: ["Don't Save", 'Cancel', 'Save'],
+          buttons: coreButtons(["Don't Save", 'Cancel', 'Save']),
+          untitledTitle: true,
         },
-        {
-          remoteName: null,
-          toasts: [],
-          volume: 'absent',
-          containers: [],
-        },
+        UNTOUCHED,
       ]);
     } finally {
-      await closeWindow(window).catch(async () => {
-        // Closing the window that holds an unsaved untitled workspace makes core prompt to save it first.
-        const dialog = await waitForDialog(window, 30_000).catch(
-          () => undefined,
-        );
-        if (dialog !== undefined) {
-          const button = dialog.buttons.includes("Don't Save")
-            ? "Don't Save"
-            : (dialog.buttons[0] ?? '');
-          await answerDialog(window, button).catch(() => undefined);
-        }
-        await closeWindow(window).catch(() => undefined);
-      });
-      await removeContainers('c152-untitled');
-      await removeVolume('c152-untitled');
-      rmSync(added, {recursive: true, force: true});
+      await leaveUntitled(window, volume, folder);
+    }
+  });
+
+  it('F-0702 AC-36 (c152-untitled-escape): Save opens core’s Save Workspace picker, and Escape on it behaves like Cancel: the window stays as it was, with no notification and no volume or container created', async () => {
+    const volume = 'c152-untitled-escape';
+    const {window, folder, titleBefore} = await reachSaveQuestion(volume);
+    try {
+      await answerDialog(window, 'Save');
+      await waitFor(
+        'core’s Save Workspace picker',
+        () => folderDialogOpen(window),
+        60_000,
+      );
+      await cancelFolderDialog(window);
+      deepStrictEqual(
+        await untouchedAfter(window, volume, titleBefore),
+        UNTOUCHED,
+      );
+    } finally {
+      await leaveUntitled(window, volume, folder);
+    }
+  });
+
+  it('F-0702 AC-36 (c152-untitled-dont-save): Don’t Save replaces the same window, which ends connected to the dev container in the clone with the volume created', async () => {
+    const volume = 'c152-untitled-dont';
+    const windowsAtStart = await pageCount();
+    const {window, folder} = await reachSaveQuestion(volume);
+    try {
+      await answerDialog(window, "Don't Save");
+      await connectedToContainer('vscode-remote-try-node', 900_000);
+      deepStrictEqual(
+        await connectedAfter(volume, windowsAtStart + 1),
+        CONNECTED,
+      );
+    } finally {
+      await closeWindow('vscode-remote-try-node').catch(() => undefined);
+      await leaveUntitled(window, volume, folder);
+    }
+  });
+
+  it('F-0702 AC-36 (c152-untitled-save): Save and a path in core’s Save Workspace picker write the .code-workspace file there, and the window then ends connected to the dev container in the clone with the volume created', async () => {
+    const volume = 'c152-untitled-save';
+    const windowsAtStart = await pageCount();
+    const {window, folder} = await reachSaveQuestion(volume);
+    const file = join(folder, 'c152-untitled-save.code-workspace');
+    try {
+      await answerDialog(window, 'Save');
+      await waitFor(
+        'core’s Save Workspace picker',
+        () => folderDialogOpen(window),
+        60_000,
+      );
+      await answerFileDialog(window, file);
+      await connectedToContainer('vscode-remote-try-node', 900_000);
+      const written = JSON.parse(readFileSync(file, 'utf8')) as {
+        folders: unknown[];
+      };
+      deepStrictEqual(
+        [
+          await connectedAfter(volume, windowsAtStart + 1),
+          written.folders.length,
+        ],
+        [CONNECTED, 2],
+      );
+    } finally {
+      await closeWindow('vscode-remote-try-node').catch(() => undefined);
+      await leaveUntitled(window, volume, folder);
     }
   });
 });
