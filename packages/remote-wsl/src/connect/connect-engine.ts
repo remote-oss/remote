@@ -1,0 +1,307 @@
+/**
+ * @fileoverview The connect of a `wsl` window: from a decoded `wsl` target to a connection or a failure. Each
+ * step that reaches WSL, the server or the proxy is a port, so that the order of the steps and their branches are
+ * decided here alone.
+ */
+
+import {
+  barPositionOf,
+  type ConnectInput,
+  type ConnectPhase,
+  type Connected,
+  distroLink,
+  type Failed,
+  type PhaseName,
+  type WslTarget,
+} from 'lib-authority';
+import {type DistrosResult, matchDistro} from 'lib-wsl';
+
+/** The kinds of failure the connect itself gives. */
+export type EngineFailureKind =
+  | 'distroUnknown'
+  | 'wslMissing'
+  | 'serverNodeMissing'
+  | 'proxyFailed'
+  | 'cancelled';
+
+/** What a proxy gives a window it connects through. */
+export interface ProxyReady {
+  kind: 'ready';
+  /** The Windows `127.0.0.1` port the resolved address names. */
+  port: number;
+  /** The token the window connects with, the helper's own. */
+  connectionToken: string;
+  /** Ends this window's lease. */
+  release: () => void;
+}
+
+/** What the connect asks of the proxy helper's client. */
+export interface ProxyPort {
+  /** Joins the helper this product and distro already have, never starting one. */
+  rejoin(request: {
+    distro: string;
+    product: string;
+    commit: string;
+    cancellation: AbortSignal;
+  }): Promise<ProxyReady | {kind: 'none'}>;
+  /** Joins the helper or starts one for the started server. */
+  ownOrJoin(request: {
+    distro: string;
+    product: string;
+    serverPort: number;
+    connectionToken: string;
+    serverProcessId: number;
+    serverNode: string;
+    commit: string;
+    cancellation: AbortSignal;
+  }): Promise<
+    ProxyReady | {kind: 'proxyFailed'; reason: string} | {kind: 'cancelled'}
+  >;
+}
+
+/** A server that is in the distro and can start: where it is, and whether it was there before this connect. */
+export interface ServerReady {
+  /** The installed server's folder in the distro. */
+  installFolder: string;
+  /** Whether the start passes the licence switch. */
+  acceptanceFlag: boolean;
+  /** Whether the server was installed before this connect, which sets the bar's position at the start. */
+  installedBefore: boolean;
+}
+
+/** A started server: its port in the distro, its process and its token. */
+export interface ServerStarted {
+  port: number;
+  processId: number;
+  /** A secret: it must not reach a log. */
+  connectionToken: string;
+}
+
+/** A connect this extension host holds for a distro, which a reconnect returns while its proxy answers. */
+export interface HeldSession {
+  connected: Connected;
+  /** The proxy port, which `/version` is asked on. */
+  port: number;
+}
+
+/** What the connect runs and reads. */
+export interface ConnectEnginePorts {
+  /** Whether this extension host runs on Windows, where the local route is. */
+  onWindows: boolean;
+  /** The editor's `applicationName`: with the distro, the proxy's key. */
+  product: string;
+  /** The client's commit, which a proxy's `/version` must answer. */
+  commit: string;
+  /** The sessions of this extension host by the distro as the authority writes it; a reload starts with none. */
+  sessions: Map<string, HeldSession>;
+  /** Whether the proxy on `port` answers `/version` with the client's commit within 1 s. */
+  versionAnswers(port: number, cancellation: AbortSignal): Promise<boolean>;
+  distros(cancellation: AbortSignal): Promise<DistrosResult>;
+  /** Shows STR:S053 for the name as written, its value neutralised by the port. */
+  unknownDistro(asTyped: string): void;
+  proxy: ProxyPort;
+  /** The check of an old Windows build: its failure, or none to go on. */
+  oldBuild(
+    registered: string,
+    isDefault: boolean,
+    cancellation: AbortSignal,
+  ): Promise<Failed | undefined>;
+  /** The host probe through the distro's channel, which also starts a stopped distro. */
+  probe(
+    registered: string,
+    cancellation: AbortSignal,
+  ): Promise<{kind: 'probed'} | Failed>;
+  /** Puts the server in the distro, and reports its own phases through `phase`. */
+  ensureServer(
+    registered: string,
+    cancellation: AbortSignal,
+  ): Promise<({kind: 'ready'} & ServerReady) | Failed>;
+  /** Starts the server, under the silence watchdog. */
+  start(
+    registered: string,
+    ready: ServerReady,
+    cancellation: AbortSignal,
+  ): Promise<({kind: 'started'} & ServerStarted) | Failed>;
+  /** Whether `<installFolder>/node` is an executable in the distro. */
+  nodeExecutable(
+    registered: string,
+    installFolder: string,
+    cancellation: AbortSignal,
+  ): Promise<boolean>;
+  /** Takes the environment the shell hand-over left for this distro and workspace, or none. */
+  takeEnvironment(
+    registered: string,
+    workspace: string | undefined,
+  ): Promise<Readonly<Record<string, string>> | undefined>;
+  phase(phase: ConnectPhase): void;
+  log(line: string): void;
+}
+
+/** A failure the connect gives of its own: never retried by core, with no hints. */
+export function engineFailure(
+  kind: EngineFailureKind,
+  options: {
+    text?: string;
+    silent?: boolean;
+    userAlreadyNotified?: boolean;
+  } = {},
+): Failed {
+  return {
+    kind,
+    ...(options.text === undefined ? {} : {reason: {text: options.text}}),
+    retryable: false,
+    silent: options.silent ?? false,
+    userAlreadyNotified: options.userAlreadyNotified ?? false,
+    hints: [],
+    diagnostics: [],
+  };
+}
+
+/** Whether a step gave a failure. */
+function failed(outcome: object): outcome is Failed {
+  return 'retryable' in outcome;
+}
+
+/**
+ * The phase `name` of a connect under the progress title `progressTitle`, with the bar's position for it; the distro's
+ * start has none, so its bar is indefinite. `installedBefore` says which of the two start positions applies.
+ */
+export function phaseOf(
+  name: PhaseName,
+  progressTitle: string,
+  installedBefore: boolean,
+  percent?: number,
+): ConnectPhase {
+  const barPosition = barPositionOf(
+    percent === undefined ? {name} : {name, percent},
+    installedBefore,
+  );
+  return {
+    name,
+    progressTitle,
+    ...(percent === undefined ? {} : {percent}),
+    ...(barPosition === undefined ? {} : {barPosition}),
+  };
+}
+
+/** The connection of a proxy, with the environment the window's extension host gets. */
+function connectedOf(
+  ready: ProxyReady,
+  extensionHostEnv: Readonly<Record<string, string>> | undefined,
+): Connected {
+  return {
+    address: {host: '127.0.0.1', port: ready.port},
+    connectionToken: ready.connectionToken,
+    extensionHostEnv: extensionHostEnv ?? {},
+    environmentTunnels: [],
+    trusted: false,
+  };
+}
+
+/** The connect, run once per resolve. */
+export async function connectWsl(
+  input: ConnectInput,
+  ports: ConnectEnginePorts,
+  cancellation: AbortSignal,
+): Promise<Connected | Failed> {
+  // The host registers this connector for the wsl family alone, so its target is always a wsl one.
+  const target = input.target as WslTarget;
+  const typed = target.distro;
+  if (!ports.onWindows && target.outer === undefined) {
+    return engineFailure('wslMissing');
+  }
+  const held = ports.sessions.get(typed);
+  let droppedSession = false;
+  if (held !== undefined) {
+    if (await ports.versionAnswers(held.port, cancellation)) {
+      return held.connected;
+    }
+    ports.sessions.delete(typed);
+    droppedSession = true;
+    ports.log(`the session of ${typed} no longer answers, so it was dropped`);
+  }
+  const listed = await ports.distros(cancellation);
+  if (listed.kind === 'failed' && listed.failure.kind === 'wslMissing') {
+    return engineFailure('wslMissing');
+  }
+  const matched =
+    listed.kind === 'rows'
+      ? matchDistro(listed.rows, typed)
+      : ({kind: 'distroUnknown', asTyped: typed} as const);
+  if (matched.kind !== 'match') {
+    const text = `Unknown distro: ${typed}`;
+    if (droppedSession) {
+      // A distro removed under a held session: core's own "Cannot reconnect" shows, and its reload reaches the notice.
+      return engineFailure('distroUnknown', {text});
+    }
+    ports.unknownDistro(typed);
+    return engineFailure('distroUnknown', {text, userAlreadyNotified: true});
+  }
+  const registered = matched.registeredName;
+  const rejoined = await ports.proxy.rejoin({
+    distro: registered,
+    product: ports.product,
+    commit: ports.commit,
+    cancellation,
+  });
+  if (rejoined.kind === 'ready') {
+    const connected = connectedOf(
+      rejoined,
+      await ports.takeEnvironment(registered, input.windowWorkspace),
+    );
+    ports.sessions.set(typed, {connected, port: rejoined.port});
+    return connected;
+  }
+  const oldBuild = await ports.oldBuild(
+    registered,
+    matched.isDefault,
+    cancellation,
+  );
+  if (oldBuild !== undefined) {
+    return oldBuild;
+  }
+  const progressTitle = `Starting VS Code in WSL (${distroLink(registered)})`;
+  ports.phase(phaseOf('startingSubsystem', progressTitle, false));
+  const probed = await ports.probe(registered, cancellation);
+  if (failed(probed)) {
+    return probed;
+  }
+  const ready = await ports.ensureServer(registered, cancellation);
+  if (failed(ready)) {
+    return ready;
+  }
+  ports.phase(phaseOf('startingServer', progressTitle, ready.installedBefore));
+  const started = await ports.start(registered, ready, cancellation);
+  if (failed(started)) {
+    return started;
+  }
+  const serverNode = `${ready.installFolder}/node`;
+  if (
+    !(await ports.nodeExecutable(registered, ready.installFolder, cancellation))
+  ) {
+    return engineFailure('serverNodeMissing');
+  }
+  const proxied = await ports.proxy.ownOrJoin({
+    distro: registered,
+    product: ports.product,
+    serverPort: started.port,
+    connectionToken: started.connectionToken,
+    serverProcessId: started.processId,
+    serverNode,
+    commit: ports.commit,
+    cancellation,
+  });
+  if (proxied.kind === 'cancelled') {
+    return engineFailure('cancelled', {silent: true});
+  }
+  if (proxied.kind === 'proxyFailed') {
+    ports.log(`the proxy did not start: ${proxied.reason}`);
+    return engineFailure('proxyFailed');
+  }
+  const connected = connectedOf(
+    proxied,
+    await ports.takeEnvironment(registered, input.windowWorkspace),
+  );
+  ports.sessions.set(typed, {connected, port: proxied.port});
+  return connected;
+}
