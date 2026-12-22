@@ -28,7 +28,7 @@ export const PATH_SCRIPT = [
   '$folder = $env:REMOTE_OSS_CLI_BIN',
   "$key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment', $true)",
   "if ($key.GetValueNames() -contains 'Path') {",
-  "  $value = [string]$key.GetValue('Path', '', [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)",
+  "  $value = [string]$key.GetValue('Path', '', [Microsoft.Win32.RegistryValueOptions]::None)",
   "  $kind = $key.GetValueKind('Path')",
   '} else {',
   "  $value = ''",
