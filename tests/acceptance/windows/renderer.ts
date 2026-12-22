@@ -4970,6 +4970,8 @@ export interface DetailedQuickPickRow extends QuickPickRow {
   detail: string;
   /** The codicon classes the row carries, such as `codicon-verified`. */
   icons: string[];
+  /** Whether the row's checkbox is checked; false for a pick with no checkboxes. */
+  checked: boolean;
 }
 
 /** The label of each row of the quick pick open in window `name` with the heading of the group the row starts, empty for a row that starts none. */
@@ -5169,6 +5171,7 @@ export async function allQuickPickRows(
         icons: [...row.querySelectorAll('.codicon')].flatMap(each => [...each.classList].filter(name => name.startsWith('codicon-'))),
         buttons: [...row.querySelectorAll('.quick-input-list-entry .action-label')].map(each => each.getAttribute('aria-label') ?? each.getAttribute('title') ?? ''),
         focused: row.classList.contains('focused'),
+        checked: row.getAttribute('aria-checked') === 'true',
       });
       const focusOf = () => {
         const focused = list.querySelector('.monaco-list-row.focused');
