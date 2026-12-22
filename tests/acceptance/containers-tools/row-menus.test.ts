@@ -14,15 +14,18 @@ import {
 import {rowsOfOpenedView} from '../windows/dev-containers-view.ts';
 import {
   closeWindow,
+  containersLog,
   inWindow,
   openWindowNames,
   runScopedName,
   startInWindow,
+  variable,
   waitFor,
 } from '../windows/harness.ts';
 import {
   answerDialog,
   dialogOf,
+  notifications,
   pressEscape,
   quickPickOf,
   rememberPage,
@@ -236,7 +239,14 @@ describe('F-0603 the row menus of Container Tools (#3826)', function () {
         );
       },
     );
-    const shown = await waitForDialog('local', 60_000);
+    const shown = await waitForDialog('local', 60_000).catch(
+      async (caught: unknown) => {
+        throw new Error(
+          `${caught instanceof Error ? caught.message : String(caught)}; toasts ${JSON.stringify(await notifications('local'))}; quick pick ${JSON.stringify(await quickPickOf('local'))}; log ${JSON.stringify(containersLog().slice(-15))}`,
+          {cause: caught},
+        );
+      },
+    );
     await answerDialog('local', 'OK');
     deepStrictEqual(
       [shown.details, shown.buttons, await quickPickOf('local')],
@@ -247,8 +257,10 @@ describe('F-0603 the row menus of Container Tools (#3826)', function () {
   it('F-0603 AC-20 (c3826-gone-other): the same with a second container running opens the container picker in the same window, listing only the remaining one', async () => {
     const gone = runScopedName('c3826-gone-a');
     const stays = runScopedName('c3826-gone-b');
+    const otherImage = `${variable('HARNESS_DEVCONTAINER_IMAGE')}-other`;
+    await docker('tag', variable('HARNESS_DEVCONTAINER_IMAGE'), otherImage);
     await started(gone, GROUP);
-    await started(stays, GROUP);
+    await started(stays, GROUP, otherImage);
     const label = await containerRowLabel(gone);
     await containerRowLabel(stays);
     await rowMenuActionAfter(
