@@ -262,7 +262,7 @@ import {
   typedSourceRecorded,
 } from './volumes/typed-source.ts';
 import {storeSampleSource, takeSampleSource} from './volumes/sample-source.ts';
-import {bootstrapSettingsOf} from './volumes/bootstrap.ts';
+import {bootstrapSettingsOf, recoveryImageTag} from './volumes/bootstrap.ts';
 import {
   bootstrapFilesOf,
   bootstrapOverrideStoreOf,
@@ -4333,6 +4333,12 @@ export async function activate(
             context.globalStorageUri.fsPath,
             manifest.version,
             volumeName,
+          ),
+        recoveryImageTag: async () =>
+          recoveryImageTag(
+            manifest.version,
+            context.globalStorageUri.fsPath,
+            await readFile(contextSources().dockerfile, 'utf8'),
           ),
         writeRecoveryFile: async (file, text) => {
           await mkdir(path.dirname(file), {recursive: true});

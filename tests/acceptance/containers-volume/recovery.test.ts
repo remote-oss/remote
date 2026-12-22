@@ -74,9 +74,6 @@ const execFileAsync = promisify(execFile);
 const FIRST = 'broken';
 const SECOND = 'broken-two';
 
-/** The title of the Details section of a recovery window: a container made for no folder is titled with its image. */
-const DETAILS_SECTION = 'vsc-volume-bootstrap:latest';
-
 /** A branch URL of the public repository whose branch doesn't exist: the clone fails before it writes anything. */
 const NO_BRANCH = `${REPOSITORY}/tree/no-such-branch-c4664`;
 
@@ -211,6 +208,9 @@ async function recoveryRowReads(
   };
 }
 
+/** The form of the recovery image's reference: `vsc-<version>-<64 hex digits>` (F-0410 BR-7). */
+const LABEL_FORM = /^vsc-\d+\.\d+\.\d+-[0-9a-f]{64}$/;
+
 /** The recovery containers of the volume, in any state, as ids. */
 async function recoveryContainers(volume: string): Promise<string[]> {
   return containersWith(`vsch.local.volume=${volume}`);
@@ -341,6 +341,11 @@ describe('The recovery container (card containers-160, part A)', function () {
   it('F-0812 AC-39, AC-40, AC-41 (c4295-recovery-config): in the recovery window the command, from the Palette, the remote indicator, the Details gear and the Configuration row, opens the clone’s own devcontainer.json as a preview tab, and never the synthetic file the connection was made from', async () => {
     await reachRecovery(repository.url, FIRST);
     await inWindow(FIRST, 'workbench.view.remote');
+    // The title of the Details section of a recovery window: a container made for no folder is titled with its image.
+    const [recovery = ''] = await recoveryContainers(
+      await volumeOf(repository.url),
+    );
+    const detailsSection = await inspected(recovery, '{{.Config.Image}}');
     async function opened(): Promise<[string[], string | null]> {
       try {
         await waitFor(
@@ -382,13 +387,13 @@ describe('The recovery container (card containers-160, part A)', function () {
     const fromIndicator = await opened();
     await titleAction(
       FIRST,
-      DETAILS_SECTION,
+      detailsSection,
       'Open Container Configuration File',
     );
     const fromGear = await opened();
     await rowMenuAction(
       FIRST,
-      DETAILS_SECTION,
+      detailsSection,
       'Configuration',
       'Open Container Configuration File',
     );
@@ -410,7 +415,7 @@ describe('The recovery container (card containers-160, part A)', function () {
     );
   });
 
-  it('F-0901 AC-46, AC-47 (c3659-recovery-rows-part): the recovery container is listed under Other Containers by its image, Connected with the attach actions in its own window, and Running with Stop and Remove in an unconnected window', async () => {
+  it('F-0901 AC-46, AC-47 (c3659-recovery-rows): the recovery container is listed under Other Containers by its image, Connected with the attach actions in its own window, and Running with Stop and Remove in an unconnected window', async () => {
     // A container that exited before shows the time it has run (AC-6): the row reaches a fresh one, so its tooltip is the bare state.
     for (const earlier of await recoveryContainers(
       await volumeOf(repository.url),
@@ -438,8 +443,9 @@ describe('The recovery container (card containers-160, part A)', function () {
     );
     await closeWindow(FIRST);
     deepStrictEqual(
-      {own, other},
+      {labelForm: LABEL_FORM.test(label), own, other},
       {
+        labelForm: true,
         own: {
           under: true,
           icon: 'vm-active.svg',
@@ -492,7 +498,9 @@ describe('The recovery container (card containers-160, part A)', function () {
     const first = {
       count: (await recoveryContainers(volume)).length,
       remoteName: state.remoteName,
-      image: await inspected(String(container), '{{.Config.Image}}'),
+      imageForm: LABEL_FORM.test(
+        await inspected(String(container), '{{.Config.Image}}'),
+      ),
       clones: mounted.clones,
       cache: mounted.cache,
       hasGit: tools.stdout.includes('git version'),
@@ -515,7 +523,7 @@ describe('The recovery container (card containers-160, part A)', function () {
         first: {
           count: 1,
           remoteName: 'dev-container',
-          image: 'vsc-volume-bootstrap:latest',
+          imageForm: true,
           clones: volume,
           cache: 'vscode=/vscode',
           hasGit: true,
