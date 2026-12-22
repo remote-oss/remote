@@ -712,7 +712,7 @@ describe('Dev Containers failure dialog and quick pick (card containers-11)', fu
     );
   });
 
-  it("F-0503 AC-14 (r9): a container whose glibc is too old shows the requirements dialog with the check's own lines", async () => {
+  it("F-0503 AC-14 (r9): a container whose glibc is too old shows the requirements dialog with the check's own lines and the buttons Edit devcontainer.json Locally, More Actions... and Learn More, Learn More primary", async () => {
     const {name, dialog} = await failed(
       folderOf('recover-glibc', {image: OLD_GLIBC_IMAGE}),
     );
@@ -720,6 +720,7 @@ describe('Dev Containers failure dialog and quick pick (card containers-11)', fu
     deepStrictEqual(
       {
         message: dialog.message,
+        buttons: dialog.buttons,
         primary: await primaryButtonOf(name),
         lines: lines.length,
         glibc: lines[0]?.startsWith('Warning: Missing GLIBC >= 2.28!'),
@@ -729,6 +730,11 @@ describe('Dev Containers failure dialog and quick pick (card containers-11)', fu
       },
       {
         message: S346,
+        buttons: coreButtons([
+          'Edit devcontainer.json Locally',
+          'More Actions...',
+          'Learn More',
+        ]),
         primary: 'Learn More',
         lines: 2,
         glibc: true,

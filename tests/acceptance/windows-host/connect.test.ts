@@ -12,14 +12,27 @@ import {promisify} from 'node:util';
 import {
   appendScript,
   recordLines,
+  userSettings,
   userSettingsFile,
   variable,
 } from '../windows/harness.ts';
-import {platformAnswer, setting} from '../windows/maintenance.ts';
+import {platformAnswer} from '../windows/maintenance.ts';
 import {storedPlatformOf} from '../windows/stored-platform.ts';
 import {connectedOnWinhost} from './winhost-support.ts';
 
 const execFileAsync = promisify(execFile);
+
+/** The setting that holds the platform the pick stored. */
+const PLATFORM_SETTING = 'remote.SSH.remotePlatform';
+
+/** Whether the user settings hold the platform `winhost-unknown` was stored with. */
+function platformStored(): boolean {
+  return (
+    (
+      storedPlatformOf(userSettingsFile()) as Record<string, string> | undefined
+    )?.['winhost-unknown'] === 'windows'
+  );
+}
 
 /** The part of the log line that says the host reported its platform as Windows when the stored entry was none. */
 const REPORTED = 'the host reports windows';
@@ -45,7 +58,9 @@ describe('the Windows SSH host of the run (card #2652)', function () {
       const {logged} = await connectedOnWinhost(
         'winhost-unknown',
         'c1835-win',
-        lines => lines.some(line => line.includes(REPORTED)),
+        // The log line comes before the write of the choice, and the window is closed once the row is ready.
+        lines =>
+          lines.some(line => line.includes(REPORTED)) && platformStored(),
       );
       const stored = storedPlatformOf(userSettingsFile());
       await connectedOnWinhost(
@@ -80,7 +95,7 @@ describe('the Windows SSH host of the run (card #2652)', function () {
         },
       );
     } finally {
-      await setting('remote.SSH.remotePlatform', before);
+      await userSettings({[PLATFORM_SETTING]: before});
     }
   });
 

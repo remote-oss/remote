@@ -393,6 +393,20 @@ describe('the pre-connection script that fails the connect (card connect-87)', f
     );
   });
 
+  it('F-2108 AC-6 (ps1-spaced): on a Windows client a .ps1 whose name holds a space and an ampersand runs through PowerShell as one path, and the window connects', async function () {
+    if (process.platform !== 'win32') {
+      // A Windows client's row: the script runs through powershell.exe -File.
+      this.skip();
+    }
+    const script = writeScript(
+      'ps1 spaced & ran.ps1',
+      "Set-Content -LiteralPath $MARKER -Value 'ran'",
+    );
+    appendScript([answerEntry('pf7d', 'Allow')]);
+    await withSetting(script, () => openConnected('pf7d'));
+    deepStrictEqual(markerOf(script), 'ran\n');
+  });
+
   it('F-2108 AC-19 (ps1-all-signed): on a Windows client under the AllSigned policy an unsigned .ps1 fails the connect, PowerShell’s refusal is in the log and the script does not run', async function () {
     if (process.platform !== 'win32') {
       // A Windows client's row: the script runs through powershell.exe.
@@ -420,13 +434,12 @@ describe('the pre-connection script that fails the connect (card connect-87)', f
       appendScript([answerEntry('pf7b', 'Allow'), ...dismissals('pf7b')]);
       const mark = connectionLog().length;
       const dialog = await withSetting(script, () => failureOf('pf7b'));
-      const refusals = logSince(mark).filter(
-        line =>
-          line.startsWith('[preconnect (stderr)]') &&
-          line.includes('cannot be loaded'),
+      // Windows PowerShell wraps its error at the console's width, so the refusal's words are matched across lines.
+      const refused = /\[preconnect \(stderr\)\][^]*UnauthorizedAccess/.test(
+        logSince(mark).join('\n'),
       );
       deepStrictEqual(
-        [dialog.question, refusals.length > 0, markerOf(script)],
+        [dialog.question, refused, markerOf(script)],
         [failedWith('non-zero exit code 1'), true, undefined],
       );
     } finally {

@@ -68,7 +68,7 @@ async function withinTenSeconds(read: Promise<unknown>): Promise<string> {
  * shell has been through a full cycle of reading, so the row's own command is typed after both.
  * A terminal whose shell has printed two prompts has been through such a cycle already.
  */
-async function settledShell(window: string): Promise<void> {
+export async function settledShell(window: string): Promise<void> {
   if ((await promptsOf(window)) >= 2) {
     return;
   }
