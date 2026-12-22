@@ -10,7 +10,7 @@
 # proof of main's launches and rows, and the server CLI rows (#4736).
 # Where the jobs run: with the repository variable CI_POOL_RUNS_ON set (the label of the organisation's pool), every
 # x86_64 Linux job runs on the pool, asking for [label, X64, ephemeral], a fresh machine per job; the parts with a
-# containers launch (Docker as on GitHub's runners), the genuine job, ci-gate and an ARM64 dispatch stay on
+# launch that needs the engine (Docker as on GitHub's runners), the genuine job, ci-gate and an ARM64 dispatch stay on
 # GitHub's runners, which use no Actions minutes in a public repository. Unset, every job runs on GitHub's runners. A
 # job takes the pool only for its own repository's runs: each pool runs-on holds the same-repository guard, so no step
 # of a fork's pull request reaches the pool, and no pool job reads a secret (tools/check-ci-gate.ts asserts both).
@@ -146,12 +146,12 @@ jobs:
             echo docs-only=false >> "$GITHUB_OUTPUT"
           fi
 
-  # The parts of the VSCodium jobs: every part of tools/acceptance-parts.json's table, about fifteen minutes of rows each,
-  # for the nightly run, a push to a release branch and a dispatch of all; the launches a dispatch names, as one part of
-  # 180 minutes. The parts with a containers launch go to their own job. A push to main runs none (#4706): the nightly
-  # run proves main's launches. A release tag runs the parts of its package's own launch groups, and says whether its
-  # package exercises the host-variants and real-server jobs (tools/tag-scope.ts, #3442): the tag's commit was proved on
-  # every part before the go.
+  # The parts of the VSCodium jobs: every part of tools/acceptance-parts.json's table, about fifteen minutes of rows
+  # each, for the nightly run, a push to a release branch and a dispatch of all; the launches a dispatch names, as one
+  # part of 180 minutes. The parts with a launch that needs the engine go to their own job, by the parts' marks, never
+  # their labels. A push to main runs none (#4706): the nightly run proves main's launches. A release tag runs the parts
+  # of its package's own launch groups, and says whether its package exercises the host-variants and real-server jobs
+  # (tools/tag-scope.ts, #3442): the tag's commit was proved on every part before the go.
   # A dispatch's `parts` (tools/acceptance-plan.ts, #3879) runs some parts of the table as they are, each a job of its
   # own: `selected`, the parts a pull request's run plans for the head's change since its merge base with main, or the
   # parts it names as the head's own table names them; an unknown name, or launches beside parts, stops the plan. A red
@@ -214,11 +214,14 @@ jobs:
           fi
           # every part with its launches, so a part of another run is found again by its launches
           printf '%s' "$parts" | node tools/acceptance-plan.ts --summary >> "$GITHUB_STEP_SUMMARY"
-          # a part that starts the CLI-source editor goes to acceptance-vscodium-cli, which never takes the pool
+          # each part marked with what its launches' definitions need, never by their labels
+          # (tools/fetch-cli-archives.ts --mark-parts): a part that starts the CLI-source editor goes to
+          # acceptance-vscodium-cli, which never takes the pool, one that needs the engine to
+          # acceptance-vscodium-containers, and each job's steps read the part's marks
           parts=$(printf '%s' "$parts" | node tools/fetch-cli-archives.ts --mark-parts)
-          echo "parts=$(printf '%s' "$parts" | jq -c '[.[] | select((.cliArchives | not) and (.launches | contains("containers") | not)) | del(.cliArchives)]')" >> "$GITHUB_OUTPUT"
-          echo "containers-parts=$(printf '%s' "$parts" | jq -c '[.[] | select((.cliArchives | not) and (.launches | contains("containers"))) | del(.cliArchives)]')" >> "$GITHUB_OUTPUT"
-          echo "cli-parts=$(printf '%s' "$parts" | jq -c '[.[] | select(.cliArchives) | del(.cliArchives)]')" >> "$GITHUB_OUTPUT"
+          echo "parts=$(printf '%s' "$parts" | jq -c '[.[] | select((.cliArchives | not) and (.needsDocker | not))]')" >> "$GITHUB_OUTPUT"
+          echo "containers-parts=$(printf '%s' "$parts" | jq -c '[.[] | select((.cliArchives | not) and .needsDocker)]')" >> "$GITHUB_OUTPUT"
+          echo "cli-parts=$(printf '%s' "$parts" | jq -c '[.[] | select(.cliArchives)]')" >> "$GITHUB_OUTPUT"
       # the night's parts, kept for the pre-release plan (tools/prerelease-night.ts): each planned part must have its
       # job in the run, and each launch of a part its record in that part's outcomes
       - if: github.event_name == 'schedule'
@@ -612,9 +615,9 @@ jobs:
   acceptance-vscodium:
     name: acceptance (vscodium, ${{ matrix.part.name }})
     needs: vscodium-plan
-    # every part vscodium-plan gives with no containers launch: the nightly run, a push to a release branch, a release
-    # tag and a dispatch with vscodium. No variable turns the nightly run off: it is the proof of what a pull request's
-    # short run left out.
+    # every part vscodium-plan gives with no launch that needs the engine: the nightly run, a push to a release branch,
+    # a release tag and a dispatch with vscodium. No variable turns the nightly run off: it is the proof of what a pull
+    # request's short run left out.
     if: >-
       !cancelled() && needs.vscodium-plan.result == 'success' && needs.vscodium-plan.outputs.parts != '[]' &&
       (inputs.vscodium || github.event_name == 'schedule' || github.event_name == 'push')
@@ -665,25 +668,25 @@ jobs:
           if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
             sudo sysctl --write kernel.apparmor_restrict_unprivileged_userns=0
           fi
-      # the free space on /, and space made for a containers part's images when it has less than it needs (tools/free-disk)
-      - run: tools/free-disk "$LAUNCHES"
+      # the free space on /, and space made for the images of a part that needs the engine when it lacks it (tools/free-disk)
+      - run: tools/free-disk "$NEEDS_DOCKER"
         env:
-          LAUNCHES: ${{ matrix.part.launches }}
-      - if: contains(matrix.part.launches, '@containers') || contains(matrix.part.launches, 'containers-podman')
+          NEEDS_DOCKER: ${{ matrix.part.needsDocker }}
+      - if: matrix.part.podman
         run: tools/install-podman
       # the pinned OpenSSH client of the ssh-newclient launch (tools/install-openssh), cached under its version and digest;
       # the harness finds it built, and builds it itself when this step did not run
-      - if: contains(matrix.part.launches, 'ssh-newclient') || contains(matrix.part.launches, '@ssh')
+      - if: matrix.part.pinnedSshClient
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/remote-oss
           key: openssh-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/install-openssh') }}
-      - if: contains(matrix.part.launches, 'ssh-newclient') || contains(matrix.part.launches, '@ssh')
+      - if: matrix.part.pinnedSshClient
         run: tools/install-openssh
       # the VSIX files of the pinned extensions (tools/acceptance-pinned-extensions.ts), cached under a digest of their pins,
       # so a part needs no Open VSX: the harness checks a cached file's sha256 as it would a download's, and fetches one
       # that does not match
-      - if: contains(matrix.part.launches, 'containers-tools') || contains(matrix.part.launches, '@containers')
+      - if: matrix.part.pinnedExtensions
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .vscode-test/downloads/extensions
@@ -723,11 +726,11 @@ jobs:
       - if: always()
         run: pnpm acceptance:clean
 
-  # The parts with a containers launch, on GitHub's runners, at most 16 at once: a merge's 33 such parts would otherwise
-  # take more of the Team plan's 60 hosted jobs than a gate leaves them (the gate's containers parts take up to 24,
-  # acceptance-launches.yml), and hold the pull requests' own legs, genuine and ci-gate behind them.
-  # They run on the pool, as ruling-2257-main-on-pool allows, once the pool's image matches GitHub's runners and both
-  # run Docker on the containerd store (tooling-144); the same steps, groups and limits as acceptance-vscodium.
+  # The parts with a launch that needs the engine, on GitHub's runners, at most 16 at once: a merge's 33 such parts
+  # would otherwise take more of the Team plan's 60 hosted jobs than a gate leaves them (the gate's containers parts
+  # take up to 24, acceptance-launches.yml), and hold the pull requests' own legs, genuine and ci-gate behind them. They
+  # run on the pool, as ruling-2257-main-on-pool allows, once the pool's image matches GitHub's runners and both run
+  # Docker on the containerd store (tooling-144); the same steps, groups and limits as acceptance-vscodium.
   acceptance-vscodium-containers:
     name: acceptance (vscodium, ${{ matrix.part.name }})
     needs: vscodium-plan
@@ -789,25 +792,25 @@ jobs:
           if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
             sudo sysctl --write kernel.apparmor_restrict_unprivileged_userns=0
           fi
-      # the free space on /, and space made for a containers part's images when it has less than it needs (tools/free-disk)
-      - run: tools/free-disk "$LAUNCHES"
+      # the free space on /, and space made for the images of a part that needs the engine when it lacks it (tools/free-disk)
+      - run: tools/free-disk "$NEEDS_DOCKER"
         env:
-          LAUNCHES: ${{ matrix.part.launches }}
-      - if: contains(matrix.part.launches, '@containers') || contains(matrix.part.launches, 'containers-podman')
+          NEEDS_DOCKER: ${{ matrix.part.needsDocker }}
+      - if: matrix.part.podman
         run: tools/install-podman
       # the pinned OpenSSH client of the ssh-newclient launch (tools/install-openssh), cached under its version and digest;
       # the harness finds it built, and builds it itself when this step did not run
-      - if: contains(matrix.part.launches, 'ssh-newclient') || contains(matrix.part.launches, '@ssh')
+      - if: matrix.part.pinnedSshClient
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/remote-oss
           key: openssh-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/install-openssh') }}
-      - if: contains(matrix.part.launches, 'ssh-newclient') || contains(matrix.part.launches, '@ssh')
+      - if: matrix.part.pinnedSshClient
         run: tools/install-openssh
       # the VSIX files of the pinned extensions (tools/acceptance-pinned-extensions.ts), cached under a digest of their pins,
       # so a part needs no Open VSX: the harness checks a cached file's sha256 as it would a download's, and fetches one
       # that does not match
-      - if: contains(matrix.part.launches, 'containers-tools') || contains(matrix.part.launches, '@containers')
+      - if: matrix.part.pinnedExtensions
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .vscode-test/downloads/extensions
