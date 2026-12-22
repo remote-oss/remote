@@ -769,6 +769,23 @@ describe('the connector of a clone in a volume (card containers-151)', () => {
     );
   });
 
+  it('F-0806 BR-10 (card #1979): a volume that holds an applied template is no clone, so its resolve asks for no trust confirmation', async () => {
+    const scene = volumeScene();
+    scene.consentGiven = false;
+    await scene.connector.connect(
+      inputOf(
+        volumePayloadOf({
+          kind: 'volume',
+          repositoryPath: '',
+          volumeName: 'alpine',
+          folder: 'alpine',
+          inspectVolume: false,
+        }),
+      ),
+    );
+    deepStrictEqual(scene.volumeCalls.includes('consent'), false);
+  });
+
   it('F-0701 6.1: a clone with no configuration asks for one through the bootstrap, then goes on', async () => {
     let lookups = 0;
     const scene = volumeScene(

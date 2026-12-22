@@ -10,7 +10,7 @@ import {type EngineStepPorts, stepOf} from './engine-step.ts';
 import {VOLUME_ROOT} from './clone-steps.ts';
 
 /** The label of a volume that New Dev Container made. */
-export const TEMPLATE_VOLUME_LABEL = 'dev.container.volume=true';
+const TEMPLATE_VOLUME_LABEL = 'dev.container.volume=true';
 
 /** What the copy needs of the engine and the settings. */
 export interface TemplateVolumePorts extends BootstrapStartPorts {
@@ -23,7 +23,7 @@ export type TemplateVolumeOutcome =
   {kind: 'filled'} | {kind: 'failed'; detail: string};
 
 /** The engine's arguments that list the names of every volume of the daemon. */
-export function volumeNamesArguments(): string[] {
+function volumeNamesArguments(): string[] {
   return ['volume', 'ls', '--quiet'];
 }
 
@@ -40,7 +40,7 @@ export async function existingVolumes(
 }
 
 /** The engine's arguments that copy what the folder `source` holds into `destination` of the container. */
-export function templateCopyArguments(
+function templateCopyArguments(
   container: string,
   source: string,
   destination: string,

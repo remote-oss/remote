@@ -1529,7 +1529,9 @@ describe('the wizard’s Compose path (card containers-145)', () => {
 });
 
 describe('the wizard with a name step (F-0806, card #1979)', () => {
-  const pause = () => new Promise(resolve => setTimeout(resolve, 0));
+  function pause(): Promise<unknown> {
+    return new Promise(resolve => setTimeout(resolve, 0));
+  }
   const naming = {volumes: () => Promise.resolve(new Set(['alpine']))};
 
   /** A scene whose screens after the template pick are played by `steps`, then by the defaults. */
@@ -1564,15 +1566,7 @@ describe('the wizard with a name step (F-0806, card #1979)', () => {
 
   it('F-0806 5.0, 6.1: the name step follows the template pick, and the screens after it go with it', () => {
     const {scene} = namedScene();
-    const stages = stagesOf(
-      {kind: 'catalogue', templates: [ALPINE], features: []},
-      {
-        ...scene.ports,
-        title: 'T',
-        facts: {rootEntries: [], files: [], truncated: false},
-        roots: [],
-      } satisfies StagePorts,
-    );
+    const stages = stagesWithoutFeatures(scene);
     deepStrictEqual(
       stages.map(each => each.name),
       [

@@ -987,8 +987,9 @@ describe('the resolve of a volume that holds an applied template (F-0806, card #
     folder: 'alpine',
     inspectVolume: false,
   };
-  const holding: EngineScript = short =>
-    short === 'holds' ? exited(0) : undefined;
+  function holding(short: string): ReturnType<EngineScript> {
+    return short === 'holds' ? exited(0) : undefined;
+  }
 
   it('F-0806 BR-10: the folder is opened as it is, with no clone, no relay and no clone record, and `up` runs on its configuration', async () => {
     const scene = await sceneOf({target: template, script: holding});

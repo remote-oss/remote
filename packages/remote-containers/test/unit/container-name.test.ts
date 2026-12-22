@@ -15,11 +15,11 @@ import {
 
 const NEVER = new AbortController().signal;
 
-function templateOf(id: string): CatalogueTemplate {
+function templateOf(templateId: string): CatalogueTemplate {
   return {
-    id,
+    id: templateId,
     version: '',
-    name: id,
+    name: templateId,
     owner: '',
     options: {},
     optionalPaths: [],
@@ -41,7 +41,11 @@ async function stepOf(
     {...input.ports, translate: template => template},
     NEVER,
   );
-  return {answer, screen: input.pickers[0] as FakeOptionPicker};
+  const [screen] = input.pickers;
+  if (screen === undefined) {
+    throw new Error('no screen was made');
+  }
+  return {answer, screen};
 }
 
 describe('the name of a new dev container (F-0806, card #1979)', () => {
@@ -53,7 +57,7 @@ describe('the name of a new dev container (F-0806, card #1979)', () => {
         'ghcr.io/Acme/templates/Anaconda:latest',
         'ghcr.io/acme/templates/x@sha256:abc',
         'plain',
-      ].map(id => defaultNameOf(templateOf(id))),
+      ].map(templateId => defaultNameOf(templateOf(templateId))),
       ['alpine', 'typescript-node', 'anaconda', 'x', 'plain'],
     );
   });
@@ -72,7 +76,7 @@ describe('the name of a new dev container (F-0806, card #1979)', () => {
   });
 
   it('F-0806 AC-2, AC-18, AC-19: the screen has the name placeholder, the title it was given, the default in the box, Back alone, and two rows with no icon whose first is focused and mirrors the text', async () => {
-    let seen: Array<unknown> = [];
+    let seen: unknown[] = [];
     const {screen} = await stepOf(picker => {
       seen = [
         picker.title,
@@ -81,12 +85,12 @@ describe('the name of a new dev container (F-0806, card #1979)', () => {
         picker.buttons,
         picker.canSelectMany,
         picker.labels(),
-        picker.items.map(row => row.description),
-        picker.items.map(row => row.iconPath),
-        picker.activeItems.map(row => row.label),
+        picker.items.map(entry => entry.description),
+        picker.items.map(entry => entry.iconPath),
+        picker.activeItems.map(entry => entry.label),
       ];
       picker.type('alpine-x');
-      seen.push(picker.items.map(row => row.description));
+      seen.push(picker.items.map(entry => entry.description));
       picker.hide();
     });
     deepStrictEqual(

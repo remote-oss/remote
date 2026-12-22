@@ -148,7 +148,7 @@ export interface WizardPorts {
 }
 
 /** What the name step needs of the engine. */
-export interface NamingPorts {
+interface NamingPorts {
   /** The names of the Docker volumes that exist. */
   volumes(): Promise<ReadonlySet<string>>;
 }
