@@ -5,7 +5,46 @@ import {
   dockerExeOf,
   folderProgram,
 } from '../tests/acceptance/windows/folder-wrapper.ts';
+import {describePosixClientPaths} from './platform-scope.ts';
 import {TemporaryWorkspace} from './temporary-workspace.ts';
+
+describePosixClientPaths(
+  "the folder's own recording wrapper for a relative dockerPath on Linux and macOS (card #2828)",
+  () => {
+    let workspace: TemporaryWorkspace;
+
+    beforeEach(() => {
+      workspace = new TemporaryWorkspace('folder-program');
+    });
+
+    afterEach(() => {
+      workspace.remove();
+    });
+
+    it('writes the recording wrapper at tools/dk on Linux and macOS', () => {
+      const folder = path.join(workspace.root, 'proj');
+      const calls = path.join(workspace.root, 'calls');
+      const folderOfDocker = path.join(workspace.root, 'bin');
+      mkdirSync(folderOfDocker, {recursive: true});
+      writeFileSync(path.join(folderOfDocker, 'docker'), '');
+      deepStrictEqual(
+        ['linux', 'darwin'].map(platform => [
+          folderProgram(folder, calls, platform, folderOfDocker),
+          readFileSync(path.join(folder, 'tools', 'dk'), 'utf8').startsWith(
+            '#!/bin/sh\n',
+          ),
+          readFileSync(path.join(folder, 'tools', 'dk'), 'utf8').includes(
+            `exec ${path.join(folderOfDocker, 'docker')} "$@"`,
+          ),
+        ]),
+        [
+          ['tools/dk', true, true],
+          ['tools/dk', true, true],
+        ],
+      );
+    });
+  },
+);
 
 describe("the folder's own Docker program for a relative dockerPath (card #2828)", () => {
   let workspace: TemporaryWorkspace;
@@ -16,29 +55,6 @@ describe("the folder's own Docker program for a relative dockerPath (card #2828)
 
   afterEach(() => {
     workspace.remove();
-  });
-
-  it('writes the recording wrapper at tools/dk on Linux and macOS', () => {
-    const folder = path.join(workspace.root, 'proj');
-    const calls = path.join(workspace.root, 'calls');
-    const folderOfDocker = path.join(workspace.root, 'bin');
-    mkdirSync(folderOfDocker, {recursive: true});
-    writeFileSync(path.join(folderOfDocker, 'docker'), '');
-    deepStrictEqual(
-      ['linux', 'darwin'].map(platform => [
-        folderProgram(folder, calls, platform, folderOfDocker),
-        readFileSync(path.join(folder, 'tools', 'dk'), 'utf8').startsWith(
-          '#!/bin/sh\n',
-        ),
-        readFileSync(path.join(folder, 'tools', 'dk'), 'utf8').includes(
-          `exec ${path.join(folderOfDocker, 'docker')} "$@"`,
-        ),
-      ]),
-      [
-        ['tools/dk', true, true],
-        ['tools/dk', true, true],
-      ],
-    );
   });
 
   it('#3611: with no docker program on the search path the POSIX wrapper is refused, not made over a bare docker', () => {
