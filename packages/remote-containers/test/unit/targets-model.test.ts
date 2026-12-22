@@ -427,12 +427,18 @@ describe('the targets model (card containers-29)', () => {
     );
   });
 
-  it('F-0901 BR-5: Restarting counts from its start when it has no exit', () => {
+  it('F-0901 AC-10, BR-5: Restarting counts from its start when it has no exit, 0 seconds at once and 1 minute at 59 seconds, with no ago', () => {
     deepStrictEqual(
-      rowOf(
-        container({state: 'restarting', startedAt: FIXED_NOW - 59 * SECOND}),
-      ).tooltip.split(') ')[1],
-      'Restarting 1 minute',
+      [0, 59].map(
+        seconds =>
+          rowOf(
+            container({
+              state: 'restarting',
+              startedAt: FIXED_NOW - seconds * SECOND,
+            }),
+          ).tooltip.split(') ')[1],
+      ),
+      ['Restarting 0 seconds', 'Restarting 1 minute'],
     );
   });
 
@@ -499,6 +505,39 @@ describe('the targets model (card containers-29)', () => {
       [
         ['a', 'b', 'c'],
         ['a', 'b', 'c'],
+      ],
+    );
+  });
+
+  it('F-0901 AC-25: in Dev Containers too, identical labels are broken by creation time, most recent first', () => {
+    const tree = targetsTreeOf(
+      inputOf([
+        container({
+          id: 'old',
+          labels: DEV_LABELS,
+          createdAt: FIXED_NOW - 3 * ONE_DAY,
+        }),
+        container({
+          id: 'new',
+          labels: DEV_LABELS,
+          createdAt: FIXED_NOW - ONE_DAY,
+        }),
+        container({
+          id: 'mid',
+          labels: DEV_LABELS,
+          createdAt: FIXED_NOW - 2 * ONE_DAY,
+        }),
+        container({id: 'plain'}),
+      ]),
+    );
+    deepStrictEqual(
+      tree.groups
+        .find(group => group.id === 'devContainers')
+        ?.rows.map(entry => [entry.id, entry.label]),
+      [
+        ['new', 'proj'],
+        ['mid', 'proj'],
+        ['old', 'proj'],
       ],
     );
   });
