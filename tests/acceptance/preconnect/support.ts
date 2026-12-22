@@ -1,3 +1,4 @@
+import {execFileSync} from 'node:child_process';
 import {
   chmodSync,
   existsSync,
@@ -61,6 +62,27 @@ export function platformScript(
   return process.platform === 'win32'
     ? writeScript(`${base}.ps1`, powershell)
     : writeScript(`${base}.sh`, posix);
+}
+
+/**
+ * Takes the read permission away from `file`: its mode on POSIX, and on Windows, whose modes do not stop a read, an entry
+ * that denies Everyone reading it.
+ */
+export function denyRead(file: string): void {
+  if (process.platform === 'win32') {
+    execFileSync('icacls', [file, '/deny', '*S-1-1-0:(R)'], {stdio: 'ignore'});
+  } else {
+    chmodSync(file, 0o000);
+  }
+}
+
+/** Gives `file` back the read permission `denyRead` took. */
+export function allowRead(file: string): void {
+  if (process.platform === 'win32') {
+    execFileSync('icacls', [file, '/remove:d', '*S-1-1-0'], {stdio: 'ignore'});
+  } else {
+    chmodSync(file, 0o755);
+  }
 }
 
 /** What the script wrote to its marker, with line ends as `\n`, or nothing when it did not run. */

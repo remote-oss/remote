@@ -80,6 +80,8 @@ export interface AttachPorts {
     detail: string,
     button: string,
   ): PromiseLike<unknown>;
+  /** Shows a non-modal error notification. */
+  showError(text: string): void;
   /** The files that may apply to a container with this image and name. */
   configFiles(image: string, name: string): AttachConfigFiles;
   exists(file: string): Promise<boolean>;
@@ -289,11 +291,7 @@ export async function attachToViewletContainer(
   }
   const source = await attachSourceOf(engine, containerId, ports.cancellation);
   if (source === undefined) {
-    await ports.showModal(
-      '',
-      failureText('S053', [containerId], ports.translate),
-      ports.translate(COMMAND_TEMPLATES.confirm),
-    );
+    ports.showError(failureText('S053', [containerId], ports.translate));
     return;
   }
   await attachTo(

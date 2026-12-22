@@ -330,6 +330,7 @@ describe('the attach command (card containers-162, brief-attach §2)', () => {
     windows: string[];
     labels: Array<[DecodedTarget, string]>;
     modals: Array<[string, string, string]>;
+    errors: string[];
     refused: boolean;
     recorded: string[];
     /** The remote the window is on, and what the editor's exec server for it comes to. */
@@ -358,6 +359,7 @@ describe('the attach command (card containers-162, brief-attach §2)', () => {
       windows: [],
       labels: [],
       modals: [],
+      errors: [],
       refused: false,
       recorded: [],
       remote: undefined,
@@ -427,6 +429,10 @@ describe('the attach command (card containers-162, brief-attach §2)', () => {
         scene.events.push('modal');
         scene.modals.push([message, detail, button]);
         return Promise.resolve();
+      },
+      showError: text => {
+        scene.events.push('error');
+        scene.errors.push(text);
       },
       configFiles: (image, name) => ({
         name: `/s/names/${name}.json`,
@@ -930,7 +936,7 @@ describe('the attach command (card containers-162, brief-attach §2)', () => {
     );
   });
 
-  it('F-0603 AC-9, AC-18, 7.E5 route A (c3826-viewlet-stops): a warning that is not accepted or a check that stops ends it before anything is inspected, and a container that is gone shows the message of a missing container and opens nothing', async () => {
+  it('F-0603 AC-9, AC-18, 7.E5 route A (c3826-viewlet-stops): a warning that is not accepted or a check that stops ends it before anything is inspected, and a container that is gone shows the message of a missing container as an error notification, with no modal, and opens nothing', async () => {
     const declined = sceneOf([NGINX]);
     declined.warning = false;
     await attachToViewletContainer(portsOf(declined), fullId('a'));
@@ -940,19 +946,23 @@ describe('the attach command (card containers-162, brief-attach §2)', () => {
     const gone = sceneOf([]);
     await attachToViewletContainer(portsOf(gone), fullId('b'));
     deepStrictEqual(
-      [declined.events, stopped.events, gone.windows, gone.modals, gone.events],
+      [
+        declined.events,
+        stopped.events,
+        gone.windows,
+        gone.modals,
+        gone.errors,
+        gone.events,
+      ],
       [
         ['warning'],
         ['warning', 'checks', 'checks end'],
         [],
+        [],
         [
-          [
-            '',
-            `Cannot attach to the container with name/id ${fullId('b')}, it no longer exists.`,
-            'OK',
-          ],
+          `Cannot attach to the container with name/id ${fullId('b')}, it no longer exists.`,
         ],
-        ['warning', 'checks', 'checks end', 'modal'],
+        ['warning', 'checks', 'checks end', 'error'],
       ],
     );
   });
