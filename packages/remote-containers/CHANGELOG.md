@@ -6,6 +6,10 @@
   notification, "Show Log" in a dialog and "Dev Containers: Show Container Log" reveal it, and revealing it again
   focuses the same terminal. Each activation of the extension writes its log to its own `remoteContainers-<time>.log` in
   the window's log folder.
+- **"Dev Containers Developer: Show All Logs..." and "Dev Containers: Show Previous Log" open the log files.** The first
+  lists the files of every window and session of the profile, newest first, and opens the one you pick as a log; the
+  second opens the newest file of an earlier activation, or says there is none. The files start each line with its
+  time in UTC.
 - **An attached container forwards the `forwardPorts` of its attach configuration file** (and of the image's label)
   when the window connects, as a dev container does. Windows attached to a Kubernetes pod or an Apple container
   forward nothing on their own.

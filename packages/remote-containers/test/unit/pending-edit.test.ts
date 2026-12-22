@@ -150,7 +150,7 @@ describe('the pending edit at activation (card containers-11)', () => {
     const opened: Array<string | [string, string]> = [];
     const events: string[] = [];
     const sink = new MemorySink();
-    await openPendingEdit({
+    const taken = await openPendingEdit({
       handoffs,
       remoteName: () => options.remoteName,
       folders: () =>
@@ -173,6 +173,7 @@ describe('the pending edit at activation (card containers-11)', () => {
       logger: createLogger(sink, {minimumLevel: () => 'info'}),
     });
     return {
+      taken,
       opened,
       events,
       lines: sink.lines.map(line => `${line.level}: ${line.message}`),
@@ -203,6 +204,18 @@ describe('the pending edit at activation (card containers-11)', () => {
     deepStrictEqual(
       [seen.opened, seen.left],
       [[['ssh-remote+box', CONFIG]], []],
+    );
+  });
+
+  it('F-1302 AC-27: the activation learns which window took an edit, an SSH one or a local one, and none when nothing was taken', async () => {
+    deepStrictEqual(
+      [
+        (await activated(SSH_WINDOW)).taken,
+        (await activated()).taken,
+        (await activated({storedKey: '/w/other'})).taken,
+        (await activated({remoteName: 'dev-container'})).taken,
+      ],
+      ['ssh', 'local', undefined, undefined],
     );
   });
 

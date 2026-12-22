@@ -34,7 +34,7 @@ import {
   VOLUME_ROOT,
 } from './clone-steps.ts';
 import type {ExternalConfiguration} from './external-configuration.ts';
-import {uniqueVolumeLabelsOf} from './clone-volume.ts';
+import {namedVolumeLabelsOf, uniqueVolumeLabelsOf} from './clone-volume.ts';
 import {stepOf} from './engine-step.ts';
 import {PULL_REQUESTS_EXTENSION} from './pull-request-head.ts';
 import {type DevContainerVolume, UNIQUE_VOLUME} from './volume-payload.ts';
@@ -151,6 +151,14 @@ export function plainFolder(folder: string): boolean {
   return !['', '.', '..'].includes(folder) && !FOLDER_REFUSED.test(folder);
 }
 
+/**
+ * Whether `folder` can be resolved: for a unique volume its name is derived and plain, while a named volume's
+ * folder is used verbatim, traversal and all, and only an empty one is refused.
+ */
+function resolvableFolder(folder: string, unique: boolean): boolean {
+  return unique ? plainFolder(folder) : folder !== '';
+}
+
 /** Removes the bootstrap container; the outcome is only logged. */
 async function removeBootstrap(
   ports: VolumeResolvePorts,
@@ -250,19 +258,24 @@ export async function resolveVolume(
       ? 'typed'
       : 'link';
   const source = sourceOfTarget(target, origin);
-  if ('refused' in source || !plainFolder(target.folder)) {
+  const unique = target.volumeName === UNIQUE_VOLUME;
+  if ('refused' in source || !resolvableFolder(target.folder, unique)) {
     ports.logger.info(
       `the window's source can't be cloned: ${'refused' in source ? source.refused : 'folder'}`,
     );
     return {kind: 'failed', failure: containerSetupFailed()};
   }
-  const unique = target.volumeName === UNIQUE_VOLUME;
   const volumeName = unique ? uniqueVolumeName(source) : target.volumeName;
   ports.onCloning();
   const settings = ports.settings();
   const started = await startBootstrap(
     ports,
-    {name: volumeName, labels: unique ? uniqueVolumeLabelsOf(source) : []},
+    {
+      name: volumeName,
+      labels: unique
+        ? uniqueVolumeLabelsOf(source)
+        : namedVolumeLabelsOf(source),
+    },
     settings,
   );
   if (started.kind === 'missingTool') {

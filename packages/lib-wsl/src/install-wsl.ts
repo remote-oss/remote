@@ -3,7 +3,8 @@
  * it is granted, runs `wsl.exe --install` in a command prompt of its own, without waiting for the install to end.
  */
 
-import {systemProgramPath} from './runner.ts';
+import {systemProgramPath} from 'lib-host';
+import {wslSystemProgram} from './runner.ts';
 import type {
   WslProcess,
   WslProcessSpawner,
@@ -35,17 +36,21 @@ export async function installWslElevated(
   cancellation: AbortSignal,
 ): Promise<InstallWslOutcome> {
   const {session} = ports;
-  const wslPath = systemProgramPath(session, 'wsl.exe');
-  if (session.systemRoot === undefined || wslPath === undefined) {
-    return {kind: 'failed', detail: 'SystemRoot is not set'};
+  const {environment} = session;
+  const wslProgram = wslSystemProgram(environment, 'wsl.exe');
+  if (wslProgram.kind === 'missing') {
+    return {kind: 'failed', detail: wslProgram.detail};
   }
-  const command = `Start-Process -FilePath ${quoted(`${session.systemRoot}\\System32\\cmd.exe`)} -ArgumentList '/c',${quoted(`"${wslPath}" --install`)} -Verb RunAs`;
+  const command = `Start-Process -FilePath ${quoted(systemProgramPath('cmd.exe', environment))} -ArgumentList '/c',${quoted(`"${wslProgram.path}" --install`)} -Verb RunAs`;
   let started: WslProcess;
   try {
     started = await ports.spawner({
-      program: `${session.systemRoot}\\System32\\WindowsPowerShell\\v1.0\\powershell.exe`,
+      program: systemProgramPath(
+        'WindowsPowerShell\\v1.0\\powershell.exe',
+        environment,
+      ),
       programArguments: ['-NoProfile', '-NonInteractive', '-Command', command],
-      environment: session.environment,
+      environment,
     });
   } catch (caught) {
     return {
