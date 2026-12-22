@@ -21,11 +21,13 @@ export interface ProcessHandle {
   kill(): void;
 }
 
-/** What to start: the program, its arguments, and the complete environment. */
+/** What to start: the program, its arguments, the complete environment and, when given, the folder it starts in. */
 export interface ProcessSpecification {
   program: string;
   programArguments: readonly string[];
   environment: Readonly<Record<string, string>>;
+  /** The working directory of the process; the starting process's own when absent. */
+  cwd?: string;
 }
 
 /** Why a process could not be started: the system's error code, when it gave one, and its message. */

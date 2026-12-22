@@ -108,6 +108,7 @@
       "multi-root.test.ts": 12.2,
       "open-folder-dialog.test.ts": 0.1,
       "open-folder-failure.test.ts": 1.2,
+      "open-folder-attached.test.ts": 3.5,
       "open-folder-virtual.test.ts": 3.0,
       "open-folder.test.ts": 2.6,
       "progress-bar.test.ts": 2.8,
@@ -180,7 +181,6 @@
       "open-config-file.test.ts": 0.1,
       "open-config-sources.test.ts": 1.5,
       "open-config-workspaces.test.ts": 9.3,
-      "open-folder-attached.test.ts": 0.4,
       "subfolders.test.ts": 3
     },
     "containers-env-ctx": {"engine-env.test.ts": 0.1},
@@ -238,10 +238,14 @@
       "cli-bin.test.ts": 1,
       "install-linux.test.ts": 3,
       "install-macos.test.ts": 0.1,
-      "install-path.test.ts": 1
+      "install-path.test.ts": 1,
+      "install-windows.test.ts": 3
     },
     "containers-user-engine": {"install-container.test.ts": 3},
-    "containers-user-uninst": {"lifecycle.test.ts": 0.4},
+    "containers-user-uninst": {
+      "lifecycle.test.ts": 0.4,
+      "uninstall-windows.test.ts": 1
+    },
     "containers-user-shell": {"install-shell.test.ts": 2},
     "containers-podman": {"podman.test.ts": 30.5},
     "containers-ports-ctx": {"context-ports.test.ts": 1},
@@ -281,7 +285,11 @@
     "containers-ssh-env-host": {"env-host.test.ts": 0.4},
     "containers-ssh-noclient": {"path.test.ts": 0},
     "containers-standdown": {"gate.test.ts": 0.2},
-    "containers-tools": {"smoke.test.ts": 0.3},
+    "containers-tools": {
+      "row-menus.test.ts": 2,
+      "smoke.test.ts": 0.3,
+      "volume-explore.test.ts": 0.5
+    },
     "containers-trust": {
       "authoring-trust.test.ts": 0.6,
       "configuration.test.ts": 0.5,
@@ -321,6 +329,7 @@
       "clone-pull-request-head.test.ts": 3.2,
       "clone.test.ts": 7.1,
       "history.test.ts": 8,
+      "new-dev-container.test.ts": 5,
       "ownership.test.ts": 8,
       "recovery.test.ts": 18.4,
       "uri-handler.test.ts": 5.2,
@@ -739,6 +748,12 @@
     "x11-noxauth": 0.3
   },
   "bounds": {
+    "containers-user-cli": {
+      "install-windows.test.ts": "the three Windows rows of card #5180 (F-1201 AC-12, AC-25, AC-26), skipped on Linux, with no hosted measurement yet"
+    },
+    "containers-user-uninst": {
+      "uninstall-windows.test.ts": "the Windows uninstall row of card #5180 (F-1201 AC-56), skipped on Linux, with no hosted measurement yet"
+    },
     "ssh-containers-engine": {
       "install-remote.test.ts": "the SSH row of card #5186, with no measurement yet"
     },

@@ -517,6 +517,28 @@ describe('the labels of a clone in a volume (card containers-151)', () => {
     'devcontainer.config_file': '/workspaces/r/.devcontainer.json',
   };
 
+  it('F-0806 BR-5 (card #1979): a volume that holds an applied template has no repository, so its labels hold no empty one, which the CLI refuses', () => {
+    const template = {...IDENTITY, repositoryPath: ''};
+    deepStrictEqual(
+      [
+        volumeIdLabels(template, 'file:///workspaces/r/.devcontainer.json'),
+        formerVolumeIdLabels(template),
+      ],
+      [
+        [
+          'vsch.local.repository.volume=r-1',
+          'vsch.local.repository.folder=r',
+          'devcontainer.config_file=file:///workspaces/r/.devcontainer.json',
+        ],
+        [
+          'vsch.local.repository.volume=r-1',
+          'vsch.local.repository.folder=r',
+          'devcontainer.config_file=/workspaces/r/.devcontainer.json',
+        ],
+      ],
+    );
+  });
+
   it('F-0701 BR-3, BR-17: the repository, the volume, the folder and the configuration, and a query that needs them all', () => {
     deepStrictEqual(
       [LABELS, labelsDiscoveryArguments(LABELS.slice(0, 2))],

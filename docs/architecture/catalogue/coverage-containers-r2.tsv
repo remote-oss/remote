@@ -992,29 +992,29 @@ F-0602.AC-55	acceptance
 F-0602.AC-56	acceptance	
 F-0602.AC-57	acceptance	
 F-0602.AC-58	acceptance	
-F-0603.AC-1	todo	
-F-0603.AC-2	todo	
-F-0603.AC-3	todo	
-F-0603.AC-4	todo	
-F-0603.AC-5	todo	
+F-0603.AC-1	acceptance	
+F-0603.AC-2	acceptance	
+F-0603.AC-3	acceptance	
+F-0603.AC-4	acceptance	
+F-0603.AC-5	open	(c3826-explore-notification): the explore row reads the window and the indicator; a row for the connecting notification follows (card of the follow-up)
 F-0603.AC-6	todo	
-F-0603.AC-7	todo	
-F-0603.AC-8	core	core: we register no handler for remote-containers.cloneInVolumeFromViewlet, so a keybinding bound to it gets the editor's own message that the command is not found; no menu of ours offers it
-F-0603.AC-9	todo	
+F-0603.AC-7	unit	
+F-0603.AC-8	open	(c3826-viewlet-placements): the manifest row reads that the command is contributed, in no menu and hidden from the palette, and the identifier units read that no handler is registered for it
+F-0603.AC-9	acceptance	
 F-0603.AC-10	todo	
-F-0603.AC-11	todo	
-F-0603.AC-12	todo	
-F-0603.AC-14	todo	
-F-0603.AC-15	todo	
+F-0603.AC-11	open	(c3826-viewlet-container-argument): an argument that is no usable local row is the palette twin; Tool limitation #5467 for the remote extension host
+F-0603.AC-12	open	(c3826-viewlet-container-argument): an argument that is no usable local row is the palette twin; Tool limitation #5467 for the remote extension host
+F-0603.AC-14	open	(c3826-viewlet-container-argument): an argument that is no usable local row is the palette twin; Tool limitation #5467 for the remote extension host
+F-0603.AC-15	acceptance	
 F-0603.AC-16	todo	
 F-0603.AC-17	todo	
 F-0603.AC-18	todo	
-F-0603.AC-19	todo	
-F-0603.AC-20	todo	
+F-0603.AC-19	acceptance	
+F-0603.AC-20	acceptance	
 F-0603.AC-21	todo	
 F-0603.AC-22	todo	
-F-0603.AC-23	todo	
-F-0603.AC-24	todo	
+F-0603.AC-23	acceptance	
+F-0603.AC-24	acceptance	
 F-0603.AC-25	todo	
 F-0604.AC-1	todo	
 F-0604.AC-2	todo	
@@ -1345,30 +1345,30 @@ F-0708.AC-16	todo
 F-0708.AC-17	todo	
 F-0708.AC-18	todo	
 F-0708.AC-19	todo	
-F-0806.AC-1	todo	
-F-0806.AC-2	todo	
-F-0806.AC-3	todo	
-F-0806.AC-4	todo	
-F-0806.AC-5	todo	
-F-0806.AC-6	todo	
-F-0806.AC-7	todo	
+F-0806.AC-1	open	(c157-default)
+F-0806.AC-2	open	(c157-default)
+F-0806.AC-3	acceptance	
+F-0806.AC-4	acceptance	
+F-0806.AC-5	acceptance	
+F-0806.AC-6	open	(c157-additional)
+F-0806.AC-7	acceptance	
 F-0806.AC-8	todo	
 F-0806.AC-8b	todo	
 F-0806.AC-9	todo	
 F-0806.AC-10	todo	
-F-0806.AC-11	todo	
-F-0806.AC-12	todo	
-F-0806.AC-13	todo	
-F-0806.AC-14	todo	
+F-0806.AC-11	acceptance	
+F-0806.AC-12	acceptance	
+F-0806.AC-13	open	(c157-additional)
+F-0806.AC-14	open	(c157-optional-escape)
 F-0806.AC-15	todo	
-F-0806.AC-16	todo	
-F-0806.AC-17	todo	
+F-0806.AC-16	open	(c157-name-lines)
+F-0806.AC-17	open	(c157-additional)
 F-0806.AC-17b	todo	
-F-0806.AC-18	todo	
-F-0806.AC-19	todo	
+F-0806.AC-18	acceptance	
+F-0806.AC-19	open	(c157-default)
 F-0806.AC-20	todo	
-F-0806.AC-21	todo	
-F-0806.AC-22	todo	
+F-0806.AC-21	acceptance	
+F-0806.AC-22	acceptance	
 F-0806.AC-23	todo	
 F-0806.AC-24	todo	
 F-0806.AC-25	todo	
@@ -2038,7 +2038,7 @@ F-1201.AC-6	acceptance
 F-1201.AC-7	acceptance	
 F-1201.AC-8	acceptance	
 F-1201.AC-9	acceptance	
-F-1201.AC-12	todo	
+F-1201.AC-12	acceptance	
 F-1201.AC-13	acceptance	
 F-1201.AC-14	open	(c211-plain-help)
 F-1201.AC-15	acceptance	
@@ -2049,8 +2049,8 @@ F-1201.AC-19	acceptance
 F-1201.AC-20	acceptance	
 F-1201.AC-21	acceptance	
 F-1201.AC-23	acceptance	
-F-1201.AC-25	todo	
-F-1201.AC-26	todo	
+F-1201.AC-25	acceptance	
+F-1201.AC-26	acceptance	
 F-1201.AC-27	acceptance	
 F-1201.AC-28	acceptance	
 F-1201.AC-29	todo	
@@ -2080,7 +2080,7 @@ F-1201.AC-52	acceptance
 F-1201.AC-53	open	(c3828-file-at-bin), (c3828-file-at-bin-off-path)
 F-1201.AC-54	acceptance	
 F-1201.AC-55	acceptance	
-F-1201.AC-56	todo	
+F-1201.AC-56	acceptance	
 F-1201.AC-57	acceptance	
 F-1201.AC-58	acceptance	
 F-1201.AC-59	acceptance	

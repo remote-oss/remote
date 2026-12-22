@@ -76,6 +76,34 @@ export function volumeNameMessageOf(
   return undefined;
 }
 
+/**
+ * The live message of the dev container name step for `name`, or none: the name of a volume that exists, then a first
+ * character that is not alphanumeric, then a later character the name may not hold. An empty name has none.
+ */
+export function containerNameMessageOf(
+  name: string,
+  taken: boolean,
+  translate: Translate,
+): string | undefined {
+  if (taken) {
+    return volumeNameText('S017', translate);
+  }
+  if (name === '') {
+    return undefined;
+  }
+  if (!ALPHANUMERIC.test(name)) {
+    return volumeNameText('S249', translate);
+  }
+  return REFUSED_CHARACTER.test(name)
+    ? volumeNameText('S250', translate)
+    : undefined;
+}
+
+/** The text of the dev container name step when Create Dev Container is chosen with the box empty. */
+export function emptyNameMessage(translate: Translate): string {
+  return volumeNameText('S361', translate);
+}
+
 /** Whether `text` is a GitHub source: its URL, or the shorthand resolved to one. */
 /**
  * The default of the "Enter the target folder name." box for `source`: the repository's name for a GitHub source

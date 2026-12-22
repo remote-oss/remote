@@ -31,6 +31,8 @@ export interface RecoveryResolvePorts extends EngineStepPorts {
   /** The bootstrap settings, read for this start. */
   settings(): BootstrapSettings;
   buildContext(): Promise<BuildContext>;
+  /** The tag of the image every recovery container of this setup runs from. */
+  imageTag(): Promise<string>;
   /** The file the synthetic configuration of `volumeName` is written to. */
   configFileOf(volumeName: string): string;
   /** Whether the user asked for the recovery of `volumeName`, in a failing clone of it. */
@@ -71,7 +73,12 @@ export async function resolveRecovery(
     ports.logger.error(`the volume ${volumeName} is not there`);
     return {kind: 'failed', failure: containerSetupFailed()};
   }
-  const image = await readyImage(ports, ports.settings());
+  const settings = ports.settings();
+  const image = await readyImage(
+    ports,
+    settings,
+    settings.image === '' ? await ports.imageTag() : undefined,
+  );
   if (!image.succeeded) {
     ports.logger.error(`the recovery image is not ready: ${image.detail}`);
     return {kind: 'failed', failure: containerSetupFailed()};

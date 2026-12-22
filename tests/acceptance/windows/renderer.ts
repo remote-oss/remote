@@ -1420,6 +1420,32 @@ export async function hoverRow(
 }
 
 /**
+ * Takes the mouse of window `name` off every row and waits until no hover widget is shown, so a hover that an earlier
+ * look left, as a title action's, is not read as the tooltip of the row hovered next. The editor keeps the widgets it
+ * drew before in the page, hidden: only a shown one counts.
+ */
+export async function hoverCleared(
+  name: string,
+  viewName: string,
+): Promise<void> {
+  await hoverRow(name, viewName, undefined);
+  await settled(
+    () => `no hover shown in window ${name}`,
+    async () =>
+      (await evaluate<boolean>(
+        name,
+        `[...document.querySelectorAll('.monaco-hover')].every(hover => {
+          const box = hover.getBoundingClientRect();
+          const style = getComputedStyle(hover);
+          return box.width === 0 || box.height === 0 || style.visibility === 'hidden' || style.display === 'none';
+        })`,
+      ))
+        ? true
+        : undefined,
+  );
+}
+
+/**
  * Moves the mouse of window `name` onto the one row labelled `rowLabel` of view `viewName` when the view has one, so a
  * row that is mid-render is found again on the next try; it waits alone when the view has not one yet.
  */
