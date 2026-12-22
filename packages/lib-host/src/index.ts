@@ -50,6 +50,8 @@ export {
   type ProgramEnvironment,
   type ProgramLookup,
   systemProgramPath,
+  type SystemRoot,
+  systemRootOf,
 } from './program-path.ts';
 export {
   endProcessGroup,

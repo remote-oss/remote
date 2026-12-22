@@ -114,6 +114,7 @@ export interface ReopenPorts extends AuthoringPort, WorkspaceFolderPorts {
   /** The time now, in milliseconds. */
   clock(): number;
   bridge: Pick<CliBridge, 'readConfiguration'>;
+  readBridge?: NonNullable<CommandChecksPorts['readBridge']>;
   /** What the check of the daemon's host requirements needs. */
   requirements: HostRequirementsPorts;
   /** The check of the Features against the control manifest, once a configuration is chosen. */

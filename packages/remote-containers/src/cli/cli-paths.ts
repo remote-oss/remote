@@ -11,8 +11,8 @@ export interface CliPaths {
   entry: string;
   /** The preload that clears `ELECTRON_RUN_AS_NODE` for the CLI's children and resolves `node-pty` for the CLI. */
   preload: string;
-  /** The folder the editor keeps its own Node modules in; the preload resolves `node-pty` from it. */
-  editorModules: string;
+  /** The folders the editor may keep its own Node modules in, in order; the preload resolves `node-pty` from the first that loads it. */
+  editorModules: readonly string[];
 }
 
 /** The CLI's files inside the installed extension at `extensionPath`, and the module folder of the editor at `appRoot`. */
@@ -25,7 +25,10 @@ export function cliPathsOf(extensionPath: string, appRoot: string): CliPaths {
       'devcontainer.js',
     ),
     preload: path.join(extensionPath, 'dist', 'cli-preload.js'),
-    editorModules: path.join(appRoot, 'node_modules.asar'),
+    editorModules: [
+      path.join(appRoot, 'node_modules.asar'),
+      path.join(appRoot, 'node_modules'),
+    ],
   };
 }
 
@@ -40,7 +43,7 @@ export const BUILT_IN_BOOTSTRAP_CLI: PlacedCli = {
   node: 'node',
   entry: BOOTSTRAP_CLI.entry,
   preload: BOOTSTRAP_CLI.preload,
-  editorModules: '',
+  editorModules: [],
 };
 
 /** The names in the bootstrap image's build context of the CLI's folder and the preload, which the image's definition copies in. */

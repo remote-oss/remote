@@ -53,7 +53,7 @@ describe('the CLI host in the bootstrap container (card containers-151)', () => 
             BUILDKIT_PROGRESS: 'plain',
             COMPOSE_PROJECT_NAME: 'r_devcontainer',
             ELECTRON_RUN_AS_NODE: '1',
-            REMOTE_OSS_EDITOR_MODULES: '',
+            REMOTE_OSS_EDITOR_MODULES: '[]',
           },
         },
       },
@@ -69,7 +69,7 @@ describe('the CLI host in the bootstrap container (card containers-151)', () => 
         node: '/root/.server/bin/abc/node',
         entry: '/root/.server/cli/1.0.0/devcontainer.js',
         preload: '/root/.server/cli/1.0.0/cli-preload.js',
-        editorModules: '/root/.server/bin/abc/node_modules',
+        editorModules: ['/root/.server/bin/abc/node_modules'],
       },
       {},
       fake.ports,
@@ -91,7 +91,7 @@ describe('the CLI host in the bootstrap container (card containers-151)', () => 
           '/root/.server/cli/1.0.0/devcontainer.js',
           'up',
         ],
-        modules: '/root/.server/bin/abc/node_modules',
+        modules: '["/root/.server/bin/abc/node_modules"]',
       },
     );
   });

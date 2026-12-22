@@ -29,7 +29,7 @@ const PLACED = {
   node: '/home/u/.server/bin/abc/node',
   entry: '/home/u/.server/data/cli/1.0.0/devcontainer.js',
   preload: '/home/u/.server/data/cli/1.0.0/cli-preload.js',
-  editorModules: '/home/u/.server/bin/abc/node_modules',
+  editorModules: ['/home/u/.server/bin/abc/node_modules'],
 };
 
 const CLIENT = {
