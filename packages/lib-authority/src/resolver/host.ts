@@ -132,6 +132,9 @@ const PROGRESS_FALLBACK_MILLISECONDS = 1500;
 /** The longest a resolve waits for its progress to close before it returns or throws, so that a stuck one holds nothing. */
 const PROGRESS_CLOSE_MILLISECONDS = 2000;
 
+/** How long core keeps a notification progress on screen at the least, with a margin for the message to reach the workbench. */
+const PROGRESS_SHOWN_MILLISECONDS = 1000;
+
 /** A stage the connector reports, with the share downloaded for `serverDownloadPercent`. */
 export interface ConnectPhase {
   name: PhaseName;
@@ -557,9 +560,26 @@ export async function registerResolver(
     });
   }
 
+  /** A timer of the least time core keeps a progress on screen: its end as a promise, and its stop. */
+  function shownTimer(): {done: Promise<void>; stop: () => void} {
+    const stops: Array<() => void> = [];
+    const done = new Promise<void>(resolve => {
+      stops.push(editor.startTimer(PROGRESS_SHOWN_MILLISECONDS, resolve));
+    });
+    return {
+      done,
+      stop: () => {
+        for (const stop of stops) {
+          stop();
+        }
+      },
+    };
+  }
+
   async function connect<Result>(
     decoded: DecodedTarget,
     work: () => Promise<Result>,
+    failed: (result: Result) => boolean = () => false,
   ): Promise<Result> {
     let shown:
       | {title: string; details: boolean; staged: boolean; stage: PhaseName}
@@ -598,6 +618,8 @@ export async function registerResolver(
     let reported: {title: string; details: boolean} | undefined;
     let opened = false;
     let progressDone: Promise<void> | undefined;
+    // Resolves once the progress has been on screen for the least time core keeps it.
+    let shownLongEnough: {done: Promise<void>; stop: () => void} | undefined;
     const releases: Array<() => void> = [];
     const settled = new Promise<void>(resolve => {
       releases.push(resolve);
@@ -616,6 +638,7 @@ export async function registerResolver(
       }
       opened = true;
       stopTimer();
+      shownLongEnough = shownTimer();
       progressDone = editor.progress
         .withProgress(
           {
@@ -702,8 +725,11 @@ export async function registerResolver(
         open();
       }
     });
+    let outcome: {result: Result} | undefined;
     try {
-      return await work();
+      const result = await work();
+      outcome = {result};
+      return result;
     } finally {
       stop();
       stopTimer();
@@ -712,6 +738,17 @@ export async function registerResolver(
       }
       if (progressDone !== undefined) {
         await closedWithin(progressDone, PROGRESS_CLOSE_MILLISECONDS);
+      }
+      // Core keeps the progress on screen for at least that long, so a failure dialog waits for it to be gone.
+      if (
+        shownLongEnough !== undefined &&
+        options.presentInsideProgress !== true &&
+        outcome !== undefined &&
+        failed(outcome.result)
+      ) {
+        await shownLongEnough.done;
+      } else {
+        shownLongEnough?.stop();
       }
     }
   }
@@ -810,20 +847,24 @@ export async function registerResolver(
     }
     // For a family that presents inside the progress, the error is made while the progress is still open.
     let presented: Error | undefined;
-    const result = await connect(decoded, async () => {
-      let answer: Connected | Failed;
-      try {
-        answer = await connector.connect(
-          inputOf(decoded, context, isReconnection),
-        );
-      } catch (caught) {
-        answer = failureOfThrown(caught);
-      }
-      if (options.presentInsideProgress === true && !isConnected(answer)) {
-        presented = await failedWith(answer);
-      }
-      return answer;
-    });
+    const result = await connect(
+      decoded,
+      async () => {
+        let answer: Connected | Failed;
+        try {
+          answer = await connector.connect(
+            inputOf(decoded, context, isReconnection),
+          );
+        } catch (caught) {
+          answer = failureOfThrown(caught);
+        }
+        if (options.presentInsideProgress === true && !isConnected(answer)) {
+          presented = await failedWith(answer);
+        }
+        return answer;
+      },
+      answer => !isConnected(answer),
+    );
     if (isConnected(result)) {
       memory.connectedBefore = true;
       applyAndAnnounce({kind: 'resolveSucceeded'});
