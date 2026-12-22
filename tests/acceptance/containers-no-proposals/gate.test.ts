@@ -27,6 +27,9 @@ import {
   withoutAdministratorMark,
 } from '../windows/renderer.ts';
 
+/** The launch's own local window, where the package activates as the editor starts. */
+const LOCAL = 'local';
+
 /** The window the rows open: a `dev-container` authority whose payload is the hex of `{}`, which only activates the package. */
 const WINDOW = 'gate-setup';
 
@@ -114,10 +117,6 @@ const REGISTERED = [
  */
 const SETUP_START = 'Dev Containers needs proposed VS Code APIs that ';
 
-/** Core's own error, whole, for the window of this suite, whose `dev-container` authority has no resolver to connect it. */
-const CORE_RESOLVE_ERROR =
-  'Failed to connect to the remote extension host server (Error: No remote extension installed to resolve dev-container.)';
-
 /** The start of the notice after a setup attempt that didn't enable the proposals. */
 const FAILED_ATTEMPT_START =
   'The previous setup attempt did not enable the proposed APIs ';
@@ -190,25 +189,31 @@ describe('Dev Containers without its proposed API (card containers-09, gate row 
     );
   });
 
-  it('F-0906 AC-16 (whole): the Remote Explorer has no Dev Containers, Details (Containers) or Dev Volumes section and no dropdown option of ours, no notification or dialog shows, and core logs the warning naming the remote view container and contribViewsRemote', async () => {
-    await inWindow(WINDOW, 'workbench.view.remote');
+  it('F-0906 AC-16 (whole): in the launch’s local window the Remote Explorer has no Dev Containers, Details (Containers) or Dev Volumes section and no dropdown option of ours, no notification but the setup notice and no dialog shows, and core logs the warning naming the remote view container and contribViewsRemote', async () => {
+    await waitFor(
+      `the setup notice in window ${LOCAL}`,
+      async () =>
+        (await notificationCentre(LOCAL)).some(text =>
+          text.startsWith(SETUP_START),
+        ),
+      60_000,
+    );
+    await inWindow(LOCAL, 'workbench.view.remote');
     await new Promise(resolve => setTimeout(resolve, 5_000));
     deepStrictEqual(
       {
-        view: await viewRows(WINDOW, 'Dev Containers'),
-        sections: (await remoteExplorerSections(WINDOW)).filter(title =>
+        view: await viewRows(LOCAL, 'Dev Containers'),
+        sections: (await remoteExplorerSections(LOCAL)).filter(title =>
           OUR_SECTIONS.includes(title),
         ),
-        options: (await remoteExplorerOptions(WINDOW)).filter(
+        options: (await remoteExplorerOptions(LOCAL)).filter(
           option => option === 'Dev Containers',
         ),
-        errors: (await notificationCentre(WINDOW)).filter(
+        errors: (await notificationCentre(LOCAL)).filter(
           text =>
-            text !== CORE_RESOLVE_ERROR &&
-            !text.startsWith(SETUP_START) &&
-            !text.startsWith(RESTART_START),
+            !text.startsWith(SETUP_START) && !text.startsWith(RESTART_START),
         ),
-        dialog: await dialogOf(WINDOW),
+        dialog: await dialogOf(LOCAL),
         warned: proposalWarnings().length >= 1,
       },
       {
