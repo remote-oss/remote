@@ -61,7 +61,10 @@ function insideVolumeRoot(folder: string): boolean {
 }
 
 /** The arguments of a check that the folder holds a file or folder of any kind. */
-export function folderHoldsArguments(container: string, folder: string): string[] {
+export function folderHoldsArguments(
+  container: string,
+  folder: string,
+): string[] {
   return [
     'exec',
     container,

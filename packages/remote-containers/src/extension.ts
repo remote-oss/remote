@@ -131,7 +131,7 @@ import {
 } from './volumes/external-configuration.ts';
 import {storedCandidate, type StoredLookup} from './config/stored-candidate.ts';
 import type {LocationRow} from './authoring/location.ts';
-import {wizardRunnerOf} from './authoring/wizard.ts';
+import {runWizard, wizardRunnerOf} from './authoring/wizard.ts';
 import {
   type ConfigureFeaturesPorts,
   configureFeaturesOf,
@@ -263,6 +263,11 @@ import {
   type CloneTrustPorts,
 } from './volumes/clone-command.ts';
 import {cloneInNamedVolume} from './volumes/clone-named-volume.ts';
+import {newDevContainer} from './volumes/new-dev-container.ts';
+import {
+  existingVolumes,
+  fillTemplateVolume,
+} from './volumes/template-volume.ts';
 import {
   type NamedVolumeFact,
   namedVolumeInspectArguments,
@@ -2546,6 +2551,74 @@ export async function activate(
           },
         };
       }
+      /** New Dev Container's command, over the editor and this machine. */
+      function newDevContainerCommand(): CommandHandler {
+        return {
+          execute: async () => {
+            const engine = await windowPinnedEngine();
+            const configured = vscode.workspace
+              .getConfiguration()
+              .get(settings.dockerPath.id);
+            const dockerPath = (configured as string | undefined) ?? 'docker';
+            const stepPorts = {
+              engine: withEnvironment(nodeEngineHost(dockerPath), () =>
+                engineEnvironment(engineSources()),
+              ),
+              options: {cancellation: new AbortController().signal},
+            };
+            await newDevContainer({
+              engineReady: () => clonePortsOf(() => engine).engineReady(),
+              makeScratch: async () => {
+                await mkdir(context.globalStorageUri.fsPath, {recursive: true});
+                return mkdtemp(
+                  path.join(context.globalStorageUri.fsPath, 'new-container-'),
+                );
+              },
+              removeScratch: folder =>
+                rm(folder, {recursive: true, force: true}),
+              wizard: folder =>
+                runWizard(
+                  {
+                    title: translate('Select Dev Container Configuration'),
+                    folder,
+                  },
+                  {
+                    ...withoutLocation(wizardPorts),
+                    files: hostFiles(),
+                    naming: {volumes: () => existingVolumes(stepPorts)},
+                  },
+                  new AbortController().signal,
+                ),
+              fill: (name, folder) =>
+                fillTemplateVolume(
+                  {
+                    ...stepPorts,
+                    logger: served.logger,
+                    settings: () =>
+                      bootstrapSettingsOf({
+                        image: effectiveSetting(settings.bootstrapImage),
+                        pull: effectiveSetting(settings.bootstrapImagePull),
+                        socketPath: effectiveSetting(settings.dockerSocketPath),
+                      }),
+                    buildContext: () =>
+                      writeBuildContext(contextSources(), os.tmpdir()),
+                  },
+                  name,
+                  folder,
+                ),
+              engine: () => engine,
+              reload: async uri => {
+                await vscode.commands.executeCommand(
+                  'vscode.openFolder',
+                  vscode.Uri.parse(uri),
+                  {forceReuseWindow: true},
+                );
+              },
+              logger: served.logger,
+            });
+          },
+        };
+      }
       /** The volume pick: the create row first, then the named volumes; the picked name, `null` for a new volume, or nothing when the pick closes. */
       function pickNamedVolume(
         volumes: readonly NamedVolumeFact[],
@@ -4073,6 +4146,7 @@ export async function activate(
         openRepositoryInUniqueVolume: cloneCommand(),
         openPullRequestInVolume: pullRequestCommand(),
         openRepositoryInVolume: namedCloneCommand(),
+        createDevContainer: newDevContainerCommand(),
         showReopenInContainerNotificationReset: {
           execute: () =>
             resetReopenNotification(context.globalState, Date.now()),
