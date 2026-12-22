@@ -185,17 +185,41 @@ const ATTACH_WARNING = 'Attaching to a container may execute arbitrary code.';
 /** The states of the folder's container that the triggers are run in. */
 type ContainerState = 'exited' | 'paused' | 'removed';
 
+/** The sources that read a window's terminals. */
+const TERMINAL_SOURCES = ['terminal names', 'terminal buffer'];
+
+/**
+ * The triggers whose window, opened or reloaded onto a paused container, has no extension host to ask for its
+ * terminals while it fails (#3979): their terminal sources are not read, and are told as unread.
+ */
+const PAUSED_WITHOUT_HOST = [
+  'reload',
+  'row Open in Container in Current Window',
+];
+
 /** The texts the scan found, and the sources it could not read (a source that cannot be read finds nothing, so it is named). */
 interface ShownTexts {
   texts: string[];
   unread: string[];
 }
 
-/** Every text in window `name`, and in the local window's Dev Containers view, that the extension could have put there. */
-async function shownTexts(name: string, attempts = 1): Promise<ShownTexts> {
+/**
+ * Every text in window `name`, and in the local window's Dev Containers view, that the extension could have put there.
+ * A source in `skipped` is told as unread without being read: the read of a source that cannot answer waits for the
+ * window's agent, which takes minutes.
+ */
+async function shownTexts(
+  name: string,
+  attempts = 1,
+  skipped: readonly string[] = [],
+): Promise<ShownTexts> {
   const texts: string[] = [];
   const unread: string[] = [];
   async function read(source: string, reading: () => Promise<string[]>) {
+    if (skipped.includes(source)) {
+      unread.push(source);
+      return;
+    }
     // A window that is still opening or reloading answers a read a moment later.
     for (let attempt = 1; attempt <= attempts; attempt += 1) {
       try {
@@ -365,6 +389,9 @@ async function triggersIn(
     const shown = await shownTexts(
       name,
       trigger === 'row Open in Container in Current Window' ? 3 : 1,
+      state === 'paused' && PAUSED_WITHOUT_HOST.includes(trigger)
+        ? TERMINAL_SOURCES
+        : [],
     );
     outcome.unread.push(...shown.unread.map(source => `${trigger}: ${source}`));
     // The hover is drawn after the mouse rests on the row: until one names the state, an empty read is read again.
@@ -1359,12 +1386,9 @@ describe('F-0409 discovery and reuse, the remaining rows (card coverage-70)', fu
         unread: outcome.unread.filter(
           source =>
             state !== 'paused' ||
-            ![
-              'reload: terminal names',
-              'reload: terminal buffer',
-              'row Open in Container in Current Window: terminal names',
-              'row Open in Container in Current Window: terminal buffer',
-            ].includes(source),
+            !PAUSED_WITHOUT_HOST.flatMap(trigger =>
+              TERMINAL_SOURCES.map(each => `${trigger}: ${each}`),
+            ).includes(source),
         ),
         // A removed container's row may already have left the view (R-59): it ran, or it was gone, and is told.
         rowTriggers: outcome.rowTriggers.map(([trigger, result]) => [
