@@ -3,7 +3,6 @@ import type {IntentMemento} from '../../src/state/timed-store.ts';
 import {
   clearTemplateVolume,
   storeTemplateVolume,
-  TEMPLATE_VOLUME_MILLISECONDS,
   templateVolumeRecorded,
 } from '../../src/volumes/template-record.ts';
 
@@ -46,19 +45,19 @@ describe('the record that the command made a volume (F-0806, card #1979)', () =>
     );
   });
 
-  it('F-0806 BR-10: a record older than a day counts as none, and the next write drops it', async () => {
+  it('F-0806 BR-10: a record is read at any age, and a later write drops none', async () => {
     const memento = mementoOf();
     await storeTemplateVolume(memento, 'old', 1000);
-    const later = 1000 + TEMPLATE_VOLUME_MILLISECONDS + 1;
-    const expired = templateVolumeRecorded(memento, 'old', later);
+    const later = 1000 + 400 * 24 * 60 * 60 * 1000;
+    const aged = templateVolumeRecorded(memento, 'old', later);
     await storeTemplateVolume(memento, 'new', later);
     deepStrictEqual(
       [
-        expired,
+        aged,
         templateVolumeRecorded(memento, 'old', later),
         templateVolumeRecorded(memento, 'new', later),
       ],
-      [false, false, true],
+      [true, true, true],
     );
   });
 

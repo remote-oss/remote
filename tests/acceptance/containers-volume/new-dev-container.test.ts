@@ -9,6 +9,7 @@ import {
   closeWindow,
   connectedToContainer,
   hexOf,
+  reloadWindow,
   inWindow,
   startInWindow,
   waitFor,
@@ -32,6 +33,7 @@ import {
   chooseQuickPickRow,
   detailedQuickPickRows,
   answerDialog,
+  dialogOf,
   waitForDialog,
   pageCount,
   pressQuickPickBackKey,
@@ -86,6 +88,7 @@ const VOLUMES = [
   'c157-mine',
   'c157-extra',
   'c157-crafted',
+  'c157-reload',
 ];
 
 /** Removes `volume` and the containers that mount it. */
@@ -426,6 +429,40 @@ describe('New Dev Container (card #1979, part 1)', function () {
         : 'An error occurred setting up the container.',
       containers: [],
       mounting: '',
+    });
+  });
+
+  it('F-0806 BR-10 (c157-reload): Reload Window on the window the command connected reconnects it to the same container, with no question, no clone and no other volume', async () => {
+    const window = await templatePick();
+    await pickAlpine(window);
+    await typeInQuickPick(window, 'c157-reload');
+    await new Promise(resolve => setTimeout(resolve, 400));
+    const before = windowNames();
+    await chooseQuickPickRow(window, CREATE);
+    const connected = await reloadedName(window, before);
+    await connectedToContainer(connected, 900_000);
+    const first = await containersWith(
+      'vsch.local.repository.volume=c157-reload',
+    );
+    await reloadWindow(connected);
+    await connectedToContainer(connected, 900_000);
+    const seen = {
+      dialog: await dialogOf(connected),
+      title: withoutAdministratorMark(await windowTitle(connected)),
+      same:
+        (
+          await containersWith('vsch.local.repository.volume=c157-reload')
+        ).join() === first.join(),
+      containers: first.length,
+      volumes: await volumesOf(),
+    };
+    await closeWindow(connected);
+    deepStrictEqual(seen, {
+      dialog: undefined,
+      title: `[c157-reload [Dev Container: Alpine${engineSuffix()}]]`,
+      same: true,
+      containers: 1,
+      volumes: ['c157-reload'],
     });
   });
 });

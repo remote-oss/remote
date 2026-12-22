@@ -95,6 +95,7 @@ export interface VolumeResolvePorts extends CloneStepPorts {
   clearTyped(payload: string): Promise<void>;
   /** Whether our record says the command made the volume of `payload` and filled it with a template. */
   template(payload: string): boolean;
+  /** Drops that record, for a volume whose folder is gone or empty. */
   clearTemplate(payload: string): Promise<void>;
   /** Told when the volume and the clone begin. */
   onCloning(): void;
@@ -366,6 +367,7 @@ async function preparedVolume(
  */
 async function resolveTemplate(
   ports: VolumeResolvePorts,
+  payload: string,
   target: DevContainerVolume,
 ): Promise<VolumeResolution> {
   const folder = `${VOLUME_ROOT}/${target.folder}`;
@@ -386,6 +388,7 @@ async function resolveTemplate(
   ) {
     ports.logger.info(`the template's folder ${folder} is missing or empty`);
     await removeBootstrap(ports, bootstrap);
+    await ports.clearTemplate(payload);
     return {kind: 'failed', failure: containerSetupFailed()};
   }
   return preparedVolume(ports, running, {
@@ -411,11 +414,7 @@ export async function resolveVolume(
     return {kind: 'failed', failure: containerSetupFailed()};
   }
   if (holdsTemplate(target) && ports.template(payload)) {
-    const resolved = await resolveTemplate(ports, target);
-    if (resolved.kind === 'prepared') {
-      await ports.clearTemplate(payload);
-    }
-    return resolved;
+    return resolveTemplate(ports, payload, target);
   }
   const origin =
     target.cloneInfo?.pullRequestId === undefined && ports.typed(payload)

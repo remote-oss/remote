@@ -1029,10 +1029,7 @@ describe('the resolve of a volume that holds an applied template (F-0806, card #
           'test .devcontainer/devcontainer.json',
           'cat',
         ],
-        record: [
-          'prepare in boot1 on node with {"image": "alpine"}',
-          'template cleared',
-        ],
+        record: ['prepare in boot1 on node with {"image": "alpine"}'],
         request: {
           volumeName: 'alpine',
           folder: '/workspaces/alpine',
@@ -1130,8 +1127,31 @@ describe('the resolve of a volume that holds an applied template (F-0806, card #
     );
   });
 
-  it('F-0806 BR-10: a resolve that does not prepare the volume keeps the record, so a retry still finds it', async () => {
-    const scene = await sceneOf({target: template, template: true});
-    deepStrictEqual(scene.record.includes('template cleared'), false);
+  it('F-0806 BR-10: a resolve that prepares the volume keeps the record, so a reload or a recent entry opens it again', async () => {
+    const scene = await sceneOf({
+      target: template,
+      template: true,
+      script: holding,
+    });
+    deepStrictEqual(
+      [scene.resolution.kind, scene.record.includes('template cleared')],
+      ['prepared', false],
+    );
+  });
+
+  it('F-0806 BR-10: a folder that is missing or empty drops the record, and a folder that is not a name keeps it', async () => {
+    const missing = await sceneOf({target: template, template: true});
+    const unnamed = await sceneOf({
+      target: {...template, folder: '..'},
+      template: true,
+      script: holding,
+    });
+    deepStrictEqual(
+      [
+        missing.record.includes('template cleared'),
+        unnamed.record.includes('template cleared'),
+      ],
+      [true, false],
+    );
   });
 });
