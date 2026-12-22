@@ -4257,7 +4257,10 @@ export async function notificationButtons(
   );
 }
 
-/** The source lines of the notification of window `name` whose message starts with `messageStart`, from the centre: none for a notification with no source. */
+/**
+ * The source lines of the notification of window `name` whose message starts with `messageStart`, from the centre: none
+ * for a notification with no source, whose source element core draws empty.
+ */
 export async function notificationSources(
   name: string,
   messageStart: string,
@@ -4265,7 +4268,7 @@ export async function notificationSources(
   return readFromCentreItem(
     name,
     messageStart,
-    `item => [...item.querySelectorAll('.notification-list-item-source')].map(each => each.textContent ?? '')`,
+    `item => [...item.querySelectorAll('.notification-list-item-source')].map(each => each.textContent ?? '').filter(text => text !== '')`,
   );
 }
 
