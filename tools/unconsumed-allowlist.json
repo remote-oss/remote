@@ -307,30 +307,6 @@
     {
       "package": "remote-wsl",
       "kind": "settings",
-      "key": "polling",
-      "card": "#2379",
-      "slice": "remote-wsl",
-      "decision": "con-8 (#2379) passes file-watcher polling to the server and removes this entry"
-    },
-    {
-      "package": "remote-wsl",
-      "kind": "settings",
-      "key": "pollingInterval",
-      "card": "#2379",
-      "slice": "remote-wsl",
-      "decision": "con-8 (#2379) passes the polling interval to the server and removes this entry"
-    },
-    {
-      "package": "remote-wsl",
-      "kind": "settings",
-      "key": "scriptLessStartup",
-      "card": "#2379",
-      "slice": "remote-wsl",
-      "decision": "con-8 (#2379) chooses the script-less start from it and removes this entry"
-    },
-    {
-      "package": "remote-wsl",
-      "kind": "settings",
       "key": "serverDownloadUrlTemplate",
       "card": "#2378",
       "slice": "remote-wsl",
