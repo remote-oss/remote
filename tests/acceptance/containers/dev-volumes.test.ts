@@ -15,6 +15,7 @@ import {
   pressEscape,
   rowContextMenu,
   rowDetails,
+  viewRows,
   type RowDetails,
   rowMenuAction,
   waitForDialog,
@@ -68,18 +69,31 @@ async function rowsWhen(
 ): Promise<RowDetails[]> {
   await inWindow('local', 'workbench.view.remote');
   let shown: RowDetails[] = [];
-  await waitFor(
-    `the rows of ${VOLUMES} in the local window`,
-    async () => {
-      try {
-        shown = (await rowDetails('local', VOLUMES)) ?? [];
-      } catch {
-        return false;
-      }
-      return ready(shown);
-    },
-    milliseconds,
-  );
+  try {
+    await waitFor(
+      `the rows of ${VOLUMES} in the local window`,
+      async () => {
+        try {
+          shown = (await rowDetails('local', VOLUMES)) ?? [];
+        } catch {
+          return false;
+        }
+        return ready(shown);
+      },
+      milliseconds,
+    );
+  } catch (error) {
+    const volumes = await docker('volume', 'ls', '--format', '{{.Name}}').catch(
+      (caught: unknown) => String(caught),
+    );
+    const walked = await viewRows('local', VOLUMES).catch((caught: unknown) =>
+      String(caught),
+    );
+    throw new Error(
+      `PROBE-5417 drawn: ${JSON.stringify(shown.map(each => each.label))}; the whole list: ${JSON.stringify(walked)}; engine volumes: ${JSON.stringify(volumes.trim().split('\n'))}`,
+      {cause: error},
+    );
+  }
   return shown;
 }
 
