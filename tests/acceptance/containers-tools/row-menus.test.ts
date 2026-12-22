@@ -271,6 +271,12 @@ describe('F-0603 the row menus of Container Tools (#3826)', function () {
       },
     );
     await answerDialog('local', 'OK');
+    // The empty picker the command opened first is closed before the dialog, yet the page may still draw it for a moment.
+    await waitFor(
+      'the picker to be gone',
+      async () => (await quickPickOf('local')) === undefined,
+      15_000,
+    );
     deepStrictEqual(
       [shown.details, shown.buttons, await quickPickOf('local')],
       ['There are no running containers to attach to.', ['OK'], undefined],
