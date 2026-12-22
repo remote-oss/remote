@@ -604,7 +604,7 @@ export class ConnectionHandler implements MessageHandler {
             this.detected = found;
             phase = 'handing';
             void session.write(
-              `${opening.posix.lead}${probeHandOverLine(nonce, opening.posix.program)}`,
+              `${probe.isBash ? opening.posix.lead : ''}${probeHandOverLine(nonce, opening.posix.program)}`,
             );
           } else if (found === 'swallowed') {
             this.options.logLine(

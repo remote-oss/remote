@@ -566,22 +566,29 @@ describe('connection handler (contracts §4 S9)', () => {
       );
     });
 
-    it('#3574: the lead of the opening is written in front of the hand-over line, so the login shell reads it first', async () => {
-      create({
-        opening: {...OPENING, posix: {...OPENING.posix, lead: 'LEAD\n'}},
+    for (const [shell, expected] of [
+      ['/bin/bash', `${PROBE}LEAD\n${HAND_OVER}`],
+      ['/bin/tcsh', `${PROBE}${HAND_OVER}`],
+      ['/bin/mksh', `${PROBE}${HAND_OVER}`],
+      ['', `${PROBE}${HAND_OVER}`],
+    ] as const) {
+      it(`#3574: the lead of the opening is written in front of the hand-over line of a bash login shell only: ${shell === '' ? 'no answer' : shell}`, async () => {
+        create({
+          opening: {...OPENING, posix: {...OPENING.posix, lead: 'LEAD\n'}},
+        });
+        handler.onLeasesChanged([1, 2]);
+        events.length = 0;
+        await send(1, {type: 'connect'});
+        spawner.started[0]?.error(AUTHENTICATED);
+        spawner.started[0]?.error(SESSION_ENTERED);
+        await settled();
+        spawner.started[0]?.output(
+          `REMOTE-OSS-PROBE-m1-START\nREMOTE-OSS-PROBE-m1-%OS%\nREMOTE-OSS-HOME-m1-/home/h\n${shell === '' ? '' : `REMOTE-OSS-SHELL-m1-${shell}\n`}REMOTE-OSS-PROBE-m1-DONE\n`,
+        );
+        await settled();
+        deepStrictEqual(written(), expected);
       });
-      handler.onLeasesChanged([1, 2]);
-      events.length = 0;
-      await send(1, {type: 'connect'});
-      spawner.started[0]?.error(AUTHENTICATED);
-      spawner.started[0]?.error(SESSION_ENTERED);
-      await settled();
-      spawner.started[0]?.output(
-        'REMOTE-OSS-PROBE-m1-START\nREMOTE-OSS-PROBE-m1-%OS%\nREMOTE-OSS-HOME-m1-/home/h\nREMOTE-OSS-PROBE-m1-DONE\n',
-      );
-      await settled();
-      deepStrictEqual(written(), `${PROBE}LEAD\n${HAND_OVER}`);
-    });
+    }
 
     it('#1835: POSIX answers write the hand-over line, the prelude only once the shell has printed the hand-over, then POSIX runs', async () => {
       await authenticated();
