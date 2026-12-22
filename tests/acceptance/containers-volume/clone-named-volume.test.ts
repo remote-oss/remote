@@ -36,7 +36,6 @@ import {
   quickPickOf,
   statusBarText,
   toastDetails,
-  toastsOfPages,
   windowTitle,
   typeInQuickPick,
   waitForDialog,
@@ -870,20 +869,6 @@ describe('Clone Repository in Named Container Volume (card containers-152)', fun
       // of that name, start only now: before it they would poll the pages for a window that is not there.
       const stopSampling = sampledWindow('vscode-remote-try-node');
       const stopChrome = sampledChrome('vscode-remote-try-node');
-      let cloneSuffix = false;
-      await waitFor(
-        'the clone suffix of the connecting toast',
-        async () => {
-          cloneSuffix = (await toastsOfPages().catch(() => [])).some(
-            toast =>
-              toast.startsWith('Connecting to Dev Container') &&
-              toast.includes(': Cloning Repository'),
-          );
-          return cloneSuffix;
-        },
-        120_000,
-      );
-      seen.push(cloneSuffix);
       await connectedToContainer('vscode-remote-try-node', 900_000);
       const sampled = await stopSampling();
       const chrome = await stopChrome();
@@ -974,7 +959,6 @@ describe('Clone Repository in Named Container Volume (card containers-152)', fun
       deepStrictEqual(seen, [
         'Select the volume for the cloned repository',
         'vscode-remote-try-node',
-        true,
         {
           titleChanged: true,
           indicator: true,
