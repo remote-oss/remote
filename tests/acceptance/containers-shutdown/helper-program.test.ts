@@ -27,9 +27,13 @@ describe('the shutdown helper program (card containers-69)', function () {
     try {
       const during = await helperProcesses();
       const editors = await editorMainProcess(userData);
-      const reached = during.flatMap(processId =>
-        chainOf(processId).filter(each => editors.includes(each)),
+      const chains = await Promise.all(
+        during.map(processId => chainOf(processId)),
       );
+      const reached = chains.flatMap(({chain}) =>
+        chain.filter(each => editors.includes(each)),
+      );
+      const reused = chains.flatMap(each => each.reused);
       const registry = path.join(
         userData,
         'User',
@@ -59,7 +63,7 @@ describe('the shutdown helper program (card containers-69)', function () {
           (await helperProcesses()).length,
         ],
         [0, 1, true, [], true, true, 0],
-        JSON.stringify(outcome),
+        `${JSON.stringify(outcome)}; reused parent ids: ${reused.join(' ') || 'none'}`,
       );
     } finally {
       await removeContainersOf(connected.folder);

@@ -5,6 +5,7 @@ import {
   HAS_CLI_PTY,
   HAS_PROCESS_GROUPS,
   HOST_SCRIPT_SUFFIX,
+  IS_LINUX_CLIENT,
   KEEPS_MODES,
   POSIX_CLIENT_PATH_SUFFIX,
   whereModesAreKept,
@@ -69,6 +70,7 @@ describe('the platform scope of the unit rows (card #4121)', () => {
         KEEPS_MODES,
         HAS_PROCESS_GROUPS,
         HAS_CLI_PTY,
+        IS_LINUX_CLIENT,
       ],
       [
         '700',
@@ -77,6 +79,7 @@ describe('the platform scope of the unit rows (card #4121)', () => {
         process.platform !== 'win32',
         process.platform !== 'win32',
         process.platform === 'linux' || process.platform === 'darwin',
+        process.platform === 'linux',
       ],
     );
   });

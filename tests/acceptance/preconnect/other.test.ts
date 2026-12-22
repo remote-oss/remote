@@ -1,6 +1,7 @@
 import {deepStrictEqual} from 'node:assert';
 import {rmSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
+import {pathToFileURL} from 'node:url';
 import {
   appendScript,
   connectedWithin,
@@ -24,10 +25,19 @@ import {
   fixtureFolder,
   markerOf,
   openConnected,
+  platformScript,
   SETTING,
   withSetting,
-  writeScript,
 } from './support.ts';
+
+/** The row's script `<base>`, which adds the line `ran` to its marker each time it runs. */
+function ranScript(base: string): string {
+  return platformScript(
+    base,
+    'echo ran >> "$MARKER"',
+    "Add-Content -LiteralPath $MARKER -Value 'ran'",
+  );
+}
 
 /** The dialog lines that were shown, not the ones that wait. */
 function shown(window: string): number {
@@ -40,7 +50,7 @@ describe('the pre-connection script and what else a window does (card connect-87
   afterEach(closeAllButLocal);
 
   it('F-2108 AC-30 (once): a reconnection and a kill of the server run no script and ask nothing', async () => {
-    const script = writeScript('once.sh', 'echo ran >> "$MARKER"');
+    const script = ranScript('once');
     appendScript([answerEntry('po30', 'Allow')]);
     await withSetting(script, async () => {
       await openConnected('po30');
@@ -70,7 +80,7 @@ describe('the pre-connection script and what else a window does (card connect-87
   });
 
   it('F-2108 AC-32 (workspace-and-folder-settings): the setting of a local workspace file applies on the first load, and the one of the remote folder from the second load on, each with the confirmation dialog for that path', async () => {
-    const script = writeScript('scoped.sh', 'echo ran >> "$MARKER"');
+    const script = ranScript('scoped');
     const home = '/home/harness';
     await onHost('mkdir', '-p', `${home}/po32/.vscode`, `${home}/po32w`);
     await onHost(
@@ -96,7 +106,7 @@ describe('the pre-connection script and what else a window does (card connect-87
     await inWindow(
       'local',
       'acceptance.agent.openWindow',
-      `file://${workspace}`,
+      pathToFileURL(workspace).href,
     );
     let name = '';
     await waitFor(
@@ -125,7 +135,7 @@ describe('the pre-connection script and what else a window does (card connect-87
   });
 
   it("F-2108 AC-35 (deleted): a confirmed script that was deleted fails with the read's detail and no dialog, and its entry stays", async () => {
-    const script = writeScript('deleted.sh', 'echo ran >> "$MARKER"');
+    const script = ranScript('deleted');
     appendScript([
       answerEntry('po35a', "Allow and Don't Ask Again"),
       ...dismissals('po35b'),
@@ -135,7 +145,7 @@ describe('the pre-connection script and what else a window does (card connect-87
       rmSync(script);
       return (await failureOf('po35b')).question;
     });
-    writeScript('deleted.sh', 'echo ran >> "$MARKER"');
+    ranScript('deleted');
     await withSetting(script, () => openConnected('po35c'));
     deepStrictEqual(
       [question, shown('po35b'), shown('po35c')],
