@@ -37,7 +37,6 @@ import {
   waitFor,
 } from '../windows/harness.ts';
 import {INSTALL_MILLISECONDS, setting} from '../windows/maintenance.ts';
-import {quickPickOf} from '../windows/renderer.ts';
 
 const HOST_KEY_FILE = '/etc/ssh/ssh_host_ed25519_key.pub';
 
@@ -242,11 +241,12 @@ function pickAsked(window: string): Promise<void> {
   );
 }
 
-/** Connects window `alias` through a scripted Continue in its fingerprint pick, and gives the pick's question and the known-hosts lines the connect wrote. */
+/** Connects window `alias` through a scripted Continue in its fingerprint pick, and gives the pick's question, the known-hosts lines the connect wrote and whether the connect left the user settings as they were. */
 async function throughPick(
   alias: string,
-): Promise<{question: string; written: number}> {
+): Promise<{question: string; written: number; settingsKept: boolean}> {
   const known = await asking(alias);
+  const settings = readUserSettings();
   const linesBefore = knownLines(known).length;
   appendScript([
     {surface: 'pick', match: 'fingerprint', answer: 'yes', window: alias},
@@ -256,6 +256,7 @@ async function throughPick(
   return {
     question: picksOf(alias)[0] ?? '',
     written: knownLines(known).length - linesBefore,
+    settingsKept: readUserSettings() === settings,
   };
 }
 
@@ -561,17 +562,12 @@ describe('host-key questions in the terminal and the login terminal (card #3025,
     const before = readUserSettings();
     await setting('remote.SSH.useLocalServer', false);
     await setting('remote.SSH.showLoginTerminal', false);
-    const settings = readUserSettings();
     try {
-      const {question, written} = await throughPick(alias);
-      deepStrictEqual(
-        {question, written, settingsKept: readUserSettings() === settings},
-        {
-          question: `"${alias}" has fingerprint "${fingerprint}".`,
-          written: 1,
-          settingsKept: true,
-        },
-      );
+      deepStrictEqual(await throughPick(alias), {
+        question: `"${alias}" has fingerprint "${fingerprint}".`,
+        written: 1,
+        settingsKept: true,
+      });
     } finally {
       await closeWindow(alias).catch(() => undefined);
       restoreUserSettings(before);
@@ -603,19 +599,28 @@ describe('host-key questions in the terminal and the login terminal (card #3025,
         }
         await new Promise(resolve => setTimeout(resolve, 200));
       }
-      const shown = await quickPickOf(alias);
       signal('c3025-login-go');
       await connectedWithin(alias, INSTALL_MILLISECONDS);
       deepStrictEqual(
         {
-          question: picksOf(alias),
-          placeholder: shown?.placeholder,
+          picks: recordLines('pick', alias)
+            .filter(line => line.answer !== 'held')
+            .map(line => ({
+              question: line.question,
+              answer: line.answer,
+              matched: line.matched,
+            })),
           written: knownLines(known).length - linesBefore,
           settingsKept: readUserSettings() === settings,
         },
         {
-          question: [`"${alias}" has fingerprint "${fingerprint}".`],
-          placeholder: 'Are you sure you want to continue connecting?',
+          picks: [
+            {
+              question: `"${alias}" has fingerprint "${fingerprint}".`,
+              answer: 'yes',
+              matched: true,
+            },
+          ],
           written: 1,
           settingsKept: true,
         },
