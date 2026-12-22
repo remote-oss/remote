@@ -3,6 +3,7 @@ import {encodeAuthority} from 'lib-authority';
 import {devContainerTargetOf} from '../../src/authority/payload.ts';
 import {
   type DevContainerVolume,
+  holdsTemplate,
   UNIQUE_VOLUME,
   volumePayloadOf,
   volumeTargetOf,
@@ -161,6 +162,26 @@ describe('the volume payload (card containers-151)', () => {
       inspectVolume: true,
     };
     deepStrictEqual(volumeTargetOf(volumePayloadOf(explored)), explored);
+  });
+
+  it('F-0806 BR-5 (card #1979): a volume that holds an applied template has no source, reads back as it was written, and is told from a clone and from an explored volume', () => {
+    const template: DevContainerVolume = {
+      kind: 'volume',
+      repositoryPath: '',
+      volumeName: 'alpine',
+      folder: 'alpine',
+      inspectVolume: false,
+    };
+    deepStrictEqual(
+      [
+        volumeTargetOf(volumePayloadOf(template)),
+        holdsTemplate(template),
+        holdsTemplate(CLONE),
+        holdsTemplate({...template, inspectVolume: true}),
+        holdsTemplate({...template, cloneInfo: {urlToClone: 'https://x/y'}}),
+      ],
+      [template, true, false, false, false],
+    );
   });
 
   it('a payload of another shape or a member of the wrong type is no volume target', () => {

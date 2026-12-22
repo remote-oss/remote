@@ -391,5 +391,9 @@
   "WSL has no default distro.": "WSL has no default distro.",
   "Choose a log file": "Choose a log file",
   "No log files found.": "No log files found.",
-  "No previous log file found.": "No previous log file found."
+  "No previous log file found.": "No previous log file found.",
+  "Additional Options...": "Additional Options...",
+  "Create Dev Container": "Create Dev Container",
+  "Dev container name": "Dev container name",
+  "Select Dev Container Configuration": "Select Dev Container Configuration"
 }
