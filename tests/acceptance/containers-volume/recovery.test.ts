@@ -36,6 +36,7 @@ import {
   pressEscape,
   quickPickOf,
   quickPickRows,
+  hoverCleared,
   type IconViewRow,
   rowInlineActions,
   rowTooltip,
@@ -190,6 +191,12 @@ async function rowsWithLabel(
   return shown;
 }
 
+/** The tooltip of the row `label` read with no hover of an earlier look shown, which the read would take for the row's. */
+async function rowTooltipAlone(name: string, label: string): Promise<string> {
+  await hoverCleared(name, VIEW);
+  return rowTooltip(name, VIEW, label);
+}
+
 /** What the Dev Containers view of window `name`, whose rows are `rows`, shows for the row `label`, as the criteria read it. */
 async function recoveryRowReads(
   name: string,
@@ -202,7 +209,7 @@ async function recoveryRowReads(
       rows.findIndex(each => each.label === 'Other Containers') <
         rows.findIndex(each => each.label === label),
     icon: rowOf(rows, label).icon,
-    tooltip: await rowTooltip(name, VIEW, label),
+    tooltip: await rowTooltipAlone(name, label),
     inline: await rowInlineActions(name, VIEW, label),
     menu: await menuOf(label, name),
   };
