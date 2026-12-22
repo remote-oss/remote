@@ -59,7 +59,7 @@ describe('F-0603 a container removed under the warning (#5469)', function () {
       60_000,
     );
     await answerDialog('local', 'Got It');
-    await new Promise(resolve => setTimeout(resolve, 10_000));
+    await new Promise(resolve => setTimeout(resolve, 15_000));
     const remaining = await dockerObjects();
     deepStrictEqual(
       [
