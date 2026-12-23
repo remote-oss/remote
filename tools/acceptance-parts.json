@@ -69,6 +69,7 @@
       "cache-volume.test.ts": 7,
       "compose-checks.test.ts": 2.5,
       "compose-dialog-actions.test.ts": 3,
+      "compose-empty-lists.test.ts": 1,
       "compose-engine.test.ts": 1.4,
       "compose-foreign.test.ts": 0.7,
       "compose-images.test.ts": 2,

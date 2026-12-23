@@ -4,11 +4,19 @@
  */
 
 import {execFile} from 'node:child_process';
-import {chmodSync, mkdirSync, writeFileSync} from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import path from 'node:path';
 import {promisify} from 'node:util';
 import {
   containersLog,
+  containersStorage,
   devContainersOf,
   reopenInContainer,
   variable,
@@ -390,6 +398,19 @@ export async function printedIn(
 /** Runs `docker` with `parameters` and gives what it printed, trimmed. */
 export function dockerRun(...parameters: string[]): Promise<string> {
   return docker(...parameters);
+}
+
+/** The path of the newest override file the extension generated for a Compose project, in the launch's global storage; nothing when there is none. */
+export function newestOverridePath(): string | undefined {
+  const folder = containersStorage('data', 'docker-compose');
+  if (!existsSync(folder)) {
+    return undefined;
+  }
+  const [newest] = readdirSync(folder)
+    .filter(file => file.endsWith('.yml'))
+    .map(file => path.join(folder, file))
+    .sort((left, right) => statSync(right).mtimeMs - statSync(left).mtimeMs);
+  return newest;
 }
 
 /** The beginnings of the three Compose strings (S135, S211, S358) that no surface shows. */
