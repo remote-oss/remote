@@ -260,7 +260,7 @@ export async function connectWsl(
       : ({kind: 'distroUnknown', asTyped: typed} as const);
   if (matched.kind !== 'match') {
     const text = UNKNOWN_DISTRO.replace('{0}', typed);
-    if (droppedSession) {
+    if (droppedSession && typed === "") {
       // A distro removed under a held session: core's own "Cannot reconnect" shows, and its reload reaches the notice.
       return engineFailure('distroUnknown', {text});
     }
