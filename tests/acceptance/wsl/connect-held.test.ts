@@ -37,9 +37,7 @@ import {
   unknownNotices,
   wslLogOf,
 } from './wsl-rows.ts';
-
-/** Core's renderer line for a resolve that ended in a handled NotAvailable. */
-const HANDLED = 'returned an error {"code":"NotAvailable","detail":true}';
+import {handledResolves, resolveErrorsOf} from '../windows/resolve-errors.ts';
 
 /** The words core's reconnectBox has when the connection of a window cannot be taken up again. */
 const BOX_DETAILS = 'Cannot reconnect. Please reload the window.';
@@ -185,13 +183,17 @@ const RECONNECT_DIALOG = {
 };
 
 /**
- * Waits until core's renderer log of window `label` has the handled NotAvailable line; a wait that ends says the last
- * lines of that log, which the failure of the row quotes.
+ * Waits until core's renderer log of window `label` has resolve errors after the first `skip`, every one a handled
+ * NotAvailable; a wait that ends says the last lines of that log, which the failure of the row quotes.
  */
-async function handledLine(label: string, milliseconds: number): Promise<void> {
+async function handledLine(
+  label: string,
+  milliseconds: number,
+  skip = 0,
+): Promise<void> {
   await waitFor(
     `the handled NotAvailable line of ${label}`,
-    () => rendererLines(label).some(line => line.includes(HANDLED)),
+    () => handledResolves(rendererLines(label), skip),
     milliseconds,
   ).catch((caught: unknown) => {
     throw new Error(
@@ -308,12 +310,11 @@ describe('the WSL window whose distro goes while it is connected (card #5543)', 
       wslChecked('--unregister', gone.name);
       const held = await observed(label, RECONNECT_MILLISECONDS, 3000);
       const reconnectBox = await waitForDialog(label, 10_000);
-      const handledBefore = rendererLines(label).some(line =>
-        line.includes(HANDLED),
-      );
+      const before = resolveErrorsOf(rendererLines(label));
+      const handledBefore = before.some(each => each.detail === true);
       await answerDialog(label, 'Reload Window');
       const notices = await unknownNotices(label);
-      await handledLine(label, 90_000);
+      await handledLine(label, 90_000, before.length);
       deepStrictEqual(
         {
           held: [
