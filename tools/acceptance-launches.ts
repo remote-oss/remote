@@ -571,6 +571,7 @@ const CONTAINERS_A_FILES: readonly string[] = [
   'compose-images.test.ts',
   'compose-lifecycle.test.ts',
   'compose-names.test.ts',
+  'compose-override.test.ts',
   'compose-start.test.ts',
   'compose-view.test.ts',
   'compose-volume.test.ts',
@@ -2396,6 +2397,8 @@ export function launchesOf(root: string): Launch[] {
         REMOTE_OSS_GITHUB_API: '${HARNESS_DOWNLOADS_LOCAL}/github',
         // The base repository of a pull request is cloned from the download host's git stand-in, by the address a container reaches.
         REMOTE_OSS_GITHUB_CLONE: '${HARNESS_DOWNLOADS_BRIDGE}/git',
+        // The run's GnuPG home is the editor's own, where the row on GnuPG starts its agent.
+        GNUPGHOME: `${RUN_FOLDER_TOKEN}/gnupg`,
       },
       files: [
         'bootstrap-clone.test.ts',
@@ -2405,6 +2408,7 @@ export function launchesOf(root: string): Launch[] {
         'clone-pull-request-head.test.ts',
         'clone-requirements.test.ts',
         'clone.test.ts',
+        'gpg-volume.test.ts',
         'history.test.ts',
         'new-dev-container.test.ts',
         'ownership.test.ts',
