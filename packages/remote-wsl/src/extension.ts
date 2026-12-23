@@ -50,6 +50,7 @@ import {
   type WslConnectRuntime,
 } from './connect/connect-assembly.ts';
 import type {HeldSession} from './connect/connect-engine.ts';
+import {distroLabelsOf} from './connect/distro-labels.ts';
 import {
   wslConnectorOf,
   wslPresenterOf,
@@ -309,6 +310,7 @@ async function registerConnect(
     notifyError: message => {
       void vscode.window.showErrorMessage(message);
     },
+    registerLabels: distroLabelsOf(vscode.workspace, translate),
     translate,
     settings: () => wslServerSettingsOf(inspectSetting, windowKindOf()),
     setTimer: (milliseconds, callback) => {

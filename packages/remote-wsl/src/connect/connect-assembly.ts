@@ -7,6 +7,7 @@ import type {HostChannel} from 'lib-host';
 import {
   createWslHostChannel,
   type DistroInventory,
+  type DistroRow,
   type PathMapper,
   type WslRunner,
 } from 'lib-wsl';
@@ -47,6 +48,8 @@ export interface WslConnectRuntime extends Omit<
   ): Promise<string | undefined>;
   /** Shows an error notification with `message` and no button. */
   notifyError(message: string): void;
+  /** Registers the label formatters of the listed distros. */
+  registerLabels: (rows: readonly DistroRow[]) => void;
   translate: Translate;
   /** The settings of a connect, read when it starts. */
   settings(): WslServerSettings;
@@ -107,6 +110,7 @@ export function enginePortsOf(
         runtime.translate(UNKNOWN_DISTRO, neutralText(asTyped)),
       );
     },
+    registerLabels: runtime.registerLabels,
     proxy: runtime.proxy,
     oldBuild: () => Promise.resolve(undefined),
     ...steps,

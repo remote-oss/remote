@@ -74,3 +74,12 @@ export const DOWNLOADING_PERCENT = 'Downloading: {0}%';
 
 /** The name of the terminal that shows the extension's log. */
 export const WSL_TERMINAL_NAME = 'WSL';
+
+/** STR:S062, the suffix after a workspace name and the remote indicator's text; `{0}` is the distro's name. */
+export const DISTRO_SUFFIX = 'WSL: {0}';
+
+/** STR:S042, the remote indicator's hover; `{0}` is the distro's name and `{1}` its WSL version. */
+export const DISTRO_TOOLTIP = 'Running in {0} (WSL {1})';
+
+/** The remote indicator's hover for a distro whose WSL version the list does not give; `{0}` is its name. */
+export const DISTRO_TOOLTIP_NO_VERSION = 'Running in {0}';

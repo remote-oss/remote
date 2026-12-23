@@ -96,6 +96,7 @@ function runtimeOf(
     notifyError: (message: string) => {
       seen.notices.push(message);
     },
+    registerLabels: () => undefined,
     translate: (text: string, ...values: string[]) =>
       values.reduce(
         (sofar, value, index) => sofar.replace(`{${String(index)}}`, value),
@@ -158,6 +159,18 @@ describe('remote-wsl connect assembly (card #5226)', () => {
     deepStrictEqual(
       [await ports.versionAnswers(4100, NEVER), seen.versions, ports.commit],
       [false, [], undefined],
+    );
+  });
+
+  it('F-6205 BR-4: the connect registers the formatters through the runtime’s labels', () => {
+    const {runtime} = runtimeOf();
+    deepStrictEqual(
+      enginePortsOf(
+        runtime,
+        {sessions: new Map(), logged: new Set()},
+        () => undefined,
+      ).registerLabels,
+      runtime.registerLabels,
     );
   });
 

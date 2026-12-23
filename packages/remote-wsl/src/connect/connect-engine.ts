@@ -14,7 +14,12 @@ import {
   type PhaseName,
   type WslTarget,
 } from 'lib-authority';
-import {type DistrosResult, type MatchResult, matchDistro} from 'lib-wsl';
+import {
+  type DistroRow,
+  type DistrosResult,
+  type MatchResult,
+  matchDistro,
+} from 'lib-wsl';
 import {developmentBuildCheck} from '../server/development-build-check.ts';
 import {UNKNOWN_DISTRO} from '../strings.ts';
 
@@ -96,6 +101,8 @@ export interface ConnectEnginePorts {
   /** Whether the proxy on `port` answers `/version` with the client's commit within 1 s. */
   versionAnswers(port: number, cancellation: AbortSignal): Promise<boolean>;
   distros(cancellation: AbortSignal): Promise<DistrosResult>;
+  /** Registers the label formatters of the listed distros. */
+  registerLabels: (rows: readonly DistroRow[]) => void;
   /** Shows STR:S053 for the name as written, its value neutralised by the port. */
   unknownDistro(asTyped: string): void;
   proxy: ProxyPort;
@@ -243,6 +250,9 @@ export async function connectWsl(
   const listed = await ports.distros(cancellation);
   if (listed.kind === 'failed' && listed.failure.kind === 'wslMissing') {
     return engineFailure('wslMissing');
+  }
+  if (listed.kind === 'rows') {
+    ports.registerLabels(listed.rows);
   }
   const matched =
     listed.kind === 'rows'
