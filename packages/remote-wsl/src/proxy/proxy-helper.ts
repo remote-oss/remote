@@ -1,7 +1,8 @@
 /**
  * @fileoverview The WSL proxy helper (D5h, brief-wsl-connect §4): a process of its own that holds one `127.0.0.1` port for
  * a registered distro, relays each connection into the distro through one `wsl.exe`, answers `GET /version` itself, and
- * stops the server five seconds after the last window has gone. Its claim record holds the nonce and the endpoint only:
+ * stops the server five seconds after the last window has gone. It reads the server's start time when it starts, so its
+ * stop never signals a later process that has the same id. Its claim record holds the nonce and the endpoint only:
  * the connection token reaches it over the first lease and is served over the others, and is never written down.
  */
 
@@ -15,10 +16,15 @@ import {
   serve,
   type ServeEnd,
 } from 'lib-helper';
-import type {HostChannel} from 'lib-host';
+import {type HostChannel, linesOfScript} from 'lib-host';
 import type {ExecExited, LiveProcess, RunFailed, WslRunner} from 'lib-wsl';
 import {RELAY_READY_MARKER, RELAY_TEXT} from './relay.ts';
-import {serverStopRequest, serverStopResult} from './server-stop.ts';
+import {
+  serverStartTimeOf,
+  serverStartTimeRequest,
+  serverStopRequest,
+  serverStopResult,
+} from './server-stop.ts';
 
 /** The most relays that run at once: each one starts a process before the server checks the token. */
 const MAXIMUM_RELAYS = 32;
@@ -108,7 +114,7 @@ export interface ProxyHelperEnvironment {
   listener: ProxyListenPort;
   /** Starts the relays: D1, the only way to `wsl.exe`. */
   runner: Pick<WslRunner, 'start'>;
-  /** Runs the stop script in the distro: D4. */
+  /** Runs the start-time and stop scripts in the distro: D4. */
   channel: Pick<HostChannel, 'runScript'>;
   logLine: (line: string) => void;
 }
@@ -146,6 +152,26 @@ function versionResponse(commit: string): Uint8Array {
 interface Stream {
   pending: Uint8Array[];
   sink: ((chunk: Uint8Array) => void) | undefined;
+}
+
+/**
+ * Watches the standard error of `process` for the readiness marker and calls `onReady` once when it comes; it gives what
+ * the relay wrote before the marker, for a log line.
+ */
+function watchMarker(process: LiveProcess, onReady: () => void): () => string {
+  let seen = '';
+  let ready = false;
+  process.onError(chunk => {
+    if (ready) {
+      return;
+    }
+    seen += TEXT_DECODER.decode(chunk);
+    if (seen.includes(RELAY_READY_MARKER)) {
+      ready = true;
+      onReady();
+    }
+  });
+  return () => seen;
 }
 
 /** Relays the sockets into the distro, up to the cap, and answers `/version`. */
@@ -219,16 +245,57 @@ class Relays {
     }
   }
 
-  private async run(socket: ProxySocket, stream: Stream): Promise<void> {
-    const {logLine, runner, scheduler} = this.environment;
+  /**
+   * Whether one relay reaches the server: it writes its marker within the ready limit. The relay is ended either way, and
+   * nothing is written to it.
+   */
+  async probe(): Promise<boolean> {
+    const {logLine, scheduler} = this.environment;
+    const started = await this.startRelay();
+    if (started.kind === 'failed') {
+      logLine(`a probe relay could not start: ${started.failure.kind}`);
+      return false;
+    }
+    const {process} = started;
+    this.processes.add(process);
+    const live = await new Promise<boolean>(resolve => {
+      const cancelReady = scheduler.setTimer(READY_LIMIT_MILLISECONDS, () => {
+        resolve(false);
+      });
+      watchMarker(process, () => {
+        cancelReady();
+        resolve(true);
+      });
+      void process.exited.then(() => {
+        cancelReady();
+        resolve(false);
+      });
+    });
+    process.kill();
+    await process.exited;
+    this.processes.delete(process);
+    logLine(
+      live
+        ? 'a probe relay reached the server'
+        : 'a probe relay did not reach the server',
+    );
+    return live;
+  }
+
+  private startRelay(): ReturnType<ProxyHelperEnvironment['runner']['start']> {
     const {distro, serverNode, serverPort} = this.options;
-    const started = await runner.start({
+    return this.environment.runner.start({
       distro,
       program: serverNode,
       programArguments: ['-e', RELAY_TEXT, String(serverPort)],
       environment: {},
       cancellation: this.cancellation.signal,
     });
+  }
+
+  private async run(socket: ProxySocket, stream: Stream): Promise<void> {
+    const {logLine, scheduler} = this.environment;
+    const started = await this.startRelay();
     if (started.kind === 'failed') {
       logLine(`a relay could not start: ${started.failure.kind}`);
       socket.destroy();
@@ -247,15 +314,7 @@ class Relays {
       process.kill();
       socket.destroy();
     }
-    let seen = '';
-    process.onError(chunk => {
-      if (state.ready) {
-        return;
-      }
-      seen += TEXT_DECODER.decode(chunk);
-      if (!seen.includes(RELAY_READY_MARKER)) {
-        return;
-      }
+    const seen = watchMarker(process, () => {
       state.ready = true;
       cancelReady();
       for (const piece of stream.pending.splice(0)) {
@@ -281,7 +340,7 @@ class Relays {
     if (!state.finished) {
       if (!state.ready) {
         logLine(
-          `a relay ended before it was ready, ${relayEnd(outcome)}: ${seen.replaceAll('\u0000', '').trim().slice(0, RELAY_ERROR_LIMIT)}`,
+          `a relay ended before it was ready, ${relayEnd(outcome)}: ${seen().replaceAll('\u0000', '').trim().slice(0, RELAY_ERROR_LIMIT)}`,
         );
       }
       socket.end();
@@ -326,21 +385,58 @@ function answerLease(
   throw new Error('unknown request');
 }
 
-/** The handler of the lease requests, and of the end action. */
+/**
+ * The start time of the server's process, read once when the helper starts; empty, which the stop matches with no
+ * process, when it can't be read.
+ */
+async function serverStartTime(
+  environment: ProxyHelperEnvironment,
+  options: ProxyHelperOptions,
+): Promise<string> {
+  const start = serverStartTimeOf(
+    await linesOfScript(
+      environment.channel,
+      serverStartTimeRequest(
+        options.serverProcessId,
+        AbortSignal.timeout(STOP_ACTION_BOUND_MILLISECONDS),
+      ),
+    ),
+  );
+  if (start === undefined) {
+    environment.logLine(
+      'the start time of the server could not be read: its stop signals nothing',
+    );
+  }
+  return start ?? '';
+}
+
+/** What the lease handler answers from besides the state and the options. */
+interface HandlerParts {
+  port: number;
+  relays: Relays;
+  /** The server's start time, which the stop checks. */
+  startTime: Promise<string>;
+  environment: ProxyHelperEnvironment;
+}
+
+/** The handler of the lease requests, a probe of the server among them, and of the end action. */
 function leaseHandler(
   state: HelperState,
   options: ProxyHelperOptions,
-  port: number,
-  environment: ProxyHelperEnvironment,
+  parts: HandlerParts,
 ): MessageHandler {
+  const {port, relays, startTime, environment} = parts;
   return {
-    onRequest: body =>
-      Promise.resolve().then(() => answerLease(state, options, port, body)),
+    onRequest: async body =>
+      (body as {kind?: unknown}).kind === 'probe'
+        ? {live: await relays.probe()}
+        : answerLease(state, options, port, body),
     runAction: async () => {
       const outcome = await environment.channel.runScript(
         serverStopRequest(
           options.serverProcessId,
           options.serverNode,
+          await startTime,
           AbortSignal.timeout(STOP_ACTION_BOUND_MILLISECONDS),
         ),
         () => undefined,
@@ -365,6 +461,7 @@ export async function runProxyHelper(
   const options = proxyHelperOptions(environment.parameters.options);
   const state: HelperState = {token: undefined};
   const relays = new Relays(options, environment);
+  const startTime = serverStartTime(environment, options);
   const listener = await environment.listener.listen(socket => {
     relays.accept(socket);
   });
@@ -372,7 +469,12 @@ export async function runProxyHelper(
     return await serve({
       ...environment.parameters,
       files: environment.files,
-      handler: leaseHandler(state, options, listener.port, environment),
+      handler: leaseHandler(state, options, {
+        port: listener.port,
+        relays,
+        startTime,
+        environment,
+      }),
       port: environment.endpoints,
       clock: environment.clock,
       scheduler: environment.scheduler,

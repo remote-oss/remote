@@ -2,7 +2,8 @@
  * @fileoverview The window's side of the WSL proxy (D5h, brief-wsl-connect §4): it takes a lease on the helper that holds
  * the port of a product and a registered distro, starts that helper when there is none, and gives the connect the
  * `127.0.0.1` port and the connection token. A window joins a helper only when its `/version` answers the client's commit
- * within a second and it relays to the server the window found; any other helper is taken over.
+ * within a second and it relays to the server the window found, by that server's port, process id and token; any other
+ * helper is taken over. A reload, which has found no server, joins only when one relay of the helper reaches its server.
  */
 
 import {
@@ -17,6 +18,7 @@ import {
 } from 'lib-helper';
 import {
   END_GRACE_MILLISECONDS,
+  READY_LIMIT_MILLISECONDS,
   STOP_ACTION_BOUND_MILLISECONDS,
   STOP_SERVER_ACTION,
 } from './proxy-helper.ts';
@@ -66,7 +68,10 @@ export type ProxyOutcome =
 /** The proxy a window uses. */
 export interface DistroProxy {
   ownOrJoin(request: ProxyRequest): Promise<ProxyOutcome>;
-  /** Joins the helper this product and distro already have when its /version answers `commit` within 1 s; never starts one. */
+  /**
+   * Joins the helper this product and distro already have when its /version answers `commit` within 1 s and one of its
+   * relays reaches its server; never starts one.
+   */
   rejoin(request: RejoinRequest): Promise<ReadyProxy | {kind: 'none'}>;
 }
 
@@ -97,6 +102,10 @@ export const VERSION_LIMIT_MILLISECONDS = 1000;
 
 /** The longest a request to the helper may take, in milliseconds. */
 const REQUEST_LIMIT_MILLISECONDS = 2000;
+
+/** The longest a probe of the helper's server may take: a relay's ready limit, and the request's own. */
+const PROBE_LIMIT_MILLISECONDS =
+  READY_LIMIT_MILLISECONDS + REQUEST_LIMIT_MILLISECONDS;
 
 /** How many times a window asks a helper for a token its starter has not yet given, and how long it waits between. */
 const TOKEN_ATTEMPTS = 5;
@@ -192,7 +201,7 @@ export function distroProxyOf(ports: DistroProxyPorts): DistroProxy {
   async function verified(
     held: HelperLease,
     commit: string,
-    server?: {port: number; processId: number},
+    server?: {port: number; processId: number; token: string},
   ): Promise<
     | {kind: 'ok'; info: HelperInfo}
     | {kind: 'wrongCommit'}
@@ -214,12 +223,30 @@ export function distroProxyOf(ports: DistroProxyPorts): DistroProxy {
     if (
       server !== undefined &&
       (info.serverPort !== server.port ||
-        info.serverProcessId !== server.processId)
+        info.serverProcessId !== server.processId ||
+        info.token !== server.token)
     ) {
       return {kind: 'otherServer'};
     }
     const version = await fetchVersion(info.port, VERSION_LIMIT_MILLISECONDS);
     return version === commit ? {kind: 'ok', info} : {kind: 'wrongCommit'};
+  }
+
+  /** Whether one relay of the helper reaches its server: a helper whose server is gone still answers `/version`. */
+  async function reachesServer(held: HelperLease): Promise<boolean> {
+    const probed = await held.request(
+      {kind: 'probe'},
+      PROBE_LIMIT_MILLISECONDS,
+    );
+    const live =
+      probed.kind === 'reply' &&
+      (probed.body as {live?: unknown}).live === true;
+    if (!live) {
+      logLine(
+        'the proxy of this distro does not reach its server: it is not rejoined',
+      );
+    }
+    return live;
   }
 
   function readyOf(held: HelperLease, info: HelperInfo): ReadyProxy {
@@ -283,6 +310,7 @@ export function distroProxyOf(ports: DistroProxyPorts): DistroProxy {
     const checked = await verified(held, request.commit, {
       port: request.serverPort,
       processId: request.serverProcessId,
+      token: request.connectionToken,
     });
     if (checked.kind === 'ok') {
       return readyOf(held, checked.info);
@@ -333,7 +361,7 @@ export function distroProxyOf(ports: DistroProxyPorts): DistroProxy {
       return {kind: 'none'};
     }
     const checked = await verified(acquired.lease, request.commit);
-    if (checked.kind !== 'ok') {
+    if (checked.kind !== 'ok' || !(await reachesServer(acquired.lease))) {
       acquired.lease.release();
       return {kind: 'none'};
     }

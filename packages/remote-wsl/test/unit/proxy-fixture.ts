@@ -12,6 +12,7 @@ import type {
   ProxySocket,
 } from '../../src/proxy/proxy-helper.ts';
 import {PROXY_END_POLICY} from '../../src/proxy/distro-proxy.ts';
+import {RELAY_READY_MARKER} from '../../src/proxy/relay.ts';
 
 /** The registered distro name of the rows. */
 export const DISTRO = 'Ubuntu 24.04';
@@ -121,6 +122,13 @@ export class FakeRelay implements LiveProcess {
   readonly exited = new Promise<ExecExited | RunFailed>(resolve => {
     this.settle = resolve;
   });
+  /** Whether it writes its marker as soon as its standard error is listened to, as a relay that reaches a server does. */
+  private readonly readyOnListen: boolean;
+
+  /** A relay that writes its marker as soon as it is listened to when `readyOnListen` holds. */
+  constructor(readyOnListen = false) {
+    this.readyOnListen = readyOnListen;
+  }
 
   /** Keeps the listener of standard output. */
   onOutput(listener: (chunk: Uint8Array) => void): void {
@@ -130,6 +138,9 @@ export class FakeRelay implements LiveProcess {
   /** Keeps the listener of standard error. */
   onError(listener: (chunk: Uint8Array) => void): void {
     this.errorListener = listener;
+    if (this.readyOnListen) {
+      this.error(RELAY_READY_MARKER);
+    }
   }
 
   /** Records the bytes. */
@@ -181,6 +192,8 @@ export class FakeRunner implements Pick<WslRunner, 'start'> {
   readonly relays: FakeRelay[] = [];
   /** The failure to give instead of a start. */
   failure: RunFailed | undefined;
+  /** Whether the relays it starts reach the server: they write their marker at once. */
+  readyOnListen = false;
 
   /** Starts a relay, or gives the failure. */
   start(
@@ -190,7 +203,7 @@ export class FakeRunner implements Pick<WslRunner, 'start'> {
     if (this.failure !== undefined) {
       return Promise.resolve(this.failure);
     }
-    const relay = new FakeRelay();
+    const relay = new FakeRelay(this.readyOnListen);
     this.relays.push(relay);
     return Promise.resolve({kind: 'started', process: relay});
   }
