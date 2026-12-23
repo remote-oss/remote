@@ -76,7 +76,7 @@ export const DOWNLOADING_PERCENT = 'Downloading: {0}%';
 export const WSL_TERMINAL_NAME = 'WSL';
 
 /** STR:S062, the suffix after a workspace name and the remote indicator's text; `{0}` is the distro's name. */
-export const DISTRO_SUFFIX = 'WSL: {0}';
+export const DISTRO_SUFFIX = 'WSL - {0}';
 
 /** STR:S042, the remote indicator's hover; `{0}` is the distro's name and `{1}` its WSL version. */
 export const DISTRO_TOOLTIP = 'Running in {0} (WSL {1})';
