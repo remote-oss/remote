@@ -205,14 +205,15 @@ describe('the WSL log in a connected WSL window (card #5655, F-6002)', function 
       deepStrictEqual(
         {
           localLogged: fromLocal.length > 0,
-          after: names.slice(0, before.length),
+          // A terminal's title changes from '' to the shell's name once the shell starts, so the existing ones are counted, not named.
+          existing: names.length - 1,
           added: names.slice(before.length),
           connectPhases: buffer.includes(CONNECT_PHASE),
           localLines: fromLocal.filter(line => buffer.includes(line)),
         },
         {
           localLogged: true,
-          after: before,
+          existing: before.length,
           added: [TERMINAL],
           connectPhases: true,
           localLines: [],
