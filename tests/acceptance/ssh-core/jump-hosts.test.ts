@@ -192,12 +192,11 @@ function skipWithoutSharedServer(context: Mocha.Context): void {
   }
 }
 
-/** The last line of ssh's own output in the connection log that holds `timed out`, as ssh wrote it. */
-function sshTimeoutLine(): string | undefined {
+/** The lines of ssh's own output in the connection log that hold `timed out`, as ssh wrote them, in order. */
+function sshTimeoutLines(): string[] {
   return connectionLog()
     .filter(line => line.startsWith('[ssh] ') && line.includes('timed out'))
-    .map(line => line.slice('[ssh] '.length))
-    .at(-1);
+    .map(line => line.slice('[ssh] '.length));
 }
 
 /** The pids of the processes whose command line holds `fragment`, other than the search itself: by `pgrep -f`, and on Windows, which has none, from the client's process list. */
@@ -1478,25 +1477,25 @@ describe('jump hosts and proxy commands (card #2601)', function () {
             outcome.failedAfter !== undefined &&
             outcome.failedAfter >= 13_000 &&
             outcome.failedAfter <= 25_000,
-          ...(process.platform === 'win32' ? {line: sshTimeoutLine()} : {}),
+          ...(process.platform === 'win32' ? {lines: sshTimeoutLines()} : {}),
         }),
         {file, script: null},
       );
-      // A Windows client always runs terminal mode (#3943): the line ssh prints for a timed-out proxied hop, `Connection to
-      // UNKNOWN port 65535 timed out`, lacks the words F-2105 BR-10 names, so the dialog has no reason.
-      deepStrictEqual(
-        result,
-        process.platform === 'win32'
+      // A Windows client always runs terminal mode (#3943). ssh prints `Connection timed out during banner exchange`, the line
+      // F-2105 BR-10 names, and after it the proxied hop's `Connection to UNKNOWN port 65535 timed out`, which it does not:
+      // the dialog follows the first, so it has the reason.
+      deepStrictEqual(result, {
+        dialog: `Could not establish connection to "${alias}": The connection timed out.`,
+        band: true,
+        ...(process.platform === 'win32'
           ? {
-              dialog: reasonless(alias),
-              band: true,
-              line: 'Connection to UNKNOWN port 65535 timed out',
+              lines: [
+                'Connection timed out during banner exchange',
+                'Connection to UNKNOWN port 65535 timed out',
+              ],
             }
-          : {
-              dialog: `Could not establish connection to "${alias}": The connection timed out.`,
-              band: true,
-            },
-      );
+          : {}),
+      });
     } finally {
       silent.close();
     }
