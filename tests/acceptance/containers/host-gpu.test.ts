@@ -26,6 +26,17 @@ import {recoveryButtons} from '../windows/dialog-reading.ts';
 /** The key the dev container format gives the GPU requirement, which is shorter than a name may be. */
 const GPU_KEY = 'gpu';
 
+/**
+ * The `State.Error` of a created container whose GPU request no engine can serve: the CDI text of an engine with CDI,
+ * and the device-driver text of one without (athena's ruling on F-0206 AC-12); any other text, or none, fails the row
+ * with the text in its diff.
+ */
+const NO_GPU_ERROR =
+  /failed to discover GPU vendor from CDI: no known GPU vendor found|could not select device driver "" with capabilities: \[\[gpu\]\]/;
+
+/** What the row's `error` reads when the text is one of those two. */
+const NO_GPU_LABEL = 'a no-GPU-vendor error';
+
 /** What the reopen of a folder showed and left. */
 interface Reopened {
   /** The messages of the dialogs that showed while the window connected. */
@@ -212,6 +223,8 @@ describe('The GPU requirement on a daemon without a GPU (card #5537, F-0206)', f
           container,
         )
       ).split('\t');
+      const errorText = JSON.parse(error ?? '""') as string;
+      process.stdout.write(`c5537-all-no-gpu State.Error: ${errorText}\n`);
       const device = JSON.parse(requests ?? 'null') as Array<{
         Capabilities: string[][];
         Count: number;
@@ -225,17 +238,16 @@ describe('The GPU requirement on a daemon without a GPU (card #5537, F-0206)', f
             request.Capabilities,
             request.Count,
           ]),
-          error: /gpu/i.test(error ?? ''),
+          error: NO_GPU_ERROR.test(errorText) ? NO_GPU_LABEL : errorText,
         },
         {
           details: 'An error occurred setting up the container.',
           buttons: recoveryButtons(),
           status: 'created',
           requests: [[[['gpu']], -1]],
-          error: true,
+          error: NO_GPU_LABEL,
         },
       );
-      process.stdout.write(`c5537-all-no-gpu State.Error: ${error ?? ''}\n`);
       await closeWindow(name);
     } finally {
       await setUserSetting('dev.containers.gpuAvailability', undefined);
