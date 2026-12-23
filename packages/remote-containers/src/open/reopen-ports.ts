@@ -3,6 +3,7 @@
  * and the engine, and the CLI and the opener it calls. Types only; the editor's adapters are made in `extension.ts`.
  */
 
+import type path from 'node:path';
 import type {DecodedTarget, OpenerHost} from 'lib-authority';
 import type {Logger} from 'lib-log';
 import type {SerializedUri} from '../authority/payload.ts';
@@ -48,8 +49,12 @@ interface WindowPort {
   admits(commandId: string): boolean;
   /** The folders the window has open, by scheme, path on this machine and path in the folder's own file system. */
   folders(): ReadonlyArray<{scheme: string; fsPath: string; path: string}>;
-  /** The workspace file the window shows: a `file` one for a saved workspace, an `untitled` one for an unsaved one; none for a folder. */
-  workspaceFile(): {scheme: string; fsPath: string} | undefined;
+  /**
+   * The workspace file the window shows: a `file` one for a saved workspace of a local window, a `vscode-remote` one
+   * for a saved workspace of a remote window, an `untitled` one for an unsaved one; none for a folder. `path` is the
+   * path in the file's own file system.
+   */
+  workspaceFile(): {scheme: string; fsPath: string; path: string} | undefined;
   /** The editor's URI for a local file, as the payload writes it. */
   serializedFile(file: string): SerializedUri;
 }
@@ -91,8 +96,13 @@ export interface ReopenPorts extends AuthoringPort, WorkspaceFolderPorts {
   /** Where a rebuild leaves its intent for the resolve that follows the reload. */
   intents: RebuildHandoffs;
   now(): number;
-  /** The platform the Docker program runs on, which reads a relative `dockerPath` that has no folder to resolve against. */
-  platform: string;
+  /**
+   * The platform the Docker program of the window's folder `base` runs on, which reads a relative `dockerPath` that has
+   * no folder to resolve against: Linux when the engine is in a WSL distro, this machine's otherwise.
+   */
+  platformOf(base: string | undefined): string;
+  /** The path functions of the client's own file system, which join the path of a local workspace file. */
+  clientPath: Pick<typeof path, 'join'>;
   config: Omit<ConfigurationPorts, 'cli' | 'logger'>;
   settings: {
     dockerPath(): unknown;

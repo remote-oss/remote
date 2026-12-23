@@ -248,7 +248,7 @@ F-0202.AC-59	todo
 F-0202.AC-60	todo	
 F-0202.AC-61	acceptance	
 F-0202.AC-62	open	(c5607-podman-daemon), (c5622-podman-nodaemon)
-F-0202.AC-63	todo	
+F-0202.AC-63	acceptance	
 F-0202.AC-64	unit	
 F-0202.AC-65	unit	
 F-0202.AC-66	unit	
@@ -467,9 +467,9 @@ F-0304.AC-8	acceptance
 F-0304.AC-9	acceptance	
 F-0304.AC-10	acceptance	
 F-0304.AC-11	acceptance	
-F-0304.AC-12	todo	
-F-0304.AC-13	todo	
-F-0304.AC-14	todo	
+F-0304.AC-12	acceptance	
+F-0304.AC-13	acceptance	
+F-0304.AC-14	acceptance	
 F-0304.AC-15	todo	
 F-0304.AC-16	acceptance	
 F-0304.AC-17	acceptance	
@@ -485,7 +485,7 @@ F-0304.AC-26	acceptance
 F-0304.AC-27	acceptance	
 F-0304.AC-28	acceptance	
 F-0304.AC-29	todo	
-F-0304.AC-30	todo	
+F-0304.AC-30	acceptance	
 F-0304.AC-31	acceptance	
 F-0304.AC-32	core	core: the resolver hands the editor remoteEnv as the extension host's environment (F-0306 AC-27's row shows it in a terminal); the editor alone applies that environment to tasks, new terminals and debug sessions, whatever terminal.integrated.inheritEnv says
 F-0304.AC-33	acceptance	
@@ -498,7 +498,7 @@ F-0304.AC-39	acceptance
 F-0304.AC-40	todo	
 F-0304.AC-41	acceptance	
 F-0304.AC-42	todo	
-F-0304.AC-43	todo	
+F-0304.AC-43	acceptance	
 F-0304.AC-44	acceptance	
 F-0304.AC-45	acceptance	
 F-0304.AC-46	acceptance	
@@ -512,7 +512,7 @@ F-0304.AC-53	acceptance
 F-0304.AC-54	todo	
 F-0304.AC-55	todo	
 F-0304.AC-56	todo	
-F-0304.AC-57	todo	
+F-0304.AC-57	acceptance	
 F-0304.AC-58	todo	
 F-0304.AC-59	acceptance	
 F-0304.AC-60	core	core: the editor resolves its own shell environment from the login-shell profile before any extension runs, and the substitution reads that environment
@@ -651,7 +651,7 @@ F-0406.AC-11	open	(c5452-key-recovery), (c5452-s009-volume)
 F-0406.AC-12	todo	
 F-0406.AC-13	todo	
 F-0406.AC-14	acceptance	
-F-0406.AC-15	todo	
+F-0406.AC-15	open	(c103-listings), (c5614-ssh-listings)
 F-0406.AC-16	todo	
 F-0406.AC-17	todo	
 F-0406.AC-18	acceptance	
@@ -1255,7 +1255,7 @@ F-0704.AC-32	todo
 F-0704.AC-33	todo	
 F-0704.AC-34	acceptance	
 F-0704.AC-35	acceptance	
-F-0704.AC-36	todo	
+F-0704.AC-36	acceptance	
 F-0705.AC-1	acceptance	
 F-0705.AC-2	acceptance	
 F-0705.AC-3	acceptance	

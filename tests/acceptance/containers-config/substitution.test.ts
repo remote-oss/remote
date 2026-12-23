@@ -4,6 +4,9 @@ import {readFileSync, rmSync} from 'node:fs';
 import path from 'node:path';
 import {
   closeWindow,
+  connectedToContainer,
+  devContainersOf,
+  reloadingCommand,
   runLabelArguments,
   variable,
   waitFor,
@@ -180,6 +183,141 @@ describe('Variable substitution in a connected dev container (card coverage-112)
         );
       }
     }
+  });
+
+  /** The 52 characters of a `${devcontainerId}`. */
+  const DEVCONTAINER_ID = /^[0-9a-v]{52}$/;
+
+  /** The names of the volumes mounted into container `containerId` whose names start with `prefix`. */
+  async function volumesWith(
+    containerId: string,
+    prefix: string,
+  ): Promise<string[]> {
+    const mounts = JSON.parse(
+      await docker('inspect', '--format', '{{json .Mounts}}', containerId),
+    ) as Array<{Type: string; Name?: string}>;
+    return mounts.flatMap(mount =>
+      mount.Type === 'volume' && mount.Name?.startsWith(prefix)
+        ? [mount.Name]
+        : [],
+    );
+  }
+
+  it('F-0304 AC-12 (c5646-id-rebuild): ${devcontainerId} resolves to the same value after Rebuild Container, which makes a new container', async () => {
+    const {name, containerId, folder} = await connectedWindow(
+      'c5646-id-rebuild',
+      {containerEnv: {C5646_ID: '${devcontainerId}'}},
+    );
+    try {
+      const {C5646_ID: first = ''} = await environmentOf(containerId);
+      await reloadingCommand(name, 'remote-containers.rebuildContainer');
+      await connectedToContainer(name);
+      const [rebuilt = ''] = await devContainersOf(folder);
+      const {C5646_ID: second = ''} = await environmentOf(rebuilt);
+      deepStrictEqual(
+        [
+          DEVCONTAINER_ID.test(first),
+          second === first,
+          rebuilt !== containerId,
+        ],
+        [true, true, true],
+      );
+    } finally {
+      await closeWindow(name).catch(() => undefined);
+      await removeContainers(folder);
+    }
+  });
+
+  it('F-0304 AC-13 (c5646-id-folders): two folders with an otherwise identical configuration get different ${devcontainerId} values', async () => {
+    const configuration = {
+      name: 'c5646-same',
+      containerEnv: {C5646_ID: '${devcontainerId}'},
+    };
+    const identifiers: string[] = [];
+    for (const label of ['c5646-id-folder-a', 'c5646-id-folder-b']) {
+      const {name, containerId, folder} = await connectedWindow(
+        label,
+        configuration,
+      );
+      try {
+        identifiers.push((await environmentOf(containerId)).C5646_ID ?? '');
+      } finally {
+        await closeWindow(name).catch(() => undefined);
+        await removeContainers(folder);
+      }
+    }
+    const [first = '', second = ''] = identifiers;
+    deepStrictEqual(
+      [
+        DEVCONTAINER_ID.test(first),
+        DEVCONTAINER_ID.test(second),
+        first !== second,
+      ],
+      [true, true, true],
+    );
+  });
+
+  it('F-0304 AC-14 (c5646-metadata-raw): the devcontainer.metadata label keeps every ${...} of the configuration unsubstituted', async () => {
+    const {name, containerId, folder} = await connectedWindow(
+      'c5646-metadata-raw',
+      {
+        containerEnv: {C5646_HOME: '${localEnv:HOME}'},
+        remoteEnv: {C5646_PATH: '${containerEnv:PATH}'},
+        mounts: ['type=volume,source=c5646-${devcontainerId},target=/c5646-id'],
+      },
+    );
+    const {HOME: home = ''} = process.env;
+    let created: string[] = [];
+    try {
+      created = await volumesWith(containerId, 'c5646-');
+      const metadata = await docker(
+        'inspect',
+        '--format',
+        '{{index .Config.Labels "devcontainer.metadata"}}',
+        containerId,
+      );
+      deepStrictEqual(
+        [
+          ...[
+            '${localEnv:HOME}',
+            '${containerEnv:PATH}',
+            'c5646-${devcontainerId}',
+          ].map(text => metadata.includes(text)),
+          metadata.includes(home),
+        ],
+        [true, true, true, false],
+      );
+    } finally {
+      await closeWindow(name).catch(() => undefined);
+      await removeContainers(folder);
+      if (created.length > 0) {
+        await docker('volume', 'rm', '--force', ...created).catch(
+          () => undefined,
+        );
+      }
+    }
+  });
+
+  it('F-0304 AC-43 (c5646-basename-shared): two folders with the base name shared, and a mount source built from ${localWorkspaceFolderBasename}, use the same volume name', async () => {
+    const volumes: string[][] = [];
+    for (const label of ['c5646-base-one/shared', 'c5646-base-two/shared']) {
+      const {name, containerId, folder} = await connectedWindow(label, {
+        name: 'c5646-shared',
+        mounts: [
+          'type=volume,source=c5646-${localWorkspaceFolderBasename},target=/c5646-base',
+        ],
+      });
+      try {
+        volumes.push(await volumesWith(containerId, 'c5646-'));
+      } finally {
+        await closeWindow(name).catch(() => undefined);
+        await removeContainers(folder);
+      }
+    }
+    await docker('volume', 'rm', '--force', 'c5646-shared').catch(
+      () => undefined,
+    );
+    deepStrictEqual(volumes, [['c5646-shared'], ['c5646-shared']]);
   });
 
   it('F-0304 AC-26 (c5660-creation-values): ${containerEnv:PATH} in a runArgs label is used literally', async () => {
