@@ -112,12 +112,11 @@ export const KEYBOXD_COMMON_CONF: KeyringFile = {
 const COPY_SCRIPT = [
   'umask "$REMOTE_OSS_GPG_UMASK"',
   'target="$REMOTE_OSS_GPG_HOME/$REMOTE_OSS_GPG_FILE"',
-  'if [ -e "$target" ] || [ -L "$target" ]; then exit 0; fi',
   'read -r data',
   'mkdir -p -m 700 "$REMOTE_OSS_GPG_HOME" 2>/dev/null || exit 6',
   'part="$target.remote-oss-$$"',
   'if ! printf "%s" "$data" | base64 -d > "$part" 2>/dev/null; then rm -f "$part"; exit 7; fi',
-  'if ln "$part" "$target" 2>/dev/null; then echo wrote; fi',
+  'if mv -f "$part" "$target" 2>/dev/null; then echo wrote; fi',
   'rm -f "$part"',
 ].join('\n');
 
@@ -204,7 +203,10 @@ export async function keyringPlanOf(
   const container = await containerGnupgOf(channel, home, cancellation);
   return container.keyboxd
     ? {
-        files: host.files.filter(file => file.name === 'trustdb.gpg'),
+        files: [
+          ...host.files.filter(file => file.name === 'trustdb.gpg'),
+          KEYBOXD_COMMON_CONF,
+        ],
         importKeys: !container.store,
       }
     : {files: [...host.files], importKeys: false};
