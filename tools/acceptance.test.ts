@@ -115,6 +115,7 @@ import type {RunCluster} from './acceptance-kubernetes.ts';
 import {runDistros, type RunWslDistros} from './acceptance-wsl.ts';
 import {STOP_PROGRAM} from './acceptance-helper-stop.ts';
 import {acceptanceRunId, devContainerImageOf} from './acceptance-run.ts';
+import {pathExtraOf} from './path-extra.ts';
 import {
   browserOriginsCommand,
   processListingCommand,
@@ -2932,6 +2933,7 @@ describe('acceptance', () => {
         HARNESS_ROUTED_ADDRESS: ROUTED_ADDRESS,
         HARNESS_RUN_FOLDER: harness.runFolder,
         HARNESS_RUN_ID: acceptanceRunId(process.env, process.pid),
+        HARNESS_PATH_EXTRA: pathExtraOf(harness.runFolder),
         HARNESS_PASSWORD_FILE: path.join(harness.runFolder, 'password'),
         HARNESS_TOTP_FILE: path.join(harness.runFolder, 'totp-secret'),
         REMOTE_OSS_ACCEPTANCE_SCRIPT: path.join(
