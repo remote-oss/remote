@@ -329,6 +329,42 @@ describe('the WSL connect (card #5226)', function () {
     }
   });
 
+  it('F-6201 AC-32 (con6-reload-terminated-part): a window reloaded after its distro was terminated connects with a working connection, never through the proxy its old server left', async () => {
+    const {ubuntu2} = distros();
+    const label = 'c6-reload-terminated';
+    const folder = folderIn(ubuntu2, label);
+    const authority = `wsl+${ubuntu2}`;
+    try {
+      await connectWatched(ubuntu2, ubuntu2, folder, label);
+      terminate(ubuntu2);
+      await reloadWindow(label, CONNECT_MILLISECONDS);
+      const indicator = await connectedTo(label, authority);
+      let read = 'never tried';
+      await waitFor(
+        `window ${label} to read its folder through the distro`,
+        async () => {
+          read = await inWindow(label, 'acceptance.agent.statFolder').then(
+            () => 'read',
+            (caught: unknown) =>
+              caught instanceof Error ? caught.message : String(caught),
+          );
+          return read === 'read';
+        },
+        120_000,
+      ).catch(() => undefined);
+      deepStrictEqual(
+        {
+          indicator: indicator.includes(ubuntu2),
+          running: running(ubuntu2),
+          read,
+        },
+        {indicator: true, running: true, read: 'read'},
+      );
+    } finally {
+      await closedQuietly(label);
+    }
+  });
+
   it('F-6201 AC-14 (con6-unknown-reload): reloading the window of an unknown distro shows "Unknown distro: <name>" again', async () => {
     const label = 'c6-unknown-reload';
     const typed = 'no-such-distro';
