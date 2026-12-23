@@ -236,7 +236,7 @@ describe('the Git configuration copy into the container (card containers-181, F-
       );
     });
 
-    it('F-1001 AC-17, 6.10, F-0502 AC-16 (c181-copy-part, card #5781): a container without git gets nothing, logs that it has none, keeps the helper from being set, and the connection goes on', async () => {
+    it('F-1001 AC-17, 6.10, F-0502 AC-16 (c181-copy-part, card #5781): a container without git gets nothing, reports that it has none, logs nothing, and keeps the helper from being set', async () => {
       rmSync(path.join(toolsFolder(), 'git'));
       const outcome = await copy(hostOf({main: read('m'), xdgFile: read('x')}));
       deepStrictEqual(
@@ -246,17 +246,7 @@ describe('the Git configuration copy into the container (card containers-181, F-
           textOf('.config', 'git', 'config'),
           sink.lines.map(line => [line.level, line.message]),
         ],
-        [
-          {helperAllowed: false},
-          undefined,
-          undefined,
-          [
-            [
-              'info',
-              "the container has no git: the host's Git configuration is not copied and no credential helper is set",
-            ],
-          ],
-        ],
+        [{helperAllowed: false, gitMissing: true}, undefined, undefined, []],
       );
     });
 

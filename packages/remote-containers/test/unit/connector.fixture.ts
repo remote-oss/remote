@@ -375,6 +375,8 @@ export interface Scene {
   hostSourcesFail: boolean;
   /** Whether the host's main file exists and can't be read. */
   hostMainUnreadable: boolean;
+  /** Whether the container has no git, as the Git configuration copy's probe finds. */
+  containerHasNoGit: boolean;
   /** The probe and write scripts of the Git configuration copy, in order, with the input each was given. */
   copyScripts: string[];
   /** The scripts that copied the machine's `known_hosts` into the container. */
@@ -729,6 +731,7 @@ export function sceneOf(
     hostConfigAsked: 0,
     hostSourcesFail: false,
     hostMainUnreadable: false,
+    containerHasNoGit: false,
     copyScripts: [],
     knownHostsScripts: [],
     copyEnvironments: [],
@@ -796,7 +799,11 @@ export function sceneOf(
         scene.copyEnvironments.push(
           `${process.argv.join(' ')} ${JSON.stringify(process.environment)}`,
         );
-        process.print('home=/home/node\ngit=1\n');
+        process.print(
+          scene.containerHasNoGit
+            ? 'home=/home/node\n'
+            : 'home=/home/node\ngit=1\n',
+        );
         process.exit(0);
         return;
       }

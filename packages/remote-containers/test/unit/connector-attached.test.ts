@@ -11,6 +11,7 @@ import {attachedAnswerOf, exits} from './attach.fixture.ts';
 import {attachedReadyTarget} from '../../src/connect/attached-bridge.ts';
 import {
   ATTACH_RUN_COPY,
+  connected,
   inputOf,
   type Scene,
   sceneOf,
@@ -111,6 +112,32 @@ describe('the connector of an attached container (card containers-163, #2030)', 
     await scene.connector.connect(inputOf(PAYLOAD));
     await scene.personalize();
     deepStrictEqual([scene.hostConfigAsked, scene.copyScripts.length], [1, 2]);
+  });
+
+  it('F-0502 AC-16, F-1001 6.10 (card #5781): an attach to a container without git logs that it has none, and a connect from a configuration logs nothing of it', async () => {
+    const attached = attachedScene('running');
+    attached.containerHasNoGit = true;
+    await attached.connector.connect(inputOf(PAYLOAD));
+    await attached.personalize();
+    const configured = sceneOf();
+    configured.containerHasNoGit = true;
+    await connected(configured);
+    await configured.personalize();
+    const logged = [attached, configured].map(scene =>
+      scene.sink.lines.filter(line => line.message.includes('has no git')),
+    );
+    deepStrictEqual(
+      logged.map(lines => lines.map(line => [line.level, line.message])),
+      [
+        [
+          [
+            'info',
+            "the container has no git: the host's Git configuration is not copied and no credential helper is set",
+          ],
+        ],
+        [],
+      ],
+    );
   });
 
   it('F-0601 AC-12, F-0602 BR-4 (c163-connector-server): the server is installed for the merged remote user with no volume, the extensions once for each user and the preview line always; the container keeps no label, mount or volume', async () => {

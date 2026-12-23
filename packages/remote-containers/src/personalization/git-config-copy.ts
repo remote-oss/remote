@@ -43,6 +43,8 @@ export interface GitConfigCopyRequest {
 export interface GitConfigCopyOutcome {
   /** Whether the global credential helper may be set: not after a read failure of a host file. */
   helperAllowed: boolean;
+  /** Whether the container has no git, which the connect of an attached container notes in the log. */
+  gitMissing?: true;
 }
 
 /** What the probe found in the container. */
@@ -134,7 +136,7 @@ function lineOf(name: string, bytes: Buffer): string {
 
 /**
  * Copies the host's Git configuration into the container as the remote user. A target that exists is left alone. With
- * `git` missing nothing is written, the missing git is logged and the global helper isn't allowed. A host file that
+ * `git` missing nothing is written, the outcome says so and the global helper isn't allowed. A host file that
  * exists and can't be read is logged, nothing more is written, and the global helper isn't allowed (an unreadable XDG
  * file still lets the main file land, as it was read).
  */
@@ -160,10 +162,7 @@ export async function copyGitConfig(
     return {helperAllowed: true};
   }
   if (!found.hasGit) {
-    logger.info(
-      "the container has no git: the host's Git configuration is not copied and no credential helper is set",
-    );
-    return {helperAllowed: false};
+    return {helperAllowed: false, gitMissing: true};
   }
   if (found.hasMain && found.hasXdgFile) {
     return {helperAllowed: true};
