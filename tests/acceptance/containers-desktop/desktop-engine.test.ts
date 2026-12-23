@@ -361,6 +361,7 @@ describe('Dev Containers on Docker Desktop for Windows: the engine and the progr
         timings.push(
           `${group}: check ${String(checkMilliseconds)} ms, of which the CLI calls ${String(cliMilliseconds)} ms and the rest ${String(checkMilliseconds - cliMilliseconds)} ms; dialog ${String(watched.dialogAt - checkEnd)} ms after the check's end`,
         );
+        console.log(`acceptance: c5529 ${timings.at(-1) ?? ''}`);
         const startingSeen =
           watched.toasts.some(sample => sample.messages.includes(STARTING)) ||
           (await notificationCentre(name)).some(text =>
