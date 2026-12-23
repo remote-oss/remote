@@ -5,17 +5,28 @@
  */
 
 import {deepStrictEqual} from 'node:assert';
-import {closeWindow, reloadWindow, waitFor} from '../windows/harness.ts';
-import {dialogOf, noticesOnceSettled} from '../windows/renderer.ts';
+import {
+  closeWindow,
+  containersLog,
+  reloadWindow,
+  waitFor,
+} from '../windows/harness.ts';
 import {removeContainers} from '../windows/folder-windows.ts';
+import {
+  dialogOf,
+  noticesOnceSettled,
+  rememberPage,
+} from '../windows/renderer.ts';
 import {containerOf, inContainer, reopened} from './support.ts';
 import {
   WITH_GNUPG,
+  attachedTo,
   gpgFolder,
   hostColons,
   hostKey,
   inspected,
   stopHostAgent,
+  unlistedAttach,
   validityOf,
 } from './gpg-support.ts';
 
@@ -26,6 +37,7 @@ describe('a dev container with the run’s GnuPG agent reachable (card #5719, F-
 
   before(async () => {
     fingerprint = await hostKey();
+    await rememberPage('local');
   });
 
   after(async () => {
@@ -228,6 +240,91 @@ describe('a dev container with the run’s GnuPG agent reachable (card #5719, F-
       await closeWindow(windowName).catch(() => undefined);
       await removeContainers(folder).catch(() => undefined);
     }
+  });
+
+  /** Whether a signature is made in the container, which needs the agent behind the socket; no agent of the container's own is started in its place. */
+  async function signs(containerId: string): Promise<boolean> {
+    return (
+      await inContainer(
+        containerId,
+        'root',
+        'echo test | gpg --batch --no-autostart --clearsign',
+      )
+    ).includes('-----BEGIN PGP SIGNATURE-----');
+  }
+
+  /**
+   * Opens `folder` in its container (window one), attaches a second window to that container (window two, the later
+   * connect), and gives `rows` the container and the two windows; every window is closed after.
+   */
+  async function inTwoWindows(
+    name: string,
+    rows: (
+      containerId: string,
+      earlier: string,
+      later: string,
+    ) => Promise<void>,
+  ): Promise<void> {
+    const folder = gpgFolder(name, WITH_GNUPG, {shutdownAction: 'none'});
+    let earlier = '';
+    let later = '';
+    try {
+      earlier = await reopened(folder);
+      const containerId = await containerOf(folder);
+      later = await attachedTo(containerId);
+      await rows(containerId, earlier, later);
+    } finally {
+      await unlistedAttach().catch(() => undefined);
+      await closeWindow(later).catch(() => undefined);
+      await closeWindow(earlier).catch(() => undefined);
+      await removeContainers(folder).catch(() => undefined);
+    }
+  }
+
+  it('F-1004 AC-32 (c5719-two-windows-earlier-closes): a container with a window that reopened it and a window attached to it later, the earlier window closed, still signs with the host key 20 s later', async () => {
+    await inTwoWindows('c5719-two-earlier', async (containerId, earlier) => {
+      const before = await signs(containerId);
+      await closeWindow(earlier);
+      await new Promise(resolve => setTimeout(resolve, 20_000));
+      deepStrictEqual([before, await signs(containerId)], [true, true]);
+    });
+  });
+
+  it('F-1004 AC-33 (c5719-two-windows-latest-closes): the same two windows, the later one closed, no longer signs, and signs again after the earlier window reloads', async () => {
+    await inTwoWindows(
+      'c5719-two-latest',
+      async (containerId, earlier, later) => {
+        const before = await signs(containerId);
+        await closeWindow(later);
+        let lost = false;
+        await waitFor(
+          'the closed window’s agent to be gone from the container',
+          async () => {
+            lost = !(await signs(containerId));
+            return lost;
+          },
+          90_000,
+        );
+        await reloadWindow(earlier);
+        let again = false;
+        try {
+          await waitFor(
+            'a signature after the earlier window reloaded',
+            async () => {
+              again = await signs(containerId);
+              return again;
+            },
+            180_000,
+          );
+        } catch (caught) {
+          throw new Error(
+            `${String(caught)}; ${await inContainer(containerId, 'root', 'ls -la $HOME/.gnupg; ps; echo test | gpg --batch --clearsign 2>&1 | tail -5')}; ${JSON.stringify(containersLog().slice(-30))}`,
+            {cause: caught},
+          );
+        }
+        deepStrictEqual([before, lost, again], [true, true, true]);
+      },
+    );
   });
 
   it('F-1004 AC-25 (c5719-gpg-absent-half): a container with no gpg gets no ~/.gnupg, no socket and no copy on its first connect', async () => {
