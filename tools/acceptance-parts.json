@@ -185,7 +185,7 @@
       "attach-ports.test.ts": 3.2,
       "attach-states.test.ts": 3.6,
       "attach-variables.test.ts": 12.4,
-      "attach-views.test.ts": 19.4,
+      "attach-views.test.ts": 25.4,
       "attach-window.test.ts": 20.3,
       "attached-refusals.test.ts": 3,
       "config-watch-reuse.test.ts": 1.3,

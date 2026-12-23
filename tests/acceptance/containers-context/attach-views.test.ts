@@ -20,6 +20,7 @@ import {
   pickedContainerReporting,
   removeGroup,
   reopenedWindow,
+  transportConnected,
   started,
 } from '../windows/attach-support.ts';
 import {
@@ -29,7 +30,11 @@ import {
   VIEW,
 } from '../windows/dev-containers-view.ts';
 import {setUserSetting} from '../windows/folder-windows.ts';
-import {shownLabel} from '../windows/platform-forms.ts';
+import {
+  coreButtons,
+  engineSuffix,
+  shownLabel,
+} from '../windows/platform-forms.ts';
 import {
   closeWindow,
   containersLog,
@@ -59,14 +64,19 @@ import {
   rowMenuAction,
   rowTooltipAfterRebuild,
   type RowDetails,
+  type ShownDialog,
   type ViewRow,
   viewRows,
   titleActions,
   statusBarText,
   statusItemText,
   windowTitle,
+  notifications,
   waitForDialog,
+  waitForDialogReading,
   answerDialog,
+  answerDialogAt,
+  waitForDialogElsewhere,
 } from '../windows/renderer.ts';
 
 const ATTACH_ITEMS = ['Attach in Current Window', 'Attach in New Window'];
@@ -77,6 +87,62 @@ const SHUTDOWN_GRACE_MILLISECONDS = 15_000;
 /** The label of the row of a plain container of the harness's image. */
 function imageLabel(): string {
   return variable('HARNESS_DEVCONTAINER_IMAGE');
+}
+
+/** How long core takes to say it cannot reconnect after the container stopped: "about 5 s" (F-0601 AC-59), with a run's slack. */
+const RECONNECT_DIALOG_MILLISECONDS = 10_000;
+
+/** The state of the container `name` as Docker reports it. */
+async function stateOf(name: string): Promise<string> {
+  return docker('inspect', '-f', '{{.State.Status}}', name);
+}
+
+/**
+ * Answers Reload Window in window `attached`, and reads the dialog the reloaded window shows, which says the container is
+ * not running (F-0601 AC-11), with the state `name` is in while it shows; then answers Start Container. The reloaded
+ * window reports nothing until it attaches, so its dialog is looked for in the pages that are new.
+ */
+async function startedFromNotRunningDialog(
+  attached: string,
+  name: string,
+): Promise<{dialog: ShownDialog; state: string}> {
+  // The reloaded window can keep its page, so that page is not one of the earlier ones.
+  const own = await pageOf(attached);
+  const earlierPages = (await pageAddresses()).filter(page => page !== own);
+  await answerDialog(attached, 'Reload Window');
+  const {dialog, address} = await waitForDialogElsewhere(
+    'local',
+    240_000,
+    earlierPages,
+  ).catch(async (caught: unknown) => {
+    throw new Error(
+      `${caught instanceof Error ? caught.message : String(caught)}; the container is ${await stateOf(name)}; the Dev Containers log ends ${JSON.stringify(containersLog().slice(-40))}`,
+      {cause: caught},
+    );
+  });
+  const state = await stateOf(name);
+  await answerDialogAt(address, 'Start Container');
+  return {dialog, state};
+}
+
+/** Waits until a window other than local is attached to a container again. */
+async function attachedAgain(): Promise<void> {
+  await waitFor(
+    'a window to attach again after Start Container',
+    async () => {
+      for (const each of openWindowNames()) {
+        const state =
+          each === 'local'
+            ? undefined
+            : await windowState(each).catch(() => undefined);
+        if (state?.remoteName === 'attached-container') {
+          return true;
+        }
+      }
+      return false;
+    },
+    240_000,
+  );
 }
 
 /** Writes the attach file of container `name` so that its windows open `folder`. */
@@ -455,6 +521,136 @@ describe('The views of attached containers (card containers-165, #2032)', functi
       );
     } finally {
       await removeGroup('stop');
+    }
+  });
+
+  it('F-0601 AC-59 (c5843-stopped-outside): a container stopped from outside gives the attached window core’s modal that it cannot reconnect within 10 s and the Disconnected indicator, and Reload Window gives the not-running dialog with Start Container, which starts the container and reattaches the window', async () => {
+    const name = 'c5843-stopped';
+    try {
+      await started(name, 'stopped-outside');
+      const attached = await attachedWindow(name);
+      windows.push(attached);
+      await transportConnected(attached);
+      const image = await docker('inspect', '-f', '{{.Config.Image}}', name);
+      await docker('stop', '-t', '0', name);
+      const stoppedAt = Date.now();
+      const dialog = await waitForDialog(attached, 60_000).catch(
+        async (caught: unknown) => {
+          throw new Error(
+            `${caught instanceof Error ? caught.message : String(caught)}; the indicator reads ${await statusBarText(attached, 'status.host')}; the container is ${await stateOf(name)}; the Dev Containers log ends ${JSON.stringify(containersLog().slice(-30))}`,
+            {cause: caught},
+          );
+        },
+      );
+      const seconds = Date.now() - stoppedAt;
+      const indicator = await statusBarText(attached, 'status.host');
+      const {dialog: notRunning, state} = await startedFromNotRunningDialog(
+        attached,
+        name,
+      );
+      await attachedAgain();
+      deepStrictEqual(
+        {
+          cannotReconnect: [dialog.details, [...dialog.buttons].sort()],
+          withinBound: seconds <= RECONNECT_DIALOG_MILLISECONDS,
+          indicator,
+          notRunning: [notRunning.details, notRunning.buttons],
+          stateWhileShown: state,
+          stateAfter: await stateOf(name),
+        },
+        {
+          cannotReconnect: [
+            'Cannot reconnect. Please reload the window.',
+            ['Cancel', 'Reload Window'],
+          ],
+          withinBound: true,
+          indicator: `Disconnected from ${shownLabel(`Container ${imageLabel()} (${name})`)}`,
+          notRunning: [
+            `Cannot attach to the container ${image} (${name})${engineSuffix()}, it is not running.`,
+            coreButtons(['Close Remote', 'More Actions...', 'Start Container']),
+          ],
+          stateWhileShown: 'exited',
+          stateAfter: 'running',
+        },
+        `the dialog came ${String(seconds)} ms after docker stop`,
+      );
+    } finally {
+      await removeGroup('stopped-outside');
+    }
+  });
+
+  it('F-0601 AC-62 (c5843-paused-outside): a container paused from outside gives the attached window no dialog or notification of ours, the Reconnecting indicator and core’s attempting-to-reconnect dialog, and Reload Window gives the not-running dialog with Start Container, which unpauses the same container and reattaches the window', async () => {
+    const name = 'c5843-paused';
+    try {
+      const containerId = await started(name, 'paused-outside');
+      const attached = await attachedWindow(name);
+      windows.push(attached);
+      await transportConnected(attached);
+      const image = await docker('inspect', '-f', '{{.Config.Image}}', name);
+      await docker('pause', name);
+      const noticed: string[] = [];
+      const shown = new Set<string>();
+      const dialog = await waitFor(
+        'core’s dialog that it will attempt to reconnect in some seconds',
+        async () => {
+          noticed.push(...(await notifications(attached)));
+          const open = await dialogOf(attached);
+          if (open !== undefined) {
+            shown.add(open.details);
+          }
+          return (
+            open?.details.startsWith('Attempting to reconnect in') ?? false
+          );
+        },
+        300_000,
+      )
+        .then(() => waitForDialogReading(attached, 5_000))
+        .catch(async (caught: unknown) => {
+          throw new Error(
+            `${caught instanceof Error ? caught.message : String(caught)}; the dialogs shown: ${JSON.stringify([...shown])}; the indicator reads ${await statusBarText(attached, 'status.host')}; the toasts read ${JSON.stringify(noticed)}; the container is ${await stateOf(name)}; the Dev Containers log ends ${JSON.stringify(containersLog().slice(-20))}`,
+            {cause: caught},
+          );
+        });
+      const indicator = await statusBarText(attached, 'status.host');
+      const {dialog: notRunning, state} = await startedFromNotRunningDialog(
+        attached,
+        name,
+      );
+      await attachedAgain();
+      deepStrictEqual(
+        {
+          noticed,
+          attempting: [
+            dialog.details.startsWith('Attempting to reconnect in'),
+            dialog.details.endsWith('seconds...'),
+            dialog.buttons,
+          ],
+          indicator: indicator.startsWith('Reconnecting to Container'),
+          notRunning: [notRunning.details, notRunning.buttons],
+          stateWhileShown: state,
+          stateAfter: await stateOf(name),
+          sameContainer: await docker('inspect', '-f', '{{.Id}}', name),
+        },
+        {
+          noticed: [],
+          attempting: [
+            true,
+            true,
+            coreButtons(['Reload Window', 'Dismiss', 'Reconnect Now']),
+          ],
+          indicator: true,
+          notRunning: [
+            `Cannot attach to the container ${image} (${name})${engineSuffix()}, it is not running.`,
+            coreButtons(['Close Remote', 'More Actions...', 'Start Container']),
+          ],
+          stateWhileShown: 'paused',
+          stateAfter: 'running',
+          sameContainer: containerId,
+        },
+      );
+    } finally {
+      await docker('unpause', name).catch(() => undefined);
+      await removeGroup('paused-outside');
     }
   });
 
