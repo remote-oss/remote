@@ -55,9 +55,7 @@ export function folderIn(distro: string, label: string): string {
  * The authority of the remote window whose first folder is `folder`, as the editor writes a folder's address: the
  * authority percent-encoded and in lower case. None for a folder that is not remote.
  */
-function folderAuthorityOf(
-  folder: string | undefined,
-): string | undefined {
+function folderAuthorityOf(folder: string | undefined): string | undefined {
   const match = /^vscode-remote:\/\/([^/]+)/.exec(folder ?? '');
   return match === null ? undefined : decodeURIComponent(match[1] ?? '');
 }
