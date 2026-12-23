@@ -100,7 +100,7 @@ At every activation, in this order, and never awaiting a `wsl.exe` process (core
 - **Links:** only `command:` targets from a closed allowlist, tested; the three Markdown documents and the
   `docs/remote-wsl/` pages they and the nls links point to are ours.
 - **`remote-wsl.getStarted`** opens our documentation page (AC-25; no new page, R-60). **`connectToWSLDefault`** connects
-  the current window to the default distro (authority `wsl+`), as F-6202's connect does; it is provisional on F-6202.
+  the current window to the default distro (authority `wsl+`), as F-6202's connect does: it runs `remote-wsl.connect`'s function (brief-wsl-picker §2).
 - **Lint:** `tools/public-surface.ts` scans `resources/walkthrough/*.md` and matches `code.visualstudio.com` too;
   `.vscodeignore` keeps `resources/**`.
 

@@ -45,7 +45,7 @@ import {
   statusBarText,
 } from '../windows/renderer.ts';
 import {PLATFORMS} from '../windows/tunnel-support.ts';
-import {coreButtons} from '../windows/platform-forms.ts';
+import {recordedButtons} from '../windows/platform-forms.ts';
 
 /** The command that reloads the window it runs in onto a picked host. */
 const SWITCH = 'opensshremotes.openEmptyWindowInCurrentWindow';
@@ -491,7 +491,7 @@ describe('Connect Current Window to Host', function () {
       ],
       [
         true,
-        coreButtons(['Close Remote', 'Retry', 'More Actions...']),
+        recordedButtons(['Close Remote', 'Retry', 'More Actions...']),
         'Pick an action to help resolve the problem.',
       ],
     );

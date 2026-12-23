@@ -1,36 +1,6 @@
 [
   {
     "launch": "containers-a",
-    "file": "containers/attach-command.test.ts",
-    "title": "F-0101 AC-20 (c4756-slow-picker-part): with a Docker program that answers after 12 s, the picker opens empty within 5 s of Got It, as F-0601 PRE-1 orders it, and the running container fills it once the checks and the listing end",
-    "platform": "linux",
-    "card": 5392,
-    "owner": "iris",
-    "evidence": 51202907254,
-    "added": "2026-12-23"
-  },
-  {
-    "launch": "containers-a",
-    "file": "containers/attach-command.test.ts",
-    "title": "F-0601 AC-1 (c4756-slow-empty): with the picker kept on focus loss, a Docker program that answers after 12 s and no running container, the empty picker shows while the check runs, none shows with the S365 dialog, and none is open after OK",
-    "platform": "linux",
-    "card": 5392,
-    "owner": "iris",
-    "evidence": 51202907254,
-    "added": "2026-12-23"
-  },
-  {
-    "launch": "containers-b",
-    "file": "containers/reopen-notification.test.ts",
-    "title": "F-0101 AC-20 (ruling-1808-no-docker-wait-part): a Docker CLI that answers after 12 s, a missing CLI and a daemon that is not there each leave the notification to appear within 5 s of the window, with no Docker error; with the slow CLI, the attach warning and the Settings editor each come within 5 s",
-    "platform": "linux",
-    "card": 5392,
-    "owner": "iris",
-    "evidence": 51202907254,
-    "added": "2026-12-23"
-  },
-  {
-    "launch": "containers-a",
     "file": "containers/gate.test.ts",
     "title": "F-0408 AC-7 (c114-cancel): Cancel on the Reading Dev Container Configuration toast, shown with a primary Cancel, removes it, and the window does not reload, no container is made, no other notification or dialog shows, and on Linux the image is not pulled",
     "platform": "linux",
@@ -47,6 +17,16 @@
     "card": 5394,
     "owner": "hestia",
     "evidence": 51202907254,
+    "added": "2026-12-23"
+  },
+  {
+    "launch": "containers-context",
+    "file": "containers-context/attach-merge.test.ts",
+    "title": "F-0602 AC-50 (c3829-lifecycle-markers-part): a container never attached and a file with a post-attach command gets the four markers, a reload changes none, and Start Container after a stop changes the post-start marker alone",
+    "platform": "macos",
+    "card": 5702,
+    "owner": "triton",
+    "evidence": 51198552664,
     "added": "2026-12-23"
   }
 ]

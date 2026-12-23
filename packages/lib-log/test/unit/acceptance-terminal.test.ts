@@ -129,6 +129,23 @@ describe('acceptanceTerminalPortFor (card tooling-199, #2361)', () => {
     deepStrictEqual([closed, real.terminals.at(0)?.disposeCalls], [1, 1]);
   });
 
+  it('show reaches the real writer with its focus flag, and the file gets nothing from it', () => {
+    const real = new FakeEditorPort();
+    const files = new AppendedText();
+    const writer = acceptanceTerminalPortFor(
+      SWITCHED_ON,
+      VARIABLE,
+      real,
+      files.append,
+    ).createTerminalWriter('WSL');
+    writer.show(true);
+    writer.show(false);
+    deepStrictEqual(
+      [real.terminals.at(0)?.shown, [...files.appended]],
+      [[true, false], []],
+    );
+  });
+
   it('the output channels are the real ones, untouched', () => {
     const real = new FakeEditorPort();
     const port = acceptanceTerminalPortFor(
