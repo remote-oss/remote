@@ -6,6 +6,7 @@ import {
   spawnSync,
 } from 'node:child_process';
 import {randomBytes} from 'node:crypto';
+import {once} from 'node:events';
 import {promisify} from 'node:util';
 import {createServer, type Server} from 'node:http';
 import {
@@ -538,6 +539,16 @@ async function holdingLock(lock: string): Promise<ChildProcess> {
   return holder;
 }
 
+/**
+ * Ends a {@link holdingLock} process and waits for it to exit: Windows removes no folder that holds a file the
+ * process still has open.
+ */
+async function released(holder: ChildProcess): Promise<void> {
+  const exited = once(holder, 'exit');
+  holder.kill();
+  await exited;
+}
+
 /** The facts `keys` of a run of `step` while another process holds the lock of `parameters`. */
 async function factsWhileLocked(
   host: PowershellHost,
@@ -554,7 +565,7 @@ async function factsWhileLocked(
       keys,
     );
   } finally {
-    holder.kill();
+    await released(holder);
   }
 }
 
@@ -1868,7 +1879,7 @@ describe('the PowerShell cleanup, run under pwsh', function () {
       await runOnWhileServing(host, single('cleanup'), parameters);
       deepStrictEqual(existsSync(path.join(installs, COMMIT_A)), true);
     } finally {
-      holder.kill();
+      await released(holder);
     }
   });
 
