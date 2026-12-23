@@ -1362,7 +1362,10 @@ export function containerConnectorOf(
   ): CliTarget {
     const {distroPaths} = tools;
     return {
-      workspaceFolder: distroPaths?.workspaceFolder ?? folder.hostPath,
+      workspaceFolder:
+        distroPaths === undefined
+          ? folder.hostPath
+          : `/proc/self/root${distroPaths.workspaceFolder}`,
       configFile: distroPaths?.configFile ?? tools.configFile,
       dockerPath: tools.dockerPath,
       idLabels:
