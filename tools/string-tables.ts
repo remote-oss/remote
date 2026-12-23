@@ -16,6 +16,8 @@ import {existsSync, readFileSync, readdirSync} from 'node:fs';
 import path from 'node:path';
 import {readPackageSources} from './identifier-sources.ts';
 import {
+  importedNames,
+  stringConstants,
   translatedStrings,
   type TranslatedString,
 } from './translated-strings.ts';
@@ -214,36 +216,88 @@ export function shippedSources(directory: string, relative = 'src'): string[] {
   });
 }
 
-/** The strings `file` of the package in `directory` translates, read and parsed the first time `parsed` is asked. */
-function translatedIn(
-  directory: string,
-  file: string,
+/** A shipped source of the closure: its package, its path below the package, and the strings it translates. */
+interface ClosureSource {
+  member: string;
+  relative: string;
+  found: TranslatedString[];
+}
+
+/**
+ * The shipped sources of the closure, each with the strings it translates: those `parsed` holds for its file, and
+ * otherwise those read with the text of the string constants its relative imports name, which `parsed` then holds.
+ */
+function closureSources(
+  root: string,
+  folder: string,
   parsed: TranslatedFiles,
-): TranslatedString[] {
-  const absolute = path.join(directory, file);
-  const known = parsed.get(absolute);
-  if (known !== undefined) {
-    return known;
+): ClosureSource[] {
+  const located = closureFolders(root, folder).flatMap(member => {
+    const directory = path.join(root, 'packages', member);
+    return shippedSources(directory).map(relative => ({
+      member,
+      relative,
+      where: path.join(directory, relative),
+    }));
+  });
+  const known = new Set(located.map(entry => entry.where));
+  const texts = new Map<string, string>();
+  const constants = new Map<string, Map<string, string>>();
+  function textOf(where: string): string {
+    const text = texts.get(where) ?? readFileSync(where, 'utf8');
+    texts.set(where, text);
+    return text;
   }
-  const found = translatedStrings(file, readFileSync(absolute, 'utf8'));
-  parsed.set(absolute, found);
-  return found;
+  function constantsOf(where: string): Map<string, string> {
+    const held = constants.get(where) ?? stringConstants(textOf(where));
+    constants.set(where, held);
+    return held;
+  }
+  function importedBy(where: string): Map<string, string> {
+    const imported = new Map<string, string>();
+    for (const [name, specifier] of importedNames(textOf(where))) {
+      if (!specifier.startsWith('./') && !specifier.startsWith('../')) {
+        continue;
+      }
+      const modulePath = path.resolve(path.dirname(where), specifier);
+      const target = [modulePath, `${modulePath}.ts`].find(candidate =>
+        known.has(candidate),
+      );
+      const text =
+        target === undefined ? undefined : constantsOf(target).get(name);
+      if (text !== undefined) {
+        imported.set(name, text);
+      }
+    }
+    return imported;
+  }
+  return located.map(({member, relative, where}) => {
+    const cached = parsed.get(where);
+    if (cached !== undefined) {
+      return {member, relative, found: cached};
+    }
+    const found = translatedStrings(relative, textOf(where), importedBy(where));
+    parsed.set(where, found);
+    return {member, relative, found};
+  });
 }
 
 /** A problem for each string the package's code translates that the default bundle has no key for. */
 function untranslatedProblems(
-  directory: string,
+  sources: readonly ClosureSource[],
+  folder: string,
   keys: ReadonlySet<string>,
-  parsed: TranslatedFiles,
 ): FileProblem[] {
-  return shippedSources(directory).flatMap(file =>
-    translatedIn(directory, file, parsed)
-      .filter(found => !keys.has(found.text))
-      .map(found => ({
-        file: `${file}:${String(found.line)}`,
-        text: `"${found.text}" is translated but not a key of ${BUNDLE_SOURCE}`,
-      })),
-  );
+  return sources
+    .filter(source => source.member === folder)
+    .flatMap(source =>
+      source.found
+        .filter(found => !keys.has(found.text))
+        .map(found => ({
+          file: `${source.relative}:${String(found.line)}`,
+          text: `"${found.text}" is translated but not a key of ${BUNDLE_SOURCE}`,
+        })),
+    );
 }
 
 /**
@@ -276,22 +330,15 @@ export function closureFolders(root: string, folder: string): string[] {
 
 /** A problem for each key of the default bundle that no code of the package or of its libraries translates. */
 function unusedKeyProblems(
-  root: string,
+  sources: readonly ClosureSource[],
   folder: string,
   keys: ReadonlySet<string>,
-  parsed: TranslatedFiles,
 ): FileProblem[] {
-  const directory = path.join(root, 'packages', folder);
-  if (shippedSources(directory).length === 0) {
+  if (!sources.some(source => source.member === folder)) {
     return [];
   }
   const translated = new Set(
-    closureFolders(root, folder).flatMap(member => {
-      const memberDirectory = path.join(root, 'packages', member);
-      return shippedSources(memberDirectory).flatMap(file =>
-        translatedIn(memberDirectory, file, parsed).map(found => found.text),
-      );
-    }),
+    sources.flatMap(source => source.found).map(found => found.text),
   );
   return [...keys]
     .filter(key => !translated.has(key))
@@ -330,10 +377,11 @@ function bundleProblems(
     }
     return;
   }
+  const sources = closureSources(root, folder, parsed);
   problems.push(...emptyTextProblems(BUNDLE_SOURCE, source));
   const sourceKeys = new Set(source.keys());
-  problems.push(...untranslatedProblems(directory, sourceKeys, parsed));
-  problems.push(...unusedKeyProblems(root, folder, sourceKeys, parsed));
+  problems.push(...untranslatedProblems(sources, folder, sourceKeys));
+  problems.push(...unusedKeyProblems(sources, folder, sourceKeys));
   problems.push(
     ...translationProblems(
       readTables(directory, translatedFiles, problems),
