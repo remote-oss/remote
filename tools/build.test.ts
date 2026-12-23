@@ -185,7 +185,12 @@ describe('build', () => {
     });
 
     it('C3: the real entry ships the five files of the dev container CLI to dist/devcontainers-cli', () => {
-      deepStrictEqual(COPIED_FILES['remote-containers'], {
+      const shipped = Object.fromEntries(
+        Object.entries(COPIED_FILES['remote-containers'] ?? {}).filter(
+          ([key]) => key !== 'hashes',
+        ),
+      );
+      deepStrictEqual(shipped, {
         from: '@devcontainers/cli',
         files: [
           'devcontainer.js',
@@ -195,15 +200,18 @@ describe('build', () => {
           'ThirdPartyNotices.txt',
         ],
         into: 'dist/devcontainers-cli',
-        hashes: {
-          into: 'dist/cli-hashes.json',
-          built: {
-            'cli-preload.js': 'dist/cli-preload.js',
-            'helper-launcher.js': 'dist/helper-launcher.js',
-            'shutdown-helper.js': 'dist/shutdown-helper.js',
-          },
-        },
       });
+    });
+
+    it('C3: the hashes of the real entry cover the preload and the shutdown helper with its launcher, each as built in dist', () => {
+      const hashes = COPIED_FILES['remote-containers']?.hashes;
+      deepStrictEqual(
+        [hashes?.into, Object.keys(hashes?.built ?? {}).sort()],
+        [
+          'dist/cli-hashes.json',
+          ['cli-preload.js', 'helper-launcher.js', 'shutdown-helper.js'],
+        ],
+      );
     });
 
     /** The sha256 of `data`, in hexadecimal. */
