@@ -42,6 +42,8 @@ import {
   dialogOf,
   dialogReadingAt,
   folderDialogOpen,
+  groupedQuickPickRows,
+  groupLabelsOf,
   indicatorDisconnects,
   inputBoxFacts,
   notificationCentre,
@@ -51,6 +53,8 @@ import {
   outputChannelOf,
   pageAddresses,
   pressEscape,
+  quickPickFacts,
+  quickPickRows,
   rememberPage,
   rememberPageAt,
   statusItemText,
@@ -59,6 +63,9 @@ import {
 } from '../windows/renderer.ts';
 
 const NAME = 'c3829-window';
+
+/** The item of core's that the attached window's menu draws in the last group of the Dev Containers section, which the criterion leaves unchecked. */
+const CORE_ITEM = 'Close Remote Connection';
 
 /** The folder of the files of `kind` in the extension's global storage. */
 function storage(kind: string): string {
@@ -1044,6 +1051,51 @@ describe('The window and the user at attach (card #3829 part F, F-0602)', functi
     } finally {
       await closedWindowsBut(open).catch(() => undefined);
       await removeGroup('keeps');
+    }
+  });
+
+  it('F-0101 AC-21 (c-5782-attach-menu): the remote indicator’s pick in an attached container window has its placeholder, the first three items of its Dev Containers section, and its first item focused', async () => {
+    // Protect only the launch window, so a window an earlier row leaked is closed here.
+    const open = ['local'];
+    try {
+      const {window} = await attachedTo(NAME, 'attach-menu', undefined);
+      void inWindow(window, 'workbench.action.remote.showMenu').catch(
+        () => undefined,
+      );
+      await waitFor(
+        'the remote indicator’s menu with its Dev Containers section',
+        async () =>
+          groupLabelsOf(
+            await groupedQuickPickRows(window),
+            'Dev Containers',
+          ).includes('Attach to Running Container...'),
+        30_000,
+      );
+      const facts = await quickPickFacts(window);
+      const rows = await quickPickRows(window);
+      const groups = await groupedQuickPickRows(window);
+      await pressEscape(window);
+      deepStrictEqual(
+        [
+          facts?.placeholder,
+          groupLabelsOf(groups, 'Dev Containers').filter(
+            each => each !== CORE_ITEM,
+          ),
+          rows[0]?.focused,
+        ],
+        [
+          'Select an option to open a Remote Window',
+          [
+            'Open Container Configuration File',
+            'New Dev Container...',
+            'Attach to Running Container...',
+          ],
+          true,
+        ],
+      );
+    } finally {
+      await closedWindowsBut(open).catch(() => undefined);
+      await removeGroup('attach-menu');
     }
   });
 });

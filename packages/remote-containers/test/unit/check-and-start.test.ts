@@ -36,6 +36,8 @@ interface Setup {
   provider?: EngineProvider;
   running?: boolean;
   abortOnWait?: boolean;
+  /** How long each check takes, in milliseconds on the clock. */
+  checkMillis?: number;
   /** Rancher Desktop's ports: the mode it is in, and whether it runs. */
   rancher?: {mode: RancherMode | undefined; running?: boolean};
 }
@@ -43,11 +45,14 @@ interface Setup {
 /** Ports over a script of check results; `calls` records what happened, and the clock moves by each wait. */
 function portsOf(setup: Setup) {
   const calls: string[] = [];
+  const checkStarts: number[] = [];
   const controller = new AbortController();
   let clock = 0;
   const ports: CheckAndStartPorts = {
     check: () => {
       calls.push('check');
+      checkStarts.push(clock);
+      clock += setup.checkMillis ?? 0;
       return Promise.resolve(setup.results.shift() ?? {passed: true});
     },
     data: setup.data,
@@ -101,7 +106,7 @@ function portsOf(setup: Setup) {
           },
         }),
   };
-  return {ports, calls, signal: controller.signal};
+  return {ports, calls, checkStarts, signal: controller.signal};
 }
 
 /** What the step ends with and the calls it makes over `setup`. */
@@ -363,5 +368,43 @@ describe('check and start (card containers-200, §2)', () => {
       [await checkAndStart(ports, signal), calls],
       [{kind: 'failed', errorText: DOWN, provider: 'podman'}, ['check']],
     );
+  });
+
+  it('F-0202 AC-47: with checks that take 1.3 s, the re-checks still begin every 5 s from the first check’s start, and the six end the step at 31.3 s', async () => {
+    const {ports, checkStarts, signal} = portsOf({
+      data: {
+        ...dataOf({kind: 'count', limit: 6}, {kind: 'count', limit: 6}),
+        recheckIntervalMilliseconds: 5000,
+      },
+      checkMillis: 1300,
+      results: Array.from({length: 7}, () => ({
+        passed: false as const,
+        errorText: DOWN,
+      })),
+    });
+    const outcome = await checkAndStart(ports, signal);
+    deepStrictEqual(
+      [outcome, checkStarts, ports.now()],
+      [
+        {kind: 'failed', errorText: DOWN},
+        [0, 5000, 10_000, 15_000, 20_000, 25_000, 30_000],
+        31_300,
+      ],
+    );
+  });
+
+  it('F-0202 AC-47: Rancher Desktop’s re-checks begin from the first check’s start too', async () => {
+    const {ports, checkStarts, signal} = portsOf({
+      data: dataOf({kind: 'count', limit: 2}, {kind: 'count', limit: 3}),
+      provider: 'rancher',
+      rancher: {mode: 'moby'},
+      checkMillis: 3,
+      results: Array.from({length: 3}, () => ({
+        passed: false as const,
+        errorText: DOWN,
+      })),
+    });
+    await checkAndStart(ports, signal);
+    deepStrictEqual(checkStarts, [0, 10, 20]);
   });
 });
