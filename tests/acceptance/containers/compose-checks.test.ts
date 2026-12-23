@@ -1,5 +1,6 @@
 import {deepStrictEqual} from 'node:assert';
 import {mkdirSync, readFileSync, writeFileSync} from 'node:fs';
+import {createServer, type AddressInfo} from 'node:net';
 import path from 'node:path';
 import {
   activeEditorOf,
@@ -50,6 +51,10 @@ const GENERIC_DIALOG = 'An error occurred setting up the container.';
 
 /** How long the generic dialog may take to come after Reopen, in milliseconds: a few seconds. */
 const FEW_SECONDS = 30_000;
+
+/** The detail of the dialog of a start that fails because a host port is taken (S019). */
+const PORT_IN_USE =
+  'A port the container is setup to bind to is already in use. See the Dev Containers terminal for details.';
 
 /** The text of the S412 dialog. */
 const S412 = 'Workspace folder not specified in devcontainer.json.';
@@ -444,9 +449,10 @@ describe('a Compose start that fails (F-0413 7.E5–7.E9)', function () {
       .filter(imageId => imageId !== '');
   }
 
-  /** What a start that ends in a dialog showed: its text, and the time from the Reopen to it. */
+  /** What a start that ends in a dialog showed: its text, its detail, and the time from the Reopen to it. */
   interface FailedStart {
     text: string;
+    details: string;
     milliseconds: number;
   }
 
@@ -464,6 +470,7 @@ describe('a Compose start that fails (F-0413 7.E5–7.E9)', function () {
         text: [dialog.message, dialog.details]
           .filter(line => line !== '')
           .join(' | '),
+        details: dialog.details,
         milliseconds: Date.now() - began,
       });
     } finally {
@@ -551,6 +558,28 @@ describe('a Compose start that fails (F-0413 7.E5–7.E9)', function () {
       if (images.length > 0) {
         await docker('image', 'rm', '--force', ...images);
       }
+    }
+  });
+
+  it('F-0413 AC-18 (c5841-port): a service whose published port is bound on the host ends in the dialog whose detail is S019', async () => {
+    const name = 'c5841-port';
+    const holder = createServer();
+    await new Promise<void>(resolve => holder.listen(0, '0.0.0.0', resolve));
+    try {
+      const {port} = holder.address() as AddressInfo;
+      const folder = composeFolder({
+        name,
+        place: 'devcontainer',
+        composeText: composeOf(name, {
+          extra: ['    ports:', `      - "${String(port)}:80"`],
+        }),
+      });
+      const read = await failing(folder, shown =>
+        Promise.resolve({details: shown.details}),
+      );
+      deepStrictEqual(read, {details: PORT_IN_USE});
+    } finally {
+      holder.close();
     }
   });
 
