@@ -29,6 +29,7 @@ import {
   notifications,
   notificationsSettled,
   pressEscape,
+  quickPickOf,
   quickPickRows,
   waitForDialog,
   waitForQuickPick,
@@ -103,10 +104,10 @@ function runCommand(window: string): Promise<void> {
   return inWindow(window, COMMAND, {identifier: {id: EXTENSION}});
 }
 
-/** Waits until window `name` shows no quick pick, so that a later read is of the pick that opens next and not of this one. */
+/** Waits until window `name` shows no quick pick (its rows stay in the page once it is hidden), so the next read is of the pick that opens next. */
 async function pickClosed(name: string): Promise<void> {
   for (let attempt = 0; attempt < 50; attempt += 1) {
-    if ((await quickPickRows(name)).length === 0) {
+    if ((await quickPickOf(name)) === undefined) {
       return;
     }
     await new Promise(resolve => setTimeout(resolve, 200));
