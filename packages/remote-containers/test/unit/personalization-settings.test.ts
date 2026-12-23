@@ -17,6 +17,7 @@ const NEVER = new AbortController().signal;
 const UNSET: LocalPersonalizationSettings = {
   copyGitConfig: undefined,
   deprecatedCopyGitConfig: undefined,
+  dockerCredentialHelper: undefined,
   gitCredentialHelperConfigLocation: undefined,
   deprecatedGitCredentialHelperConfigLocation: undefined,
   dotfilesRepository: undefined,
@@ -33,15 +34,27 @@ function settingsOf(
 }
 
 const COPY = 'dev.containers.copyGitConfig';
+const DOCKER = 'dev.containers.dockerCredentialHelper';
 const LOCATION = 'dev.containers.gitCredentialHelperConfigLocation';
 
 describe('the user’s values of the personalization settings (card containers-181)', () => {
   it('brief-personalization §5: with nothing set the copy is on and the helper goes to both files', () => {
     deepStrictEqual(settingsOf({}), {
       copyGitConfig: true,
+      dockerCredentialHelper: true,
       credentialHelperLocation: 'global',
       dotfiles: undefined,
     });
+  });
+
+  it('F-1005 AC-2: dockerCredentialHelper false in the user’s settings turns the helper off, and any other value leaves it on', () => {
+    deepStrictEqual(
+      [false, true, undefined, 'false', 0, null].map(
+        value =>
+          settingsOf({dockerCredentialHelper: value}).dockerCredentialHelper,
+      ),
+      [false, true, true, true, true, true],
+    );
   });
 
   it('brief-personalization §5 (the setting of F-1001 AC-5): copyGitConfig false in the user’s settings turns the copy off', () => {
@@ -129,6 +142,18 @@ describe('the container’s machine settings narrow the user’s values (card co
         settingsOf({}, {[COPY]: true}).copyGitConfig,
       ],
       [false, false, false, false, true],
+    );
+  });
+
+  it('brief-personalization §5 (ruling-2044-machine-narrows, the setting of F-1005 AC-42): a dockerCredentialHelper false in the container turns the helper off, and a true one never turns it on', () => {
+    deepStrictEqual(
+      [
+        settingsOf({}, {[DOCKER]: false}),
+        settingsOf({dockerCredentialHelper: true}, {[DOCKER]: false}),
+        settingsOf({dockerCredentialHelper: false}, {[DOCKER]: true}),
+        settingsOf({}, {[DOCKER]: true}),
+      ].map(settings => settings.dockerCredentialHelper),
+      [false, false, false, true],
     );
   });
 

@@ -19,6 +19,8 @@ type CredentialHelperLocation = 'global' | 'system' | 'none';
 export interface PersonalizationSettings {
   /** `dev.containers.copyGitConfig`: whether the host's Git configuration is copied into the container. */
   copyGitConfig: boolean;
+  /** `dev.containers.dockerCredentialHelper`: whether the connection registers its Docker credential helper. */
+  dockerCredentialHelper: boolean;
   /** `dev.containers.gitCredentialHelperConfigLocation`: where the per-connection helper is written. */
   credentialHelperLocation: CredentialHelperLocation;
   /** The `dotfiles.*` settings: what to clone into the container, `undefined` when no repository is set. */
@@ -29,6 +31,7 @@ export interface PersonalizationSettings {
 export interface LocalPersonalizationSettings {
   copyGitConfig: unknown;
   deprecatedCopyGitConfig: unknown;
+  dockerCredentialHelper: unknown;
   gitCredentialHelperConfigLocation: unknown;
   deprecatedGitCredentialHelperConfigLocation: unknown;
   /** The effective user values of the three `dotfiles.*` settings, the deprecated key's counted as the pair says. */
@@ -39,6 +42,7 @@ export interface LocalPersonalizationSettings {
 
 /** The keys the container's machine settings file can narrow. */
 const COPY_GIT_CONFIG_KEY = 'dev.containers.copyGitConfig';
+const DOCKER_CREDENTIAL_HELPER_KEY = 'dev.containers.dockerCredentialHelper';
 const LOCATION_KEY = 'dev.containers.gitCredentialHelperConfigLocation';
 
 /** The setting's value in the user's settings: the current key's, else the deprecated key's, else unset. */
@@ -136,7 +140,7 @@ function narrower(
 }
 
 /**
- * The settings a connection follows. The copy is off when either place says `false`. The location is the narrower of
+ * The settings a connection follows. The copy and the Docker credential helper are off when either place says `false`. The location is the narrower of
  * the user's and the container's, ordered `none`, `system`, `global`: the container's file can move it toward `none`
  * and never away. The dotfiles are read as specified, with no narrowing (brief-personalization §5).
  */
@@ -157,6 +161,9 @@ export function personalizationSettingsOf(
   const machineLocation = machine[LOCATION_KEY];
   return {
     copyGitConfig: userCopy !== false && machine[COPY_GIT_CONFIG_KEY] !== false,
+    dockerCredentialHelper:
+      local.dockerCredentialHelper !== false &&
+      machine[DOCKER_CREDENTIAL_HELPER_KEY] !== false,
     credentialHelperLocation:
       machineLocation === undefined
         ? userLocation
