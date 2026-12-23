@@ -51,6 +51,8 @@ function realProcess(
       stdio: ['pipe', 'ignore', 'ignore'],
     },
   );
+  // A child that exits before the write ends leaves a broken pipe, which the exit status already reports.
+  child.stdin.on('error', () => undefined);
   return {
     stdin: {
       write: data => {
@@ -168,6 +170,15 @@ describe('the ports of the shutdown helper over the exec server of an SSH host (
         ),
         /could not be created \(4\)/,
       );
+    });
+
+    it('the starter takes a write larger than the pipe to a child that exits at once without an uncaught broken pipe, and reports its status', async () => {
+      const child = realProcess('sh', ['-c', 'exit 4']);
+      child.stdin.write(new Uint8Array(4_000_000));
+      child.stdin.end();
+      const {status} = await child.onExit;
+      await new Promise(resolve => setImmediate(resolve));
+      deepStrictEqual(status, 4);
     });
 
     it('reads a record, gives nothing for a record that is not there, and removes a record and then none', async () => {

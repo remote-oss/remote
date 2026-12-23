@@ -4,6 +4,7 @@
  */
 
 import {existsSync, readFileSync, writeFileSync} from 'node:fs';
+import {scriptTextOf} from '../../../tools/script-file.ts';
 
 /** One expected question and its answer, in the order the test expects them. */
 export type ScriptEntry = (
@@ -64,6 +65,8 @@ export interface RecordLine {
   active?: string;
   /** The detail text the licence modal was shown with; only the lines of a `licenceModal` surface have it. */
   detail?: string;
+  /** The line of an answer the script's defaults gave: no entry was used. */
+  default?: true;
 }
 
 /** The lines of a record file; a record not written yet is empty. */
@@ -101,9 +104,9 @@ function runOf(entries: readonly ScriptEntry[], recordFile: string): ScriptRun {
   return {
     record,
     assertAllUsed: () => {
-      // The held line of a waiting entry does not count: its answer or withdrawal line does.
+      // The held line of a waiting entry does not count: its answer or withdrawal line does. A default answer used none.
       const used = record().filter(
-        line => line.matched && line.held !== true,
+        line => line.matched && line.held !== true && line.default !== true,
       ).length;
       if (used < entries.length) {
         throw new Error(
@@ -122,7 +125,7 @@ function runOf(entries: readonly ScriptEntry[], recordFile: string): ScriptRun {
 export function scriptFor(entries: ScriptEntry[]): ScriptRun {
   writeFileSync(
     fileNamed('REMOTE_OSS_ACCEPTANCE_SCRIPT'),
-    JSON.stringify({entries}),
+    scriptTextOf(entries),
   );
   const recordFile = fileNamed('REMOTE_OSS_ACCEPTANCE_RECORD');
   writeFileSync(recordFile, '');
