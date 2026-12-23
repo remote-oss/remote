@@ -404,5 +404,6 @@
   "Rancher Desktop is set to use containerd. Dev Containers needs its dockerd (moby) engine; you can switch it in Rancher Desktop's preferences.": "Rancher Desktop is set to use containerd. Dev Containers needs its dockerd (moby) engine; you can switch it in Rancher Desktop's preferences.",
   "Docker isn't running. Docker Desktop is installed. Start it for dev containers? It becomes Docker's current context.": "Docker isn't running. Docker Desktop is installed. Start it for dev containers? It becomes Docker's current context.",
   "Start Docker Desktop": "Start Docker Desktop",
+  "The base image references the obsolete Debian 8 update repository.": "The base image references the obsolete Debian 8 update repository.",
   "Features cannot be added to an attached container.": "Features cannot be added to an attached container."
 }
