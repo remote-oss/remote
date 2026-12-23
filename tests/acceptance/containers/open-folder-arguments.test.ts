@@ -16,6 +16,11 @@ function nameOf(folder: string): string {
   return folder.slice(folder.lastIndexOf('/') + 1);
 }
 
+/** The folder `target` as the editor marshals a `Uri`, which the window's agent makes a real `Uri` of before it runs the command. */
+function uriOf(target: string): unknown {
+  return {$mid: 1, scheme: 'file', path: target};
+}
+
 /**
  * Runs Open Folder in Container in a local window of the folder `label`, with `given` and `options` for its arguments,
  * and gives what happened: whether the calling window is still open and local, and the windows that opened. The container window of the target is connected and closed before it returns.
@@ -70,12 +75,10 @@ async function openedWith(
 describe('Open Folder in Container with a folder and options (card #5718, F-0109)', function () {
   this.timeout(900_000);
 
-  it('F-0109 AC-31, BR-8 (c5718-folder-new): a folder given as an object with a path, with forceNewWindow, opens its container in a new window and leaves the calling window local', async () => {
-    const result = await openedWith(
-      'c5718-folder-new',
-      target => ({path: target}),
-      {forceNewWindow: true},
-    );
+  it('F-0109 AC-31, BR-8 (c5718-folder-new): a folder given as a Uri, with forceNewWindow in the second argument, opens its container in a new window and leaves the calling window local', async () => {
+    const result = await openedWith('c5718-folder-new', uriOf, {
+      forceNewWindow: true,
+    });
     deepStrictEqual(
       [result.callerOpen, result.callerRemote, result.opened],
       [true, null, ['c5718-folder-new-target']],
@@ -83,25 +86,20 @@ describe('Open Folder in Container with a folder and options (card #5718, F-0109
   });
 
   it('F-0109 AC-31 (c5718-folder-reuse): forceReuseWindow wins over forceNewWindow, so the calling window is the one that opens the container', async () => {
-    const result = await openedWith(
-      'c5718-folder-reuse',
-      target => ({path: target}),
-      {forceNewWindow: true, forceReuseWindow: true},
-    );
+    const result = await openedWith('c5718-folder-reuse', uriOf, {
+      forceNewWindow: true,
+      forceReuseWindow: true,
+    });
     deepStrictEqual(
       [result.callerOpen, result.opened],
       [false, ['c5718-folder-reuse-target']],
     );
   });
 
-  it('F-0109 AC-31 (c5718-recent): noRecentEntry, in the second argument or merged into the object, keeps the container window’s folder out of Open Recent, and without it the folder is listed', async () => {
+  it('F-0109 AC-31 (c5718-recent): noRecentEntry, in the second argument after a Uri or merged into an object with a path, keeps the container window’s folder out of Open Recent, and without it the folder is listed', async () => {
     const listed = [];
     for (const [label, given, options] of [
-      [
-        'c5718-recent-second',
-        (target: string) => ({path: target}),
-        {noRecentEntry: true},
-      ],
+      ['c5718-recent-second', uriOf, {noRecentEntry: true}],
       [
         'c5718-recent-merged',
         (target: string) => ({path: target, noRecentEntry: true}),

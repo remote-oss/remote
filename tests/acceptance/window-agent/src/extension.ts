@@ -156,6 +156,46 @@ function pendingCommands(agentFolder: string, name: string): AgentCommand[] {
   );
 }
 
+/** Whether `value` is a URI as the editor marshals it: the marker `$mid` 1 and a scheme. */
+function isMarshalledUri(
+  value: object,
+): value is {
+  scheme: string;
+  authority?: string;
+  path?: string;
+  query?: string;
+  fragment?: string;
+} {
+  return (
+    '$mid' in value &&
+    value.$mid === 1 &&
+    'scheme' in value &&
+    typeof value.scheme === 'string'
+  );
+}
+
+/** `value` with each marshalled URI in it made a `vscode.Uri`, as the editor does for a command that crosses its processes. */
+function revived(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return value.map(revived);
+  }
+  if (typeof value !== 'object' || value === null) {
+    return value;
+  }
+  if (isMarshalledUri(value)) {
+    return vscode.Uri.from({
+      scheme: value.scheme,
+      authority: value.authority ?? '',
+      path: value.path ?? '',
+      query: value.query ?? '',
+      fragment: value.fragment ?? '',
+    });
+  }
+  return Object.fromEntries(
+    Object.entries(value).map(([key, entry]) => [key, revived(entry)]),
+  );
+}
+
 /** Runs one command: `accepted` first, since a reload or a close may never write `done`. */
 async function execute(
   agentFolder: string,
@@ -166,7 +206,7 @@ async function execute(
   try {
     await vscode.commands.executeCommand(
       each.command,
-      ...(each.parameters ?? []),
+      ...(each.parameters ?? []).map(revived),
     );
     report(agentFolder, name, {event: 'done', id: each.id});
   } catch (error) {

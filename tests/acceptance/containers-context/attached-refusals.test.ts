@@ -20,8 +20,9 @@ import {coreButtons} from '../windows/platform-forms.ts';
 import {
   answerDialog,
   dialogOf,
-  notificationsSettled,
   pressEscape,
+  quickPickOf,
+  toastFacts,
   waitForDialog,
 } from '../windows/renderer.ts';
 
@@ -41,6 +42,7 @@ async function unchanged(
   return {
     windows: openWindowNames(),
     remoteName: (await windowState(window)).remoteName,
+    folders: (await windowState(window)).folders,
     running: await docker('inspect', '-f', '{{.State.Running}}', containerId),
     containers: (
       await docker('ps', '-aq', '--filter', `label=${GROUP}=${GROUP}`)
@@ -51,6 +53,40 @@ async function unchanged(
 /** The lines `docker` prints for `parameters`, sorted: the engine lists what it holds in no fixed order. */
 async function listed(...parameters: string[]): Promise<string[]> {
   return (await docker(...parameters)).split('\n').sort();
+}
+
+/** Waits until `running` ends, or the window shows a dialog or a pick, whichever comes first. */
+async function settledOrShown(
+  window: string,
+  running: Promise<unknown>,
+): Promise<void> {
+  let ended = false;
+  void running.then(
+    () => {
+      ended = true;
+    },
+    () => {
+      ended = true;
+    },
+  );
+  await waitFor(
+    'the command to end or show something',
+    async () =>
+      ended ||
+      (await dialogOf(window)) !== undefined ||
+      (await quickPickOf(window)) !== undefined,
+    60_000,
+  );
+}
+
+/** Dismisses a dialog or a pick the window shows. */
+async function dismissed(window: string): Promise<void> {
+  if (
+    (await dialogOf(window)) !== undefined ||
+    (await quickPickOf(window)) !== undefined
+  ) {
+    await pressEscape(window);
+  }
 }
 
 describe('Commands that are out of context in a window attached to a running container (card #5718, F-0109 AC-38)', function () {
@@ -87,11 +123,20 @@ describe('Commands that are out of context in a window attached to a running con
     deepStrictEqual(
       [
         result.rejection,
-        await notificationsSettled(window),
+        (await toastFacts(window)).map(({message, severity, buttons}) => ({
+          message,
+          severity,
+          buttons,
+        })),
         await dialogOf(window),
         await unchanged(window, containerId),
       ],
-      [undefined, [NOT_POSSIBLE], undefined, before],
+      [
+        undefined,
+        [{message: NOT_POSSIBLE, severity: 'info', buttons: []}],
+        undefined,
+        before,
+      ],
     );
   });
 
@@ -125,10 +170,9 @@ describe('Commands that are out of context in a window attached to a running con
       'rebuildAndReopenInContainer',
     ]) {
       const running = callCommand(window, `remote-containers.${command}`);
-      await new Promise(resolve => setTimeout(resolve, 5000));
-      if ((await dialogOf(window)) !== undefined) {
-        await pressEscape(window);
-      }
+      running.catch(() => undefined);
+      await settledOrShown(window, running);
+      await dismissed(window);
       await running;
     }
     deepStrictEqual(

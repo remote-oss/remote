@@ -12,6 +12,7 @@ import {
   windowState,
 } from '../windows/harness.ts';
 import {openFolderWindow} from '../windows/folder-windows.ts';
+import {docker} from '../windows/attach-support.ts';
 import {
   answerDialog,
   dialogOf,
@@ -24,6 +25,11 @@ import {
 const SETUP_ERROR = 'An error occurred setting up the container.';
 const PICK_PLACEHOLDER = 'Pick an action to help resolve the problem.';
 
+/** The names of the volumes the engine holds, sorted. */
+async function volumes(): Promise<string[]> {
+  return (await docker('volume', 'ls', '-q')).split('\n').sort();
+}
+
 /**
  * Starts Open Folder in Container in an untrusted local window of a folder with a configuration, with `target` as the
  * folder to open, and gives what the user sees until the pick is dismissed and what the window is afterwards.
@@ -32,6 +38,8 @@ async function pathRefused(label: string, target: string): Promise<unknown> {
   const folder = devContainerFolder(label, {name: label});
   const name = await openFolderWindow(folder);
   const windowsBefore = openWindowNames();
+  const foldersBefore = (await windowState(name)).folders;
+  const volumesBefore = await volumes();
   try {
     const running = inWindow(name, 'remote-containers.openFolder', {
       path: target,
@@ -48,6 +56,11 @@ async function pathRefused(label: string, target: string): Promise<unknown> {
       dialogAfter: await dialogOf(name),
       windows: openWindowNames().filter(each => !windowsBefore.includes(each)),
       remoteName: (await windowState(name)).remoteName,
+      sameFolders:
+        JSON.stringify((await windowState(name)).folders) ===
+        JSON.stringify(foldersBefore),
+      sameVolumes:
+        JSON.stringify(await volumes()) === JSON.stringify(volumesBefore),
       trusted: await isTrusted(name),
       containers: await devContainersOf(folder),
     };
@@ -72,6 +85,8 @@ describe('Open Folder in Container given a path that is not a folder, in an untr
           dialogAfter: undefined,
           windows: [],
           remoteName: null,
+          sameFolders: true,
+          sameVolumes: true,
           trusted: false,
           containers: [],
         },
@@ -95,6 +110,8 @@ describe('Open Folder in Container given a path that is not a folder, in an untr
           dialogAfter: undefined,
           windows: [],
           remoteName: null,
+          sameFolders: true,
+          sameVolumes: true,
           trusted: false,
           containers: [],
         },
