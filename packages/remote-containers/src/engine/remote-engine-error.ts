@@ -79,7 +79,7 @@ export async function remoteEngineErrorShown(
     [{title: retry}, {title: close}, {title: more, isCloseAffordance: true}],
   );
   if (chosen === retry) {
-    return uses.again();
+    return 'stopped';
   }
   if (chosen === close) {
     await uses.ports.closeRemote();

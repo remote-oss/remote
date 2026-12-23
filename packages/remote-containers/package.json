@@ -1021,7 +1021,7 @@
       "properties": {
         "dev.containers.dockerPath": {
           "type": "string",
-          "default": "docker",
+          "default": "docker-absent",
           "scope": "application",
           "description": "%setting.Dockerpath.description%"
         },
