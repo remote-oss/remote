@@ -64,6 +64,18 @@ export function cliFailureText(failure: CliFailure): string {
     : `${failure.kind}: ${failure.message}`;
 }
 
+/** The sentence the CLI says of a bare `${name}` in a configuration (STR:S014), whichever variable the `${}` names. */
+const NO_NAME_SENTENCE =
+  /'\$\{[A-Za-z]+\}' in devcontainer\.json can not be resolved because no environment variable name is given\./u;
+
+/** Whether `failure` is a configuration read that the CLI refused for a bare `${name}`: the configuration's own fault. */
+export function noNameFailure(failure: CliFailure): boolean {
+  return (
+    failure.kind === 'configurationFailed' &&
+    NO_NAME_SENTENCE.test(failure.message)
+  );
+}
+
 /** The CLI's own account of a failure, for the user: its description, else its message, else what the log says. */
 export function cliDescriptionOf(failure: CliFailure): string {
   if ('description' in failure && failure.description !== '') {

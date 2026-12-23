@@ -282,7 +282,6 @@
   "Failed to parse scheme of URI": "Failed to parse scheme of URI",
   "Invalid URI": "Invalid URI",
   "Select the volume to inspect with Visual Studio Code": "Select the volume to inspect with Visual Studio Code",
-  "created at {0}": "created at {0}",
   "Error while attaching to Kubernetes container.": "Error while attaching to Kubernetes container.",
   "No pods found.": "No pods found.",
   "Apple Containerization is only available on macOS.": "Apple Containerization is only available on macOS.",
@@ -395,5 +394,13 @@
   "Additional Options...": "Additional Options...",
   "Create Dev Container": "Create Dev Container",
   "Dev container name": "Dev container name",
-  "Select Dev Container Configuration": "Select Dev Container Configuration"
+  "Select Dev Container Configuration": "Select Dev Container Configuration",
+  "Docker isn't available, but Podman is installed. Use Podman for dev containers? This sets `dev.containers.dockerPath` to `podman` in your user settings.": "Docker isn't available, but Podman is installed. Use Podman for dev containers? This sets `dev.containers.dockerPath` to `podman` in your user settings.",
+  "Use Podman": "Use Podman",
+  "Don't Ask Again": "Don't Ask Again",
+  "Docker isn't running, and Docker Desktop isn't installed. Rancher Desktop is installed. Start it for dev containers?": "Docker isn't running, and Docker Desktop isn't installed. Rancher Desktop is installed. Start it for dev containers?",
+  "Start Rancher Desktop": "Start Rancher Desktop",
+  "Rancher Desktop is set to use containerd. Dev Containers needs its dockerd (moby) engine; you can switch it in Rancher Desktop's preferences.": "Rancher Desktop is set to use containerd. Dev Containers needs its dockerd (moby) engine; you can switch it in Rancher Desktop's preferences.",
+  "Docker isn't running. Docker Desktop is installed. Start it for dev containers? It becomes Docker's current context.": "Docker isn't running. Docker Desktop is installed. Start it for dev containers? It becomes Docker's current context.",
+  "Start Docker Desktop": "Start Docker Desktop"
 }

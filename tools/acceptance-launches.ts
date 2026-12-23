@@ -1731,6 +1731,8 @@ export function launchesOf(root: string): Launch[] {
         'missing-docker.test.ts',
         'recovery.test.ts',
         'tag-hash.test.ts',
+        'reopen-in-ssh.test.ts',
+        'volume-clone.test.ts',
       ],
     },
     // The SSH clone row asserts a profile that has never given the clone warning, which only a launch of its own starts
@@ -1784,7 +1786,7 @@ export function launchesOf(root: string): Launch[] {
       ...RENDERER_LAUNCH,
       label: 'wsl-linux',
       suite: 'wsl',
-      files: ['activation.test.ts'],
+      files: ['activation.test.ts', 'show-log-local.test.ts'],
       withExtensions: ['remote-oss.remote-wsl'],
       settings: {...RENDERER_LAUNCH.settings, ...PALETTE_HISTORY_OFF},
     },

@@ -1,3 +1,4 @@
+import {offerFakesOf} from './fake-offer-ports.ts';
 import {deepStrictEqual} from 'node:assert';
 import {createLogger} from 'lib-log';
 import {MemorySink} from 'lib-log/testing/memory-sink';
@@ -18,9 +19,11 @@ import {
   engineCheckStamper,
   firstCheck,
   firstCheckEnd,
+  type FirstCheckResult,
   type PreflightDependencies,
   secondCheck,
 } from '../../src/engine/preflight.ts';
+import {mementoOf} from './offer-memento.ts';
 import type {RegisteredDistro} from '../../src/engine/wsl-distro-check.ts';
 import {
   effectiveEngineKey,
@@ -732,9 +735,10 @@ describe('the second check', () => {
     };
     const scene = sceneOf(answers);
     const started: string[] = [];
+    scene.dependencies.platform = 'darwin';
     scene.dependencies.desktop = {
       data: {
-        application: 'C:/Docker.exe',
+        installation: {kind: 'file', path: 'C:/Docker.exe'},
         start: {program: 'Docker.exe', parameters: []},
         listing: {
           program: 'tasklist',
@@ -787,7 +791,7 @@ function desktopOf(
 ): NonNullable<PreflightDependencies['desktop']> {
   return {
     data: {
-      application: 'C:/Docker.exe',
+      installation: {kind: 'file', path: 'C:/Docker.exe'},
       start: {program: 'Docker.exe', parameters: []},
       listing: {
         program: 'tasklist',
@@ -828,6 +832,7 @@ describe('the first check, when Docker Desktop is started (card containers-200)'
     };
     const scene = sceneOf(answers);
     const waits: number[] = [];
+    scene.dependencies.platform = 'darwin';
     scene.dependencies.desktop = desktopOf(() => {
       answers[STRUCTURED.join(' ')] = finished(0, GOOD_REPLY);
     }, waits);
@@ -899,6 +904,7 @@ describe('the first check, when Docker Desktop is started (card containers-200)'
     const scene = sceneOf({...PASSING, [STRUCTURED.join(' ')]: DOWN});
     const waits: number[] = [];
     let starts = 0;
+    scene.dependencies.platform = 'darwin';
     scene.dependencies.desktop = desktopOf(
       () => {
         starts += 1;
@@ -920,6 +926,7 @@ describe('the first check, when Docker Desktop is started (card containers-200)'
   it('F-0202 AC-44: a Docker Desktop that already runs is not started again', async () => {
     const scene = sceneOf({...PASSING, [STRUCTURED.join(' ')]: DOWN});
     let starts = 0;
+    scene.dependencies.platform = 'darwin';
     scene.dependencies.desktop = desktopOf(
       () => {
         starts += 1;
@@ -935,6 +942,7 @@ describe('the first check, when Docker Desktop is started (card containers-200)'
     const scene = sceneOf({...PASSING, [STRUCTURED.join(' ')]: DOWN});
     const controller = new AbortController();
     const desktop = desktopOf(() => undefined, []);
+    scene.dependencies.platform = 'darwin';
     scene.dependencies.desktop = {
       ...desktop,
       wait: () => {
@@ -2125,5 +2133,692 @@ describe('the dialog of a Docker program that is not there, by where the window 
         [],
       ],
     );
+  });
+});
+
+/** What the offers of a provider need of the editor: a global state over `flags`, and a message that records what it showed. */
+function offerEditorOf(
+  flags: Map<string, unknown>,
+  shown: Array<[string, readonly string[]]>,
+  offered: Array<string | undefined> | (() => Promise<string | undefined>),
+) {
+  return {
+    global: mementoOf(flags),
+    show: (message: string, buttons: readonly string[]) => {
+      shown.push([message, buttons]);
+      return Array.isArray(offered)
+        ? Promise.resolve(offered.shift())
+        : offered();
+    },
+  };
+}
+
+/** The ports of a window that has a remote, where no offer is made. */
+const REMOTE_WINDOW: NonNullable<PreflightDependencies['remote']> = {
+  remoteName: () => 'ssh-remote',
+  showError: () => Promise.resolve(undefined),
+  closeRemote: () => Promise.resolve(),
+  openRecent: () => Promise.resolve(),
+  pick: () => Promise.resolve(undefined),
+};
+
+/** Runs two first checks at once, waits until a message is shown, answers it with `button`, and gives both ends. */
+async function bothChecksAnswered(
+  dependencies: PreflightDependencies,
+  shown: readonly unknown[],
+  answer: {release?: (button: string) => void},
+  button: string,
+): Promise<FirstCheckResult[]> {
+  const both = Promise.all([
+    firstCheck(dependencies, undefined, NEVER_ABORTED),
+    firstCheck(dependencies, undefined, NEVER_ABORTED),
+  ]);
+  while (shown.length === 0) {
+    await new Promise(resolve => setTimeout(resolve, 1));
+  }
+  answer.release?.(button);
+  return both;
+}
+
+describe('the engine provider in use and the offer of Podman (card #5622, F-0202 6.4)', () => {
+  const DOWN = finished(
+    1,
+    '',
+    'failed to connect to the docker API at npipe:////./pipe/docker_engine',
+  );
+  const MISSING: Record<string, Answer> = {
+    '--version': {kind: 'failed', detail: 'spawn docker ENOENT'},
+  };
+  const OFFER =
+    "Docker isn't available, but Podman is installed. Use Podman for dev containers? This sets `dev.containers.dockerPath` to `podman` in your user settings.";
+  const BUTTONS = ['Use Podman', 'Not Now', "Don't Ask Again"];
+
+  /** A macOS scene with Docker Desktop installed and the daemon down, whose dockerPath is `dockerPath`. */
+  function desktopSceneOf(
+    dockerPath: string,
+    extra: Record<string, Answer> = {},
+  ): {scene: Scene; starts: string[]} {
+    const scene = sceneOf(
+      {...PASSING, [STRUCTURED.join(' ')]: DOWN, ...extra},
+      {values: [dockerPath]},
+    );
+    const starts: string[] = [];
+    scene.dependencies.platform = 'darwin';
+    scene.dependencies.desktop = desktopOf(() => {
+      starts.push('start');
+    }, []);
+    return {scene, starts};
+  }
+
+  it('F-0202 AC-64 (c5622-podman-in-use): with Podman or Rancher Desktop in use a failed check starts no Docker Desktop, though it is installed, and shows the check’s own dialog', async () => {
+    const seen: unknown[] = [];
+    for (const [dockerPath, extra] of [
+      ['podman', {}],
+      ['docker', {'context show': finished(0, 'rancher-desktop\n')}],
+    ] as const) {
+      const {scene, starts} = desktopSceneOf(dockerPath, extra);
+      await firstCheck(scene.dependencies, undefined, NEVER_ABORTED);
+      seen.push([starts, scene.dialogs]);
+    }
+    deepStrictEqual(seen, [
+      [[], [ERROR_DIALOG]],
+      [[], [ERROR_DIALOG]],
+    ]);
+  });
+
+  it('F-0202 AC-64, BR-14: the provider in use reads DOCKER_HOST and the endpoint of the current context, and Docker Desktop is started when none names another provider', async () => {
+    const seen: unknown[] = [];
+    for (const [dockerHost, endpoint] of [
+      [undefined, 'unix:///Users/u/.rd/docker.sock'],
+      ['unix:///Users/u/.rd/docker.sock', undefined],
+      [undefined, 'unix:///var/run/docker.sock'],
+    ] as const) {
+      const {scene, starts} = desktopSceneOf('docker');
+      scene.dependencies.dockerHost = () => dockerHost;
+      scene.dependencies.endpoint = () => Promise.resolve(endpoint);
+      await firstCheck(scene.dependencies, undefined, NEVER_ABORTED);
+      seen.push(starts);
+    }
+    deepStrictEqual(seen, [[], [], ['start']]);
+  });
+
+  /** A Linux scene whose `docker` is not there and whose `podman` answers `podmanAnswers`; the offer's buttons are answered as `offered` says. */
+  function offerSceneOf(
+    offered: Array<string | undefined> | (() => Promise<string | undefined>),
+    podmanAnswers: Record<string, EngineRunOutcome> = {
+      ...PASSING,
+      '--version': finished(0, 'podman version 4.9.3'),
+    },
+  ) {
+    const scene = sceneOf(MISSING, {values: ['docker']});
+    const shown: Array<[string, readonly string[]]> = [];
+    const flags = new Map<string, unknown>();
+    const writes: string[] = [];
+    let written: unknown;
+    const docker = scene.dependencies.engineFor('docker');
+    const podman: EngineHost = {
+      run: argv =>
+        Promise.resolve(
+          podmanAnswers[argv.join(' ')] ?? finished(1, '', 'unscripted'),
+        ),
+      spawn: () => Promise.resolve({kind: 'failed', detail: 'not used'}),
+    };
+    scene.dependencies.engineFor = file =>
+      file === 'podman' ? podman : docker;
+    scene.dependencies.dockerPath = () => written;
+    scene.dependencies.podmanOffer = {
+      ...offerEditorOf(flags, shown, offered),
+      setPodman: () => {
+        written = 'podman';
+        writes.push('podman');
+        return Promise.resolve();
+      },
+    };
+    return {scene, shown, flags, writes};
+  }
+
+  /** The dialogs of the same scene with no offer at all: what a missing Docker shows today. */
+  async function dialogsWithNoOffer(): Promise<unknown[]> {
+    const scene = sceneOf(MISSING, {values: ['docker']});
+    await firstCheck(scene.dependencies, undefined, NEVER_ABORTED);
+    return scene.dialogs;
+  }
+
+  it('F-0202 AC-68: with no Docker CLI and a Podman that starts, the message of 3.4a shows with its three buttons instead of the missing-Docker dialog, and "Use Podman" sets the setting once, logs it, and the check goes on with Podman', async () => {
+    const {scene, shown, writes} = offerSceneOf(['Use Podman']);
+    const result = await firstCheck(
+      scene.dependencies,
+      undefined,
+      NEVER_ABORTED,
+    );
+    deepStrictEqual(
+      [
+        result,
+        shown,
+        writes,
+        scene.dialogs,
+        scene.lines.filter(line => line.includes('was set to podman')),
+      ],
+      [
+        'proceed',
+        [[OFFER, BUTTONS]],
+        ['podman'],
+        [],
+        [
+          'info: dev.containers.dockerPath was set to podman in the user settings',
+        ],
+      ],
+    );
+  });
+
+  it('F-0202 AC-68: "Not Now" and a dismissed message store nothing and show the missing-Docker dialog as today', async () => {
+    const expected = await dialogsWithNoOffer();
+    const seen: unknown[] = [];
+    for (const answer of ['Not Now', undefined]) {
+      const {scene, flags, writes} = offerSceneOf([answer]);
+      await firstCheck(scene.dependencies, undefined, NEVER_ABORTED);
+      seen.push([scene.dialogs, [...flags.keys()], writes]);
+    }
+    deepStrictEqual(seen, [
+      [expected, [], []],
+      [expected, [], []],
+    ]);
+  });
+
+  it('F-0202 AC-68: "Don’t Ask Again" sets the flag and shows the missing-Docker dialog, and with the flag set the message is never shown', async () => {
+    const expected = await dialogsWithNoOffer();
+    const {scene, shown, flags, writes} = offerSceneOf(["Don't Ask Again"]);
+    await firstCheck(scene.dependencies, undefined, NEVER_ABORTED);
+    const first = [scene.dialogs.splice(0), shown.length];
+    await firstCheck(scene.dependencies, undefined, NEVER_ABORTED);
+    deepStrictEqual(
+      [first, scene.dialogs, shown.length, [...flags], writes],
+      [
+        [expected, 1],
+        expected,
+        1,
+        [['remote-containers.providers.dontAsk.offerPodman', true]],
+        [],
+      ],
+    );
+  });
+
+  it('F-0202 AC-68: checks that find Docker missing at once share one message, and each goes on with Podman when it is used', async () => {
+    const answer: {release?: (button: string) => void} = {};
+    const {scene, shown, writes} = offerSceneOf(
+      () =>
+        new Promise(resolve => {
+          answer.release = resolve;
+        }),
+    );
+    const both = await bothChecksAnswered(
+      scene.dependencies,
+      shown,
+      answer,
+      'Use Podman',
+    );
+    deepStrictEqual(
+      [both, shown.length, writes],
+      [['proceed', 'proceed'], 1, ['podman']],
+    );
+  });
+
+  it('F-0202 AC-68: a Podman that does not answer in time, and a Windows client whose PATH holds no podman, are no offer', async () => {
+    const expected = await dialogsWithNoOffer();
+    const hanging = offerSceneOf(['Use Podman']);
+    const docker = hanging.scene.dependencies.engineFor('docker');
+    hanging.scene.dependencies.engineFor = file =>
+      file === 'podman'
+        ? {
+            run: (argv, input, options) =>
+              new Promise(resolve => {
+                options.cancellation.addEventListener('abort', () => {
+                  resolve(finished(undefined));
+                });
+              }),
+            spawn: () => Promise.resolve({kind: 'failed', detail: 'not used'}),
+          }
+        : docker;
+    const checking = firstCheck(
+      hanging.scene.dependencies,
+      undefined,
+      NEVER_ABORTED,
+    );
+    while (!hanging.scene.timers.some(timer => !timer.stopped)) {
+      await new Promise(resolve => setTimeout(resolve, 1));
+    }
+    hanging.scene.timers.find(timer => !timer.stopped)?.callback();
+    await checking;
+    const windows = offerSceneOf(['Use Podman']);
+    windows.scene.dependencies.platform = 'win32';
+    windows.scene.dependencies.programSearch = {
+      environment: {PATH: 'C:\\Empty'},
+      lookup: {windows: true, isFile: () => false},
+    };
+    await firstCheck(windows.scene.dependencies, undefined, NEVER_ABORTED);
+    deepStrictEqual(
+      [hanging.shown, hanging.scene.dialogs, windows.shown],
+      [[], expected, []],
+    );
+  });
+
+  it('F-0202 AC-68: no message is offered for a Podman that does not start, a remote window, a dockerPath that names a program, or a host with no offer, and the missing-Docker dialog shows as today', async () => {
+    const expected = await dialogsWithNoOffer();
+    const seen: unknown[] = [];
+    const stopped = offerSceneOf(['Use Podman'], {
+      '--version': finished(127, '', 'not found'),
+    });
+    const remote = offerSceneOf(['Use Podman']);
+    remote.scene.dependencies.remote = REMOTE_WINDOW;
+    const named = offerSceneOf(['Use Podman']);
+    named.scene.dependencies.dockerPath = () => 'dk';
+    const bare = sceneOf(MISSING, {values: ['docker']});
+    for (const each of [stopped, remote, named]) {
+      await firstCheck(each.scene.dependencies, undefined, NEVER_ABORTED);
+      seen.push([each.shown, each.writes]);
+    }
+    await firstCheck(bare.dependencies, undefined, NEVER_ABORTED);
+    seen.push([[], []]);
+    deepStrictEqual(
+      [seen, stopped.scene.dialogs, bare.dialogs],
+      [
+        [
+          [[], []],
+          [[], []],
+          [[], []],
+          [[], []],
+        ],
+        expected,
+        expected,
+      ],
+    );
+  });
+});
+
+describe('Docker Desktop for Linux, started and offered (card #5623, F-0202 6.4)', () => {
+  const DOWN = finished(
+    1,
+    '',
+    'failed to connect to the docker API at unix:///home/user/.docker/desktop/docker.sock',
+  );
+  const OFFER =
+    "Docker isn't running. Docker Desktop is installed. Start it for dev containers? It becomes Docker's current context.";
+  const BUTTONS = ['Start Docker Desktop', 'Not Now', "Don't Ask Again"];
+  const FLAG = 'remote-containers.providers.dontAsk.offerDockerDesktopLinux';
+
+  /**
+   * A Linux scene whose daemon is down until the service starts, whose current context is `context`, and whose service
+   * is `installed` and `active` as the options say; the offer's message is answered as `offered` says.
+   */
+  function linuxSceneOf(
+    options: {
+      context?: string;
+      installed?: boolean;
+      active?: boolean;
+      offered?: Array<string | undefined> | (() => Promise<string | undefined>);
+      contextUse?: Answer;
+      stderr?: string;
+    } = {},
+  ) {
+    const answers: Record<string, Answer> = {
+      ...PASSING,
+      [STRUCTURED.join(' ')]:
+        options.stderr === undefined ? DOWN : finished(1, '', options.stderr),
+      'context show': finished(0, `${options.context ?? 'default'}\n`),
+      'context use desktop-linux':
+        options.contextUse ?? finished(0, 'desktop-linux\n'),
+    };
+    const scene = sceneOf(answers);
+    const starts: string[] = [];
+    const shown: Array<[string, readonly string[]]> = [];
+    const flags = new Map<string, unknown>();
+    const offered = options.offered ?? [];
+    scene.dependencies.platform = 'linux';
+    scene.dependencies.desktop = {
+      ...desktopOf(
+        () => {
+          starts.push('start');
+          answers[STRUCTURED.join(' ')] = PASSING[STRUCTURED.join(' ')] ?? DOWN;
+        },
+        [],
+        {running: options.active ?? false},
+      ),
+      installed: () => Promise.resolve(options.installed ?? true),
+    };
+    scene.dependencies.desktopLinuxOffer = offerEditorOf(flags, shown, offered);
+    return {scene, starts, shown, flags};
+  }
+
+  it('F-0202 AC-70 (c5623-linux-service): with desktop-linux the current context and its service not active, a daemon that is down starts the service without a question, and the check passes once the daemon answers', async () => {
+    const {scene, starts, shown} = linuxSceneOf({context: 'desktop-linux'});
+    const result = await firstCheck(
+      scene.dependencies,
+      undefined,
+      NEVER_ABORTED,
+    );
+    deepStrictEqual(
+      [result, starts, shown, scene.dialogs],
+      ['proceed', ['start'], [], []],
+    );
+  });
+
+  it('F-0202 AC-70 (c5623-linux-service): a service that is already active is not started again', async () => {
+    const {scene, starts} = linuxSceneOf({
+      context: 'desktop-linux',
+      active: true,
+    });
+    await firstCheck(scene.dependencies, undefined, NEVER_ABORTED);
+    deepStrictEqual(starts, []);
+  });
+
+  it('F-0202 AC-71 (c5623-offer-linux): with no provider in use and Docker Desktop for Linux installed, a daemon that is down shows the message with its three buttons, and "Start Docker Desktop" makes desktop-linux current, starts it, and the open goes on with no dialog', async () => {
+    const {scene, starts, shown} = linuxSceneOf({
+      offered: ['Start Docker Desktop'],
+    });
+    const result = await firstCheck(
+      scene.dependencies,
+      undefined,
+      NEVER_ABORTED,
+    );
+    deepStrictEqual(
+      [
+        result,
+        shown,
+        scene.argvs.filter(argv => argv[0] === 'context' && argv[1] === 'use'),
+        starts,
+        scene.dialogs,
+      ],
+      [
+        'proceed',
+        [[OFFER, BUTTONS]],
+        [['context', 'use', 'desktop-linux']],
+        ['start'],
+        [],
+      ],
+    );
+  });
+
+  it('F-0202 AC-71 (c5623-offer-linux): a context that cannot be made current is no end of the offer, since the first start of Docker Desktop makes it', async () => {
+    const {scene, starts} = linuxSceneOf({
+      offered: ['Start Docker Desktop'],
+      contextUse: finished(1, '', 'context "desktop-linux": not found'),
+    });
+    const result = await firstCheck(
+      scene.dependencies,
+      undefined,
+      NEVER_ABORTED,
+    );
+    deepStrictEqual([result, starts], ['proceed', ['start']]);
+  });
+
+  for (const answer of ['Not Now', undefined]) {
+    it(`F-0202 AC-71 (c5623-offer-linux): ${answer ?? 'a dismissal'} stores nothing, starts nothing and shows the check’s own dialog`, async () => {
+      const {scene, starts, flags} = linuxSceneOf({offered: [answer]});
+      await firstCheck(scene.dependencies, undefined, NEVER_ABORTED);
+      deepStrictEqual(
+        [
+          starts,
+          [...flags],
+          scene.dialogs,
+          scene.argvs.filter(argv => argv[1] === 'use'),
+        ],
+        [[], [], [ERROR_DIALOG], []],
+      );
+    });
+  }
+
+  it('F-0202 AC-71 (c5623-offer-linux): "Don’t Ask Again" sets the flag, and with it set the message is never shown again', async () => {
+    const {scene, starts, shown, flags} = linuxSceneOf({
+      offered: ["Don't Ask Again"],
+    });
+    await firstCheck(scene.dependencies, undefined, NEVER_ABORTED);
+    await firstCheck(scene.dependencies, undefined, NEVER_ABORTED);
+    deepStrictEqual(
+      [shown.length, [...flags], starts, scene.dialogs],
+      [1, [[FLAG, true]], [], [ERROR_DIALOG, ERROR_DIALOG]],
+    );
+  });
+
+  it('F-0202 AC-69 (c5623-no-privileged): with no provider in use and no Docker Desktop for Linux, a daemon that is down starts nothing, offers nothing and shows the check’s own dialog', async () => {
+    const {scene, starts, shown} = linuxSceneOf({installed: false});
+    await firstCheck(scene.dependencies, undefined, NEVER_ABORTED);
+    deepStrictEqual([starts, shown, scene.dialogs], [[], [], [ERROR_DIALOG]]);
+  });
+
+  it('F-0202 AC-71 (c5623-offer-linux): no message is offered with Rancher Desktop’s context current, with another failure of the check, in a remote window, or on a host without the editor’s message', async () => {
+    const seen: unknown[] = [];
+    const rancher = linuxSceneOf({context: 'rancher-desktop'});
+    const refused = linuxSceneOf({stderr: 'permission denied'});
+    const remote = linuxSceneOf();
+    remote.scene.dependencies.remote = REMOTE_WINDOW;
+    const other = linuxSceneOf();
+    delete other.scene.dependencies.desktopLinuxOffer;
+    for (const each of [rancher, refused, remote, other]) {
+      await firstCheck(each.scene.dependencies, undefined, NEVER_ABORTED);
+      seen.push([each.shown, each.starts]);
+    }
+    deepStrictEqual(seen, [
+      [[], []],
+      [[], []],
+      [[], []],
+      [[], []],
+    ]);
+  });
+
+  it('F-0202 AC-71 (c5623-offer-linux): checks that find the daemon down at once share one message, and each goes on when Docker Desktop was started', async () => {
+    const answer: {release?: (button: string) => void} = {};
+    const {scene, starts, shown} = linuxSceneOf({
+      offered: () =>
+        new Promise(resolve => {
+          answer.release = resolve;
+        }),
+    });
+    const both = await bothChecksAnswered(
+      scene.dependencies,
+      shown,
+      answer,
+      'Start Docker Desktop',
+    );
+    deepStrictEqual(
+      [both, shown.length, starts.length > 0],
+      [['proceed', 'proceed'], 1, true],
+    );
+  });
+});
+
+describe('the first check with Rancher Desktop (card #5624, F-0202 6.4)', () => {
+  const DOWN = finished(
+    1,
+    '',
+    'Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?',
+  );
+  const MESSAGE_OFFER =
+    "Docker isn't running, and Docker Desktop isn't installed. Rancher Desktop is installed. Start it for dev containers?";
+  const MESSAGE_CONTAINERD =
+    "Rancher Desktop is set to use containerd. Dev Containers needs its dockerd (moby) engine; you can switch it in Rancher Desktop's preferences.";
+
+  /**
+   * A macOS scene whose daemon is down until Rancher Desktop is started; `context` is the Docker context in use, `mode`
+   * Rancher's engine mode, and the offer's buttons are answered as `answers` says. Docker Desktop is installed when `desktop` is.
+   */
+  function rancherSceneOf(options: {
+    context?: string;
+    mode: 'moby' | 'containerd' | undefined;
+    answers?: Array<string | undefined>;
+    desktop?: boolean;
+    dockerPath?: string;
+  }) {
+    const answers: Record<string, Answer> = {
+      ...PASSING,
+      [STRUCTURED.join(' ')]: DOWN,
+      ...(options.context === undefined
+        ? {}
+        : {'context show': finished(0, `${options.context}\n`)}),
+    };
+    const scene = sceneOf(answers, {values: [options.dockerPath ?? 'docker']});
+    const record: string[] = [];
+    const offered = [...(options.answers ?? [])];
+    const {ports, flags, shown} = offerFakesOf(() => offered.shift());
+    scene.dependencies.platform = 'darwin';
+    scene.dependencies.desktop = {
+      ...desktopOf(() => {
+        record.push('docker desktop');
+      }, []),
+      installed: () => Promise.resolve(options.desktop === true),
+    };
+    scene.dependencies.rancher = {
+      schedule: {
+        recheckIntervalMilliseconds: 5,
+        rechecks: {
+          running: {kind: 'count', limit: 1},
+          started: {kind: 'count', limit: 2},
+        },
+      },
+      installed: () => Promise.resolve(true),
+      mode: () => Promise.resolve(options.mode),
+      running: () => Promise.resolve(false),
+      start: () => {
+        record.push('rancher');
+        answers[STRUCTURED.join(' ')] = finished(0, GOOD_REPLY);
+        return Promise.resolve();
+      },
+      wait: () => Promise.resolve(),
+      now: () => 0,
+    };
+    scene.dependencies.rancherOffer = {
+      ...ports,
+      openDocumentation: () => {
+        record.push('documentation');
+        return Promise.resolve(true);
+      },
+    };
+    return {scene, record, shown, flags};
+  }
+
+  it('F-0202 AC-64, AC-65: with Rancher Desktop in use, in dockerd mode, a failed check starts it without a question, though Docker Desktop is installed, and the open goes on', async () => {
+    const {scene, record, shown} = rancherSceneOf({
+      context: 'rancher-desktop',
+      mode: 'moby',
+      desktop: true,
+    });
+    deepStrictEqual(
+      [
+        await firstCheck(scene.dependencies, undefined, NEVER_ABORTED),
+        record,
+        shown,
+        scene.dialogs,
+      ],
+      ['proceed', ['rancher'], [], []],
+    );
+  });
+
+  it('F-0202 AC-67: with Rancher Desktop in use in containerd mode, the message names the mode, "Learn More" opens its documentation, nothing is started and the check’s own dialog shows', async () => {
+    const {scene, record, shown} = rancherSceneOf({
+      context: 'rancher-desktop',
+      mode: 'containerd',
+      answers: ['Learn More'],
+    });
+    deepStrictEqual(
+      [
+        await firstCheck(scene.dependencies, undefined, NEVER_ABORTED),
+        record,
+        shown,
+        scene.dialogs,
+      ],
+      [
+        'stopped',
+        ['documentation'],
+        [[MESSAGE_CONTAINERD, ['Learn More', 'Not Now', "Don't Ask Again"]]],
+        [ERROR_DIALOG],
+      ],
+    );
+  });
+
+  it('F-0202 AC-66: with no provider in use and Rancher Desktop in dockerd mode, nothing is started before the message, and "Start Rancher Desktop" starts it and the open goes on', async () => {
+    const {scene, record, shown} = rancherSceneOf({
+      mode: 'moby',
+      answers: ['Start Rancher Desktop'],
+    });
+    deepStrictEqual(
+      [
+        await firstCheck(scene.dependencies, undefined, NEVER_ABORTED),
+        record,
+        shown,
+        scene.dialogs,
+      ],
+      [
+        'proceed',
+        ['rancher'],
+        [
+          [
+            MESSAGE_OFFER,
+            ['Start Rancher Desktop', 'Not Now', "Don't Ask Again"],
+          ],
+        ],
+        [],
+      ],
+    );
+  });
+
+  it('F-0202 AC-66: "Not Now" and a dismissal start nothing, store nothing, show the check’s own dialog, and the next failed check asks again', async () => {
+    const {scene, record, shown, flags} = rancherSceneOf({
+      mode: 'moby',
+      answers: ['Not Now', undefined],
+    });
+    await firstCheck(scene.dependencies, undefined, NEVER_ABORTED);
+    await firstCheck(scene.dependencies, undefined, NEVER_ABORTED);
+    deepStrictEqual(
+      [record, shown.length, [...flags], scene.dialogs],
+      [[], 2, [], [ERROR_DIALOG, ERROR_DIALOG]],
+    );
+  });
+
+  it('F-0202 AC-66: "Don’t Ask Again" is remembered per message, and the message is not shown again', async () => {
+    const {scene, shown, flags} = rancherSceneOf({
+      mode: 'moby',
+      answers: ["Don't Ask Again"],
+    });
+    await firstCheck(scene.dependencies, undefined, NEVER_ABORTED);
+    await firstCheck(scene.dependencies, undefined, NEVER_ABORTED);
+    deepStrictEqual(
+      [shown.length, [...flags], scene.dialogs.length],
+      [1, [['remote-containers.providers.dontAsk.offerRancher', true]], 2],
+    );
+  });
+
+  it('F-0202 AC-67: with no provider in use and Rancher Desktop in containerd mode, the message names the mode and Docker Desktop and Rancher Desktop are not started', async () => {
+    const {scene, record, shown} = rancherSceneOf({
+      mode: 'containerd',
+      answers: ['Not Now'],
+    });
+    await firstCheck(scene.dependencies, undefined, NEVER_ABORTED);
+    deepStrictEqual(
+      [record, shown.map(([message]) => message)],
+      [[], [MESSAGE_CONTAINERD]],
+    );
+  });
+
+  it('F-0202 AC-66, AC-67: a mode that is not known, a Docker program that is a path or a name, and a host with no offer show no message and start nothing', async () => {
+    const seen: unknown[] = [];
+    const unknown = rancherSceneOf({
+      mode: undefined,
+      answers: ['Start Rancher Desktop'],
+    });
+    const named = rancherSceneOf({
+      mode: 'moby',
+      answers: ['Start Rancher Desktop'],
+      dockerPath: 'dk',
+    });
+    const bare = rancherSceneOf({mode: 'moby'});
+    delete bare.scene.dependencies.rancherOffer;
+    for (const each of [unknown, named, bare]) {
+      await firstCheck(each.scene.dependencies, undefined, NEVER_ABORTED);
+      seen.push([each.record, each.shown]);
+    }
+    deepStrictEqual(seen, [
+      [[], []],
+      [[], []],
+      [[], []],
+    ]);
   });
 });

@@ -1,6 +1,9 @@
 import {deepStrictEqual} from 'node:assert';
+import {execFile} from 'node:child_process';
+import {existsSync, readFileSync, rmSync} from 'node:fs';
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
+import {promisify} from 'node:util';
 import {
   closeWindow,
   devContainerFolder,
@@ -10,6 +13,7 @@ import {
   reopenInContainer,
   settingDefaultIn,
   settingIn,
+  variable,
   waitFor,
   windowState,
 } from '../windows/harness.ts';
@@ -48,6 +52,7 @@ import {coreButtons, skipUntilEngineFakes} from '../windows/platform-forms.ts';
 import {installBrowser, openedUrls} from '../windows/web-ui-support.ts';
 import {NOTICE_START, showsNotice} from './resolve-support.ts';
 import {type DockerStandIn, standInDocker} from '../windows/docker-stand-in.ts';
+import {scriptProgram} from '../windows/script-program.ts';
 import {
   ENGINE_DIALOG,
   ENGINE_ERROR,
@@ -91,6 +96,8 @@ async function toastShown(name: string, message: string): Promise<void> {
     60_000,
   );
 }
+
+const execFileAsync = promisify(execFile);
 
 describe('Docker availability rows (card containers-200, part B)', function () {
   this.timeout(600_000);
@@ -540,6 +547,46 @@ describe('Docker availability rows (card containers-200, part B)', function () {
     }
   });
 
+  it('F-0202 AC-22 (c5635-cannot-reconnect-first): a connected dev container window whose container goes away shows core\u2019s Cannot reconnect, with Cancel and Reload Window (primary), before the resolve-time check runs, and Reload Window then shows the dialog of S144', async function () {
+    skipUntilEngineFakes(this);
+    const folder = devContainerFolder('c5635-cannot-reconnect', {
+      name: 'c5635-cannot-reconnect',
+    });
+    const name = await openFolderWindow(folder);
+    try {
+      await reopenInContainer(name);
+      docker.steer({'down-resolve': ''});
+      const before = docker.versionCalls();
+      const [containerId = ''] = await devContainersOf(folder);
+      await execFileAsync('docker', ['kill', containerId]);
+      const dialog = await waitForDialog(name, 120_000);
+      const primary = await primaryButtonOf(name);
+      const callsAtDialog = docker.versionCalls() - before;
+      await answerDialog(name, 'Reload Window');
+      const second = await waitForDialog(name, 300_000);
+      deepStrictEqual(
+        {
+          details: dialog.details,
+          buttons: dialog.buttons,
+          primary,
+          callsAtDialog,
+          secondDetails: second.details,
+        },
+        {
+          details: 'Cannot reconnect. Please reload the window.',
+          buttons: coreButtons(['Cancel', 'Reload Window']),
+          primary: 'Reload Window',
+          callsAtDialog: 0,
+          secondDetails: RESOLVE_DETAIL,
+        },
+      );
+    } finally {
+      docker.steer({});
+      await closeWindow(name).catch(() => undefined);
+      await removeContainers(folder);
+    }
+  });
+
   it('F-0202 AC-1, AC-5 (c5524-notice-reopen): Reopen in Container on the folder notification with the daemon unreachable shows the dialog of Docker’s error with Cancel and Show Log, and Cancel closes it and leaves the window local and unchanged', async function () {
     skipUntilEngineFakes(this);
     docker.steer({down: ''});
@@ -558,6 +605,52 @@ describe('Docker availability rows (card containers-200, part B)', function () {
     } finally {
       docker.steer({});
       await closeWindow(name);
+    }
+  });
+
+  it('F-0202 AC-69 (c5623-no-privileged): with the daemon down and no provider of 6.4 in use, Reopen in Container shows the dialog of Docker’s error, and the only program of the editor’s PATH that runs is systemctl, as `--user list-unit-files docker-desktop.service`, which finds no Docker Desktop for Linux: sudo, pkexec, service and a system-wide systemctl are never run', async function () {
+    skipUntilEngineFakes(this);
+    if (process.platform !== 'linux') {
+      this.skip();
+    }
+    docker.steer({down: ''});
+    const calls = path.join(variable('HARNESS_RUN_FOLDER'), 'privileged-calls');
+    rmSync(calls, {force: true});
+    const programs = ['sudo', 'pkexec', 'service', 'systemctl'].map(program =>
+      scriptProgram(
+        variable('HARNESS_PATH_EXTRA'),
+        program,
+        `echo "${program} $*" >> '${calls}'\nexit 1`,
+      ),
+    );
+    const folder = devContainerFolder('c5623-no-privileged', {
+      name: 'C5623 No Privileged',
+    });
+    const name = await openFolderWindow(folder);
+    try {
+      const dialog = await engineDialogOf(
+        name,
+        () => reopenFromPalette(name),
+        'Cancel',
+      );
+      const lines = existsSync(calls)
+        ? readFileSync(calls, 'utf8')
+            .split('\n')
+            .filter(line => line !== '')
+        : [];
+      deepStrictEqual(
+        {dialog, calls: [...new Set(lines)]},
+        {
+          dialog: ENGINE_DIALOG,
+          calls: ['systemctl --user list-unit-files docker-desktop.service'],
+        },
+      );
+    } finally {
+      docker.steer({});
+      await closeWindow(name);
+      for (const program of programs) {
+        rmSync(program, {force: true});
+      }
     }
   });
 
