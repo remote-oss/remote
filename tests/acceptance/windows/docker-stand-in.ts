@@ -19,8 +19,9 @@ export interface DockerStandIn {
 /**
  * A `docker` for `dev.containers.dockerPath` whose version queries answer as the files of its state folder, `<run
  * folder>/<stateName>`, say: after the seconds `delay` holds, and with the daemon's error when `down` exists (every
- * version query) or `down-resolve` exists (the plain `docker version` of the resolve-time check alone). Every other
- * call goes to the real docker.
+ * version query) or `down-resolve` exists (the plain `docker version` of the resolve-time check alone). `down-zero`
+ * answers the first check's structured query as a client with no daemon does, but exits 0; `up-failing` answers it as
+ * the real daemon does, but exits 1. Every other call goes to the real docker.
  */
 export function standInDocker(stateName: string): DockerStandIn {
   const state = path.join(variable('HARNESS_RUN_FOLDER'), stateName);
@@ -38,13 +39,28 @@ if [ "$1" = version ]; then
     echo '${error}' >&2
     exit 1
   fi
+  if [ $# -eq 3 ] && [ -f "$state/down-zero" ]; then
+    DOCKER_HOST=unix:///var/run/remote-oss-none.sock docker "$@"
+    exit 0
+  fi
+  if [ $# -eq 3 ] && [ -f "$state/up-failing" ]; then
+    docker "$@"
+    exit 1
+  fi
 fi
 exec docker "$@"`,
   );
   return {
     program,
     steer: files => {
-      for (const file of ['calls', 'delay', 'down', 'down-resolve']) {
+      for (const file of [
+        'calls',
+        'delay',
+        'down',
+        'down-resolve',
+        'down-zero',
+        'up-failing',
+      ]) {
         const text = files[file];
         if (text === undefined) {
           rmSync(path.join(state, file), {force: true});

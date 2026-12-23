@@ -118,6 +118,7 @@
       "rebuild-config.test.ts": 2.4,
       "rebuild-images.test.ts": 0.8,
       "rebuild-virtual.test.ts": 1.6,
+      "docker-answers.test.ts": 2,
       "docker-availability.test.ts": 1.5,
       "docker-down-surfaces.test.ts": 3,
       "host-gpu.test.ts": 1.7,
