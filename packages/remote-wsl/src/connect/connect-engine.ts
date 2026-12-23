@@ -265,6 +265,7 @@ export async function connectWsl(
       return engineFailure('distroUnknown', {text});
     }
     ports.unknownDistro(typed);
+    ports.unknownDistro(typed);
     return engineFailure('distroUnknown', {text, userAlreadyNotified: true});
   }
   const registered = matched.registeredName;
