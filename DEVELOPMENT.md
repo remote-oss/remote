@@ -34,6 +34,10 @@ the default tables and the hand-written `translations/<locale>.json`. The script
 `test:unit`, `build`, `dead`, `coverage`) run it first, and `package` runs `build` first, so every script works on a
 cold tree. CI runs the same scripts. Run `pnpm identifiers` once before `npx mocha <file>` on a fresh clone.
 
+`pnpm lint` lints as CI's lint job does: each shard that job runs, read from `ci.yml`, one after another, each in a node
+process of its own with `lint:shard`'s heap (`tools/lint-shard.ts --every`). One eslint process over the whole
+repository no longer fits that heap (#5513).
+
 Before asking for review, run `pnpm gate:local`: the steps of CI's `checks` job as `ci.yml` lists them, the unit suite,
 coverage, and the acceptance launches the change reaches (`--no-acceptance` leaves those out). It runs every step even
 after one fails, exits non-zero if any did, and prints a digest to paste into the pull request, ending with the rows the

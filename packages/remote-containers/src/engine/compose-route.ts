@@ -6,7 +6,7 @@
 
 import type {Logger} from 'lib-log';
 import type {EngineHost} from './engine-host.ts';
-import {executableOf} from './executable.ts';
+import {executableOf, type ProgramSearch} from './executable.ts';
 
 /** The program the setting names when it names none. */
 const DEFAULT_COMPOSE_PROGRAM = 'docker-compose';
@@ -33,6 +33,8 @@ export interface ComposeRoutePorts {
   engineFor(file: string): EngineHost;
   /** `dev.containers.dockerComposePath` as the editor reports it now. */
   composePath(): unknown;
+  /** Where a bare program name is looked up on a Windows client; the editor's own `PATH` when absent. */
+  programSearch?: ProgramSearch;
   /** The folder a relative path is resolved against. */
   base: string | undefined;
   /** The platform the Compose program runs on, which reads a relative path that has no folder to resolve against. */
@@ -73,10 +75,15 @@ export async function composeRouteOf(
     ports.base,
     ports.platform,
     DEFAULT_COMPOSE_PROGRAM,
+    ports.programSearch,
   );
   const byDefault = executable.written === DEFAULT_COMPOSE_PROGRAM;
   if (executable.kind === 'notFound') {
-    logger.warn(`${executable.written} was not found`);
+    logger.warn(
+      executable.relative === true
+        ? `dev.containers.dockerComposePath is not an absolute path: "${executable.written}"`
+        : `${executable.written} was not found`,
+    );
     return {kind: 'missing', written: executable.written, byDefault};
   }
   const outcome = await ports
