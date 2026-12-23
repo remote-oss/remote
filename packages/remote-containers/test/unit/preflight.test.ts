@@ -497,12 +497,16 @@ describe('the first check', () => {
         }, 20);
       });
     const dash = await firstCheck(late.dependencies, undefined, NEVER_ABORTED);
-    const cut = sceneOf(missing, {endpointHangs: true});
-    const cutting = firstCheck(cut.dependencies, undefined, NEVER_ABORTED);
+    const lookupCut = sceneOf(missing, {endpointHangs: true});
+    const cutting = firstCheck(
+      lookupCut.dependencies,
+      undefined,
+      NEVER_ABORTED,
+    );
     await Promise.resolve();
-    cut.timers[0]?.callback();
+    lookupCut.timers[0]?.callback();
     deepStrictEqual(
-      [dash, late.dialogs, await cutting, cut.dialogs],
+      [dash, late.dialogs, await cutting, lookupCut.dialogs],
       [
         'stopped',
         [['Hostname must not start with a dash: -badhost', '', ['Show Log']]],
