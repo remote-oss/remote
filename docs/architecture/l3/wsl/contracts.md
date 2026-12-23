@@ -337,7 +337,7 @@ Rules:
 - Out-of-context calls follow R-46. The owned texts are STR:S003 and STR:S048 (F-6204 BR-8); elsewhere the command is
   safe and does nothing harmful.
 - `pickDistro(inventory, ports)` → `picked {registeredName}` | `installNew` | `cancelled`: a fresh `distros` read, the
-  default first, then `Intl.Collator('en', {sensitivity: 'accent'})` order; `default distro` / `wsl1` descriptions;
+  default first, then the code units of `toLowerCase()` (ties by the registered name's); `default distro` / `wsl1` descriptions;
   F-6102's "Install New..." last; placeholder STR:S043 (F-6202 BR-1 to BR-4, brief-wsl-picker §1).
 - No reload happens on an empty path (F-6204 7.E8). An untitled workspace follows F-6204 Q3 (a), **provisional**.
 

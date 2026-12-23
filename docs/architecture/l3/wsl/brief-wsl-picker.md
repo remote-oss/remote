@@ -16,10 +16,14 @@ commands, F-6204's "Reopen Folder in WSL" (a drive path) and, through F-6701's b
     `docker-desktop`. This brief follows the specs: the picker drops exactly `docker-desktop`, case-insensitively,
     and lists every other registered distro, running or stopped (AC-6). D2's contract line is corrected to the
     exact name in the same PR.
-- **The order** (BR-2, AC-4): WSL's default distro first, then every other distro sorted by
-  `new Intl.Collator('en', {sensitivity: 'accent'}).compare` on the registered name, with ties broken by the plain
-  code-unit order. The locale is fixed at `'en'`, so the order never depends on the machine's locale.
-  `validDistroName` already limits names to ASCII, so a case-insensitive name order is all the collator does here.
+- **The order** (BR-2, AC-4): WSL's default distro first, then every other distro sorted by the code units of
+  `name.toLowerCase()`, with ties broken by the code units of the registered name.
+  - **Our choice:** BR-2 fixes only letters ("a name starting with "b" before names starting with "l" and "U""), and
+    `validDistroName` admits punctuation, digits and non-ASCII. So the order of `_`, `-`, `.` and digits is ours.
+  - **Why code units:** they give the same order in every runtime, where a collator's punctuation order depends on
+    the ICU data the editor and Node carry.
+  - **A unit row pins it:** `Alpine`, `debian`, `Ubuntu`, `Ubuntu-20.04`, `ubuntu-22.04`, `Ubuntu-x`, `Ubuntu.2`,
+    `Ubuntu2`, `Ubuntu_x`, in that order, with none of them the default.
 - **The items:**
   - **label:** the registered spelling, with `$(` escaped as everywhere else (item 4);
   - **description:** `default distro` (STR:S066) on the default distro, else `wsl1` (STR:S067) on a WSL 1 distro,
