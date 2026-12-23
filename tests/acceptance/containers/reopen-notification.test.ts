@@ -121,8 +121,11 @@ function pendingAt(
 /** What the attach command shows when the profile has not accepted its warning: the warning, with its buttons sorted. */
 const ATTACH_WARNED = 'warning: Cancel, Got It, Learn More';
 
+/** The placeholder of the attach command's picker, which the palette's own picker (and its placeholder) does not have while the command starts. */
+const ATTACH_PLACEHOLDER = 'Select the container to attach VS Code';
+
 /** What the attach command shows when the profile has accepted its warning: the picker, with its placeholder. */
-const ATTACH_PICKED = 'picker: Select the container to attach VS Code';
+const ATTACH_PICKED = `picker: ${ATTACH_PLACEHOLDER}`;
 
 /**
  * What two palette commands do in window `name` while the Docker CLI is slow: the attach command answers within 5 s
@@ -139,7 +142,7 @@ async function commandsWhileSlow(name: string): Promise<{
     'the attach warning or the picker',
     async () =>
       (await dialogOf(name)) !== undefined ||
-      (await quickPickFacts(name)) !== undefined,
+      (await quickPickFacts(name))?.placeholder === ATTACH_PLACEHOLDER,
     5000,
   );
   const dialog = await dialogOf(name);
@@ -147,6 +150,11 @@ async function commandsWhileSlow(name: string): Promise<{
   if (dialog === undefined) {
     attach = `picker: ${(await quickPickFacts(name))?.placeholder ?? ''}`;
     await pressEscape(name);
+    await waitFor(
+      'the attach picker to close',
+      async () => (await quickPickFacts(name)) === undefined,
+      5000,
+    );
   } else {
     attach = `warning: ${[...dialog.buttons].sort().join(', ')}`;
     await answerDialog(name, 'Cancel');
