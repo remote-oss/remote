@@ -198,7 +198,7 @@ F-0202.AC-8	open	(c5527-resolve-dialog), (c5527-more-actions)
 F-0202.AC-9	acceptance	
 F-0202.AC-10	acceptance	
 F-0202.AC-11	acceptance	
-F-0202.AC-12	acceptance	
+F-0202.AC-12	open	(c5527-edit-locally), (c5527-edit-locally-pick)
 F-0202.AC-13	todo	
 F-0202.AC-14	todo	
 F-0202.AC-15	todo	
