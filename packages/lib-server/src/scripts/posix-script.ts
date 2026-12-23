@@ -33,6 +33,31 @@ function startOptions(start: StartParameters): string {
   return `set -- ${words.join(' ')}`;
 }
 
+/** The output of a launched server: its log file, and none of the script's own descriptors. */
+const LAUNCH_REDIRECTS = '</dev/null >"$LOG_FILE" 2>&1 3>&- 8>&- 9>&- &';
+
+/**
+ * The lines that launch the server in the background. With `newSession` it runs under `setsid` when the host has it,
+ * so the end of the session that started it sends it no hangup; node resets an inherited ignore of that signal. The
+ * script has no job control, so the background job is no group leader: `setsid` runs the launcher without a fork, and
+ * `$!` stays the server's process id.
+ */
+function launchLines(start: StartParameters): string[] {
+  const launch = `nohup "$INSTALL_DIR/$LAUNCHER" "$@" ${LAUNCH_REDIRECTS}`;
+  if (start.newSession !== true) {
+    return [`  ${launch}`];
+  }
+  return [
+    '  if command -v setsid >/dev/null 2>&1; then',
+    '    fact server.newSession setsid',
+    `    nohup setsid "$INSTALL_DIR/$LAUNCHER" "$@" ${LAUNCH_REDIRECTS}`,
+    '  else',
+    '    fact server.newSession missing',
+    `    ${launch}`,
+    '  fi',
+  ];
+}
+
 const GUARD: readonly string[] = [
   'if [ -n "${ZSH_VERSION:-}" ]; then',
   '  emulate sh',
@@ -522,7 +547,7 @@ function startBody(start: StartParameters, installTree: string): string[] {
     '  WRITE_ERROR=$( (umask 077; printf \'\' >"$LOG_FILE") 2>&1 ) || write_failed_leave "$LOG_FILE" "$WRITE_ERROR"',
     `  printf '%s\\n' ${shellQuote(LAUNCHING_LINE)}`,
     '  fact server.launching yes',
-    '  nohup "$INSTALL_DIR/$LAUNCHER" "$@" </dev/null >"$LOG_FILE" 2>&1 3>&- 8>&- 9>&- &',
+    ...launchLines(start),
     '  SERVER_PID=$!',
     '  WRITE_ERROR=$( { echo "$SERVER_PID" >"$PID_FILE"; } 2>&1 ) || { kill "$SERVER_PID" 2>/dev/null; write_failed_leave "$PID_FILE" "$WRITE_ERROR"; }',
     '  LAUNCHED=yes',

@@ -1789,6 +1789,7 @@ export function launchesOf(root: string): Launch[] {
       suite: 'wsl',
       files: [
         'activation.test.ts',
+        'connect-linux.test.ts',
         'show-log-local.test.ts',
         'add-distro-local.test.ts',
       ],
@@ -1813,6 +1814,7 @@ export function launchesOf(root: string): Launch[] {
       files: [
         'add-distro.test.ts',
         'channel-contract.test.ts',
+        'connect.test.ts',
         'detached-readout.test.ts',
         'distros.test.ts',
         'quiet-start.test.ts',
@@ -1939,6 +1941,24 @@ export function launchesOf(root: string): Launch[] {
       // The image's own docker.exe drives Windows containers, so Docker Desktop's client comes first.
       environment: {
         PATH: 'C:\\Program Files\\Docker\\Docker\\resources\\bin<pathsep><path>',
+      },
+    },
+    // The same Docker Desktop launch with workspace trust on and core's startup prompt off (#5551): a folder opens
+    // untrusted and silent, so the trust dialog a reopen asks for is the one a row reads before the requirements
+    // dialog. Its label is short because the editor's socket path in the run folder counts it (tooling-66).
+    {
+      ...CONTAINERS_LAUNCH,
+      label: 'containers-desktop-tr',
+      suite: 'containers-desktop-trust',
+      namedOnly: true,
+      windowsClient: true,
+      workspaceTrust: true,
+      environment: {
+        PATH: 'C:\\Program Files\\Docker\\Docker\\resources\\bin<pathsep><path>',
+      },
+      settings: {
+        ...CONTAINERS_LAUNCH.settings,
+        'security.workspace.trust.startupPrompt': 'never',
       },
     },
     {

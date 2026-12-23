@@ -14,11 +14,15 @@ import {
   RELAY_TEXT,
   relayArguments,
 } from '../../src/proxy/relay.ts';
-import {serverStopRequest} from '../../src/proxy/server-stop.ts';
+import {
+  SERVER_START_TIME_SCRIPT,
+  serverStopRequest,
+} from '../../src/proxy/server-stop.ts';
 import {
   COMMIT,
   DISTRO,
   FakeListenPort,
+  type FakeRelay,
   FakeRunner,
   helperParameters,
   HELPER_PORT,
@@ -30,6 +34,7 @@ import {
 } from './proxy-fixture.ts';
 
 const MAXIMUM_RELAYS = 32;
+const START_TIME = '7700';
 const VERSION_REQUEST = 'GET /version HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n';
 const EDITOR_REQUEST =
   'GET /?reconnectionToken=x HTTP/1.1\r\nUpgrade: websocket\r\n\r\n';
@@ -49,10 +54,15 @@ class Helper {
   readonly runner = new FakeRunner();
   readonly lines: string[] = [];
   readonly scripts: ScriptRequest[] = [];
+  /** The start-time reads, apart from the other scripts. */
+  readonly startTimeReads: ScriptRequest[] = [];
+  /** What the start-time read writes, or null when it ends with status 1, as for a process that is gone. */
+  private readonly startTime: string | null;
   scriptOutcome: ScriptOutcome = {kind: 'exited', status: 0};
   readonly ended: Promise<ServeEnd>;
 
-  constructor() {
+  constructor(startTime: string | null = START_TIME) {
+    this.startTime = startTime;
     this.ended = runProxyHelper({
       parameters: helperParameters(),
       endpoints: this.endpoints,
@@ -63,7 +73,15 @@ class Helper {
       listener: this.listener,
       runner: this.runner,
       channel: {
-        runScript: request => {
+        runScript: (request, onLine) => {
+          if (request.script === SERVER_START_TIME_SCRIPT) {
+            this.startTimeReads.push(request);
+            if (this.startTime === null) {
+              return Promise.resolve({kind: 'exited', status: 1});
+            }
+            onLine(this.startTime);
+            return Promise.resolve({kind: 'exited', status: 0});
+          }
           this.scripts.push(request);
           return Promise.resolve(this.scriptOutcome);
         },
@@ -110,6 +128,19 @@ class Helper {
     socket.receive(first);
     return socket;
   }
+}
+
+/** A helper with one lease whose probe request is sent and has dialled its relay. */
+async function probing(): Promise<{
+  helper: Helper;
+  held: Awaited<ReturnType<Helper['lease']>>;
+  answer: ReturnType<Awaited<ReturnType<Helper['lease']>>['request']>;
+}> {
+  const helper = new Helper();
+  const held = await helper.lease();
+  const answer = held.request({kind: 'probe'}, 20_000);
+  await settled();
+  return {helper, held, answer};
 }
 
 describe('D5h the proxy helper (brief-wsl-connect §4)', () => {
@@ -232,20 +263,47 @@ describe('D5h the proxy helper (brief-wsl-connect §4)', () => {
     deepStrictEqual([socket.ended, socket.destroyed], [true, false]);
   });
 
-  it('con5-ready: a relay that ends with no marker, as one does when the server is not there, ends its connection at once and is not timed again', async () => {
+  /** What a relay that writes `errorOutput` and then ends by `end`, before its marker, leaves: its connection's state and the log. */
+  async function endedBeforeMarker(
+    errorOutput: string,
+    end: (relay: FakeRelay | undefined) => void,
+  ): Promise<unknown[]> {
     const helper = new Helper();
     const held = await helper.lease();
     const socket = helper.connect(EDITOR_REQUEST);
     await settled();
     const relay = helper.runner.relays[0];
-    relay?.error('ECONNREFUSED');
-    relay?.exit(1);
+    relay?.error(errorOutput);
+    end(relay);
     await helper.advance(READY_LIMIT_MILLISECONDS + 200);
-    deepStrictEqual(
-      [socket.ended, socket.destroyed, helper.lines.length],
-      [true, false, 0],
-    );
     held.release();
+    return [socket.ended, socket.destroyed, helper.lines];
+  }
+
+  it('con5-ready: a relay that ends with no marker, as one does when the server is not there, ends its connection at once, is logged with its status and error output, and is not timed again', async () => {
+    deepStrictEqual(
+      await endedBeforeMarker('ECONNREFUSED\u0000\n', relay => {
+        relay?.exit(1);
+      }),
+      [
+        true,
+        false,
+        ['a relay ended before it was ready, status 1: ECONNREFUSED'],
+      ],
+    );
+  });
+
+  it('con5-ready: a relay whose run fails before its marker is logged with the failure and an error output cut to 200 characters', async () => {
+    deepStrictEqual(
+      await endedBeforeMarker('x'.repeat(250), relay => {
+        relay?.fail();
+      }),
+      [
+        true,
+        false,
+        [`a relay ended before it was ready, spawnFailed: ${'x'.repeat(200)}`],
+      ],
+    );
   });
 
   it('con5-close: a client that goes away ends its own relay and no other', async () => {
@@ -350,12 +408,27 @@ describe('D5h the proxy helper (brief-wsl-connect §4)', () => {
         ]).includes(TOKEN),
       ],
       [
-        {kind: 'reply', body: {port: HELPER_PORT, token: '', commit: COMMIT}},
+        {
+          kind: 'reply',
+          body: {
+            port: HELPER_PORT,
+            token: '',
+            commit: COMMIT,
+            serverPort: SERVER_PORT,
+            serverProcessId: SERVER_PROCESS_ID,
+          },
+        },
         {kind: 'reply', body: {}},
         {kind: 'reply', body: {}},
         {
           kind: 'reply',
-          body: {port: HELPER_PORT, token: TOKEN, commit: COMMIT},
+          body: {
+            port: HELPER_PORT,
+            token: TOKEN,
+            commit: COMMIT,
+            serverPort: SERVER_PORT,
+            serverProcessId: SERVER_PROCESS_ID,
+          },
         },
         false,
       ],
@@ -390,6 +463,7 @@ describe('D5h the proxy helper (brief-wsl-connect §4)', () => {
     const expected = serverStopRequest(
       SERVER_PROCESS_ID,
       SERVER_NODE,
+      START_TIME,
       new AbortController().signal,
     );
     deepStrictEqual(
@@ -414,6 +488,106 @@ describe('D5h the proxy helper (brief-wsl-connect §4)', () => {
         true,
       ],
     );
+  });
+
+  it('con6-start-time: the helper reads the server’s start time once, when it starts, by the process id alone, and its stop checks that start time', async () => {
+    const helper = new Helper();
+    const held = await helper.lease();
+    held.release();
+    await helper.advance(5200);
+    await helper.ended;
+    deepStrictEqual(
+      [
+        helper.startTimeReads.map(read => read.environment),
+        helper.scripts[0]?.environment.REMOTE_OSS_SERVER_START,
+      ],
+      [[{REMOTE_OSS_SERVER_PID: String(SERVER_PROCESS_ID)}], START_TIME],
+    );
+  });
+
+  it('con6-start-time: a start time that can’t be read is logged, and the stop is given none, so it signals no process', async () => {
+    const helper = new Helper(null);
+    const held = await helper.lease();
+    held.release();
+    await helper.advance(5200);
+    await helper.ended;
+    deepStrictEqual(
+      [
+        helper.scripts[0]?.environment.REMOTE_OSS_SERVER_START,
+        helper.lines.includes(
+          'the start time of the server could not be read: its stop signals nothing',
+        ),
+      ],
+      ['', true],
+    );
+  });
+
+  it('con6-probe: a probe dials one relay to the server with the fixed text, answers live once it writes its marker, ends it and writes nothing to it', async () => {
+    const {helper, held, answer} = await probing();
+    helper.runner.relays[0]?.error(RELAY_READY_MARKER);
+    const reply = await answer;
+    deepStrictEqual(
+      [
+        reply,
+        helper.runner.requests.map(each => each.programArguments),
+        helper.runner.relays.map(relay => [relay.killed, relay.written.length]),
+        helper.lines.includes('a probe relay reached the server'),
+      ],
+      [
+        {kind: 'reply', body: {live: true}},
+        [['-e', RELAY_TEXT, String(SERVER_PORT)]],
+        [[true, 0]],
+        true,
+      ],
+    );
+    held.release();
+  });
+
+  it('con6-probe: a probe relay with no marker within 10 s, and not before, answers not live and is ended', async () => {
+    const helper = new Helper();
+    const held = await helper.lease();
+    let settledReply: unknown;
+    const answer = held.request({kind: 'probe'}, 20_000).then(reply => {
+      settledReply = reply;
+      return reply;
+    });
+    await helper.advance(9900);
+    const before = settledReply;
+    await helper.advance(300);
+    deepStrictEqual(
+      [
+        before,
+        await answer,
+        helper.runner.relays[0]?.killed,
+        helper.lines.includes('a probe relay did not reach the server'),
+      ],
+      [undefined, {kind: 'reply', body: {live: false}}, true, true],
+    );
+    held.release();
+  });
+
+  it('con6-probe: a probe relay that ends before its marker, as one does when the server is gone, answers not live at once', async () => {
+    const {helper, held, answer} = await probing();
+    helper.runner.relays[0]?.exit(1);
+    deepStrictEqual(await answer, {kind: 'reply', body: {live: false}});
+    held.release();
+  });
+
+  it('con6-probe: a probe relay that cannot start answers not live and is logged', async () => {
+    const helper = new Helper();
+    helper.runner.failure = {
+      kind: 'failed',
+      failure: {kind: 'spawnFailed', detail: 'no wsl.exe'},
+    };
+    const held = await helper.lease();
+    deepStrictEqual(
+      [
+        await held.request({kind: 'probe'}, 20_000),
+        helper.lines.includes('a probe relay could not start: spawnFailed'),
+      ],
+      [{kind: 'reply', body: {live: false}}, true],
+    );
+    held.release();
   });
 
   it('con5-end: a window that comes within the five seconds keeps the helper and the server', async () => {

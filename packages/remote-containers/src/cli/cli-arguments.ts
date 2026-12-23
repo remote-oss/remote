@@ -135,7 +135,7 @@ export function upArguments(target: CliTarget, options: UpOptions): string[] {
 }
 
 /** The dotfiles a run clones into the container, from the three machine settings. */
-interface DotfilesOptions {
+export interface DotfilesOptions {
   repository: string;
   installCommand?: string;
   targetPath?: string;
@@ -152,6 +152,22 @@ export interface RunUserCommandsOptions {
   dotfiles?: DotfilesOptions;
 }
 
+/**
+ * `path` as the shell of the CLI's dotfiles script reads it as one path: a leading `~/` (or a lone `~`) stays for the
+ * shell to expand, and every other character outside the plain path characters gets a backslash, so that `;`, `$`, a
+ * backquote, `*` and a space are not taken as shell syntax; a new line, which a backslash would only join, stands in
+ * double quotes. A single quote also gets a backslash, and the CLI's script then stops after the clone: nothing is
+ * installed, which is the CLI's limit.
+ */
+function literalPathOf(path: string): string {
+  const home = path === '~' || path.startsWith('~/') ? '~' : '';
+  return `${home}${path
+    .slice(home.length)
+    .replace(/[^A-Za-z0-9._/+:@%,=-]/gu, character =>
+      character === '\n' ? '"\n"' : `\\${character}`,
+    )}`;
+}
+
 /** The dotfiles options, when a repository is set. */
 function dotfilesArguments(dotfiles: DotfilesOptions | undefined): string[] {
   if (dotfiles === undefined || dotfiles.repository === '') {
@@ -165,7 +181,7 @@ function dotfilesArguments(dotfiles: DotfilesOptions | undefined): string[] {
       : ['--dotfiles-install-command', dotfiles.installCommand]),
     ...(dotfiles.targetPath === undefined
       ? []
-      : ['--dotfiles-target-path', dotfiles.targetPath]),
+      : ['--dotfiles-target-path', literalPathOf(dotfiles.targetPath)]),
   ];
 }
 
