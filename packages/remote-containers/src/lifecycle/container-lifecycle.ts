@@ -10,6 +10,7 @@ import {namesContainerSource} from '../config/configuration-text.ts';
 import type {StdinPresentation, TerminalSize} from '../cli/cli-host.ts';
 import type {
   CliTarget,
+  DotfilesOptions,
   FeatureSettings,
   RunUserCommandsOptions,
 } from '../cli/cli-arguments.ts';
@@ -196,12 +197,13 @@ export interface ContainerLifecycle {
     cancellation: AbortSignal,
   ): Promise<{kind: 'done'} | Exclude<ContainerOutcome, {kind: 'ready'}>>;
   /**
-   * Starts the rest of the lifecycle commands in the background: up to the personalization stop, then `personalize`,
-   * then the rest. Nothing is started when no container is ready.
+   * Starts the rest of the lifecycle commands in the background: up to the personalization stop, where the CLI clones
+   * the `dotfiles` into the container, then `personalize`, then the rest, which reports a clone already made. Nothing is started when no container is ready.
    */
   startBackground(
     remoteEnvironment: Readonly<Record<string, string>>,
     personalize: () => Promise<void>,
+    dotfiles: DotfilesOptions | undefined,
   ): void;
   /** Ends the background lifecycle commands this lifecycle started. */
   stopBackground(): void;
@@ -223,19 +225,44 @@ function isAborted(signal: AbortSignal): boolean {
 }
 
 /**
+ * Whether the merged configuration has a command among those `names` list; `undefined` was not read, so it is kept.
+ */
+function hasCommandAmong(
+  merged: Record<string, unknown> | undefined,
+  names: readonly string[],
+): boolean {
+  return (
+    merged === undefined || names.some(name => nonEmptyCommands(merged[name]))
+  );
+}
+
+/** The merged configuration's in-container command properties, each of which the CLI writes a marker for. */
+const COMMAND_PROPERTIES = [
+  'onCreateCommands',
+  'updateContentCommands',
+  'postCreateCommands',
+  'postStartCommands',
+  'postAttachCommands',
+];
+
+/**
  * Whether the merged configuration has a post-start or post-attach command, so the second `run-user-commands` runs;
  * `undefined` was not read, so it is kept.
  */
 export function hasPostStartStage(
   merged: Record<string, unknown> | undefined,
 ): boolean {
-  if (merged === undefined) {
-    return true;
-  }
-  return (
-    nonEmptyCommands(merged.postStartCommands) ||
-    nonEmptyCommands(merged.postAttachCommands)
-  );
+  return hasCommandAmong(merged, ['postStartCommands', 'postAttachCommands']);
+}
+
+/**
+ * Whether the merged configuration has an in-container command at all, so the CLI's `run-user-commands` has anything
+ * to run and to mark; `undefined` was not read, so it is kept.
+ */
+export function hasCommandStage(
+  merged: Record<string, unknown> | undefined,
+): boolean {
+  return hasCommandAmong(merged, COMMAND_PROPERTIES);
 }
 
 /** Whether `value` is a non-empty array, the merged form that collects every source's non-empty commands. */
@@ -360,6 +387,8 @@ interface ReadyContainer {
   onCliEvent: (event: CliEvent) => void;
   /** Whether the configuration has a post-start or post-attach command, so the second `run-user-commands` runs. */
   postStartStage: boolean;
+  /** Whether the configuration has an in-container command, so `run-user-commands` has anything to run. */
+  commandStage: boolean;
   /** Where its background run's output shows. */
   display: BackgroundDisplay;
 }
@@ -515,6 +544,12 @@ export function containerLifecycleOf(dependencies: {
       );
       return {kind: 'done'};
     }
+    if (!ready.commandStage) {
+      logger.info(
+        'the lifecycle commands were skipped: the configuration sets no lifecycle command',
+      );
+      return {kind: 'done'};
+    }
     const result = await runCommands(
       ready,
       {skipNonBlocking: true, remoteEnvironment},
@@ -532,6 +567,7 @@ export function containerLifecycleOf(dependencies: {
   function startBackground(
     remoteEnvironment: Readonly<Record<string, string>>,
     personalize: () => Promise<void>,
+    dotfiles: DotfilesOptions | undefined,
   ): void {
     const on = ready;
     if (on === undefined) {
@@ -544,23 +580,44 @@ export function containerLifecycleOf(dependencies: {
     const own = new AbortController();
     background = own;
     stage = 'running';
-    presenter.backgroundStarted(on.display);
+    const startsCli = on.commandStage || dotfiles !== undefined;
+    if (startsCli) {
+      presenter.backgroundStarted(on.display);
+    }
     void (async () => {
-      const first = await runCommands(
-        on,
-        {stopForPersonalization: true, remoteEnvironment},
-        own.signal,
-      );
-      let last = first;
-      if (first.kind === 'done' && !own.signal.aborted) {
+      let last: Awaited<ReturnType<CliBridge['runUserCommands']>> = {
+        kind: 'done',
+      };
+      if (!startsCli) {
         await personalize();
-        if (on.postStartStage) {
-          last = await runCommands(on, {remoteEnvironment}, own.signal);
-        } else {
-          logger.info(
-            'the post-start commands were skipped: the configuration sets neither postStartCommand nor postAttachCommand',
-          );
-          last = {kind: 'done'};
+      } else {
+        const first = await runCommands(
+          on,
+          {
+            stopForPersonalization: true,
+            remoteEnvironment,
+            ...(dotfiles === undefined ? {} : {dotfiles}),
+          },
+          own.signal,
+        );
+        last = first;
+        if (first.kind === 'done' && !own.signal.aborted) {
+          await personalize();
+          if (on.postStartStage) {
+            last = await runCommands(
+              on,
+              {
+                remoteEnvironment,
+                ...(dotfiles === undefined ? {} : {dotfiles}),
+              },
+              own.signal,
+            );
+          } else {
+            logger.info(
+              'the post-start commands were skipped: the configuration sets neither postStartCommand nor postAttachCommand',
+            );
+            last = {kind: 'done'};
+          }
         }
       }
       backgroundStage?.ended();
@@ -1015,6 +1072,7 @@ export function containerLifecycleOf(dependencies: {
       containerId: upResult.containerId,
       onCliEvent: relayEvent,
       postStartStage: hasPostStartStage(upResult.mergedConfiguration),
+      commandStage: hasCommandStage(upResult.mergedConfiguration),
       display: 'terminal',
     };
     onStep('containerReady');
@@ -1051,6 +1109,7 @@ export function containerLifecycleOf(dependencies: {
         containerId,
         onCliEvent: relayed(onCliEvent),
         postStartStage,
+        commandStage: true,
         display: 'logOnly',
       };
     },
