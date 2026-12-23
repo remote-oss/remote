@@ -300,6 +300,7 @@
     "tools-stopped": {"stopped.test.ts": 1},
     "containers-tools-ui": {"ui-side.test.ts": 1},
     "containers-trust": {
+      "host-requirements-switch.test.ts": 4,
       "authoring-trust.test.ts": 0.6,
       "configuration.test.ts": 0.5,
       "configure-features.test.ts": 0.1,

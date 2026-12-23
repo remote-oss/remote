@@ -5,13 +5,11 @@ import path from 'node:path';
 import {promisify} from 'node:util';
 import {
   closeWindow,
-  connectedToContainer,
   containersLog,
   devContainerFolder,
   devContainersOf,
   inWindow,
   reloadingCommand,
-  reopenInContainer,
   runLabelArguments,
   variable,
   waitFor,
@@ -22,10 +20,8 @@ import {
   answerFolderDialog,
   chooseQuickPickItem,
   dialogOf,
-  pressEscape,
   quickPickOf,
   type ShownDialog,
-  statusItem,
   waitForDialog,
   waitForQuickPick,
   windowTitle,
@@ -299,14 +295,6 @@ describe('The host-requirements dialog’s lines for each written form of a requ
     return inspected(containerId, '{{.Id}} {{.State.StartedAt}}');
   }
 
-  /** The limits a container's host configuration holds, as the engine reports them. */
-  async function limitsOf(containerId: string): Promise<string> {
-    return inspected(
-      containerId,
-      '{{.HostConfig.NanoCpus}} {{.HostConfig.CpuQuota}} {{.HostConfig.Memory}}',
-    );
-  }
-
   /** Opens a folder whose requirements are unmet, goes on past the dialog to its container, and reopens the window locally. */
   async function containerThenLocal(
     label: string,
@@ -357,18 +345,37 @@ describe('The host-requirements dialog’s lines for each written form of a requ
     return seen;
   }
 
-  /** Reopens in `name` with the daemon unreachable and gives the message of the dialog that shows, and whether a picker is open beside it. */
+  /** Starts the flow `begin` in window `name` with the daemon unreachable and gives the message of the dialog that shows, whether a picker was open beside it, and whether a picker or a dialog is left after Cancel. */
   async function reopenedUnreachable(
     name: string,
-  ): Promise<{unreachable: string; pickerWhenUnreachable: boolean}> {
+    begin: (engineChecked: boolean) => Promise<{running: Promise<unknown>}>,
+  ): Promise<{
+    message: string;
+    pickerShown: boolean;
+    pickerAfter: boolean;
+    dialogAfter: boolean;
+  }> {
+    const real = (
+      await execFileAsync('sh', ['-c', 'command -v docker'])
+    ).stdout.trim();
+    const program = scriptProgram(
+      path.join(variable('HARNESS_RUN_FOLDER'), 'c5546-unreachable'),
+      'docker',
+      `if [ "$1" = version ]; then echo 'failed to connect to the docker API at unix:///var/run/remote-oss-none.sock' >&2; exit 1; fi\nexec '${real}' "$@"`,
+    );
+    await setUserSetting('dev.containers.dockerPath', program);
     try {
-      const running = inWindow(name, REOPEN);
-      running.catch(() => undefined);
+      const {running} = await begin(true);
       const dialog = await waitForDialog(name, 120_000);
-      const pickerWhenUnreachable = (await quickPickOf(name)) !== undefined;
+      const pickerShown = (await quickPickOf(name)) !== undefined;
       await answerDialog(name, 'Cancel');
       await running;
-      return {unreachable: dialog.message, pickerWhenUnreachable};
+      return {
+        message: dialog.message,
+        pickerShown,
+        pickerAfter: (await quickPickOf(name)) !== undefined,
+        dialogAfter: (await dialogOf(name)) !== undefined,
+      };
     } finally {
       await setUserSetting('dev.containers.dockerPath', undefined);
     }
@@ -432,11 +439,9 @@ describe('The host-requirements dialog’s lines for each written form of a requ
     );
   });
 
-  it('F-0206 AC-50 (c5546-two-configurations): with two configurations the picker comes before any host-requirements dialog, the dialog follows the pick of the unmet one with only its figures, and an unreachable daemon shows F-0202’s dialog and neither', async function () {
-    if (process.platform === 'win32') {
-      this.skip();
-    }
-    const folder = path.join(variable('HARNESS_RUN_FOLDER'), 'c5546-two');
+  /** A folder of the run with two configurations: High asks for more CPUs than any runner has, Plain asks for nothing. */
+  function twoConfigurations(label: string): string {
+    const folder = path.join(variable('HARNESS_RUN_FOLDER'), label);
     for (const [directory, configuration] of [
       ['high', {name: 'High', hostRequirements: {cpus: 4096}}],
       ['plain', {name: 'Plain'}],
@@ -457,164 +462,111 @@ describe('The host-requirements dialog’s lines for each written form of a requ
         }),
       );
     }
-    const name = await openFolderWindow(folder);
-    opened.push({name, folder});
-    // (a) Reopen in Container: the picker first, then the dialog for the unmet configuration.
-    const first = inWindow(name, REOPEN);
-    first.catch(() => undefined);
-    const shown = await waitForQuickPick(name, 60_000);
-    const beforePicker = await dialogOf(name);
-    await chooseQuickPickItem(name, 'High');
-    const high = linesOf(await waitForDialog(name, 120_000));
-    await answerDialog(name, 'Cancel');
+    return folder;
+  }
+
+  /** What a way of opening a two-configuration folder shows: the picker before any dialog, the dialog for High, a daemon that is unreachable, and Plain. */
+  async function twoConfigurationReads(
+    label: string,
+    entry: 'reopen' | 'openFolder',
+  ): Promise<Record<string, unknown>> {
+    const folder = twoConfigurations(label);
+    const home =
+      entry === 'reopen'
+        ? await openFolderWindow(folder)
+        : await openFolderWindow(devContainerFolder(`${label}-from`));
+    opened.push({name: home, folder: entry === 'reopen' ? folder : ''});
+    const titleBefore = await windowTitle(home);
+    /** Starts the flow; with `engineChecked` the engine check comes first, so the folder is asked for only when no dialog came before it. */
+    async function begin(
+      engineChecked = false,
+    ): Promise<{running: Promise<unknown>}> {
+      const running = inWindow(home, entry === 'reopen' ? REOPEN : OPEN_FOLDER);
+      running.catch(() => undefined);
+      if (entry === 'openFolder') {
+        const early =
+          engineChecked &&
+          (await waitForDialog(home, 20_000).then(
+            () => true,
+            () => false,
+          ));
+        if (!early) {
+          await answerFolderDialog(home, folder);
+        }
+      }
+      return {running};
+    }
+    // High: the picker comes first, then the dialog with only High's figures; Cancel leaves the window as it was.
+    const {running: first} = await begin();
+    const shown = await waitForQuickPick(home, 60_000);
+    const beforePicker = await dialogOf(home);
+    await chooseQuickPickItem(home, 'High');
+    const high = linesOf(await waitForDialog(home, 120_000));
+    await answerDialog(home, 'Cancel');
     await first;
-    const local =
-      !(await isConnected(name)) &&
+    const unchanged =
+      !(await isConnected(home)) &&
+      (await windowTitle(home)) === titleBefore &&
       (await devContainersOf(folder)).length === 0;
-    // (b) the plain configuration connects with no dialog.
-    const second = inWindow(name, REOPEN);
-    second.catch(() => undefined);
-    await waitForQuickPick(name, 60_000);
-    await chooseQuickPickItem(name, 'Plain');
+    // An unreachable daemon: F-0202's dialog, and neither the picker nor this dialog, before or after Cancel.
+    const unreachable = await reopenedUnreachable(home, begin);
+    // Plain connects with no dialog.
+    const {running: second} = await begin();
+    await waitForQuickPick(home, 60_000);
+    await chooseQuickPickItem(home, 'Plain');
+    const target = entry === 'reopen' ? home : path.basename(folder);
+    if (entry === 'openFolder') {
+      opened.push({name: target, folder});
+    }
     const plain: string[] = [];
     await waitFor(
       'the plain configuration to connect',
       async () => {
-        const dialog = await dialogOf(name);
+        const dialog = await dialogOf(target).catch(() => undefined);
         if (dialog !== undefined) {
           plain.push(dialog.message);
           return true;
         }
         return (
-          (await isConnected(name)) &&
-          (await devContainersOf(folder)).length === 1
+          (await devContainersOf(folder)).length === 1 &&
+          (await isConnected(target).catch(() => false))
         );
       },
       300_000,
     );
     await second.catch(() => undefined);
-    await closeWindow(name);
-    await removeContainers(folder);
-    opened.pop();
-    // (c) Open Folder in Container on the folder, from another local window: the picker first as well.
-    const other = await openFolderWindow(devContainerFolder('c5546-other'));
-    opened.push({name: other, folder: ''});
-    const third = inWindow(other, OPEN_FOLDER);
-    third.catch(() => undefined);
-    await answerFolderDialog(other, folder);
-    await waitForQuickPick(other, 60_000);
-    const openFolderBeforePicker = await dialogOf(other);
-    await pressEscape(other);
-    await third.catch(() => undefined);
-    // (d) an unreachable daemon: F-0202's dialog, and neither the picker nor this dialog.
-    const real = (
-      await execFileAsync('sh', ['-c', 'command -v docker'])
-    ).stdout.trim();
-    const program = scriptProgram(
-      path.join(variable('HARNESS_RUN_FOLDER'), 'c5546-unreachable'),
-      'docker',
-      `if [ "$1" = version ]; then echo 'failed to connect to the docker API at unix:///var/run/remote-oss-none.sock' >&2; exit 1; fi\nexec '${real}' "$@"`,
-    );
-    await setUserSetting('dev.containers.dockerPath', program);
-    const {unreachable, pickerWhenUnreachable} =
-      await reopenedUnreachable(other);
-    deepStrictEqual(
-      {
-        picker: shown.placeholder,
-        beforePicker: beforePicker === undefined ? [] : [beforePicker.message],
-        high: high.configuration,
-        local,
-        plain,
-        openFolderBeforePicker:
-          openFolderBeforePicker === undefined
-            ? []
-            : [openFolderBeforePicker.message],
-        unreachable,
-        pickerWhenUnreachable,
-      },
-      {
-        picker: PICKER,
-        beforePicker: [],
-        high: 'CPUs 4096',
-        local: true,
-        plain: [],
-        openFolderBeforePicker: [],
-        unreachable: 'Docker returned an error.',
-        pickerWhenUnreachable: false,
-      },
-    );
-  });
+    return {
+      picker: shown.placeholder,
+      beforePicker: beforePicker === undefined ? [] : [beforePicker.message],
+      high: high.configuration,
+      unchanged,
+      unreachable,
+      plain,
+    };
+  }
 
-  it('F-0206 AC-51 (c5546-from-connected): Open Folder in Container from a connected window asks about the target while the window is connected, Cancel leaves it on its container, and Continue switches it to a new container with no limit', async () => {
-    const source = devContainerFolder('c5546-source', {
-      name: 'c5546-source',
-      hostRequirements: {cpus: 1},
-    });
-    const name = await openFolderWindow(source);
-    opened.push({name, folder: source});
-    await reopenInContainer(name);
-    const [sourceId = ''] = await devContainersOf(source);
-    const title = await windowTitle(name);
-    const target = devContainerFolder('c5546-target', {
-      name: 'c5546-target',
-      hostRequirements: {cpus: 4096},
-    });
-    const running = inWindow(name, OPEN_FOLDER);
-    running.catch(() => undefined);
-    await answerFolderDialog(name, target);
-    const dialog = await waitForDialog(name, 120_000);
-    const asked = {
-      message: dialog.message,
-      sameTitle: (await windowTitle(name)) === title,
-      // The agent's state is not read while the command waits, so the indicator tells the connection.
-      connected: (await statusItem(name, 'status.host')).text.startsWith(
-        'Dev Container',
-      ),
-    };
-    await answerDialog(name, 'Cancel');
-    await running;
-    const cancelled = {
-      connected: await isConnected(name),
-      sameContainer: (await devContainersOf(source)).join() === sourceId,
-      targetContainers: (await devContainersOf(target)).length,
-    };
-    const again = inWindow(name, OPEN_FOLDER);
-    again.catch(() => undefined);
-    await answerFolderDialog(name, target);
-    await waitForDialog(name, 120_000);
-    await answerDialog(name, 'Continue');
-    opened.push({name: 'c5546-target', folder: target});
-    // The target's trust question is answered when it shows; a launch whose workspace trust is off asks none.
-    await waitFor(
-      'the target window to connect, answering its trust question when it asks',
-      async () => {
-        const asking = await dialogOf('c5546-target').catch(() => undefined);
-        if (asking?.buttons.includes('Trust Folder & Continue') === true) {
-          await answerDialog('c5546-target', 'Trust Folder & Continue');
-        }
-        return (
-          (await devContainersOf(target)).length === 1 &&
-          (await isConnected('c5546-target').catch(() => false))
-        );
-      },
-      300_000,
+  it('F-0206 AC-50 (c5546-two-configurations): with two configurations, Reopen in Container and Open Folder in Container show the picker before any host-requirements dialog, the dialog follows the pick of the unmet one with only its figures, Cancel changes nothing, the plain one connects with no dialog, and an unreachable daemon shows F-0202’s dialog and neither', async function () {
+    if (process.platform === 'win32') {
+      this.skip();
+    }
+    const reopen = await twoConfigurationReads('c5546-two-reopen', 'reopen');
+    const openFolder = await twoConfigurationReads(
+      'c5546-two-open',
+      'openFolder',
     );
-    await connectedToContainer('c5546-target');
-    const [targetId = ''] = await devContainersOf(target);
-    deepStrictEqual(
-      {
-        asked,
-        cancelled,
-        switched: [
-          targetId !== '' && targetId !== sourceId,
-          await limitsOf(targetId),
-        ],
+    const expected = {
+      picker: PICKER,
+      beforePicker: [],
+      high: 'CPUs 4096',
+      unchanged: true,
+      unreachable: {
+        message: 'Docker returned an error.',
+        pickerShown: false,
+        pickerAfter: false,
+        dialogAfter: false,
       },
-      {
-        asked: {message: MESSAGE, sameTitle: true, connected: true},
-        cancelled: {connected: true, sameContainer: true, targetContainers: 0},
-        switched: [true, '0 0 0'],
-      },
-    );
+      plain: [],
+    };
+    deepStrictEqual([reopen, openFolder], [expected, expected]);
   });
 });
