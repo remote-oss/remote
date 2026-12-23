@@ -41,10 +41,12 @@ import {
   cellsOf,
   failedOn,
   firstRowOf,
+  inWholeTable,
   tableOf,
   TERMINAL_MILLISECONDS,
   TROUBLESHOOTING_NAME,
   troubleshootingTabs,
+  wholeTableOf,
 } from '../windows/troubleshooting-support.ts';
 
 const CLEAR = 'opensshremotes.clearAllSessionHints';
@@ -82,7 +84,7 @@ describe('the session troubleshooting terminal (card connect-136)', function () 
         TERMINAL_MILLISECONDS,
       );
       const seconds = (Date.now() - started) / 1000;
-      const text = await terminalText('c136-a');
+      const text = await inWholeTable('c136-a', () => terminalText('c136-a'));
       const lines = text
         .replaceAll('\u00a0', ' ')
         .split('\n')
@@ -398,7 +400,7 @@ describe('the session troubleshooting terminal (card connect-136)', function () 
     ]);
     await failedOn('password-retry', 'c136-g');
     try {
-      const table = await tableOf('c136-g');
+      const table = await wholeTableOf('c136-g');
       deepStrictEqual(
         [cellsOf(table[1]), firstRowOf(table)],
         [
