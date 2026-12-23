@@ -2,13 +2,16 @@ import {deepStrictEqual} from 'node:assert';
 import {readFileSync} from 'node:fs';
 import path from 'node:path';
 import {
+  answerDialog,
   chooseQuickPickRow,
   dialogOf,
   notificationCentre,
   pressEscape,
+  paletteRun,
   pressQuickPickBack,
   quickPickFacts,
   quickPickOf,
+  waitForDialog,
 } from '../windows/renderer.ts';
 import {
   CONFIGURATION,
@@ -24,7 +27,12 @@ import {
   withWindow,
   written,
 } from '../windows/authoring-support.ts';
+import {withComposeString} from '../windows/compose-support.ts';
 import {ownedState} from '../windows/harness.ts';
+
+/** The wizard's command, as the Command Palette lists it: core shows a command-error dialog for a command picked there. */
+const WIZARD_COMMAND =
+  'Dev Containers: Add Dev Container Configuration Files...';
 
 /** The placeholder of the service pick. */
 const SERVICE_PLACEHOLDER = 'Select a service';
@@ -184,6 +192,38 @@ describe('the wizard on an existing Compose file (card containers-145)', functio
         deepStrictEqual(
           [configuration.service, generatedKey(folder)],
           ['', '  :'],
+        );
+      },
+    );
+  });
+
+  it('F-0413 AC-13 (c5894-wizard-yaml-part): a compose file with a YAML error picked in the wizard gives core’s command-error dialog with the YAML diagnostic and one OK, and nothing is written', async () => {
+    await withWindow(
+      'c5894-wizard-yaml-part',
+      {'docker-compose.yml': 'services: [unclosed\n'},
+      async (window, folder) => {
+        await fromEntry(window, 'docker-compose.yml', picked =>
+          paletteRun(picked, WIZARD_COMMAND),
+        );
+        const dialog = await waitForDialog(window, 60_000);
+        await answerDialog(window, 'OK');
+        deepStrictEqual(
+          {
+            message: dialog.message,
+            buttons: dialog.buttons,
+            detail: {
+              given: dialog.details !== '',
+              composeString: withComposeString(dialog.details),
+            },
+            files: filesIn(folder),
+          },
+          {
+            message: `Command '${WIZARD_COMMAND}' resulted in an error`,
+            buttons: ['OK'],
+            detail: {given: true, composeString: false},
+            files: ['docker-compose.yml'],
+          },
+          JSON.stringify(dialog),
         );
       },
     );
