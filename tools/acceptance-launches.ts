@@ -598,6 +598,7 @@ const CONTAINERS_A_FILES: readonly string[] = [
   'dockerfile.test.ts',
   'dotfiles-block.test.ts',
   'dotfiles-edge.test.ts',
+  'dotfiles-lifecycle.test.ts',
   'dotless-configuration.test.ts',
   'edit-session-dormant.test.ts',
   'engine-dialogs.test.ts',

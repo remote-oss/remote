@@ -48,16 +48,20 @@ function stepScript(step: string): string {
   return `#!/bin/sh\necho ${step} >> ${ORDER_FILE}\n`;
 }
 
+/** The files of the `basic` repository: an install script that says where and as whom it ran, and a dotfile. */
+const BASIC_FILES = {
+  'install.sh': `#!/bin/sh\necho "c1007 install in $(pwd) as $(id -un)"\necho install >> ${ORDER_FILE}\ntouch "$HOME/c1007-installed"\n`,
+  '.vimrc': 'basic vimrc\n',
+};
+
+/** The name, on the daemon, of the repository that the rows name by its owner and name only. */
+export const SHORTHAND_REPOSITORY = 'dotowner/dotrepo';
+
 /** The repositories the rows clone: each is one commit of `files`, the executable ones named. */
 export const REPOSITORIES: readonly RepositorySpec[] = [
-  {
-    name: 'basic',
-    files: {
-      'install.sh': `#!/bin/sh\necho "c1007 install in $(pwd) as $(id -un)"\necho install >> ${ORDER_FILE}\ntouch "$HOME/c1007-installed"\n`,
-      '.vimrc': 'basic vimrc\n',
-    },
-    executable: ['install.sh'],
-  },
+  {name: 'basic', files: BASIC_FILES, executable: ['install.sh']},
+  // The same files under an owner and a name, for the shorthand `<owner>/<repo>` of the repository setting.
+  {name: SHORTHAND_REPOSITORY, files: BASIC_FILES, executable: ['install.sh']},
   {
     name: 'links',
     files: {
