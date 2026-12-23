@@ -11,9 +11,11 @@ import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {
   closeWindow,
+  containersLog,
   inWindow,
   isOpen,
   nextEmptyWindow,
+  variable,
   reloadingCommand,
   waitFor,
   windowNames,
@@ -23,13 +25,16 @@ import {
   dialogOf,
   notificationButtons,
   notificationCentre,
+  pageText,
   paletteRows,
+  rowDetails,
   rowMenuAction,
   statusItem,
   vscodeWindowId,
   windowTitle,
   withoutAdministratorMark,
 } from '../windows/renderer.ts';
+import {indicatorMenu} from '../windows/authoring-support.ts';
 import {rowsWhen, VIEW} from '../windows/dev-containers-view.ts';
 import {
   closeOtherWindows,
@@ -42,6 +47,31 @@ import {
 } from './support.ts';
 
 const execFileAsync = promisify(execFile);
+
+/** Proof only (#5625): the Dev Containers log's end and the state of the run's containers, for a window that never connects. */
+async function proofFacts(): Promise<string> {
+  const run = async (...argv: string[]): Promise<string> =>
+    (await execFileAsync('docker', argv).catch((caught: unknown) => ({
+      stdout: `failed: ${String(caught)}`,
+    }))).stdout;
+  const ids = (
+    await run(
+      'ps',
+      '-aq',
+      '--filter',
+      `label=remote-oss.acceptance.run=${variable('HARNESS_RUN_ID')}`,
+    )
+  )
+    .split('\n')
+    .filter(each => each !== '');
+  const facts: string[] = [`the Dev Containers log ends ${JSON.stringify(containersLog().slice(-60))}`];
+  for (const id of ids) {
+    facts.push(
+      `container ${id}: ${(await run('inspect', '--format', '{{.Name}} {{.State.Status}} {{.Config.Image}}', id)).trim()} processes ${JSON.stringify((await run('exec', id, 'ps', '-ef')).split('\n').slice(0, 40))}`,
+    );
+  }
+  return facts.join('; ');
+}
 
 /** The four commands that reopen the folder elsewhere, by their ids. */
 const REOPEN_LOCALLY = 'remote-containers.reopenLocally';
@@ -443,6 +473,56 @@ describe('Reopen Folder Locally from a dev container window (card coverage-103, 
         JSON.stringify([closed, menuClosed]),
       );
       await closeWindow(empty).catch(() => undefined);
+    } finally {
+      await closeWindow(connected.window).catch(() => undefined);
+      await removeContainersOf(connected.folder);
+    }
+  });
+
+  it('F-0406 AC-23 (c5514-nofolder-listed-part): in a window with no folder open, attached to the container, Reopen Folder Locally stays listed in the palette and the remote indicator menu; its row in the Dev Containers view is not read', async () => {
+    const connected = await connectedWindow('c5514-nofolder');
+    try {
+      const folderless = await nextEmptyWindow(() =>
+        inWindow(connected.window, 'workbench.action.closeFolder'),
+      );
+      function listed(labels: readonly string[], entry: string): string[] {
+        return labels.filter(each => each === entry);
+      }
+      let read: string[][] = [];
+      try {
+        await waitFor(
+          'the window to be attached to the container and list Reopen Folder Locally',
+          async () => {
+            if (
+              (await windowState(folderless)).remoteName !== 'dev-container'
+            ) {
+              return false;
+            }
+            read = [
+              listed(
+                await paletteRows(folderless, 'Reopen Folder'),
+                'Dev Containers: Reopen Folder Locally',
+              ),
+              listed(await indicatorMenu(folderless), 'Reopen Folder Locally'),
+            ];
+            return read.every(entry => entry.length > 0);
+          },
+          120_000,
+        );
+      } catch (caught) {
+        await inWindow(folderless, 'workbench.view.remote').catch(
+          () => undefined,
+        );
+        throw new Error(
+          `${caught instanceof Error ? caught.message : String(caught)}; the lists read ${JSON.stringify(read)}; the window is ${JSON.stringify((await windowState(folderless)).remoteName)}, its page reads ${JSON.stringify((await pageText(folderless)).slice(0, 1500))}, and the local window's rows are ${JSON.stringify(((await rowDetails('local', VIEW).catch(() => undefined)) ?? []).map(each => each.label))}; ${await proofFacts()}`,
+          {cause: caught},
+        );
+      }
+      deepStrictEqual(read, [
+        ['Dev Containers: Reopen Folder Locally'],
+        ['Reopen Folder Locally'],
+      ]);
+      await closeWindow(folderless).catch(() => undefined);
     } finally {
       await closeWindow(connected.window).catch(() => undefined);
       await removeContainersOf(connected.folder);
