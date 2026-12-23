@@ -1309,7 +1309,7 @@ export function containerConnectorOf(
         outcome.learnMoreUrl,
       );
     }
-    if (outcome.kind === 'buildFailed' && outcome.obsoleteDebian === true) {
+    if (outcome.kind === 'buildFailed' && outcome.obsoleteDebian === false) {
       return obsoleteDebian();
     }
     const unresolved =
