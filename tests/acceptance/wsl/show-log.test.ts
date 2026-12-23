@@ -276,7 +276,8 @@ describe('the WSL log in a connected WSL window (card #5655, F-6002)', function 
         CONNECT_MILLISECONDS,
       );
       await connectedTo(label, authority);
-      await waitForWslActive(label);
+      // A wait that gives up is not the red: what it waited for is read below and compared with what the criterion says.
+      await waitForWslActive(label).catch(() => undefined);
       const facts = await wslFacts(label);
       deepStrictEqual(
         {
@@ -284,8 +285,17 @@ describe('the WSL log in a connected WSL window (card #5655, F-6002)', function 
           hiddenBefore,
           panel: facts.panel,
           tabs: facts.tabs.includes(TERMINAL),
+          active: (facts.active ?? '').startsWith(TERMINAL),
+          focused: facts.focused,
         },
-        {links: [ubuntu2], hiddenBefore: true, panel: true, tabs: true},
+        {
+          links: [ubuntu2],
+          hiddenBefore: true,
+          panel: true,
+          tabs: true,
+          active: true,
+          focused: true,
+        },
       );
     } finally {
       await closedQuietly(label);
