@@ -1874,6 +1874,18 @@ describe('the manifest', () => {
     );
   });
 
+  it('the remote indicator’s New Dev Container... entry has the indicator’s own condition, the connect commands shown and the extension not standing down, not the palette’s allow-list of remote names (athena’s design check of #5782)', () => {
+    const contributes = MANIFEST.contributes as {
+      menus: Record<string, Array<{command: string; when?: string}>>;
+    };
+    deepStrictEqual(
+      contributes.menus['statusBar/remoteIndicator']?.find(
+        entry => entry.command === 'remote-containers.createDevContainer',
+      )?.when,
+      '!hideConnectCommands && !remote-containers:standingDown',
+    );
+  });
+
   it('F-0906 AC-21 (c4295-apple-window-part): in a window attached to an Apple container the remote indicator lists Open Container Configuration File first, New Dev Container... second and Attach to Running Container... third, and the Remote Explorer has the targets view and no Details (Containers) view', () => {
     const contributes = MANIFEST.contributes as {
       menus: Record<
