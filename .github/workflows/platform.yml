@@ -443,6 +443,96 @@ jobs:
       # so the launches reach it through a stand-in on 127.0.0.1 that rewrites them to the distro's /mnt paths and logs
       # each rewrite (reading-2511-desktop-stand-in). A process started in one step is gone by the next, so the stand-in
       # lives in this step, and the other steps use the engine's own address.
+      - name: proof only, never merged, the ProxyJump and second-agent probe
+        # proof only, never merged: which program ssh.exe starts for a ProxyJump, through a logging wrapper first on
+        # PATH and with that wrapper's path as ssh.exe's argv[0], and whether ssh-agent -D -a serves a pipe of its own;
+        # the step then ends the job, so no launch runs
+        if: contains(env.LAUNCHES, 'windows-host')
+        timeout-minutes: 10
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $probe = Join-Path $env:RUNNER_TEMP 'probe'
+          New-Item -ItemType Directory -Force $probe | Out-Null
+          $ssh = (Get-Command ssh.exe).Source
+          "ssh: $ssh, $(& $ssh -V 2>&1)"
+          $known = Join-Path $probe 'known_hosts'
+          $config = Join-Path $probe 'config'
+          $hostLines = @('  HostName 127.0.0.1', "  Port $env:HARNESS_WINHOST_PORT", "  User $env:HARNESS_WINHOST_USER", "  IdentityFile `"$env:HARNESS_WINHOST_IDENTITY`"", '  StrictHostKeyChecking no', "  UserKnownHostsFile `"$known`"", '  BatchMode yes')
+          Set-Content -LiteralPath $config -Encoding ascii -Value (@('Host probe-target') + $hostLines + @('  ProxyJump probe-jump', '', 'Host probe-jump') + $hostLines)
+          function Show-Jump([string]$Label, [object[]]$Output, [int]$Status, [string]$Starts) {
+            "== $Label`: exit code $Status"
+            $Output | ForEach-Object { "$_" } | Where-Object { $_ -match 'Executing proxy command|Authenticated to|CreateProcess|posix_spawn|No such file|not recognized|kex_exchange|banner exchange' } | ForEach-Object { "  $_" }
+            if ($Starts) {
+              $started = @(Get-Content -LiteralPath $Starts -ErrorAction SilentlyContinue)
+              "  the wrapper's starts: $($started.Count)"
+              $started | ForEach-Object { "    $_" }
+            }
+          }
+          $output = & $ssh -v -F $config probe-target exit 2>&1
+          Show-Jump "ssh.exe itself, a one-hop ProxyJump" $output $LASTEXITCODE ''
+          $bin = Join-Path $probe 'bin'
+          New-Item -ItemType Directory -Force $bin | Out-Null
+          $wrapper = Join-Path $bin 'ssh.exe'
+          $source = Join-Path $probe 'wrapper.cs'
+          Set-Content -LiteralPath $source -Encoding ascii -Value @'
+          using System;
+          using System.Diagnostics;
+          using System.IO;
+          using System.Linq;
+          static class Wrapper {
+            static string Quote(string text) {
+              return text.Length > 0 && text.IndexOfAny(new[] {' ', '\t', '"'}) < 0 ? text : "\"" + text.Replace("\"", "\\\"") + "\"";
+            }
+            static int Main(string[] arguments) {
+              File.AppendAllText(Environment.GetEnvironmentVariable("PROBE_STARTS"), string.Join(" ", arguments) + Environment.NewLine);
+              ProcessStartInfo start = new ProcessStartInfo(Environment.GetEnvironmentVariable("PROBE_REAL_SSH"), string.Join(" ", arguments.Select(Quote)));
+              start.UseShellExecute = false;
+              using (Process child = Process.Start(start)) {
+                child.WaitForExit();
+                return child.ExitCode;
+              }
+            }
+          }
+          '@
+          & (Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe') /nologo "/out:$wrapper" $source
+          "the wrapper: $wrapper, built: $(Test-Path -LiteralPath $wrapper)"
+          $env:PROBE_REAL_SSH = $ssh
+          $env:PATH = $bin + [IO.Path]::PathSeparator + $env:PATH
+          $env:PROBE_STARTS = Join-Path $probe 'starts-path.txt'
+          $output = & $wrapper -v -F $config probe-target exit 2>&1
+          Show-Jump "the logging wrapper, first on PATH, started as remote.SSH.path starts it" $output $LASTEXITCODE $env:PROBE_STARTS
+          $starter = Join-Path $probe 'starter.cjs'
+          Set-Content -LiteralPath $starter -Encoding ascii -Value @'
+          const {spawnSync} = require('node:child_process');
+          const [real, argv0, ...rest] = process.argv.slice(2);
+          const result = spawnSync(real, rest, {argv0, stdio: 'inherit'});
+          process.exit(result.status ?? 1);
+          '@
+          $env:PROBE_STARTS = Join-Path $probe 'starts-argv0.txt'
+          $output = & node $starter $ssh $wrapper -v -F $config probe-target exit 2>&1
+          Show-Jump "ssh.exe started with the wrapper's path as its argv[0]" $output $LASTEXITCODE $env:PROBE_STARTS
+          "== ssh-agent -D -a \\.\pipe\c99-second"
+          $agentOutput = Join-Path $probe 'agent-output.txt'
+          $agentErrors = Join-Path $probe 'agent-errors.txt'
+          $agent = Start-Process -FilePath (Get-Command ssh-agent.exe).Source -ArgumentList '-D', '-a', '\\.\pipe\c99-second' -PassThru -NoNewWindow -RedirectStandardOutput $agentOutput -RedirectStandardError $agentErrors
+          Start-Sleep 3
+          if ($agent.HasExited) { "the agent ended, exit code $($agent.ExitCode)" } else { "the agent runs as process $($agent.Id)" }
+          "the pipes named c99-second: [$(@([IO.Directory]::GetFiles('\\.\pipe\') | Where-Object { $_ -like '*c99-second*' }) -join ', ')]"
+          $second = Join-Path $probe 'second'
+          ssh-keygen -q -t ed25519 -N '' -f $second
+          $env:SSH_AUTH_SOCK = '\\.\pipe\c99-second'
+          ssh-add $second 2>&1 | ForEach-Object { "  ssh-add to the second agent: $_" }
+          "  exit code $LASTEXITCODE"
+          ssh-add -l 2>&1 | ForEach-Object { "  ssh-add -l of the second agent: $_" }
+          "  exit code $LASTEXITCODE"
+          Remove-Item Env:SSH_AUTH_SOCK
+          ssh-add -l 2>&1 | ForEach-Object { "  ssh-add -l of the service's agent: $_" }
+          "  exit code $LASTEXITCODE"
+          Stop-Process -Id $agent.Id -Force -ErrorAction SilentlyContinue
+          "the agent's own output:"
+          Get-Content -LiteralPath $agentOutput, $agentErrors -ErrorAction SilentlyContinue | Select-Object -First 30 | ForEach-Object { "  $_" }
+          "::error::proof only: the probe ends the job here"
+          exit 1
       - name: The launches
         env:
           REMOTE_OSS_LOGS_FOLDER: ${{ runner.temp }}/launch-logs
