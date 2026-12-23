@@ -19,10 +19,13 @@ import {
   gpgFolder,
   hostColons,
   hostKey,
+  askedOfPinentry,
+  clearedAsked,
   hostKeyOf,
   hostKeyboxSum,
   inspected,
   primaryFingerprints,
+  releasedAsked,
   removedHostKey,
   stopHostAgent,
   validityOf,
@@ -360,29 +363,39 @@ describe('a dev container with the run’s GnuPG agent reachable (card #5719, F-
     });
   });
 
-  it('F-1004 AC-10 (c5821-no-pinentry): a plain signature with a passphrase-protected key and no pinentry channel is still running 15 s later and has failed with no message', async () => {
+  it('F-1004 AC-10 (c5821-no-pinentry): a plain signature with a passphrase-protected key, the host’s pinentry never answering, is still running when it is interrupted after 20 s, with the clear text and no signature, the host’s pinentry was asked for the passphrase, and nothing is shown in the window; interrupted, it makes no signature', async () => {
     const protectedKey = await hostKeyOf(
       'Protected Plain <c5821d@example.invalid>',
       'right-passphrase',
     );
+    clearedAsked();
     try {
       await withContainer(
         nodeFolder('c5821-no-pinentry'),
-        async containerId => {
+        async (containerId, windowName) => {
+          const began = Date.now();
           const attempt = await exiting(
             containerId,
-            `timeout 15 sh -c 'echo t | gpg -u ${protectedKey} --clearsign'`,
+            `echo t | timeout -s INT 20 gpg -u ${protectedKey} --clearsign`,
           );
           process.stdout.write(
             `c5821-no-pinentry: ${JSON.stringify(attempt)}\n`,
           );
           deepStrictEqual(
-            [attempt.includes('exit=124'), attempt.includes('signing failed')],
-            [true, false],
+            [
+              Date.now() - began >= 19_000,
+              attempt.includes('BEGIN PGP SIGNED MESSAGE'),
+              attempt.includes('BEGIN PGP SIGNATURE'),
+              attempt.includes('exit=0'),
+              askedOfPinentry(),
+              await noticesOnceSettled(windowName),
+            ],
+            [true, true, false, false, 'GETPIN received\n', []],
           );
         },
       );
     } finally {
+      releasedAsked();
       await removedHostKey(protectedKey);
     }
   });

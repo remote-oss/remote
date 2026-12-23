@@ -4,10 +4,22 @@
  */
 
 import {execFile} from 'node:child_process';
-import {mkdirSync, writeFileSync} from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import path from 'node:path';
 import {promisify} from 'node:util';
 import {devContainerFolder, variable} from '../windows/harness.ts';
+import {
+  askedFileOf,
+  releasedPinentry,
+  unreleasedPinentry,
+  writtenPinentry,
+} from '../windows/pinentry-stand-in.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -80,6 +92,11 @@ export async function removedHostKey(fingerprint: string): Promise<void> {
 
 /** Makes the run's home mode 0700 with one key that has no passphrase, starts its agent, and gives the key's fingerprint. */
 export async function hostKey(): Promise<string> {
+  mkdirSync(hostHome(), {recursive: true, mode: 0o700});
+  writeFileSync(
+    path.join(hostHome(), 'gpg-agent.conf'),
+    `pinentry-program ${writtenPinentry(variable('HARNESS_RUN_FOLDER'))}\n`,
+  );
   const fingerprint = await hostKeyOf(
     'Dev Containers Row <c5719@example.invalid>',
     '',
@@ -154,4 +171,21 @@ export async function inspected(
     subject,
   ]);
   return stdout.trim();
+}
+
+/** Forgets what the pinentry stand-in was asked, so that a row reads what its own attempt asks. */
+export function clearedAsked(): void {
+  rmSync(askedFileOf(variable('HARNESS_RUN_FOLDER')), {force: true});
+  unreleasedPinentry(variable('HARNESS_RUN_FOLDER'));
+}
+
+/** What the pinentry stand-in wrote when the host agent asked it for a passphrase, or nothing. */
+export function askedOfPinentry(): string {
+  const file = askedFileOf(variable('HARNESS_RUN_FOLDER'));
+  return existsSync(file) ? readFileSync(file, 'utf8') : '';
+}
+
+/** Lets the pinentry stand-in that waits for a passphrase end, so that the host agent that asked it is free again. */
+export function releasedAsked(): void {
+  releasedPinentry(variable('HARNESS_RUN_FOLDER'));
 }
