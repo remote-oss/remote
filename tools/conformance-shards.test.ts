@@ -11,6 +11,7 @@ import {join} from 'node:path';
 import {
   casePlatforms,
   checkVscodePin,
+  failingTranscripts,
   main,
   markdown,
   merge,
@@ -690,13 +691,112 @@ describe('the conformance replay workflow', () => {
       [
         thrown(() => main(['list', 'suite'], discard, discard, 'x64')),
         thrown(() => main(['merge'], discard, discard, 'x64')),
+        thrown(() =>
+          main(['transcripts', 'results', 'work'], discard, discard, 'x64'),
+        ),
         thrown(() => main([], discard, discard, 'x64')),
       ],
       [
         'usage: list <suite> <shards> <pinned VS Code version> <feature>...',
-        'usage: conformance-shards.ts list|merge ...',
-        'usage: conformance-shards.ts list|merge ...',
+        'usage: conformance-shards.ts list|merge|transcripts ...',
+        'usage: transcripts <results folder> <work folder> <out folder>',
+        'usage: conformance-shards.ts list|merge|transcripts ...',
       ],
     );
+  });
+
+  it("#5707: a shard's failing cases name their transcripts; a pass, a fail naming none and a result that is not JSON give none", () => {
+    const named = inFolder(folder => {
+      writeUnder(
+        folder,
+        'F-4001-AC3-3.json',
+        JSON.stringify({
+          result: 'fail',
+          transcript: 'results/s/transcripts/b.json',
+        }),
+      );
+      writeUnder(
+        folder,
+        'F-4001-AC1-1.json',
+        JSON.stringify({
+          result: 'fail',
+          transcript: 'results/s/transcripts/a.json',
+        }),
+      );
+      writeUnder(
+        folder,
+        'F-4001-AC2-1.json',
+        JSON.stringify({
+          result: 'pass',
+          transcript: 'results/s/transcripts/c.json',
+        }),
+      );
+      writeUnder(folder, 'F-4001-AC4-1.json', JSON.stringify({result: 'fail'}));
+      writeUnder(folder, 'F-4001-AC5-1.json', '{not json');
+      writeUnder(
+        folder,
+        'summary.json',
+        JSON.stringify({result: 'fail', transcript: 'results/s/summary'}),
+      );
+      return failingTranscripts(folder);
+    });
+    deepStrictEqual(named, [
+      {name: 'F-4001-AC1-1', transcript: 'results/s/transcripts/a.json'},
+      {name: 'F-4001-AC3-3', transcript: 'results/s/transcripts/b.json'},
+    ]);
+  });
+
+  it("#5707: transcripts copies each failing case's transcript as <case>.json into a new folder, and warns of one that is missing", () => {
+    const ended = inFolder(root => {
+      writeUnder(
+        root,
+        'work/results/s/F-4001-AC1-1.json',
+        JSON.stringify({
+          result: 'fail',
+          transcript: 'results/s/transcripts/a.json',
+        }),
+      );
+      writeUnder(
+        root,
+        'work/results/s/F-4001-AC9-1.json',
+        JSON.stringify({
+          result: 'fail',
+          transcript: 'results/s/transcripts/gone.json',
+        }),
+      );
+      writeUnder(
+        root,
+        'work/results/s/transcripts/a.json',
+        '{"observations": {}}',
+      );
+      const written: string[] = [];
+      const warned: string[] = [];
+      const outFolder = join(root, 'out', 'transcripts');
+      const status = main(
+        [
+          'transcripts',
+          join(root, 'work/results/s'),
+          join(root, 'work'),
+          outFolder,
+        ],
+        text => written.push(text),
+        text => warned.push(text),
+        'arm64',
+      );
+      return {
+        status,
+        written,
+        warned,
+        copied: readFileSync(join(outFolder, 'F-4001-AC1-1.json'), 'utf8'),
+      };
+    });
+    deepStrictEqual(ended, {
+      status: 0,
+      written: ['F-4001-AC1-1: results/s/transcripts/a.json\n'],
+      warned: [
+        'F-4001-AC9-1: no transcript at results/s/transcripts/gone.json\n',
+      ],
+      copied: '{"observations": {}}',
+    });
   });
 });

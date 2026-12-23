@@ -458,6 +458,17 @@ jobs:
           echo "alias=$ALIAS" >> "$GITHUB_OUTPUT"
         env:
           ALIAS: conformance-host
+      # A remote-ssh-edit case opens the include file of the system SSH configuration that the recording's distribution
+      # ships, and asserts only its language and path: the file is that case's given (athena on #5714). A hosted runner
+      # whose system has none gets an empty one, root's and 0644, for the remote-ssh-edit replays only: the other
+      # packages' cases read this machine's SSH configuration as the runner has it.
+      - name: The include file of the system SSH configuration that a remote-ssh-edit case opens
+        if: runner.environment == 'github-hosted' && inputs.package == 'remote-ssh-edit'
+        run: |
+          [ -e "$INCLUDE" ] || sudo install -D -m 0644 -o root -g root /dev/null "$INCLUDE"
+          ls -l "$INCLUDE"
+        env:
+          INCLUDE: /etc/ssh/ssh_config.d/50-redhat.conf
       - name: Replay this shard's cases
         run: |
           vsix=$(realpath vsix/*.vsix)
@@ -494,13 +505,19 @@ jobs:
           ENCODE_SSH_HOST: ${{ steps.sshhost.outputs.alias }}
           FEATURES: ${{ inputs.features }}
           IDS: ${{ join(matrix.shard, ' ') }}
-      - id: results
+      - name: The shard's results folder, and its failing cases' transcripts
+        id: results
         if: always()
         run: |
           dir=$(ls -1dt "$CONFORMANCE_WORK"/results/*-suite 2>/dev/null | head -1)
           [ -n "$dir" ] || { echo "no results folder" >&2; exit 1; }
           echo "dir=$dir" >> "$GITHUB_OUTPUT"
-          echo "name=results-$(printf '%s' "$IDS" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          first=$(printf '%s' "$IDS" | cut -d' ' -f1)
+          echo "name=results-$first" >> "$GITHUB_OUTPUT"
+          echo "transcripts=transcripts-$first" >> "$GITHUB_OUTPUT"
+          # each failing case's transcript: its observations as the window gave them, before normalization (athena on
+          # #5714)
+          node tools/conformance-shards.ts transcripts "$dir" "$CONFORMANCE_WORK" "$RUNNER_TEMP/transcripts"
         env:
           IDS: ${{ join(matrix.shard, ' ') }}
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -510,6 +527,13 @@ jobs:
           path: |
             ${{ steps.results.outputs.dir }}/*.json
           if-no-files-found: error
+      # the failing cases' transcripts, in an artifact of their own: the summary merges the results-* artifacts only
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always() && steps.results.outputs.transcripts != ''
+        with:
+          name: ${{ steps.results.outputs.transcripts }}
+          path: ${{ runner.temp }}/transcripts/*.json
+          if-no-files-found: ignore
       - name: Leftovers (the run's daemons, slots, workspaces and results; fixtures stay)
         if: always()
         run: |

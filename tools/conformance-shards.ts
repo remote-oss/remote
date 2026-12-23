@@ -1,15 +1,19 @@
 /**
  * @fileoverview The conformance replay workflow's scripts: the case names of a recorded suite that are valid on the
  * platform of the machine that lists them, split into shards; the shards' summaries merged into one verdict; and the
- * check that the VS Code the workflow pins is the one the suite was recorded on.
+ * check that the VS Code the workflow pins is the one the suite was recorded on; and the transcripts of a shard's
+ * failing cases.
  *
  * usage: node tools/conformance-shards.ts list <suite tests/conformance> <shards> <pinned VS Code version> <feature>...
  *          prints {"shards": [[names], ...], "count": n, "platform": p} as JSON (the replay matrix), where p is this
  *          machine's platform, and writes to stderr a line for each key a case repeats within one mapping
  *        node tools/conformance-shards.ts merge <folder holding one results folder per shard>
  *          prints the merged table as Markdown; exit 1 when any case failed or was not comparable, or a shard was cut
+ *        node tools/conformance-shards.ts transcripts <shard's results folder> <runner's work folder> <out folder>
+ *          copies each failing case's transcript to <out folder>/<case>.json and prints a line for each; writes to
+ *          stderr a line for each transcript that is missing
  */
-import {readdirSync, readFileSync} from 'node:fs';
+import {copyFileSync, mkdirSync, readdirSync, readFileSync} from 'node:fs';
 import {join, relative} from 'node:path';
 import {isMap, parse, parseDocument, visit} from 'yaml';
 import {isMainModule} from './repository.ts';
@@ -403,6 +407,57 @@ export function mergeFolder(root: string): Merged {
   );
 }
 
+/** A failing case's transcript, as its own result file names it: a path relative to the runner's work folder. */
+export interface FailingTranscript {
+  readonly name: string;
+  readonly transcript: string;
+}
+
+/**
+ * The transcripts that the failing cases' own result files in `folder` name, in case order; a result file that is not
+ * JSON, or that names no transcript, gives none.
+ */
+export function failingTranscripts(folder: string): FailingTranscript[] {
+  return readdirSync(folder)
+    .filter(file => CASE_FILE.test(file))
+    .sort()
+    .flatMap((file): FailingTranscript[] => {
+      try {
+        const written = JSON.parse(
+          readFileSync(join(folder, file), 'utf8'),
+        ) as Record<string, unknown>;
+        return outcomeOf(written).result === 'fail' &&
+          typeof written.transcript === 'string'
+          ? [{name: file.slice(0, -5), transcript: written.transcript}]
+          : [];
+      } catch {
+        return [];
+      }
+    });
+}
+
+/**
+ * Copies each failing case's transcript from the runner's work folder `work` to `outFolder`, as `<case>.json`; writes a line
+ * for each copied, and warns of each transcript that is not there.
+ */
+function copyTranscripts(
+  results: string,
+  work: string,
+  outFolder: string,
+  write: (text: string) => void,
+  warn: (text: string) => void,
+): void {
+  mkdirSync(outFolder, {recursive: true});
+  for (const {name, transcript} of failingTranscripts(results)) {
+    try {
+      copyFileSync(join(work, transcript), join(outFolder, `${name}.json`));
+      write(`${name}: ${transcript}\n`);
+    } catch {
+      warn(`${name}: no transcript at ${transcript}\n`);
+    }
+  }
+}
+
 /** The command line; returns the exit status. */
 export function main(
   argv: readonly string[],
@@ -437,7 +492,21 @@ export function main(
     write(`${markdown(merged)}\n`);
     return merged.passed ? 0 : 1;
   }
-  throw new Error('usage: conformance-shards.ts list|merge ...');
+  if (command === 'transcripts') {
+    const [results, work, outFolder] = rest;
+    if (
+      results === undefined ||
+      work === undefined ||
+      outFolder === undefined
+    ) {
+      throw new Error(
+        'usage: transcripts <results folder> <work folder> <out folder>',
+      );
+    }
+    copyTranscripts(results, work, outFolder, write, warn);
+    return 0;
+  }
+  throw new Error('usage: conformance-shards.ts list|merge|transcripts ...');
 }
 
 if (isMainModule(import.meta.url)) {
