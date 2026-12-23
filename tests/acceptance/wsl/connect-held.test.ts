@@ -356,14 +356,14 @@ describe('the WSL window whose distro goes while it is connected (card #5543)', 
       deepStrictEqual(
         {
           notices,
-          others: facts
-            .filter(each => !each.message.startsWith('Unknown distro'))
+          core: facts
+            .filter(each => each.source === '')
             .map(each => each.message),
           dialog: (await dialogOf(label)) !== undefined,
         },
         {
           notices: [{message: `Unknown distro: ${typed}`, buttons: 0}],
-          others: [],
+          core: [],
           dialog: false,
         },
         JSON.stringify(facts),
