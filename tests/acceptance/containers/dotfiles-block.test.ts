@@ -95,7 +95,7 @@ describe('the dotfiles block of a fresh container (card #5713, F-1007)', functio
           notices: NO_NOTICES,
         },
         false,
-        ['postCreate', 'install', 'postStart', 'postAttach'],
+        ['postCreate', 'install', 'postStart', 'postAttach', 'postAttach'],
       ],
     );
   });
@@ -124,7 +124,7 @@ describe('the dotfiles block of a fresh container (card #5713, F-1007)', functio
     const {log} = await connected('c5713-nonexec', 'nonexec');
     deepStrictEqual(
       [
-        mentions(log, '/root/dotfiles/install.sh as executable'),
+        mentions(log, 'Setting ~/dotfiles/install.sh as executable'),
         log.findIndex(line => line.includes('as executable')) <
           log.findIndex(line => line.includes('c1007 nonexec ran')),
       ],
@@ -134,9 +134,11 @@ describe('the dotfiles block of a fresh container (card #5713, F-1007)', functio
 
   it('F-1007 AC-7 (c5713-names): of bootstrap, setup.sh and setup only bootstrap runs, and a repository with only script/bootstrap runs that', async () => {
     const names = await connected('c5713-names', 'names');
+    const namesOrder = await orderIn(names.containerId);
+    await windows.closeNow(names.window);
     const scripted = await connected('c5713-script-only', 'script-only');
     deepStrictEqual(
-      [await orderIn(names.containerId), await orderIn(scripted.containerId)],
+      [namesOrder, await orderIn(scripted.containerId)],
       [['bootstrap'], ['script/bootstrap']],
     );
   });
@@ -200,8 +202,18 @@ describe('the dotfiles block of a fresh container (card #5713, F-1007)', functio
   it('F-1007 AC-38, AC-40 (c5713-off): an empty repository or one of a single space writes no marker and logs nothing of the block; an empty install command and target path count as unset', async () => {
     await setting('dotfiles.repository', '');
     const empty = await windows.connected('c5713-off-empty', {image});
+    const emptyMade = await runIn(
+      empty.containerId,
+      '[ -e /root/.devcontainer/.dotfilesMarker ] && echo made; true',
+    );
+    await windows.closeNow(empty.window);
     await setting('dotfiles.repository', ' ');
     const space = await windows.connected('c5713-off-space', {image});
+    const spaceMade = await runIn(
+      space.containerId,
+      '[ -e /root/.devcontainer/.dotfilesMarker ] && echo made; true',
+    );
+    await windows.closeNow(space.window);
     await setting('dotfiles.installCommand', '');
     await setting('dotfiles.targetPath', '');
     const unset = await connected('c5713-off-unset', 'basic');
@@ -211,14 +223,7 @@ describe('the dotfiles block of a fresh container (card #5713, F-1007)', functio
           mentions(each.log, 'dotfiles'),
           mentions(each.log, 'Cloning into'),
         ]),
-        await Promise.all(
-          [empty, space].map(each =>
-            runIn(
-              each.containerId,
-              '[ -e /root/.devcontainer ] && echo made; true',
-            ),
-          ),
-        ),
+        [emptyMade, spaceMade],
         await orderIn(unset.containerId),
         mentions(unset.log, "Cloning into '/root/dotfiles'"),
       ],

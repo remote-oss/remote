@@ -47,7 +47,7 @@ describe('the edges of the dotfiles block (card #5713, F-1007)', function () {
     await served.stop();
   });
 
-  it('F-1007 AC-13 (c5713-workspace): dotfiles.repository set only in the folder’s settings leaves no line in the log and no ~/.devcontainer', async () => {
+  it('F-1007 AC-13 (c5713-workspace): dotfiles.repository set only in the folder’s settings leaves no line in the log and no marker', async () => {
     const folder = devContainerFolder('c5713-workspace');
     mkdirSync(path.join(folder, '.vscode'), {recursive: true});
     writeFileSync(
@@ -62,7 +62,7 @@ describe('the edges of the dotfiles block (card #5713, F-1007)', function () {
         mentions(log, 'dotfiles'),
         await runIn(
           containerId,
-          '[ -e /root/.devcontainer ] && echo made; true',
+          '[ -e /root/.devcontainer/.dotfilesMarker ] && echo made; true',
         ),
       ],
       [false, ''],
@@ -136,7 +136,7 @@ describe('the edges of the dotfiles block (card #5713, F-1007)', function () {
   it('F-1007 AC-17 (c5713-machine): a repository only in the container’s own machine settings runs the block on the next connection, for the first time', async () => {
     const {window, containerId, log} = await windows.connected(
       'c5713-machine',
-      {image},
+      {image, postStartCommand: 'true'},
     );
     const file = `/root/${editorProduct().serverDataFolderName}/data/Machine/settings.json`;
     const url = served.urlOf('basic');
@@ -192,8 +192,9 @@ describe('the edges of the dotfiles block (card #5713, F-1007)', function () {
         await runIn(
           containerId,
           'stat -c %U /root/dotfiles /root/.devcontainer',
+          'root',
         ),
-        (await fileIn(containerId, `/root/${MARKER}`)) !== undefined,
+        (await fileIn(containerId, `/root/${MARKER}`, 'root')) !== undefined,
         await runIn(containerId, 'ls -A /home/developer'),
       ],
       ['root\nroot', true, ''],

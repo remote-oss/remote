@@ -125,13 +125,15 @@ export async function fileIn(
   );
 }
 
-/** What the shell `script` prints in the container, empty when it fails. */
+/** What the shell `script` prints in the container as `user` (the image's own when none), empty when it fails. */
 export async function runIn(
   containerId: string,
   script: string,
+  user?: string,
 ): Promise<string> {
   return execFileAsync('docker', [
     'exec',
+    ...(user === undefined ? [] : ['--user', user]),
     containerId,
     'sh',
     '-c',
