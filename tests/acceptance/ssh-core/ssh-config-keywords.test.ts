@@ -25,6 +25,8 @@ import {
 } from '../windows/config-keywords-support.ts';
 import {skipWhereNoLocalServer} from '../windows/client-skips.ts';
 import {aliasLineCommand} from '../windows/platform-forms.ts';
+import {scriptProgram, shellPath} from '../windows/script-program.ts';
+import {sshConfigPath} from '../../../tools/acceptance-keys.ts';
 
 const CIPHER_LINES = [
   'Ciphers aes256-ctr',
@@ -525,12 +527,17 @@ describe('ssh_config keywords passed through to ssh (card #2593)', function () {
     const keys = path.join(variable('HARNESS_RUN_FOLDER'), `${alias}.keys`);
     writeFileSync(known, '');
     writeFileSync(keys, `${(await hostKeyLines('ed25519')).join('\n')}\n`);
+    const command = scriptProgram(
+      variable('HARNESS_RUN_FOLDER'),
+      `${alias}-keys`,
+      `cat '${shellPath(keys)}'`,
+    );
     const result = await connectWith(
       alias,
       [
         'StrictHostKeyChecking yes',
         `UserKnownHostsFile ${known}`,
-        `KnownHostsCommand /bin/cat ${keys}`,
+        `KnownHostsCommand ${sshConfigPath(command)}`,
       ],
       'connects',
       () => ({

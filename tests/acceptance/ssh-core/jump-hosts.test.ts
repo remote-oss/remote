@@ -5,7 +5,7 @@
 
 import {execFile, execFileSync} from 'node:child_process';
 import {deepStrictEqual} from 'node:assert';
-import {chmodSync, mkdirSync, readFileSync, writeFileSync} from 'node:fs';
+import {mkdirSync, readFileSync, writeFileSync} from 'node:fs';
 import {createServer, type AddressInfo, type Socket} from 'node:net';
 import path from 'node:path';
 import {promisify} from 'node:util';
@@ -61,6 +61,7 @@ import {
 } from '../windows/config-keywords-support.ts';
 import {recordedButtons} from '../windows/platform-forms.ts';
 import {clientProcesses, idsHoldingInOrder} from '../windows/host-processes.ts';
+import {scriptProgram, shellPath} from '../windows/script-program.ts';
 import {
   NO_FDPASS,
   NO_NC,
@@ -1438,14 +1439,13 @@ describe('jump hosts and proxy commands (card #2601)', function () {
   it('F-2105.AC-14 (c2608-caseless-timeout-reason): ssh error text with the timeout in another case, "Connection Timed Out", fails with no reason', async () => {
     const alias = 'c2608-caseless';
     const folder = variable('HARNESS_RUN_FOLDER');
-    const standIn = path.join(folder, `${alias}-ssh.sh`);
     const standInLog = path.join(folder, `${alias}-ssh.log`);
     const port = hostPort();
-    writeFileSync(
-      standIn,
+    const standIn = scriptProgram(
+      folder,
+      `${alias}-ssh`,
       [
-        '#!/bin/bash',
-        `log="${folder}/${alias}-ssh.log"`,
+        `log="${shellPath(standInLog)}"`,
         '{',
         '  echo "invoked: $0"',
         '  for arg in "$@"; do echo "arg: $arg"; done',
@@ -1464,10 +1464,8 @@ describe('jump hosts and proxy commands (card #2601)', function () {
         'done',
         'echo "ssh: connect to host h port 22: Connection Timed Out" >&2',
         'exit 255',
-        '',
       ].join('\n'),
     );
-    chmodSync(standIn, 0o755);
     const file = writeConfig(alias, [hostBlock(alias, [], [])]);
     try {
       const result = await connectWith(
