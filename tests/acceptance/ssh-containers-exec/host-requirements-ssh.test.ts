@@ -1,6 +1,6 @@
 /**
  * @fileoverview The host-requirements dialog of a Reopen in Container from a Remote-SSH window (F-0206 AC-44): the
- * dialog reads the host's own daemon, Cancel leaves the SSH window as it was, and Continue connects with no limit.
+ * dialog appears, Cancel leaves the SSH window as it was, and Continue connects with no limit.
  *
  * Linux only: the CLI-source editor needs the CLI archives, which only a job with their token can fetch.
  */
@@ -31,7 +31,7 @@ const SERVER_TEMPLATE = 'remote.SSH.serverDownloadUrlTemplate';
 const NAME = 'c5566-ssh-window';
 const FOLDER = `/home/engine/${NAME}`;
 
-/** The message of the host-requirements dialog, and the shape of its details: the host daemon's figures, then the configuration's. */
+/** The message of the host-requirements dialog, and the shape of its details: the daemon’s figures, then the configuration’s. */
 const MESSAGE =
   'Not all host requirements in devcontainer.json are met by the Docker daemon.';
 const DETAILS =
@@ -62,6 +62,16 @@ describe('The host-requirements dialog from a Remote-SSH window (F-0206 AC-44)',
       throw new Error('the engine host did not start');
     }
     return host;
+  }
+
+  /** Where the window is: its remote, its authority and its folders. */
+  async function placeOf(): Promise<{
+    remoteName: string | null;
+    remoteAuthority: string | null;
+    folders: string[];
+  }> {
+    const {remoteName, remoteAuthority, folders} = await windowState(NAME);
+    return {remoteName, remoteAuthority, folders};
   }
 
   /** The containers of the host's daemon that were made for the folder, one id per line. */
@@ -97,7 +107,7 @@ describe('The host-requirements dialog from a Remote-SSH window (F-0206 AC-44)',
     };
   }
 
-  it('F-0206 AC-44 (c5566-ssh-window): for a Remote-SSH window on a folder with unmet cpus and memory, Reopen in Container shows the dialog with the host daemon’s figures, Cancel leaves the SSH window as it was with no container, and Continue connects with no limit applied', async () => {
+  it('F-0206 AC-44 (c5566-ssh-window): for a Remote-SSH window on a folder with unmet cpus and memory, Reopen in Container shows the dialog, Cancel leaves the SSH window as it was with no container, and Continue connects with no limit applied', async () => {
     await engineHost().inHost('rm', '-rf', FOLDER);
     await engineHost().inHost('mkdir', '-p', `${FOLDER}/.devcontainer`);
     const configuration = JSON.stringify({
@@ -122,12 +132,12 @@ describe('The host-requirements dialog from a Remote-SSH window (F-0206 AC-44)',
           ),
         240_000,
       );
-      const before = (await windowState(NAME)).remoteName;
+      const before = await placeOf();
       const cancelled = await reopenToDialog();
       await answerDialog(NAME, 'Cancel');
       await cancelled.running;
       const afterCancel = {
-        remoteName: (await windowState(NAME)).remoteName,
+        place: await placeOf(),
         containers: await containersOfFolder(),
       };
       const continued = await reopenToDialog();
@@ -157,13 +167,13 @@ describe('The host-requirements dialog from a Remote-SSH window (F-0206 AC-44)',
           limits,
         },
         {
-          before: 'ssh-remote',
+          before: {...before, remoteName: 'ssh-remote'},
           dialogs: [cancelled, continued].map(() => ({
             message: MESSAGE,
             details: true,
             buttons: coreButtons(['Cancel', 'Continue']).sort(),
           })),
-          afterCancel: {remoteName: 'ssh-remote', containers: []},
+          afterCancel: {place: before, containers: []},
           limits: '0 0 0',
         },
       );
