@@ -59,6 +59,9 @@ const execFileAsync = promisify(execFile);
 /** The string of the editor's table that the failed-setup dialog shows. */
 const S034 = 'An error occurred setting up the container.';
 
+/** How long the connect waits before the build tool refuses the context, so that the connect notice has opened by then. */
+const REFUSAL_DELAY_MILLISECONDS = 1500;
+
 /** How often the remote indicator is read while the row waits for its first reading, in milliseconds. */
 const INDICATOR_POLL_MILLISECONDS = 100;
 
@@ -93,6 +96,16 @@ const CONNECTING_NOTICE = 'Connecting to Dev Container';
 const CONTEXT_PATH_END = JSON.stringify(
   path.join('.devcontainer', 'no-such-folder'),
 ).slice(1, -1);
+
+/** Whether `lines` of the log hold the build tool's refusal of a context that is not there. */
+function contextNotFoundIn(lines: readonly string[]): boolean {
+  return lines.some(
+    line =>
+      line.startsWith(
+        'ERROR: failed to build: unable to prepare context: path "',
+      ) && line.endsWith(`${CONTEXT_PATH_END}" not found`),
+  );
+}
 
 /** How long a connect that ends in a dialog takes. */
 const DIALOG_MILLISECONDS = 180_000;
@@ -1135,12 +1148,7 @@ describe('F-0412 the image and Dockerfile paths (card containers-52)', function 
           await devContainersOf(folder),
           await repositoriesStarting(`vsc-${nameOf(folder)}-`),
           {
-            contextNotFound: lines.some(
-              line =>
-                line.startsWith(
-                  'ERROR: failed to build: unable to prepare context: path "',
-                ) && line.endsWith(`${CONTEXT_PATH_END}" not found`),
-            ),
+            contextNotFound: contextNotFoundIn(lines),
             pullFailures:
               lines.filter(line => line.startsWith('Retrying (Attempt '))
                 .length +
@@ -1176,6 +1184,64 @@ describe('F-0412 the image and Dockerfile paths (card containers-52)', function 
       ]),
       readings.join('\n'),
     );
+  });
+
+  it('F-0412 AC-31 (i31-shown): a missing build context whose refusal comes after the connect notice opened ends in the generic dialog within 3 s of the first Opening Remote... reading, with the notice gone at the dialog, the log naming the cause, and no container or image', async () => {
+    const folder = devContainerFolder('c52-shown', {
+      name: 'Fails',
+      image: undefined,
+      build: {dockerfile: 'Dockerfile', context: 'no-such-folder'},
+      initializeCommand: [
+        process.execPath,
+        '-e',
+        `setTimeout(() => undefined, ${String(REFUSAL_DELAY_MILLISECONDS)})`,
+      ],
+    });
+    writeDockerfile(folder, `FROM ${base()}\n`);
+    try {
+      const mark = containersLog().length;
+      const name = await openFolderWindow(folder);
+      await reopenStarted(name);
+      const started = await indicatorFirstRead(name);
+      await waitFor(
+        'the connect notice to open before the dialog',
+        async () =>
+          (await notifications(name)).some(text =>
+            text.startsWith(CONNECTING_NOTICE),
+          ),
+        DIALOG_MILLISECONDS,
+      );
+      const shown = await waitForDialogReading(name, DIALOG_MILLISECONDS);
+      const elapsed = Date.now() - started;
+      const centre = await notificationCentre(name);
+      console.log(
+        `i31-shown: started ${new Date(started).toISOString()}, elapsed ${String(elapsed)} ms`,
+      );
+      deepStrictEqual(
+        {
+          dialog: shown,
+          connectingNoticeShown: centre.some(text =>
+            text.startsWith(CONNECTING_NOTICE),
+          ),
+          dialogWithinBound: elapsed <= 3000,
+          contextNotFound: contextNotFoundIn(containersLogSince(mark)),
+          containers: await devContainersOf(folder),
+          repositories: await repositoriesStarting(`vsc-${nameOf(folder)}-`),
+        },
+        {
+          dialog: recoveryDialog(S034),
+          connectingNoticeShown: false,
+          dialogWithinBound: true,
+          contextNotFound: true,
+          containers: [],
+          repositories: [],
+        },
+        `the dialog showed after ${String(elapsed)} ms, from ${new Date(started).toISOString()}`,
+      );
+      await closeWindow(name);
+    } finally {
+      await cleanUp(folder);
+    }
   });
 
   it('F-0412 AC-14 (c77-two-caches): a two-entry build.cacheFrom array shows a cache import in BuildKit’s trace for each entry', async () => {
