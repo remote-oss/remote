@@ -3374,6 +3374,46 @@ describe('no lifecycle run when the configuration sets no command and no dotfile
     };
   }
 
+  it('F-0415 BR-17, AC-42 (c5800-empty-forms): an entry that is [], {}, {"a": ""}, "" or [""] is no command, and a non-empty string, an array with one, or an object with one such value is, whatever else the merged array holds', () => {
+    /** Whether a merged postCreateCommands that holds `entries` gives the command stage. */
+    function stageOf(...entries: unknown[]): boolean {
+      return hasCommandStage({postCreateCommands: entries});
+    }
+    deepStrictEqual(
+      {
+        none: [
+          stageOf([]),
+          stageOf({}),
+          stageOf({a: ''}),
+          stageOf(''),
+          stageOf(['']),
+          stageOf({a: [], b: '', c: ['']}),
+          stageOf([], {}, {a: ''}, '', ['']),
+          stageOf(null),
+          stageOf(7),
+        ],
+        some: [
+          stageOf('x'),
+          stageOf(['x']),
+          stageOf(['', 'x']),
+          stageOf({a: 'x'}),
+          stageOf({a: '', b: ['x']}),
+          stageOf([], {a: ''}, 'x'),
+        ],
+        postStart: [
+          hasPostStartStage({postStartCommands: [[]]}),
+          hasPostStartStage({postAttachCommands: [{a: ''}]}),
+          hasPostStartStage({postAttachCommands: [{a: 'x'}]}),
+        ],
+      },
+      {
+        none: Array.from({length: 9}, () => false),
+        some: Array.from({length: 6}, () => true),
+        postStart: [false, false, true],
+      },
+    );
+  });
+
   it('hasCommandStage keeps undefined, and runs on any one of the five in-container commands but not on empty ones or the host-side initializeCommand', () => {
     deepStrictEqual(
       [

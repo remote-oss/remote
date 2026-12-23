@@ -29,6 +29,12 @@ export interface RelayKind {
    * the connection's folder.
    */
   ownPath?: string;
+  /**
+   * The socket at exactly this absolute path, besides the folder: made mode 0600, with the folders missing on the way
+   * made 0700, and any socket of that name, answering or not, replaced; a path that holds anything else leaves the kind
+   * out of the connection.
+   */
+  exactPath?: string;
   connect(cancellation: AbortSignal): Promise<HostEnd>;
 }
 
@@ -53,6 +59,8 @@ export interface RelayHostDependencies {
 /** A relay host that runs, or none at all: its variables, and how its lease ends. */
 export interface RelayHost {
   variables: Readonly<Record<string, string>>;
+  /** The kinds whose sockets the relay host bound; the others were left out. */
+  kinds: readonly string[];
   dispose(): void;
 }
 
@@ -63,6 +71,7 @@ export type RelayHostStart =
 /** The relay host of a connection with no kind set up: no process, no variables. */
 const NO_RELAY_HOST: RelayHost = {
   variables: {},
+  kinds: [],
   dispose: () => undefined,
 };
 
@@ -96,6 +105,36 @@ function ownSocketOf(
   return path.startsWith(prefix) && /^\d{1,4}$/u.test(path.slice(prefix.length))
     ? path
     : undefined;
+}
+
+/** The relay host's argument for `relay`: its kind, then its form's sign and path. */
+function argumentOf(relay: RelayKind): string {
+  if (relay.exactPath !== undefined) {
+    return `${relay.kind}=${relay.exactPath}`;
+  }
+  return relay.ownPath === undefined
+    ? relay.kind
+    : `${relay.kind}@${relay.ownPath}`;
+}
+
+/** The socket the relay host bound at exactly `relay`'s path, when it names it. */
+function exactSocketOf(
+  relay: RelayKind,
+  readiness: Readiness,
+): string | undefined {
+  return readiness.own.get(relay.kind) === relay.exactPath
+    ? relay.exactPath
+    : undefined;
+}
+
+/** The socket the relay host bound for `relay`: its own in the folder, a numbered one of its prefix, or its exact path. */
+function socketOf(relay: RelayKind, readiness: Readiness): string | undefined {
+  if (relay.exactPath !== undefined) {
+    return exactSocketOf(relay, readiness);
+  }
+  return relay.ownPath === undefined
+    ? `${readiness.directory}/${relay.kind}.sock`
+    : ownSocketOf(relay, readiness);
 }
 
 /** A socket the session reaches: its kind and its path. */
@@ -142,9 +181,7 @@ export async function startRelayHost(
       request.remoteUser,
       request.nodePath,
       RELAY_HOST_SCRIPT,
-      request.kinds.map(({kind, ownPath}) =>
-        ownPath === undefined ? kind : `${kind}@${ownPath}`,
-      ),
+      request.kinds.map(argumentOf),
     ),
     {cancellation: lease.signal},
   );
@@ -220,12 +257,11 @@ export async function startRelayHost(
   }
   const sockets: ReachedSocket[] = [];
   for (const relay of request.kinds) {
-    const socket =
-      relay.ownPath === undefined
-        ? `${reached.directory}/${relay.kind}.sock`
-        : ownSocketOf(relay, reached);
+    const socket = socketOf(relay, reached);
     if (socket === undefined) {
-      dependencies.logger.info(`the ${relay.kind} socket could not be bound`);
+      dependencies.logger.info(
+        `the ${relay.kind} socket could not be bound at ${String(relay.exactPath ?? relay.ownPath)}`,
+      );
     } else {
       sockets.push({relay, path: socket});
     }
@@ -237,6 +273,7 @@ export async function startRelayHost(
     kind: 'started',
     host: {
       variables: variablesOf(sockets),
+      kinds: sockets.map(each => each.relay.kind),
       dispose: () => {
         process.stdin.end();
         lease.abort();

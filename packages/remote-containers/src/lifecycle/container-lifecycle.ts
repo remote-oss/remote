@@ -265,9 +265,35 @@ export function hasCommandStage(
   return hasCommandAmong(merged, COMMAND_PROPERTIES);
 }
 
-/** Whether `value` is a non-empty array, the merged form that collects every source's non-empty commands. */
+/** Whether `value` is a string with a character in it. */
+function isNonEmptyString(value: unknown): value is string {
+  return typeof value === 'string' && value !== '';
+}
+
+/** Whether `value`, one form of a command, runs something: a non-empty string, or an array holding one. */
+function runsSomething(value: unknown): boolean {
+  return Array.isArray(value)
+    ? value.some(isNonEmptyString)
+    : isNonEmptyString(value);
+}
+
+/**
+ * Whether `value`, the merged form that collects every source's commands in an array, holds one that runs something:
+ * a non-empty string, an array with a non-empty string, or an object with at least one such value. `[]`, `{}` and
+ * `{"a": ""}` run nothing, as `""` does.
+ */
 function nonEmptyCommands(value: unknown): boolean {
-  return Array.isArray(value) && value.length > 0;
+  return (
+    Array.isArray(value) &&
+    value.some(
+      (entry: unknown) =>
+        runsSomething(entry) ||
+        (typeof entry === 'object' &&
+          entry !== null &&
+          !Array.isArray(entry) &&
+          Object.values(entry).some(runsSomething)),
+    )
+  );
 }
 
 /** One `docker` run, reduced to its output or to the line that says why it failed. */

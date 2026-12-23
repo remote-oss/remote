@@ -72,6 +72,11 @@ export function containerSetupFailed(refusal?: DaemonRefusal): Failed {
   );
 }
 
+/** A Dockerfile build failed on the archived Debian 8 update repository: the dialog says so (S343). */
+export function obsoleteDebian(): Failed {
+  return failure('buildFailed', {}, {id: 'S343'});
+}
+
 /** The clone into the volume failed; the dialog quotes what git wrote. */
 export function cloneFailed(gitText: string): Failed {
   return failure('cloneFailed', {}, {id: 'S193', values: [gitText]});
