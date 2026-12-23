@@ -24,6 +24,7 @@ import {
   plainSsh,
 } from '../windows/config-keywords-support.ts';
 import {skipWhereNoLocalServer} from '../windows/client-skips.ts';
+import {aliasLineCommand} from '../windows/platform-forms.ts';
 
 const CIPHER_LINES = [
   'Ciphers aes256-ctr',
@@ -35,11 +36,11 @@ const CIPHER_LINES = [
 /** The buttons of the failure dialog, as the other rows of the suite name them. */
 const FAILURE_BUTTONS = ['Close Remote', 'Retry', 'More Actions...'];
 
-/** The non-empty lines of `file`, none when it does not exist. */
+/** The non-empty lines of `file`, none when it does not exist; cmd ends a line with CR LF. */
 function linesOf(file: string): string[] {
   return existsSync(file)
     ? readFileSync(file, 'utf8')
-        .split('\n')
+        .split(/\r?\n/u)
         .filter(line => line !== '')
     : [];
 }
@@ -296,7 +297,7 @@ describe('ssh_config keywords passed through to ssh (card #2593)', function () {
     const output = path.join(variable('HARNESS_RUN_FOLDER'), `${alias}.out`);
     const result = await connectWith(
       alias,
-      ['PermitLocalCommand yes', `LocalCommand echo "%n" >> ${output}; exit 3`],
+      ['PermitLocalCommand yes', `LocalCommand ${aliasLineCommand(output)}`],
       'connects',
       async () => {
         const once = linesOf(output);

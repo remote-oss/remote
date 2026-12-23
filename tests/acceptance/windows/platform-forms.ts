@@ -399,6 +399,35 @@ export function connectTerminals(
 }
 
 /**
+ * The `LocalCommand` that prints `output` on its standard output and `error` on its standard error and exits with
+ * status 3, in the shell ssh runs it with on `platform`: cmd on Windows, whose `echo` keeps the blank before an `&` or a
+ * redirection, so each `echo` stands in parentheses there; sh elsewhere.
+ */
+export function markersCommand(
+  output: string,
+  error: string,
+  platform: string = process.platform,
+): string {
+  return platform === 'win32'
+    ? `(echo ${output}) & (echo ${error}) 1>&2 & exit /b 3`
+    : `echo ${output}; echo ${error} >&2; exit 3`;
+}
+
+/**
+ * The `LocalCommand` that appends the alias ssh expands `%n` to as a line of `file` and exits with status 3, in the
+ * shell ssh runs it with on `platform`: cmd on Windows, whose `echo` prints quotes and keeps the blank before a
+ * redirection, so the alias is bare and the `echo` stands in parentheses there; sh elsewhere.
+ */
+export function aliasLineCommand(
+  file: string,
+  platform: string = process.platform,
+): string {
+  return platform === 'win32'
+    ? `(echo %n)>> "${file}" & exit /b 3`
+    : `echo "%n" >> ${file}; exit 3`;
+}
+
+/**
  * Whether `address` is a URI by its scheme, which has two characters or more: a Windows drive path such as `C:\x` also
  * holds a colon, and names a local folder (card #5332).
  */

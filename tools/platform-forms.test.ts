@@ -25,6 +25,8 @@ import {
   userIdSyncs,
   isUriAddress,
   connectTerminals,
+  markersCommand,
+  aliasLineCommand,
 } from '../tests/acceptance/windows/platform-forms.ts';
 import {editorFolderOf} from '../tests/acceptance/windows/editor-folder.ts';
 
@@ -464,6 +466,23 @@ describe('userIdSyncs (#2828)', () => {
         'second',
       ].map(address => isUriAddress(address)),
       [true, true, false, false, false, false],
+    );
+  });
+
+  it('#5197: a LocalCommand is written for cmd on Windows, each echo in parentheses, and for sh elsewhere', () => {
+    deepStrictEqual(
+      ['linux', 'darwin', 'win32'].map(platform => [
+        markersCommand('out-x', 'err-x', platform),
+        aliasLineCommand('the.out', platform),
+      ]),
+      [
+        ['echo out-x; echo err-x >&2; exit 3', 'echo "%n" >> the.out; exit 3'],
+        ['echo out-x; echo err-x >&2; exit 3', 'echo "%n" >> the.out; exit 3'],
+        [
+          '(echo out-x) & (echo err-x) 1>&2 & exit /b 3',
+          '(echo %n)>> "the.out" & exit /b 3',
+        ],
+      ],
     );
   });
 
