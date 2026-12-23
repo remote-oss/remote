@@ -101,26 +101,32 @@ describe('the install command and target path of the dotfiles block (card #5713,
     await setting('dotfiles.repository', served.urlOf('basic'));
     await setting('dotfiles.targetPath', target);
     const {window, log} = await windows.connected(name, {image});
-    const first = mentions(log, `Cloning into '${target}'`);
-    // The container's window answers no read of a setting, so the write waits for none.
-    await writeSetting('dotfiles.repository', served.urlOf('second'));
-    const mark = logMark();
-    await reloadingCommand(window, 'remote-containers.rebuildContainer');
-    await connectedToContainer(window);
-    const rebuilt = await endedSince(mark);
-    const [containerId = ''] = await devContainersOf(folderOf(name));
-    deepStrictEqual(
-      [
-        first,
-        mentions(rebuilt, 'Cloning into'),
-        mentions(rebuilt, `c1007 install in ${target} as root`),
-        mentions(rebuilt, 'second install'),
-        await fileIn(containerId, `${target}/.vimrc`),
-        await runIn(containerId, `git -C ${target} remote get-url origin`),
-        await fileIn(containerId, `/root/${MARKER}`),
-      ],
-      [true, false, true, false, 'basic vimrc\n', served.urlOf('basic'), ''],
-      dotfilesLines(rebuilt),
-    );
+    try {
+      const first = mentions(log, `Cloning into '${target}'`);
+      // The container's window answers no read of a setting, so the write waits for none.
+      await writeSetting('dotfiles.repository', served.urlOf('second'));
+      const mark = logMark();
+      await reloadingCommand(window, 'remote-containers.rebuildContainer');
+      await connectedToContainer(window);
+      const rebuilt = await endedSince(mark);
+      const [containerId = ''] = await devContainersOf(folderOf(name));
+      deepStrictEqual(
+        [
+          first,
+          mentions(rebuilt, 'Cloning into'),
+          mentions(rebuilt, `c1007 install in ${target} as root`),
+          mentions(rebuilt, 'second install'),
+          await fileIn(containerId, `${target}/.vimrc`),
+          await runIn(containerId, `git -C ${target} remote get-url origin`),
+          await fileIn(containerId, `/root/${MARKER}`),
+        ],
+        [true, false, true, false, 'basic vimrc\n', served.urlOf('basic'), ''],
+        dotfilesLines(rebuilt),
+      );
+    } finally {
+      // The clone is root's in the bind-mounted folder, which the run's own clean-up could not remove.
+      const [containerId = ''] = await devContainersOf(folderOf(name));
+      await runIn(containerId, `rm -rf '${target}'`);
+    }
   });
 });
