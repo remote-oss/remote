@@ -255,6 +255,7 @@ export function recoveryPresenterOf(
       } else {
         ports.disconnected();
         ports.later(() => void showQuickPick());
+        return 'closeRemote';
       }
       return 'handled';
     },
