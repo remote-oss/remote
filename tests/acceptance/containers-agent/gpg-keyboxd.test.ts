@@ -14,6 +14,7 @@ import {
   addHostKey,
   gpgFolder,
   hostKey,
+  keyboxdProcesses,
   stopHostAgent,
   useHostHome,
   withContainer,
@@ -60,11 +61,7 @@ describe('a dev container with the run’s GnuPG home in keyboxd mode (card #587
             ),
             listed.split('\n')[0],
             listed.includes(fingerprint),
-            await inContainer(
-              containerId,
-              'root',
-              'ps | grep -c "[k]eyboxd"',
-            ).catch(() => '0'),
+            await keyboxdProcesses(containerId),
           ],
           [
             ['S.gpg-agent', 'S.keyboxd', 'common.conf', 'trustdb.gpg'],
@@ -123,11 +120,7 @@ describe('a dev container with the run’s GnuPG home in keyboxd mode (card #587
                 'ls -A /root/.gnupg | grep -v "^private-keys-v1.d$" | sort',
               )
             ).split('\n'),
-            await inContainer(
-              containerId,
-              'root',
-              'ps | grep -c "[k]eyboxd"',
-            ).catch(() => '0'),
+            await keyboxdProcesses(containerId),
             before.includes(fingerprint),
             before.includes(added),
             after.includes(added),

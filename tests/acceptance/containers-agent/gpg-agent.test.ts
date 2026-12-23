@@ -29,6 +29,7 @@ import {
   gpgFolder,
   hostColons,
   hostKey,
+  keyboxdProcesses,
   inspected,
   stopHostAgent,
   unlistedAttach,
@@ -399,7 +400,7 @@ describe('a dev container with the run’s GnuPG agent reachable (card #5719, F-
             mode,
             listed.includes(fingerprint),
             validityOf(listed),
-            await inContainer(containerId, 'root', 'ps | grep -c "[k]eyboxd"'),
+            await keyboxdProcesses(containerId),
           ],
           [
             BAKED_COMMON_CONF_TEXT.trimEnd(),

@@ -16,7 +16,7 @@ import {
   openWindowNames,
   variable,
 } from '../windows/harness.ts';
-import {containerOf, reopened} from './support.ts';
+import {containerOf, inContainer, reopened} from './support.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -163,6 +163,11 @@ export async function withContainer(
     await closeWindow(name).catch(() => undefined);
     await removeContainers(folder).catch(() => undefined);
   }
+}
+
+/** How many keyboxd processes run in container `containerId`, as root sees them. */
+export function keyboxdProcesses(containerId: string): Promise<string> {
+  return inContainer(containerId, 'root', 'ps | grep -c "[k]eyboxd" || true');
 }
 
 /** What `docker inspect --format <format>` prints for `subject`. */
