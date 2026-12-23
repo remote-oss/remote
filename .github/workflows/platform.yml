@@ -250,6 +250,45 @@ jobs:
           $hash = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLower()
           if ($hash -ne 'b39784aed5b3f9b24d1971bbcbad8c8206033fa63ed4fea82c9141728fe0ea26') { "docker-buildx.exe has sha256 $hash, not its pin"; exit 1 }
           docker buildx version
+      # Podman 5 for the containers-podman-machine launch (#5640): the release's MSI, pinned by version and the sha256
+      # its shasums give, installed for the machine with WSL 2 as its provider, as Podman's own installer test installs
+      # it, and its default machine made, started once and stopped, so that the launch's rows find a stopped machine that
+      # has run before, as a user's has. The rows start and stop it themselves. A machine that cannot be made or started
+      # on this runner fails the step by name: that is a limitation of the hosted runner, for its issue, never a skip.
+      # The macOS job has no such step: on a hosted macOS runner, Podman's machine beside colima's VM gave one red row
+      # and four lost jobs in five runs, a limitation of the runner (#5854), so no macOS group names the launch and its
+      # macOS row skips.
+      - name: Podman 5 and its WSL machine, for the containers-podman-machine launch
+        if: contains(env.LAUNCHES, 'containers-podman-machine')
+        timeout-minutes: 30
+        env:
+          PODMAN_URL: https://github.com/containers/podman/releases/download/v5.8.11/podman-installer-windows-amd64.msi
+          PODMAN_SHA256: 0e689e2440a89e6e358d323e7c56c3fb0c36082c825934035c0be825653f9773
+        run: |
+          $installer = Join-Path $env:RUNNER_TEMP 'podman-installer-windows-amd64.msi'
+          Invoke-WebRequest $env:PODMAN_URL -OutFile $installer
+          $hash = (Get-FileHash $installer -Algorithm SHA256).Hash.ToLower()
+          if ($hash -ne $env:PODMAN_SHA256) { "the Podman installer has sha256 $hash, not its pin"; exit 1 }
+          $log = Join-Path $env:RUNNER_TEMP 'podman-msi.log'
+          $process = Start-Process msiexec -Wait -PassThru -ArgumentList '/package', $installer, '/quiet', '/l*v', $log, 'MACHINE_PROVIDER=wsl', 'ALLUSERS=1'
+          if ($process.ExitCode -ne 0) { "the Podman installer exited $($process.ExitCode)"; Get-Content $log -Tail 80; exit 1 }
+          $folder = Join-Path $env:ProgramFiles 'Podman'
+          $podman = Join-Path $folder 'podman.exe'
+          if (-not (Test-Path $podman)) { "the Podman installer left no $podman"; exit 1 }
+          $folder >> $env:GITHUB_PATH
+          & $podman --version
+          foreach ($action in 'init', 'start', 'stop') {
+            $clock = [Diagnostics.Stopwatch]::StartNew()
+            & $podman machine $action
+            $code = $LASTEXITCODE
+            $seconds = '{0:n0}' -f $clock.Elapsed.TotalSeconds
+            if ($code -ne 0) {
+              "::error::podman machine $action failed on this runner with exit code $code after $seconds s: a limitation of the hosted runner, for its issue (#5640)"
+              exit 1
+            }
+            "podman machine $action took $seconds s"
+          }
+          & $podman machine list
       # Docker Desktop for the containers-desktop launch, its WSL 2 engine pinned by build and sha256 (the probe on #3020:
       # download 3 s, install 55 s, engine 50 s on windows-2025), installed and started as a user does: the CLI's current
       # context is Desktop's own, desktop-linux, and no DOCKER_HOST is set. Its resources\bin, with its CLI and buildx,
