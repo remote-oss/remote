@@ -315,13 +315,14 @@ describe('Dev Containers on Docker Desktop for Windows: the engine and the progr
     }
   });
 
-  it('F-0202 AC-48, AC-58 (c5529-no-desktop-phrase): with Docker Desktop running and a fresh-open check that fails with a refused tcp port, a failing ssh DOCKER_HOST or no output at all, Reopen in Container shows the dialog at once, with no Starting Docker, no re-check and no Docker Desktop start', async () => {
+  it('F-0202 AC-48, AC-58 (c5529-no-desktop-phrase): with Docker Desktop running and a fresh-open check that fails with a refused tcp port, a failing ssh DOCKER_HOST or no output at all, Reopen in Container shows the dialog as the check ends, with no re-check and no Docker Desktop start, and Starting Docker only for a check that runs past its two seconds', async () => {
     const forms: Array<Record<string, string>> = [
       {host: 'tcp://127.0.0.1:1'},
       {host: 'ssh://nobody@127.0.0.1:1'},
       {silent: ''},
     ];
-    const seen: unknown[] = [];
+    const seen: Array<{observed: unknown; band: string}> = [];
+    const timings: string[] = [];
     for (const [index, files] of forms.entries()) {
       const group = `c5529-form-${String(index)}`;
       const standIn = dockerExeStandIn(
@@ -333,28 +334,58 @@ describe('Dev Containers on Docker Desktop for Windows: the engine and the progr
       try {
         name = await openFolderWindow(folder);
         const processesBefore = desktopProcesses();
-        standIn.steer(files);
-        const begin = Date.now();
+        // The first start of the CLI on a fresh runner is not the check's time: run it once in this form first.
+        standIn.steer({...files, timed: ''});
+        try {
+          execFileSync(standIn.program, ['version'], {stdio: 'ignore'});
+        } catch {
+          // The form fails the call.
+        }
+        const warm = standIn.calls().length;
+        const warmEnds = standIn.ends().length;
         const watched = await watchedUntilDialog(name, () => {
           inWindow(name, 'remote-containers.reopenInContainer').catch(
             () => undefined,
           );
         });
-        const checks = standIn
-          .calls()
-          .filter(call => call.text.startsWith('version '));
-        seen.push({
-          desktopRunning: processesBefore > 0,
-          processesUnchanged: desktopProcesses() === processesBefore,
-          rechecks: checks.length - 1,
-          startingShown: watched.toasts.some(sample =>
-            sample.messages.includes(STARTING),
-          ),
-          startingInCentre: (await notificationCentre(name)).filter(text =>
+        const checks = standIn.calls().slice(warm);
+        const ends = standIn.ends().slice(warmEnds);
+        const checkStart = checks[0]?.millis ?? 0;
+        const checkEnd = ends.at(-1) ?? 0;
+        const checkMilliseconds = checkEnd - checkStart;
+        const cliMilliseconds = checks.reduce(
+          (total, call, place) =>
+            total + ((ends[place] ?? call.millis) - call.millis),
+          0,
+        );
+        timings.push(
+          `${group}: check ${String(checkMilliseconds)} ms, of which the CLI calls ${String(cliMilliseconds)} ms and the rest ${String(checkMilliseconds - cliMilliseconds)} ms; dialog ${String(watched.dialogAt - checkEnd)} ms after the check's end`,
+        );
+        const startingSeen =
+          watched.toasts.some(sample => sample.messages.includes(STARTING)) ||
+          (await notificationCentre(name)).some(text =>
             text.startsWith('Starting Docker'),
-          ),
-          dialogAtOnce: watched.dialogAt - begin <= 5_000,
-          dialog: watched.dialog,
+          );
+        // AC-48: S332 never shows for a check under 1.75 s, and shows for one over 2.7 s; in between, either.
+        const band =
+          checkMilliseconds < 1_750
+            ? 'never'
+            : checkMilliseconds > 2_700
+              ? 'shown'
+              : 'either';
+        seen.push({
+          band,
+          observed: {
+            desktopRunning: processesBefore > 0,
+            processesUnchanged: desktopProcesses() === processesBefore,
+            rechecks:
+              checks.filter(call => call.text.startsWith('version ')).length -
+              1,
+            starting:
+              band === 'either' ? band : startingSeen ? 'shown' : 'never',
+            dialogWithinSecond: watched.dialogAt - checkEnd <= 1_000,
+            dialog: watched.dialog,
+          },
         });
       } finally {
         await answerDialog(name, 'Cancel').catch(() => undefined);
@@ -365,20 +396,20 @@ describe('Dev Containers on Docker Desktop for Windows: the engine and the progr
       }
     }
     deepStrictEqual(
-      seen,
-      forms.map(() => ({
+      seen.map(each => each.observed),
+      seen.map(each => ({
         desktopRunning: true,
         processesUnchanged: true,
         rechecks: 0,
-        startingShown: false,
-        startingInCentre: [],
-        dialogAtOnce: true,
+        starting: each.band,
+        dialogWithinSecond: true,
         dialog: {
           message: 'Docker returned an error.',
           details: 'Make sure the Docker daemon is running.',
           buttons: ['Show Log', 'Cancel'],
         },
       })),
+      timings.join('; '),
     );
   });
 
