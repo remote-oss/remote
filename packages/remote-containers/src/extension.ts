@@ -331,6 +331,7 @@ import {
   hostGnupg,
   hostKeyboxdSocket,
   launchHostKeyboxd,
+  launchedHostAgent,
 } from './relays/host-gpg.ts';
 import {mountWaylandSocketOf, waylandMountOf} from './relays/wayland.ts';
 import {credentialRelayKind} from './relays/credential-relay.ts';
@@ -5057,21 +5058,26 @@ export async function activate(
       randomUuid: () => randomUUID(),
       gpgRelayKind: socketPath =>
         gpgRelayKind(
-          gnupgRelayDependencies(
-            served.logger,
-            cancellation =>
-              hostAgentExtraSocket(hostGnupgPorts(), cancellation),
-            file => {
-              void vscode.window.showInformationMessage(
-                displayText('S097', translate, [
-                  displayText('gpgAgent', translate),
-                  displayText('localHost', translate),
-                  file,
-                ]),
-                displayText('S122', translate),
-              );
-            },
-          ),
+          {
+            ...gnupgRelayDependencies(
+              served.logger,
+              cancellation =>
+                hostAgentExtraSocket(hostGnupgPorts(), cancellation),
+              file => {
+                void vscode.window.showInformationMessage(
+                  displayText('S097', translate, [
+                    displayText('gpgAgent', translate),
+                    displayText('localHost', translate),
+                    file,
+                  ]),
+                  displayText('S122', translate),
+                );
+              },
+            ),
+            launchHost: async cancellation =>
+              (await launchedHostAgent(hostGnupgPorts(), cancellation)).kind ===
+              'launched',
+          },
           socketPath,
         ),
       keyboxdRelayKind: socketPath =>
@@ -5082,13 +5088,17 @@ export async function activate(
               cancellation => hostKeyboxdSocket(hostGnupgPorts(), cancellation),
               () => undefined,
             ),
-            launchHost: cancellation =>
-              launchHostKeyboxd(hostGnupgPorts(), cancellation),
+            launchHost: async cancellation => {
+              await launchHostKeyboxd(hostGnupgPorts(), cancellation);
+              return true;
+            },
           },
           socketPath,
           'keyboxd',
         ),
       hostKeyring: cancellation => hostGnupg(hostGnupgPorts(), cancellation),
+      launchGpgAgent: cancellation =>
+        launchedHostAgent(hostGnupgPorts(), cancellation),
       hostKeys: cancellation => exportHostKeys(hostGnupgPorts(), cancellation),
       hostDockerConfiguration: () => readHostDockerConfiguration(dockerHome()),
       hostGitConfig: () =>

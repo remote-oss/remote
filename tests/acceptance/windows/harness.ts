@@ -39,7 +39,7 @@ import {oneTimeCode} from '../../../tools/one-time-code.ts';
 import {filesHolding} from '../../../tools/secret-search.ts';
 import {windowFileKey} from '../../../tools/window-file-key.ts';
 import {processIdsOf} from '../../../tools/process-ids.ts';
-import {runWithinWait} from './state-database.ts';
+import {readStateDatabase, runWithinWait} from './state-database.ts';
 import {
   descendantRootOf,
   type ProcessStat,
@@ -311,6 +311,34 @@ export function containersStorage(...parts: string[]): string {
     'remote-oss.remote-containers',
     ...parts,
   );
+}
+
+/** The key and value of every item of the state databases of the launch's profile and workspaces that the extension owns. */
+export function ownedState(): Record<string, string> {
+  const user = path.join(variable('HARNESS_USER_DATA'), 'User');
+  const workspaces = path.join(user, 'workspaceStorage');
+  const files = [
+    path.join(user, 'globalStorage', 'state.vscdb'),
+    ...(existsSync(workspaces)
+      ? readdirSync(workspaces).map(folder =>
+          path.join(workspaces, folder, 'state.vscdb'),
+        )
+      : []),
+  ].filter(file => existsSync(file));
+  const items: Record<string, string> = {};
+  for (const file of files) {
+    readStateDatabase(file, database => {
+      for (const entry of database
+        .prepare('SELECT key, value FROM ItemTable')
+        .all() as Array<{key: string; value: string}>) {
+        if (/remote-containers|remote-oss\.remote-containers/.test(entry.key)) {
+          items[`${path.basename(path.dirname(file))}/${entry.key}`] =
+            entry.value;
+        }
+      }
+    });
+  }
+  return items;
 }
 
 /** The engine CLI the launch's extension uses: `HARNESS_ENGINE`, or `docker`. */

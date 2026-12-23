@@ -16,10 +16,12 @@ import {
   hostAnswer,
   hostPort,
   inWindow,
+  listedPagesNow,
   nextEmptyName,
   nextEmptyWindow,
   openWindow,
   recordLines,
+  rememberNewPage,
   userSettings,
   waitFor,
   windowEvents,
@@ -37,6 +39,7 @@ import {
   detailedQuickPickRows,
   dialogOf,
   groupedQuickPickRows,
+  pageHasFocus,
   pageText,
   pressEnter,
   pressEscape,
@@ -363,24 +366,34 @@ describe('Connect to Host... opens a new window (audit #3861, F-2301)', function
     );
   });
 
-  it('F-2301 AC-14, AC-15 (c3861-from-ssh): the pick of a window on a host lists the local client’s hosts, a host picked opens another new window while that window stays connected, and the same host picked again opens a further window and leaves the existing one unfocused', async function () {
-    // The focused window is read with the X11 tools, which the Windows and macOS runs do not have.
-    if (process.platform !== 'linux') {
-      this.skip();
-    }
+  it('F-2301 AC-14, AC-15 (c3861-from-ssh): the pick of a window on a host lists the local client’s hosts, a host picked opens another new window while that window stays connected, and the same host picked again opens a further window and leaves the existing one unfocused', async () => {
     await openWindow('harness', 'c3861-ssh');
     await connectedWithin('c3861-ssh', 120_000);
     const before = await snapshot('c3861-ssh');
     appendScript([hostAnswer('c3861-ssh', {label: 'noforward'})]);
+    const pagesBeforeOther = await listedPagesNow();
     const other = await nextEmptyWindow(() => inWindow('c3861-ssh', CONNECT));
+    await rememberNewPage(other, pagesBeforeOther);
     const listed = recordLines('hostPick', 'c3861-ssh')[0]?.items;
     appendScript([hostAnswer('c3861-ssh', {label: 'harness'})]);
+    const pagesBeforeAgain = await listedPagesNow();
     const again = await nextEmptyWindow(() => inWindow('c3861-ssh', CONNECT));
+    await rememberNewPage(again, pagesBeforeAgain);
     await connectedEmpty(again, 'harness', 90_000);
-    const active = await activeWindowName();
-    process.stdout.write(
-      `the active window after the second pick: ${active}\n`,
+    await waitFor(
+      'the page of the new window to hold the focus',
+      () => pageHasFocus(again),
+      30_000,
     );
+    // The display's active window is read with the X11 tools, which only Linux has; every client reads the pages' own focus.
+    const displayUnfocused: boolean[] = [];
+    if (process.platform === 'linux') {
+      const active = await activeWindowName();
+      process.stdout.write(
+        `the active window after the second pick: ${active}\n`,
+      );
+      displayUnfocused.push(active !== '[c3861-ssh]');
+    }
     deepStrictEqual(
       [
         listed,
@@ -389,7 +402,9 @@ describe('Connect to Host... opens a new window (audit #3861, F-2301)', function
         new Set([other, again]).size,
         await snapshot('c3861-ssh'),
         await connectedWithin('c3861-ssh', 30_000).then(() => true),
-        active !== '[c3861-ssh]',
+        await pageHasFocus('c3861-ssh'),
+        await pageHasFocus(again),
+        ...displayUnfocused,
       ],
       [
         [...hostAliases(), ...FIXED_ROWS],
@@ -398,7 +413,9 @@ describe('Connect to Host... opens a new window (audit #3861, F-2301)', function
         2,
         before,
         true,
+        false,
         true,
+        ...(process.platform === 'linux' ? [true] : []),
       ],
     );
   });
