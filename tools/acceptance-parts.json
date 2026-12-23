@@ -603,7 +603,7 @@
       "explore-volume.test.ts": 5,
       "host-requirements-ssh.test.ts": 6,
       "missing-docker.test.ts": 0.6,
-      "recovery.test.ts": 0.8,
+      "recovery.test.ts": 5,
       "reopen-in-ssh.test.ts": 4,
       "tag-hash.test.ts": 4,
       "volume-clone.test.ts": 3
@@ -778,6 +778,7 @@
       "host-requirements-trust.test.ts": "not measured: three rows of F-0206 AC-42, AC-43 and AC-53 (card #5549), the three of them together took one minute on a local Linux run, with no hosted measurement yet"
     },
     "ssh-containers-exec": {
+      "recovery.test.ts": "the daemon-down row of card #5633 (F-0202 AC-63) adds one container start and two reloads to the failed build's 0.8, like tag-hash.test.ts, with no hosted measurement yet",
       "reopen-in-ssh.test.ts": "the Reopen Folder in SSH row of card #5613 (F-0406 AC-4), one container start and a reload like tag-hash.test.ts, with no hosted measurement yet",
       "volume-clone.test.ts": "the SSH volume clone row of card #5514 (F-0406 AC-35), one clone and a build like first-clone.test.ts, with no hosted measurement yet"
     },
