@@ -5,6 +5,7 @@
  */
 
 import {deepStrictEqual} from 'node:assert';
+import {mkdirSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
 import {closeWindow, reopenStarted, variable} from '../windows/harness.ts';
 import {openFolderWindow} from '../windows/folder-windows.ts';
@@ -14,7 +15,6 @@ import {
   containerNamesOf,
   docker,
   removeComposeContainers,
-  runLabelValues,
   runningServicesOf,
   serviceContainerOf,
   serviceLines,
@@ -65,20 +65,26 @@ describe('a Compose start that a foreign container blocks (F-0413 7.E13, 6.6)', 
     }
   }
 
-  it('F-0413 AC-58 (c5867-name-held): a container_name that a container of another project holds ends in the generic dialog, with no container of the project and the holder still running', async () => {
+  it('F-0413 AC-58 (c5867-name-held): a container_name that a container of another Compose project holds ends in the generic dialog, with no container of the project and the holder still running', async () => {
     const name = 'c5867-name-held';
     const project = `${name}_devcontainer`;
     const holder = 'c5867-fixed';
-    await docker(
-      'run',
-      '--detach',
-      '--name',
-      holder,
-      ...runLabelValues().flatMap(label => ['--label', label]),
-      variable('HARNESS_DEVCONTAINER_IMAGE'),
-      'sleep',
-      'infinity',
+    const other = 'c5867-other';
+    const holderFile = path.join(
+      variable('HARNESS_RUN_FOLDER'),
+      `${name}-holder`,
+      'docker-compose.yml',
     );
+    mkdirSync(path.dirname(holderFile), {recursive: true});
+    writeFileSync(
+      holderFile,
+      [
+        'services:',
+        ...serviceLines('holder', [`    container_name: ${holder}`]),
+        '',
+      ].join('\n'),
+    );
+    await docker('compose', '-p', other, '-f', holderFile, 'up', '--detach');
     try {
       const folder = composeFolder({
         name,
@@ -95,7 +101,7 @@ describe('a Compose start that a foreign container blocks (F-0413 7.E13, 6.6)', 
         {text: GENERIC_DIALOG, projectContainers: [], holder: 'running'},
       );
     } finally {
-      await docker('rm', '--force', holder);
+      await docker('compose', '-p', other, '-f', holderFile, 'down');
     }
   });
 
