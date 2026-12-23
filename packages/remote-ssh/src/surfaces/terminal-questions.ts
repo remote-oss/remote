@@ -42,7 +42,7 @@ export function attachTerminalQuestions(
 
   /** The retry message after it has heard the lines before the question's own line: ssh's text since the last answer. */
   function heardBefore(text: string): RetryMessage {
-    retry.hear(text.split('\n').slice(0, -1));
+    retry.hear([]);
     return retry;
   }
 
