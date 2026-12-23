@@ -1,22 +1,26 @@
 /**
- * @fileoverview C2's check-and-start step: the check runs; when it fails because the daemon is not up and the host can
- * start Docker Desktop, the application is started (unless it already runs) and the check is repeated on a bounded
- * schedule. Docker Desktop's processes are never stopped. Cancelling ends the repeats at once.
+ * @fileoverview C2's check-and-start step: the check runs; when it fails because the daemon is not up and the provider
+ * in use is one the host can start, Docker Desktop or Rancher Desktop (in its dockerd mode), it is started (unless
+ * it already runs) and the check is repeated on a bounded schedule. A provider's processes are never stopped. Only
+ * the provider in use is started. Cancelling ends the repeats at once.
  */
 
 import {
   type DesktopData,
+  daemonDownText,
   mayRecheck,
   recheckBoundOf,
   shouldStartDesktop,
 } from './docker-desktop.ts';
 import type {EngineProvider} from './providers.ts';
+import type {RancherPorts} from './rancher.ts';
+import type {Starter, Timing} from './start-ports.ts';
 
 /** What one run of the check came to. */
 export type CheckResult = {passed: true} | {passed: false; errorText: string};
 
 /** What the step needs of its host to start Docker Desktop and wait for it. */
-export interface DesktopPorts {
+export interface DesktopPorts extends Timing {
   /** The host's start data; none for a host that cannot start Docker Desktop. */
   data: DesktopData | undefined;
   /** Whether Docker Desktop is installed at its standard location. */
@@ -25,10 +29,6 @@ export interface DesktopPorts {
   running(): Promise<boolean>;
   /** Starts it detached and in the background; a program that cannot be started is no failure of the step. */
   start(): Promise<void>;
-  /** Waits `milliseconds`, or less when `cancellation` ends. */
-  wait(milliseconds: number, cancellation: AbortSignal): Promise<void>;
-  /** The time now, in milliseconds. */
-  now(): number;
 }
 
 /** What the step needs of its surroundings. */
@@ -37,18 +37,70 @@ export interface CheckAndStartPorts extends DesktopPorts {
   check(cancellation: AbortSignal): Promise<CheckResult>;
   /** The provider in use, decided when a check has failed and before anything is started. */
   provider(cancellation: AbortSignal): Promise<EngineProvider>;
+  /** Rancher Desktop, on a host that has it. */
+  rancher?: RancherPorts;
 }
 
-/** How the step ended: the check passed, its last failure stands, or the step was cancelled. */
+/** How the step ended: the check passed, its last failure stands with the provider in use when it was read, or the step was cancelled. */
 export type CheckAndStartOutcome =
-  {kind: 'ok'} | {kind: 'failed'; errorText: string} | {kind: 'stopped'};
+  | {kind: 'ok'}
+  | {kind: 'failed'; errorText: string; provider?: EngineProvider}
+  | {kind: 'stopped'};
 
 /** Whether the signal has ended; read through a call because it changes while the step waits. */
 function isAborted(signal: AbortSignal): boolean {
   return signal.aborted;
 }
 
-/** Runs the check, and when it fails for the reason Docker Desktop answers, starts it and repeats the check. */
+/** Starts `starter`'s provider unless it runs, and repeats `check` on its schedule until it passes, the bound ends or `cancellation` does. */
+async function startAndRecheck(
+  starter: Starter,
+  check: CheckAndStartPorts['check'],
+  firstErrorText: string,
+  cancellation: AbortSignal,
+): Promise<CheckAndStartOutcome> {
+  const running = await starter.running();
+  const began = starter.now();
+  if (!running) {
+    await starter.start();
+  }
+  const bound = recheckBoundOf(starter.schedule, !running);
+  let last = firstErrorText;
+  for (
+    let done = 0;
+    mayRecheck(bound, done, starter.now() - began);
+    done += 1
+  ) {
+    await starter.wait(
+      starter.schedule.recheckIntervalMilliseconds,
+      cancellation,
+    );
+    if (isAborted(cancellation)) {
+      return {kind: 'stopped'};
+    }
+    const again = await check(cancellation);
+    if (again.passed) {
+      return {kind: 'ok'};
+    }
+    last = again.errorText;
+  }
+  return {kind: 'failed', errorText: last};
+}
+
+/**
+ * Starts Rancher Desktop and repeats the check, as the step does for the provider in use, the way an accepted offer
+ * does too: the same notification, bounds and cancellation.
+ */
+export function startRancher(
+  rancher: RancherPorts,
+  check: CheckAndStartPorts['check'],
+  firstErrorText: string,
+  cancellation: AbortSignal,
+): Promise<CheckAndStartOutcome> {
+  return startAndRecheck(rancher, check, firstErrorText, cancellation);
+}
+
+/** Runs the check, and when it fails for the reason the provider in use answers, starts it and repeats the check. */
 export async function checkAndStart(
   ports: CheckAndStartPorts,
   cancellation: AbortSignal,
@@ -57,34 +109,31 @@ export async function checkAndStart(
   if (first.passed) {
     return {kind: 'ok'};
   }
-  const {data} = ports;
-  if (
-    data === undefined ||
-    !shouldStartDesktop(
-      data,
-      await ports.provider(cancellation),
-      first.errorText,
-    )
-  ) {
+  const {data, rancher} = ports;
+  if (data === undefined) {
     return {kind: 'failed', errorText: first.errorText};
   }
-  const running = await ports.running();
-  const began = ports.now();
-  if (!running) {
-    await ports.start();
+  const provider = await ports.provider(cancellation);
+  if (
+    provider === 'rancher' &&
+    rancher !== undefined &&
+    daemonDownText(first.errorText) &&
+    (await rancher.mode(cancellation)) === 'moby'
+  ) {
+    return startRancher(
+      rancher,
+      signal => ports.check(signal),
+      first.errorText,
+      cancellation,
+    );
   }
-  const bound = recheckBoundOf(data, !running);
-  let last = first.errorText;
-  for (let done = 0; mayRecheck(bound, done, ports.now() - began); done += 1) {
-    await ports.wait(data.recheckIntervalMilliseconds, cancellation);
-    if (isAborted(cancellation)) {
-      return {kind: 'stopped'};
-    }
-    const again = await ports.check(cancellation);
-    if (again.passed) {
-      return {kind: 'ok'};
-    }
-    last = again.errorText;
+  if (!shouldStartDesktop(data, provider, first.errorText)) {
+    return {kind: 'failed', errorText: first.errorText, provider};
   }
-  return {kind: 'failed', errorText: last};
+  return startAndRecheck(
+    {...ports, schedule: data},
+    signal => ports.check(signal),
+    first.errorText,
+    cancellation,
+  );
 }
