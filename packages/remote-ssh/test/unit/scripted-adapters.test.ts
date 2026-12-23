@@ -135,7 +135,16 @@ function scripted(
   signalsFolder?: string,
 ) {
   const files = filesWith(entries);
-  const adapters = scriptedAdapters(
+  return {adapters: adaptersOver(files, windowName, signalsFolder), files};
+}
+
+/** The scripted adapters of a window over `files`. */
+function adaptersOver(
+  files: MemoryFiles,
+  windowName = WINDOW,
+  signalsFolder?: string,
+) {
+  return scriptedAdapters(
     SCRIPT_FILE,
     RECORD_FILE,
     REAL,
@@ -144,7 +153,16 @@ function scripted(
     signalsFolder,
     immediateSleep,
   );
-  return {adapters, files};
+}
+
+/** Files holding a script with `defaults` beside `entries`. */
+function filesWithDefaults(
+  defaults: unknown,
+  entries: ScriptEntry[] = [],
+): MemoryFiles {
+  return new MemoryFiles(
+    new Map([[SCRIPT_FILE, JSON.stringify({defaults, entries})]]),
+  );
 }
 
 const FINGERPRINT = {
@@ -1002,6 +1020,108 @@ describe('the scripted adapters answer from the script only', () => {
 
   it('F-2311 5.0 step 5: the terminals that make the agent link are the real ones', () => {
     strictEqual(scripted([]).adapters.linkTerminals, REAL.linkTerminals);
+  });
+});
+
+describe("the script's defaults (athena's ruling on #5197, Q4)", () => {
+  it('an entry at the cursor that matches beats the default, and its line is no default', async () => {
+    const files = filesWithDefaults({platformPick: 'linux'}, [
+      {surface: 'platformPick', match: 'dev', answer: 'windows'},
+    ]);
+    const answer = await adaptersOver(files).platformPick.pick(
+      PLATFORM_PICK,
+      NEVER,
+    );
+    deepStrictEqual(
+      [answer, files.lines()[0]?.default, files.lines()[0]?.matched],
+      ['windows', undefined, true],
+    );
+  });
+
+  it('a question no entry matches takes the default for its surface, recorded as a default, instead of being dismissed', async () => {
+    const files = filesWithDefaults({platformPick: 'linux'});
+    const answer = await adaptersOver(files).platformPick.pick(
+      PLATFORM_PICK,
+      NEVER,
+    );
+    deepStrictEqual(
+      [answer, files.lines()],
+      [
+        'linux',
+        [
+          {
+            items: ['Linux', 'Windows'],
+            active: 'Linux',
+            surface: 'platformPick',
+            question: files.lines()[0]?.question ?? '',
+            answer: 'linux',
+            matched: true,
+            default: true,
+            window: WINDOW,
+          },
+        ],
+      ],
+    );
+  });
+
+  it('a default answer leaves the cursor where it was: the entry it passed answers the next question, and stays unused until then', async () => {
+    const files = filesWithDefaults({platformPick: 'linux'}, [
+      {surface: 'notice', match: 'Hi', answer: {button: 'OK'}},
+    ]);
+    const adapters = adaptersOver(files);
+    await adapters.platformPick.pick(PLATFORM_PICK, NEVER);
+    const unusedAfterDefault = adapters.unusedEntries();
+    const button = await adapters.notice.showInformation('Hi', ['OK']);
+    deepStrictEqual(
+      [unusedAfterDefault, button, adapters.unusedEntries()],
+      [1, 'OK', 0],
+    );
+  });
+
+  it('a default for another surface, or defaults that are not a map of surfaces, dismiss the question as before', async () => {
+    const answers: unknown[] = [];
+    for (const defaults of [{notice: 'dismiss'}, ['linux'], null, 'linux']) {
+      const files = filesWithDefaults(defaults);
+      answers.push([
+        await adaptersOver(files).platformPick.pick(PLATFORM_PICK, NEVER),
+        files.lines()[0]?.matched,
+        files.lines()[0]?.default,
+      ]);
+    }
+    deepStrictEqual(answers, [
+      [undefined, false, undefined],
+      [undefined, false, undefined],
+      [undefined, false, undefined],
+      [undefined, false, undefined],
+    ]);
+  });
+
+  /** How the failure dialog `Failed`, offering only Close, is answered under `defaults` and `entries`: the answer, and its line's matched and default. */
+  async function closeOnlyFailure(
+    defaults: unknown,
+    entries: ScriptEntry[] = [],
+  ): Promise<unknown[]> {
+    const files = filesWithDefaults(defaults, entries);
+    const answer = await adaptersOver(files).failureDialog.showError('Failed', [
+      'Close',
+    ]);
+    return [answer, files.lines()[0]?.matched, files.lines()[0]?.default];
+  }
+
+  it('a default the question cannot take, a button it does not offer, dismisses it', async () => {
+    deepStrictEqual(
+      await closeOnlyFailure({failureDialog: {button: 'Retry'}}),
+      [undefined, false, undefined],
+    );
+  });
+
+  it('an entry at the cursor that matches but cannot be used fails closed, and the default does not answer for it', async () => {
+    deepStrictEqual(
+      await closeOnlyFailure({failureDialog: {button: 'Close'}}, [
+        {surface: 'failureDialog', match: 'Failed', answer: {button: 'Retry'}},
+      ]),
+      [undefined, false, undefined],
+    );
   });
 });
 

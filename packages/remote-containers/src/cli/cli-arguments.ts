@@ -153,17 +153,18 @@ export interface RunUserCommandsOptions {
 }
 
 /**
- * `path` as the shell of the CLI's dotfiles script reads it as one literal path: a leading `~/` (or a lone `~`) stays
- * for the shell to expand, and every other character outside the plain path characters gets a backslash, so that
- * `;`, `$`, a backquote, a quote, `*` and a space are never taken as shell syntax, and a new line, which a backslash
- * would only join, stands in quotes.
+ * `path` as the shell of the CLI's dotfiles script reads it as one path: a leading `~/` (or a lone `~`) stays for the
+ * shell to expand, and every other character outside the plain path characters gets a backslash, so that `;`, `$`, a
+ * backquote, `*` and a space are not taken as shell syntax; a new line, which a backslash would only join, stands in
+ * double quotes. A single quote also gets a backslash, and the CLI's script then stops after the clone: nothing is
+ * installed, which is the CLI's limit.
  */
 function literalPathOf(path: string): string {
   const home = path === '~' || path.startsWith('~/') ? '~' : '';
   return `${home}${path
     .slice(home.length)
     .replace(/[^A-Za-z0-9._/+:@%,=-]/gu, character =>
-      character === '\n' ? "'\n'" : `\\${character}`,
+      character === '\n' ? '"\n"' : `\\${character}`,
     )}`;
 }
 

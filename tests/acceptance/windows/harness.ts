@@ -59,6 +59,7 @@ import {
 } from './process-control.ts';
 import {
   appendScriptTo,
+  scriptTextOf,
   signalFile,
   type AppendedEntry,
 } from '../../../tools/script-file.ts';
@@ -254,6 +255,8 @@ export interface RecordLine {
   active?: string | undefined;
   /** The message a masked input was shown with; only the lines of a `maskedInput` surface that had one have it. */
   message?: string;
+  /** The line of an answer the script's defaults gave: it never counts for the cursor. */
+  default?: true;
   time: number;
 }
 
@@ -357,14 +360,14 @@ export function commandEventsSince(name: string, since: number): string[] {
 }
 
 /**
- * Writes the launch's script with `entries`, which the extensions read when they activate: a window that opens after
- * the write answers its questions from it. A window that activated before the write keeps the entries it read, so an
- * entry names the window it prepares for.
+ * Writes the launch's script with `entries` and the client's defaults (scriptTextOf), which the extensions read when
+ * they activate: a window that opens after the write answers its questions from it. A window that activated before the
+ * write keeps the entries it read, so an entry names the window it prepares for.
  */
 export function scriptEntries(entries: readonly WindowScriptEntry[]): void {
   writeFileSync(
     variable('REMOTE_OSS_ACCEPTANCE_SCRIPT'),
-    JSON.stringify({entries}),
+    scriptTextOf(entries),
   );
 }
 
