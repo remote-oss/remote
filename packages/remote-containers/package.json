@@ -889,6 +889,11 @@
           "when": "!remote-containers:standingDown"
         },
         {
+          "command": "remote-containers.createDevContainer",
+          "group": "remote_30_dev-container_2_actions@1",
+          "when": "!hideConnectCommands && remoteName =~ /^(dev-container|attached-container|exec|k8s-container|apple-container|wsl|ssh-remote|tunnel)?$/ && !remote-containers:standingDown"
+        },
+        {
           "command": "remote-containers.reopenInContainerFromRemoteIndicator",
           "group": "remote_30_dev-container_2_actions@8",
           "when": "!hideConnectCommands && workspaceFolderCount != 0 && remoteName =~ /^(wsl|ssh-remote|tunnel)?$/ && !virtualWorkspace && !remote-containers:standingDown"

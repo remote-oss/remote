@@ -1874,7 +1874,7 @@ describe('the manifest', () => {
     );
   });
 
-  it('F-0906 AC-21 (c4295-apple-window-part): in a window attached to an Apple container the remote indicator lists Open Container Configuration File first and Attach to Running Container... after it, and the Remote Explorer has the targets view and no Details (Containers) view; New Dev Container... (card #1979) joins the list when it lands', () => {
+  it('F-0906 AC-21 (c4295-apple-window-part): in a window attached to an Apple container the remote indicator lists Open Container Configuration File first, New Dev Container... second and Attach to Running Container... third, and the Remote Explorer has the targets view and no Details (Containers) view', () => {
     const contributes = MANIFEST.contributes as {
       menus: Record<
         string,
@@ -1899,6 +1899,7 @@ describe('the manifest', () => {
       {
         listed: [
           'remote-containers.openDevContainerFile',
+          'remote-containers.createDevContainer',
           'remote-containers.attachToRunningContainer',
         ],
         viewIds: ['targetsContainers'],
