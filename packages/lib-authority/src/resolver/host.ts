@@ -348,7 +348,8 @@ export interface ResolverOptions {
   /**
    * Whether a failure for the presenter waits until core has kept the progress on screen for the least time it does,
    * so that the progress is gone when the dialog shows. A family whose criteria time the dialog from the start of the
-   * resolve leaves it unset.
+   * resolve leaves it unset. It must not be set together with `presentInsideProgress`, which presents before the progress is
+   * released: this wait would never be reached.
    */
   presentAfterProgressShown?: boolean;
   /**
