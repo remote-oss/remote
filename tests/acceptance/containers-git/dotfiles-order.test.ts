@@ -103,19 +103,19 @@ describe('the dotfiles block among the personalization steps (card #5713, F-1007
     await reloadingCommand(fresh.window, 'remote-containers.rebuildContainer');
     await connectedToContainer(fresh.window);
     readings.push(stepsIn(await endedSince(mark)));
+    const [created = [], reconnected = [], rebuilt = []] = readings;
+    // The copies write nothing on a reconnect and so log nothing: its block and helper stand in the same order.
     deepStrictEqual(
-      readings.map(steps => ({
-        inOrder:
-          JSON.stringify(steps) ===
-          JSON.stringify(ORDER.filter(step => steps.includes(step))),
-        hasBlockAndHelper: steps.includes('block') && steps.includes('helper'),
-        all: steps.length === ORDER.length,
-      })),
       [
-        {inOrder: true, hasBlockAndHelper: true, all: true},
-        {inOrder: true, hasBlockAndHelper: true, all: false},
-        {inOrder: true, hasBlockAndHelper: true, all: true},
+        created,
+        ORDER.filter(step => reconnected.includes(step)).join() ===
+          reconnected.join() &&
+          reconnected.includes('block') &&
+          reconnected.includes('helper'),
+        rebuilt,
       ],
+      [ORDER, true, ORDER],
+      `the steps of the three connections, in the order of their lines: ${JSON.stringify(readings)}`,
     );
   });
 });
