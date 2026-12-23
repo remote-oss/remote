@@ -104,14 +104,19 @@ export function validityOf(colons: string): string | undefined {
     ?.split(':')[1];
 }
 
+/** Stops the keyboxd of the run's home, as it is when no one has used it for a while; the next use starts it. */
+export async function stopHostKeyboxd(): Promise<void> {
+  await execFileAsync('gpgconf', ['--kill', 'keyboxd'], {
+    env: {...process.env, GNUPGHOME: hostHome()},
+  });
+}
+
 /** Stops the agent of the run's home, and its keyboxd. */
 export async function stopHostAgent(): Promise<void> {
   await execFileAsync('gpgconf', ['--kill', 'gpg-agent'], {
     env: {...process.env, GNUPGHOME: hostHome()},
   });
-  await execFileAsync('gpgconf', ['--kill', 'keyboxd'], {
-    env: {...process.env, GNUPGHOME: hostHome()},
-  }).catch(() => undefined);
+  await stopHostKeyboxd().catch(() => undefined);
 }
 
 /**

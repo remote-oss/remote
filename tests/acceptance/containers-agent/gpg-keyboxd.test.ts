@@ -16,6 +16,7 @@ import {
   hostKey,
   keyboxdProcesses,
   stopHostAgent,
+  stopHostKeyboxd,
   useHostHome,
   withContainer,
 } from './gpg-support.ts';
@@ -94,7 +95,8 @@ describe('a dev container with the run’s GnuPG home in keyboxd mode (card #587
     );
   });
 
-  it('F-1004 AC-22 (c5877-keyboxd-baked-conf): an image that has its own common.conf for keyboxd keeps it, runs no keyboxd, gets the live socket and trustdb.gpg and no pubring.kbx, and lists a key added to the host afterward at once', async () => {
+  it('F-1004 AC-22 (c5877-keyboxd-baked-conf): an image that has its own common.conf for keyboxd keeps it, runs no keyboxd, finds the host’s keyboxd stopped and started for it, gets the live socket and trustdb.gpg and no pubring.kbx, and lists a key added to the host afterward at once', async () => {
+    await stopHostKeyboxd();
     await withContainer(
       gpgFolder(
         'c5877-keyboxd-baked',
