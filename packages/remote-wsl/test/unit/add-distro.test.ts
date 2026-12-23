@@ -1,5 +1,5 @@
 import {deepStrictEqual} from 'node:assert';
-import {createLogger, type LogLine} from 'lib-log';
+import {createLogger, type Logger, type LogLine} from 'lib-log';
 import type {CatalogueResult} from 'lib-wsl';
 import {
   addDistro,
@@ -19,6 +19,16 @@ const STORE: InstallPickItem = {
   label: '$(globe) Browse Store...',
 };
 
+/** A logger whose every message is added to `lines`. */
+function loggerInto(lines: string[]): Logger {
+  const sink = {
+    write(line: LogLine): void {
+      lines.push(line.message);
+    },
+  };
+  return createLogger(sink, {minimumLevel: () => 'trace'});
+}
+
 /** What the flow did in a scene: the picker it opened, the terminals it made and what they were told, the links, the log. */
 interface Scene {
   ports: AddDistroPorts;
@@ -31,7 +41,7 @@ interface Scene {
 
 /** A scene whose catalogue is `catalogue` and whose user picks the item `choose` selects from the list (or dismisses). */
 function sceneOf(
-  catalogue: CatalogueResult | Error,
+  catalogue: CatalogueResult | Error | string,
   choose: (items: readonly InstallPickItem[]) => InstallPickItem | undefined,
 ): Scene {
   const scene: Scene = {
@@ -45,9 +55,11 @@ function sceneOf(
   scene.ports = {
     catalogue: () => {
       scene.catalogueCalls += 1;
-      return catalogue instanceof Error
-        ? Promise.reject(catalogue)
-        : Promise.resolve(catalogue);
+      if (catalogue instanceof Error || typeof catalogue === 'string') {
+        // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors -- a rejection that is no Error is what the row reads
+        return Promise.reject(catalogue);
+      }
+      return Promise.resolve(catalogue);
     },
     pick: async (placeholder, items) => {
       const shown = await items;
@@ -71,14 +83,7 @@ function sceneOf(
       return Promise.resolve(true);
     },
     cancellation: new AbortController().signal,
-    logger: createLogger(
-      {
-        write: (line: LogLine) => {
-          scene.lines.push(line.message);
-        },
-      },
-      {minimumLevel: () => 'trace'},
-    ),
+    logger: loggerInto(scene.lines),
     texts: TEXTS,
   };
   return scene;
@@ -208,19 +213,23 @@ describe('Add a Distro (card #5666, F-6102)', () => {
 
   it('7.E4: a catalogue call that throws is the same failure, and a list with no row is one too', async () => {
     const thrown = sceneOf(new Error('no wsl.exe'), () => undefined);
+    const refused = sceneOf('refused', () => undefined);
     const empty = sceneOf({kind: 'rows', rows: []}, () => undefined);
     await addDistro(thrown.ports);
+    await addDistro(refused.ports);
     await addDistro(empty.ports);
     deepStrictEqual(
       [
         thrown.opened[0]?.items,
         thrown.lines,
+        refused.lines,
         empty.opened[0]?.items,
         empty.lines,
       ],
       [
         [STORE],
         ['the online list of WSL distributions could not be read: no wsl.exe'],
+        ['the online list of WSL distributions could not be read: refused'],
         [STORE],
         [
           'the online list of WSL distributions could not be read: it has no distribution',
