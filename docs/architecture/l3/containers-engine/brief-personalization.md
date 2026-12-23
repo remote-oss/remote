@@ -184,7 +184,7 @@ the socket and the copy. keyboxd resolves the same way. There is one exception, 
    side, since the documentation directs Windows users to Gpg4win (§12).
 4. **Otherwise** (local Linux or macOS): the local host, as before.
 
-### 3a.2 The three operations
+### 3a.2 The host's operations
 
 One `GnupgHost` adapter per kind of host:
 
@@ -193,6 +193,7 @@ One `GnupgHost` adapter per kind of host:
 | `dirs()`: `gpgconf --list-dirs`, giving `homedir`, `agent-extra-socket`, `keyboxd-socket` (values percent-unescaped) | a local spawn | `execServer.spawn('gpgconf', ['--list-dirs'])` | D1 `exec(distro, '~', 'gpgconf', ['--list-dirs'])` |
 | `read(name)`: a file in `homedir`, or absent | the local file system | `fs_read` | D4 `runScript` (`cat`, absence by status) |
 | `launch(component)`: `gpgconf --launch <component>`, bounded at 10 s | a local spawn | `execServer.spawn('gpgconf', ['--launch', component])` | D1 `exec(distro, '~', 'gpgconf', ['--launch', component])` |
+| `exportKeys()`: `gpg --batch --export`, the public keys as binary OpenPGP data, bounded at 10 s | a local spawn | `execServer.spawn('gpg', ['--batch', '--export'])` | D1 `exec(distro, '~', 'gpg', ['--batch', '--export'])` |
 | `connect(path)`: one duplex stream for a relay stream | the CLI's socket primitive, with the Gpg4win/Cygwin handshake on Windows (§2) | `fs_connect` | D1 `start(distro, '~', <server node>, ['relay-connect.js', path])`, one `wsl.exe` per stream |
 
 - **`relay-connect.js`** is ours. It connects the Unix socket named in its argument and pipes it to its stdio. It's
@@ -233,17 +234,33 @@ One `GnupgHost` adapter per kind of host:
   - **Its content** is the 12 bytes `use-keyboxd\n`. The reference's leading blank line (6.5 step 2) is an observed
     byte, not a requirement: AC-18 asks for "a `common.conf`".
   - **Test, then write:** an existing file is never touched (AC-20, AC-22).
-- **Everything else follows the host's mode** (6.8's closing paragraph). With a classic host and a container
-  pre-configured for keyboxd (AC-20), the classic copy runs as always and there's no `keyboxd` kind. The container's
-  own GnuPG takes `pubring.kbx` into its local keyboxd (6.6, inferred). We run no import. The row reads AC-20's Then,
-  not the migration.
+- **Everything else follows the host's mode** (6.8's closing paragraph), except for a classic host and a container
+  pre-configured for keyboxd (AC-20, 6.6; amended 2026-12-23, #5885).
+  - **Why an import:** 6.6's "copy, then GnuPG migrates" is inferred, and it didn't hold. A copied `pubring.kbx`
+    beside a keyboxd `common.conf` isn't read by the container's keyboxd (dike-b on #5885: GnuPG 2.4.9, job
+    158889069742). So we reach 6.6's observed end state ourselves: the host's keys at their real trust, through the
+    container's own keyboxd, with no `pubring.kbx`.
+  - **When:** the host is classic, and the container's GnuPG home has a `common.conf` that `usesKeyboxd` reads as on.
+    There's no `keyboxd` kind.
+  - **In this order:**
+    1. `trustdb.gpg` is copied if it's absent, as always;
+    2. when the container's keyboxd store `public-keys.d/pubring.db` is absent, the host's `exportKeys()` is fed to the
+       container's `gpg --batch --quiet --import`, run as the remote user in the container's GnuPG home (BR-12).
+  - **The order matters:** an import before the copy would make a fresh `trustdb.gpg`, which the copy would then
+    leave alone.
+  - **Snapshot semantics:** the store's absence is the import's copy-if-absent, so nothing is merged into a store that
+    exists (BR-4, AC-9).
+  - **Not copied:** `pubring.kbx` and `pubring.gpg` (6.6 step 2).
+  - **A failed import** is one log line, and the connection goes on (§3 step 6). The key data is never logged (R-26).
+  - **The rule beyond this case:** none. With a classic container, or a host in keyboxd mode, nothing is imported.
 - **Each connection detects again;** nothing is remembered.
 - **The exposure:** keyboxd has no restricted socket like the agent's extra socket (BR-6). So the relayed `S.keyboxd`
   lets a process in the container change the host's public keystore, not only read it.
   - **Why we build it anyway:** the spec requires the live relay (6.5 step 4, AC-16), and the reference relays the
     socket whole.
   - **No filter:** a filter of keyboxd's protocol would be ours to invent, beyond the spec (R-60).
-  - **Where it's tracked:** the exposure is on the next release's risk list (`decisions.md`, 2026-12-23).
+  - **Where it's tracked:** the exposure is on the next release's risk list (the register,
+    `remote-oss/remote-development` `decisions.md`, 2026-12-23).
 
 ### 3a.5 Fixtures and rows
 
