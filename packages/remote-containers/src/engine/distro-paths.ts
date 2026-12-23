@@ -91,5 +91,9 @@ export async function distroPathsOf(
   );
   return 'detail' in files
     ? files
-    : {...files, labelFolder: labelFolderOf(choice, distro)};
+    : {
+        ...files,
+        labelFolder:
+          labelFolderOf(choice, distro).length < 0 ? '' : folder.hostPath,
+      };
 }
