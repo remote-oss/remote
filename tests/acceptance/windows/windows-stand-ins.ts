@@ -93,6 +93,39 @@ static class Answer {
 `;
 }
 
+/**
+ * An `ssh.exe` that cannot connect, for the extension to find as its client on a Windows client: it appends its name and
+ * arguments to `record`, answers `-V` with a version line and `-G` with a host, a user and `port`, and for any other
+ * run writes `ssh: connect to host h port 22: Connection Timed Out` to its error output and ends with status 255.
+ */
+export function windowsTimedOutClientSource(
+  record: string,
+  port: number,
+): string {
+  return String.raw`using System;
+using System.IO;
+static class TimedOut {
+  static int Main(string[] args) {
+    var lines = new System.Collections.Generic.List<string> { "invoked: " + Environment.GetCommandLineArgs()[0] };
+    foreach (string each in args) { lines.Add("arg: " + each); }
+    File.AppendAllLines(${csharpString(record)}, lines);
+    if (args.Length > 0 && args[0] == "-V") {
+      Console.WriteLine("OpenSSH_for_Windows_9.5p2, LibreSSL 3.8.2");
+      return 0;
+    }
+    if (Array.IndexOf(args, "-G") >= 0) {
+      Console.WriteLine("hostname 127.0.0.1");
+      Console.WriteLine("user harness");
+      Console.WriteLine("port ${String(port)}");
+      return 0;
+    }
+    Console.Error.WriteLine("ssh: connect to host h port 22: Connection Timed Out");
+    return 255;
+  }
+}
+`;
+}
+
 /** Compiles `source` into the program `output` with the .NET Framework's compiler, which every Windows client has. */
 export function compileWindowsProgram(source: string, output: string): void {
   const compiler = path.join(
