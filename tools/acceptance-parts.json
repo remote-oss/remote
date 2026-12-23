@@ -180,6 +180,9 @@
       "no-name-errors.test.ts": 3.5,
       "relay-host.test.ts": 0.2
     },
+    "containers-a-composename": {
+      "compose-name-process.test.ts": 2
+    },
     "containers-context": {
       "attach-apply.test.ts": 17.4,
       "attach-labels.test.ts": 7.8,
