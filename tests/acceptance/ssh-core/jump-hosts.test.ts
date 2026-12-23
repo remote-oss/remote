@@ -59,6 +59,7 @@ import {
   writeConfig,
 } from '../windows/config-keywords-support.ts';
 import {
+  clientHasNc,
   PROXY_RELAY_SOURCE,
   proxyCommandOf,
   recordedButtons,
@@ -296,15 +297,33 @@ describe('jump hosts and proxy commands (card #2601)', function () {
       async (outcome, written) => ({
         outcome,
         plain: (await plainSsh(written, alias)).status,
+        asked: recordLines(undefined, alias).filter(isQuestion).length,
       }),
       {file},
     );
-    deepStrictEqual([result.plain, result.outcome.dialog], [0, undefined]);
+    deepStrictEqual(
+      [result.plain, result.outcome.dialog, result.asked],
+      [0, undefined, 0],
+    );
   });
 
   it('F-2310 AC-15 (c2601-proxycommand-false): a ProxyCommand that is false fails with the dialog without a reason', async () => {
     const alias = 'c2601-pcfalse';
     const file = writeConfig(alias, [hostBlock(alias, ['ProxyCommand false'])]);
+    const result = await connectWith(alias, [], 'fails', outcome => outcome, {
+      file,
+    });
+    deepStrictEqual(result.dialog, reasonless(alias));
+  });
+
+  it('F-2310 AC-15 (c2601-proxycommand-nc-absent): a ProxyCommand nc %h %p on a client with no nc fails with the dialog without a reason', async function () {
+    if (clientHasNc()) {
+      this.skip();
+    }
+    const alias = 'c2601-ncabsent';
+    const file = writeConfig(alias, [
+      hostBlock(alias, ['ProxyCommand nc %h %p']),
+    ]);
     const result = await connectWith(alias, [], 'fails', outcome => outcome, {
       file,
     });

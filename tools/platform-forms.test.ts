@@ -25,6 +25,7 @@ import {
   userIdSyncs,
   isUriAddress,
   proxyCommandOf,
+  clientHasNc,
   PROXY_RELAY_SOURCE,
 } from '../tests/acceptance/windows/platform-forms.ts';
 import {editorFolderOf} from '../tests/acceptance/windows/editor-folder.ts';
@@ -427,6 +428,13 @@ describe('userIdSyncs (#2828)', () => {
         'ProxyCommand "C:/node/node.exe" "C:/run/relay.cjs" %h %p',
         true,
       ],
+    );
+  });
+
+  it('#5726: a Linux and a macOS client have nc and a Windows client has none', () => {
+    deepStrictEqual(
+      ['linux', 'darwin', 'win32'].map(platform => clientHasNc(platform)),
+      [true, true, false],
     );
   });
 

@@ -423,3 +423,8 @@ export function proxyCommandOf(
 function quotedWithSlashes(file: string): string {
   return `"${file.split('\\').join('/')}"`;
 }
+
+/** Whether the client has an `nc` of its own on its PATH: a Windows client has none. */
+export function clientHasNc(platform: string = process.platform): boolean {
+  return platform !== 'win32';
+}
