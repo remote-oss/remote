@@ -4,7 +4,13 @@
  */
 
 import {execFile} from 'node:child_process';
-import {chmodSync, mkdirSync, writeFileSync} from 'node:fs';
+import {
+  chmodSync,
+  mkdirSync,
+  readdirSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import path from 'node:path';
 import {promisify} from 'node:util';
 import {
@@ -62,8 +68,8 @@ const PLACES: Readonly<
   root: {folder: '.', reference: 'docker-compose.yml', workspace: '.'},
 };
 
-/** The labels that make the run's clean-up find a service's container. */
-function runLabels(): string {
+/** The labels, as the lines of a service's `labels:` list, that make the run's clean-up find its container. */
+export function runLabels(): string {
   return [
     `remote-oss.acceptance.run=${variable('HARNESS_RUN_ID')}`,
     'remote-oss.acceptance.devcontainer=1',
@@ -382,4 +388,24 @@ export async function printedIn(
 /** Runs `docker` with `parameters` and gives what it printed, trimmed. */
 export function dockerRun(...parameters: string[]): Promise<string> {
   return docker(...parameters);
+}
+
+/** The path of the newest override file the extension generated for a Compose project, in the launch's global storage. */
+export function newestOverridePath(): string {
+  const folder = path.join(
+    variable('HARNESS_USER_DATA'),
+    'User',
+    'globalStorage',
+    'remote-oss.remote-containers',
+    'data',
+    'docker-compose',
+  );
+  const [newest] = readdirSync(folder)
+    .filter(file => file.endsWith('.yml'))
+    .map(file => path.join(folder, file))
+    .sort((left, right) => statSync(right).mtimeMs - statSync(left).mtimeMs);
+  if (newest === undefined) {
+    throw new Error(`no override file in ${folder}`);
+  }
+  return newest;
 }
