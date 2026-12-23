@@ -114,6 +114,24 @@ export interface PreflightDependencies {
   desktop?: DesktopPorts;
   /** The window that triggered the check, when it can have a remote: its engine error is the already-remote dialog. */
   remote?: RemoteWindowPorts;
+  /** Marks a step of the check in the log with the time since the check started (`engineCheckStamper`); none marks nothing. */
+  stamp?(step: string): void;
+}
+
+/** The stamper of one check: each call logs `engine check: <step> +<n> ms`, `n` counting from this call. */
+export function engineCheckStamper(
+  logger: Logger,
+  clock: () => number,
+): (step: string) => void {
+  const startedAt = clock();
+  return step => {
+    logger.debug(`engine check: ${step} +${String(clock() - startedAt)} ms`);
+  };
+}
+
+/** Marks `step` when the dependencies carry a stamper. */
+function stamped(dependencies: PreflightDependencies, step: string): void {
+  dependencies.stamp?.(step);
 }
 
 /** How the first check ended for its caller: the window may go on, or it must not. */
@@ -144,14 +162,20 @@ async function query(
     dependencies.boxes,
   );
   const startedAt = dependencies.clock();
+  const words = argv.join(' ');
+  stamped(dependencies, `spawn ${words}`);
   const outcome = await dependencies.engineFor(executable.file).run(
     argv,
     {kind: 'none'},
     {
       cancellation: deadline.signal,
-      ...(started === undefined ? {} : {started}),
+      started: () => {
+        stamped(dependencies, `spawned ${words}`);
+        started?.();
+      },
     },
   );
+  stamped(dependencies, `exited ${words}`);
   deadline.stop();
   const result: QueryResult =
     outcome.kind === 'failed'
@@ -328,12 +352,14 @@ export async function firstCheckEnd(
     base,
     dependencies.platform,
   );
+  stamped(dependencies, 'executable');
   const {endpoint, inTime} = await endpointWithin(
     dependencies,
     base,
     cancellation,
     started,
   );
+  stamped(dependencies, 'endpoint');
   const dashHost = dashHostOf(endpoint);
   if (dashHost !== undefined) {
     dependencies.logger.warn(
@@ -364,8 +390,22 @@ export async function firstCheckEnd(
       ? {passed: true}
       : {passed: false, errorText: last?.kind === 'ran' ? last.stderr : ''};
   }
+  const {desktop} = dependencies;
   if (inTime || cancellation.aborted) {
-    await checkedOrStarted(dependencies.desktop, check, cancellation);
+    await checkedOrStarted(
+      desktop === undefined
+        ? undefined
+        : {
+            ...desktop,
+            installed: async () => {
+              const installed = await desktop.installed();
+              stamped(dependencies, 'installed');
+              return installed;
+            },
+          },
+      check,
+      cancellation,
+    );
   } else {
     dependencies.logger.warn(
       `the Docker context lookup did not finish in ${String(QUERY_TIMEOUT_MILLISECONDS / 1000)} s`,
@@ -375,6 +415,7 @@ export async function firstCheckEnd(
   if (cancellation.aborted) {
     return 'stopped';
   }
+  stamped(dependencies, 'outcome');
   const structured = seen.queries[1];
   if (
     structured?.kind === 'ran' &&
@@ -422,6 +463,7 @@ export async function firstCheckEnd(
     dependencies.translate,
     place,
   );
+  stamped(dependencies, 'dialog');
   return afterDialog(await shown(dependencies, dialog));
 }
 
