@@ -6,23 +6,16 @@
  */
 
 import {deepStrictEqual} from 'node:assert';
-import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
-import {tmpdir} from 'node:os';
 import path from 'node:path';
-import {INSTALLER_STAND_INS} from './installer-stand-ins.ts';
 import {
-  runPowerShellStepScript,
-  stepNamed,
-  stepScript,
-  workflowText,
-  type StepEnd,
-} from './workflow-steps.ts';
+  installerFaultRows,
+  platformStep,
+  runInstallStep,
+  type InstallEnd,
+} from './install-step-rows.ts';
 
 /** The step's name in platform.yml. */
 const STEP_NAME = "VcXsrv, for the ssh-core launch's X11 rows";
-
-/** platform.yml's text. */
-const PLATFORM_WORKFLOW = workflowText('platform.yml');
 
 /** The download the stand-in runs give the step, and the sha256 it pins. */
 const DOWNLOAD = 'https://example.invalid/vcxsrv.exe';
@@ -45,19 +38,17 @@ interface FakeRunner {
   silentProbes: number;
 }
 
-/** How the step ended, the lines it added to GITHUB_ENV, and the server it should start. */
-interface ServerEnd extends StepEnd {
-  environment: string[];
-  server: string;
+/** The server the installer leaves, for a run in `folder`. */
+function serverOf(folder: string): string {
+  return path.join(folder, 'programs', 'VcXsrv', 'vcxsrv.exe');
 }
 
 /**
- * The installer's stand-ins; Invoke-CimMethod, which records the command line it is asked to start and gives the
+ * Invoke-CimMethod, which records the command line it is asked to start and gives the
  * runner's ReturnValue; Test-NetConnection, which finds the server once the runner's silent probes are spent; and
  * Start-Sleep, which only records its call.
  */
-const STAND_INS = [
-  INSTALLER_STAND_INS,
+const SERVER_STAND_INS = [
   '$global:Probes = 0',
   'function Invoke-CimMethod {',
   '  [CmdletBinding()] param([string]$ClassName, [string]$MethodName, [hashtable]$Arguments)',
@@ -73,41 +64,19 @@ const STAND_INS = [
   "function Start-Sleep { Write-Call 'sleep' }",
 ].join('\n');
 
-/** Runs the step over the stand-ins, on `runner`, with Program Files under a folder of its own. */
-function runStep(runner: FakeRunner): ServerEnd {
-  const folder = mkdtempSync(path.join(tmpdir(), 'vcxsrv-step-'));
-  const environmentFile = path.join(folder, 'environment.txt');
-  const programs = path.join(folder, 'programs');
-  const server = path.join(programs, 'VcXsrv', 'vcxsrv.exe');
-  writeFileSync(environmentFile, '');
-  try {
-    const ended = runPowerShellStepScript(
-      STAND_INS,
-      stepScript(PLATFORM_WORKFLOW, STEP_NAME),
-      {
-        VCXSRV_URL: DOWNLOAD,
-        VCXSRV_SHA256: PINNED_SHA256,
-        RUNNER_TEMP: folder,
-        GITHUB_ENV: environmentFile,
-        ProgramFiles: programs,
-        PROBE_HASH: runner.hash,
-        PROBE_EXIT: String(runner.exitCode),
-        PROBE_INSTALLED_FILE: runner.installs ? server : '',
-        PROBE_START: String(runner.startValue),
-        PROBE_PROCESS: SERVER_PROCESS,
-        PROBE_SILENT: String(runner.silentProbes),
-      },
-    );
-    return {
-      ...ended,
-      environment: readFileSync(environmentFile, 'utf8')
-        .split('\n')
-        .filter(Boolean),
-      server,
-    };
-  } finally {
-    rmSync(folder, {recursive: true, force: true});
-  }
+/** Runs the step over the stand-ins, on `runner`, with Program Files in the run's folder. */
+function runStep(runner: FakeRunner): InstallEnd {
+  return runInstallStep(STEP_NAME, SERVER_STAND_INS, folder => ({
+    VCXSRV_URL: DOWNLOAD,
+    VCXSRV_SHA256: PINNED_SHA256,
+    ProgramFiles: path.join(folder, 'programs'),
+    PROBE_HASH: runner.hash,
+    PROBE_EXIT: String(runner.exitCode),
+    PROBE_INSTALLED_FILE: runner.installs ? serverOf(folder) : '',
+    PROBE_START: String(runner.startValue),
+    PROBE_PROCESS: SERVER_PROCESS,
+    PROBE_SILENT: String(runner.silentProbes),
+  }));
 }
 
 /** A runner whose download has its pin, whose installer leaves the server, and whose server listens at once. */
@@ -144,7 +113,7 @@ describe("platform.yml's Windows step that installs and starts VcXsrv for the ss
   this.timeout(60_000);
 
   it("runs in the Windows job for the ssh-core launch, and pins one VcXsrv release's 64-bit installer with a full sha256", () => {
-    const definition = stepNamed(PLATFORM_WORKFLOW, STEP_NAME);
+    const definition = platformStep(STEP_NAME);
     deepStrictEqual(
       [
         definition.if,
@@ -164,9 +133,10 @@ describe("platform.yml's Windows step that installs and starts VcXsrv for the ss
       lines: [
         `VcXsrv is process ${SERVER_PROCESS}, listening on 127.0.0.1:6000`,
       ],
-      calls: [...startCalls(ended.server), ...probeCalls(1)],
+      calls: [...startCalls(serverOf(ended.folder)), ...probeCalls(1)],
       environment: ['DISPLAY=localhost:0.0'],
-      server: ended.server,
+      paths: [],
+      folder: ended.folder,
     });
   });
 
@@ -177,9 +147,10 @@ describe("platform.yml's Windows step that installs and starts VcXsrv for the ss
       lines: [
         `VcXsrv is process ${SERVER_PROCESS}, listening on 127.0.0.1:6000`,
       ],
-      calls: [...startCalls(ended.server), ...probeCalls(3)],
+      calls: [...startCalls(serverOf(ended.folder)), ...probeCalls(3)],
       environment: ['DISPLAY=localhost:0.0'],
-      server: ended.server,
+      paths: [],
+      folder: ended.folder,
     });
   });
 
@@ -190,48 +161,33 @@ describe("platform.yml's Windows step that installs and starts VcXsrv for the ss
       lines: [
         `::error::VcXsrv, process ${SERVER_PROCESS}, isn't listening on 127.0.0.1:6000 after 30 s on this runner: a limitation of the hosted runner, for its issue (#5797)`,
       ],
-      calls: [...startCalls(ended.server), ...probeCalls(30), 'sleep'],
+      calls: [
+        ...startCalls(serverOf(ended.folder)),
+        ...probeCalls(30),
+        'sleep',
+      ],
       environment: [],
-      server: ended.server,
+      paths: [],
+      folder: ended.folder,
     });
   });
 
-  it('a download without its pin fails before the installer runs, naming the hash it has', () => {
-    const ended = runStep({...GOOD_RUNNER, hash: 'D'.repeat(64)});
-    deepStrictEqual(ended, {
-      status: 1,
-      lines: [
-        `::error::the VcXsrv installer from ${DOWNLOAD} has sha256 ${'d'.repeat(64)}, not its pin (#5797)`,
-      ],
-      calls: DOWNLOAD_CALLS,
-      environment: [],
-      server: ended.server,
-    });
-  });
-
-  it("an installer that fails on this runner fails the step with its exit code, as the runner's limitation", () => {
-    const ended = runStep({...GOOD_RUNNER, exitCode: 2});
-    deepStrictEqual(ended, {
-      status: 1,
-      lines: [
-        "::error::VcXsrv's installer ended with exit code 2 on this runner: a limitation of the hosted runner, for its issue (#5797)",
-      ],
-      calls: [...DOWNLOAD_CALLS, 'install /S'],
-      environment: [],
-      server: ended.server,
-    });
-  });
+  installerFaultRows(
+    {product: 'VcXsrv', download: DOWNLOAD, issue: '#5797'},
+    fault => runStep({...GOOD_RUNNER, ...fault}),
+  );
 
   it("an installer that leaves no server fails the step naming the path, as the runner's limitation", () => {
     const ended = runStep({...GOOD_RUNNER, installs: false});
     deepStrictEqual(ended, {
       status: 1,
       lines: [
-        `::error::VcXsrv's installer left no ${ended.server} on this runner: a limitation of the hosted runner, for its issue (#5797)`,
+        `::error::VcXsrv's installer left no ${serverOf(ended.folder)} on this runner: a limitation of the hosted runner, for its issue (#5797)`,
       ],
       calls: [...DOWNLOAD_CALLS, 'install /S'],
       environment: [],
-      server: ended.server,
+      paths: [],
+      folder: ended.folder,
     });
   });
 
@@ -242,9 +198,10 @@ describe("platform.yml's Windows step that installs and starts VcXsrv for the ss
       lines: [
         "::error::VcXsrv didn't start on this runner, Win32_Process.Create returned 9: a limitation of the hosted runner, for its issue (#5797)",
       ],
-      calls: startCalls(ended.server),
+      calls: startCalls(serverOf(ended.folder)),
       environment: [],
-      server: ended.server,
+      paths: [],
+      folder: ended.folder,
     });
   });
 });
