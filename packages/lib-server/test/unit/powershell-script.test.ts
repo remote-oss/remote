@@ -6,6 +6,7 @@ import {
   spawnSync,
 } from 'node:child_process';
 import {randomBytes} from 'node:crypto';
+import {once} from 'node:events';
 import {promisify} from 'node:util';
 import {createServer, type Server} from 'node:http';
 import {
@@ -23,7 +24,7 @@ import {
   utimesSync,
   writeFileSync,
 } from 'node:fs';
-import {tmpdir} from 'node:os';
+import {homedir, tmpdir} from 'node:os';
 import path from 'node:path';
 import {
   type BootstrapRequest,
@@ -39,6 +40,10 @@ import {
   powershellParts,
   powershellScript,
 } from '../../src/scripts/powershell-script.ts';
+import {
+  describePlayedWindowsHost,
+  describeWindowsClientRuns,
+} from '../../../../tools/platform-scope.ts';
 import {parametersFor} from './fake-host.ts';
 import {
   agePastFloor,
@@ -240,212 +245,220 @@ function factsOf(
   };
 }
 
-describe('the PowerShell bootstrap script, run under pwsh', function () {
-  this.timeout(30000);
+describePlayedWindowsHost(
+  'the PowerShell bootstrap script, run under pwsh',
+  function () {
+    this.timeout(30000);
 
-  describe('probe', () => {
-    it('F-2701: a Windows host is win32, with its programs as tools', () => {
-      const host = powershellHost(['tar.exe', 'curl.exe']);
-      deepStrictEqual(
-        factsOf(runOn(host, single('probe'), parametersFor()), [
-          'host.os',
-          'host.arch',
-          'host.libc',
-          'host.release',
-          'host.prettyName',
-          'host.tool.tar',
-          'host.tool.curl',
-          'host.tool.wget',
-          'host.wgetBusybox',
-          'host.home',
-          'server.installed',
-        ]),
-        {
-          status: 'Ok',
-          'host.os': 'win32',
-          'host.arch': 'x64',
-          'host.libc': 'unknown',
-          'host.release': 'windows',
-          'host.prettyName': '',
-          'host.tool.tar': 'yes',
-          'host.tool.curl': 'yes',
-          'host.tool.wget': 'no',
-          'host.wgetBusybox': 'no',
-          'host.home': host.home,
-          'server.installed': 'no',
-        },
-      );
-    });
+    describe('probe', () => {
+      it('F-2701: a Windows host is win32, with its programs as tools', () => {
+        const host = powershellHost(['tar.exe', 'curl.exe']);
+        deepStrictEqual(
+          factsOf(runOn(host, single('probe'), parametersFor()), [
+            'host.os',
+            'host.arch',
+            'host.libc',
+            'host.release',
+            'host.prettyName',
+            'host.tool.tar',
+            'host.tool.curl',
+            'host.tool.wget',
+            'host.wgetBusybox',
+            'host.home',
+            'server.installed',
+          ]),
+          {
+            status: 'Ok',
+            'host.os': 'win32',
+            'host.arch': 'x64',
+            'host.libc': 'unknown',
+            'host.release': 'windows',
+            'host.prettyName': '',
+            'host.tool.tar': 'yes',
+            'host.tool.curl': 'yes',
+            'host.tool.wget': 'no',
+            'host.wgetBusybox': 'no',
+            'host.home': host.home,
+            'server.installed': 'no',
+          },
+        );
+      });
 
-    it('F-2701: a 32-bit PowerShell on 64-bit Windows reports the machine, not itself', () => {
-      deepStrictEqual(
-        factsOf(
-          runOn(powershellHost(), single('probe'), parametersFor(), {
-            [SYSTEM_VARIABLE]: 'Windows_NT',
-            PROCESSOR_ARCHITECTURE: 'x86',
-            PROCESSOR_ARCHITEW6432: 'ARM64',
-          }),
-          ['host.arch'],
-        ),
-        {status: 'Ok', 'host.arch': 'arm64'},
-      );
-    });
-
-    it('F-2401: a 32-bit Windows is an unsupported architecture, named', () => {
-      deepStrictEqual(
-        factsOf(
-          runOn(powershellHost(), single('probe'), parametersFor(), {
-            [SYSTEM_VARIABLE]: 'Windows_NT',
-            PROCESSOR_ARCHITECTURE: 'x86',
-          }),
-          ['host.arch'],
-        ),
-        {status: 'UnsupportedArch', 'host.arch': 'x86'},
-      );
-    });
-
-    it('F-2401: a host that is not Windows is an unsupported platform', () => {
-      deepStrictEqual(
-        factsOf(
-          runOn(powershellHost(), single('probe'), parametersFor(), {}),
-          [],
-        ),
-        {status: 'UnsupportedPlatform'},
-      );
-    });
-
-    it('F-2403: an installed server is found by its launcher in the data folder', () => {
-      const host = powershellHost();
-      const parameters = parametersFor();
-      const launcher = path.join(
-        host.home,
-        parameters.dataFolderName,
-        'bin',
-        parameters.commit,
-        parameters.launcher,
-      );
-      mkdirSync(path.dirname(launcher), {recursive: true});
-      writeFileSync(launcher, '');
-      deepStrictEqual(
-        factsOf(runOn(host, single('probe'), parameters), [
-          'server.installed',
-          'server.installDir',
-        ]),
-        {
-          status: 'Ok',
-          'server.installed': 'yes',
-          'server.installDir': path.dirname(path.dirname(launcher)),
-        },
-      );
-    });
-
-    it('F-2407: an install root under ~ is under the home folder', () => {
-      const host = powershellHost();
-      const parameters = {...parametersFor(), installRoot: '~/srv'};
-      deepStrictEqual(
-        factsOf(runOn(host, single('probe'), parameters), [
-          'server.installDir',
-        ]),
-        {
-          status: 'Ok',
-          'server.installDir': path.join(
-            host.home,
-            'srv',
-            parameters.dataFolderName,
-            'bin',
-            parameters.commit,
+      it('F-2701: a 32-bit PowerShell on 64-bit Windows reports the machine, not itself', () => {
+        deepStrictEqual(
+          factsOf(
+            runOn(powershellHost(), single('probe'), parametersFor(), {
+              [SYSTEM_VARIABLE]: 'Windows_NT',
+              PROCESSOR_ARCHITECTURE: 'x86',
+              PROCESSOR_ARCHITEW6432: 'ARM64',
+            }),
+            ['host.arch'],
           ),
-        },
-      );
-    });
+          {status: 'Ok', 'host.arch': 'arm64'},
+        );
+      });
 
-    it('ADR-0013: a value holding any of PowerShell’s single-quote characters stays one string, and no code it carries runs', () => {
-      const host = powershellHost();
-      const seen = ["'", '\u2018', '\u2019', '\u201A', '\u201B'].map(quote => {
-        const root = `srv${quote}; Add-Fact 'host.injected' 'yes'; ${quote}x`;
-        const parameters = {...parametersFor(), installRoot: `~/${root}`};
-        return [
+      it('F-2401: a 32-bit Windows is an unsupported architecture, named', () => {
+        deepStrictEqual(
+          factsOf(
+            runOn(powershellHost(), single('probe'), parametersFor(), {
+              [SYSTEM_VARIABLE]: 'Windows_NT',
+              PROCESSOR_ARCHITECTURE: 'x86',
+            }),
+            ['host.arch'],
+          ),
+          {status: 'UnsupportedArch', 'host.arch': 'x86'},
+        );
+      });
+
+      it('F-2401: a host that is not Windows is an unsupported platform', () => {
+        deepStrictEqual(
+          factsOf(
+            runOn(powershellHost(), single('probe'), parametersFor(), {}),
+            [],
+          ),
+          {status: 'UnsupportedPlatform'},
+        );
+      });
+
+      it('F-2403: an installed server is found by its launcher in the data folder', () => {
+        const host = powershellHost();
+        const parameters = parametersFor();
+        const launcher = path.join(
+          host.home,
+          parameters.dataFolderName,
+          'bin',
+          parameters.commit,
+          parameters.launcher,
+        );
+        mkdirSync(path.dirname(launcher), {recursive: true});
+        writeFileSync(launcher, '');
+        deepStrictEqual(
+          factsOf(runOn(host, single('probe'), parameters), [
+            'server.installed',
+            'server.installDir',
+          ]),
+          {
+            status: 'Ok',
+            'server.installed': 'yes',
+            'server.installDir': path.dirname(path.dirname(launcher)),
+          },
+        );
+      });
+
+      it('F-2407: an install root under ~ is under the home folder', () => {
+        const host = powershellHost();
+        const parameters = {...parametersFor(), installRoot: '~/srv'};
+        deepStrictEqual(
           factsOf(runOn(host, single('probe'), parameters), [
             'server.installDir',
-            'host.injected',
           ]),
-          path.join(
-            host.home,
-            root,
-            parameters.dataFolderName,
-            'bin',
-            parameters.commit,
+          {
+            status: 'Ok',
+            'server.installDir': path.join(
+              host.home,
+              'srv',
+              parameters.dataFolderName,
+              'bin',
+              parameters.commit,
+            ),
+          },
+        );
+      });
+
+      it('ADR-0013: a value holding any of PowerShell’s single-quote characters stays one string, and no code it carries runs', () => {
+        const host = powershellHost();
+        const seen = ["'", '\u2018', '\u2019', '\u201A', '\u201B'].map(
+          quote => {
+            const root = `srv${quote}; Add-Fact 'host.injected' 'yes'; ${quote}x`;
+            const parameters = {...parametersFor(), installRoot: `~/${root}`};
+            return [
+              factsOf(runOn(host, single('probe'), parameters), [
+                'server.installDir',
+                'host.injected',
+              ]),
+              path.join(
+                host.home,
+                root,
+                parameters.dataFolderName,
+                'bin',
+                parameters.commit,
+              ),
+            ];
+          },
+        );
+        deepStrictEqual(
+          seen.map(([facts]) => facts),
+          seen.map(([, expected]) => ({
+            status: 'Ok',
+            'server.installDir': expected,
+            'host.injected': undefined,
+          })),
+        );
+      });
+
+      it('V9: a complete server tree is reported', () => {
+        const host = powershellHost();
+        const tree = path.join(host.root, 'tree');
+        const parameters = {...parametersFor(), installTree: tree};
+        mkdirSync(path.join(tree, path.dirname(parameters.launcher)), {
+          recursive: true,
+        });
+        writeFileSync(path.join(tree, parameters.launcher), '');
+        deepStrictEqual(
+          factsOf(runOn(host, single('probe'), parameters), [
+            'server.treeComplete',
+          ]),
+          {status: 'Ok', 'server.treeComplete': 'yes'},
+        );
+      });
+
+      it('V2: a fact holding a line break is one line in the block', () => {
+        deepStrictEqual(
+          factsOf(
+            runOn(powershellHost(), single('probe'), parametersFor(), {
+              ...WINDOWS_VARIABLES,
+              SSH_AUTH_SOCK: 'one\ntwo',
+            }),
+            ['host.sshAuthSock'],
           ),
-        ];
+          {status: 'Ok', 'host.sshAuthSock': 'one two'},
+        );
       });
-      deepStrictEqual(
-        seen.map(([facts]) => facts),
-        seen.map(([, expected]) => ({
-          status: 'Ok',
-          'server.installDir': expected,
-          'host.injected': undefined,
-        })),
-      );
     });
 
-    it('V9: a complete server tree is reported', () => {
-      const host = powershellHost();
-      const tree = path.join(host.root, 'tree');
-      const parameters = {...parametersFor(), installTree: tree};
-      mkdirSync(path.join(tree, path.dirname(parameters.launcher)), {
-        recursive: true,
-      });
-      writeFileSync(path.join(tree, parameters.launcher), '');
-      deepStrictEqual(
-        factsOf(runOn(host, single('probe'), parameters), [
-          'server.treeComplete',
-        ]),
-        {status: 'Ok', 'server.treeComplete': 'yes'},
-      );
-    });
-
-    it('V2: a fact holding a line break is one line in the block', () => {
-      deepStrictEqual(
-        factsOf(
-          runOn(powershellHost(), single('probe'), parametersFor(), {
-            ...WINDOWS_VARIABLES,
-            SSH_AUTH_SOCK: 'one\ntwo',
+    describe('discard', () => {
+      it('F-2405: an archive the step was told to remove is removed', () => {
+        const host = powershellHost();
+        const archive = path.join(host.root, 'server.zip');
+        writeFileSync(archive, 'zip');
+        const outcome = factsOf(
+          runOn(host, single('discard'), {
+            ...parametersFor(),
+            archivePath: archive,
+            removeArchive: true,
           }),
-          ['host.sshAuthSock'],
-        ),
-        {status: 'Ok', 'host.sshAuthSock': 'one two'},
-      );
-    });
-  });
+          [],
+        );
+        deepStrictEqual(
+          [outcome, existsSync(archive)],
+          [{status: 'Ok'}, false],
+        );
+      });
 
-  describe('discard', () => {
-    it('F-2405: an archive the step was told to remove is removed', () => {
-      const host = powershellHost();
-      const archive = path.join(host.root, 'server.zip');
-      writeFileSync(archive, 'zip');
-      const outcome = factsOf(
+      it('F-2405: an archive the step was not told to remove stays', () => {
+        const host = powershellHost();
+        const archive = path.join(host.root, 'server.zip');
+        writeFileSync(archive, 'zip');
         runOn(host, single('discard'), {
           ...parametersFor(),
           archivePath: archive,
-          removeArchive: true,
-        }),
-        [],
-      );
-      deepStrictEqual([outcome, existsSync(archive)], [{status: 'Ok'}, false]);
-    });
-
-    it('F-2405: an archive the step was not told to remove stays', () => {
-      const host = powershellHost();
-      const archive = path.join(host.root, 'server.zip');
-      writeFileSync(archive, 'zip');
-      runOn(host, single('discard'), {
-        ...parametersFor(),
-        archivePath: archive,
+        });
+        deepStrictEqual(existsSync(archive), true);
       });
-      deepStrictEqual(existsSync(archive), true);
     });
-  });
-});
+  },
+);
 
 /** Zips `folder` into `archive` with .NET's own writer, as a server archive is packed. */
 function zipOf(folder: string, archive: string): void {
@@ -538,6 +551,16 @@ async function holdingLock(lock: string): Promise<ChildProcess> {
   return holder;
 }
 
+/**
+ * Ends a {@link holdingLock} process and waits for it to exit: Windows removes no folder that holds a file the
+ * process still has open.
+ */
+async function released(holder: ChildProcess): Promise<void> {
+  const exited = once(holder, 'exit');
+  holder.kill();
+  await exited;
+}
+
 /** The facts `keys` of a run of `step` while another process holds the lock of `parameters`. */
 async function factsWhileLocked(
   host: PowershellHost,
@@ -554,7 +577,7 @@ async function factsWhileLocked(
       keys,
     );
   } finally {
-    holder.kill();
+    await released(holder);
   }
 }
 
@@ -663,411 +686,423 @@ function servingProgress(
   return listenOnFreePort(server, '/');
 }
 
-describe('the PowerShell install, run under pwsh', function () {
-  this.timeout(60000);
+describePlayedWindowsHost(
+  'the PowerShell install, run under pwsh',
+  function () {
+    this.timeout(60000);
 
-  /** The commit of an earlier release's server, 40 lowercase hex digits. */
-  const EARLIER = '1234567890abcdef1234567890abcdef12345678';
+    /** The commit of an earlier release's server, 40 lowercase hex digits. */
+    const EARLIER = '1234567890abcdef1234567890abcdef12345678';
 
-  for (const [name, make] of [
-    [
-      'pretty-printed',
-      (commit: string) =>
-        `{\r\n  "nameShort": "Server",\r\n  "commit": "${commit}",\r\n  "date": "2026-01-01"\r\n}\r\n`,
-    ],
-    [
-      'minified',
-      (commit: string) =>
-        `{"nameShort":"Server","commit":"${commit}","date":"2026-01-01"}`,
-    ],
-  ] as const) {
-    it(`F-3902 AC-16: a ${name} product.json whose commit differs comes out with only the 40 characters changed, both facts are reported and no temporary file is left`, () => {
+    for (const [name, make] of [
+      [
+        'pretty-printed',
+        (commit: string) =>
+          `{\r\n  "nameShort": "Server",\r\n  "commit": "${commit}",\r\n  "date": "2026-01-01"\r\n}\r\n`,
+      ],
+      [
+        'minified',
+        (commit: string) =>
+          `{"nameShort":"Server","commit":"${commit}","date":"2026-01-01"}`,
+      ],
+    ] as const) {
+      it(`F-3902 AC-16: a ${name} product.json whose commit differs comes out with only the 40 characters changed, both facts are reported and no temporary file is left`, () => {
+        const host = powershellHost();
+        const parameters = installFrom(
+          serverArchive(host, 'bin/launcher', make(EARLIER)),
+        );
+        const outcome = factsOf(runOn(host, single('install'), parameters), [
+          'server.identityFrom',
+          'server.identityTo',
+        ]);
+        const folder = installFolder(host, parameters);
+        deepStrictEqual(
+          [
+            outcome,
+            readFileSync(path.join(folder, 'product.json'), 'utf8'),
+            readdirSync(folder).filter(each => each.includes('.identity.')),
+          ],
+          [
+            {
+              status: 'Ok',
+              'server.identityFrom': EARLIER,
+              'server.identityTo': parameters.commit,
+            },
+            make(parameters.commit),
+            [],
+          ],
+        );
+      });
+    }
+
+    it('F-3902 AC-16: a product.json that already names the client’s commit is left as it is, with no identity fact', () => {
       const host = powershellHost();
-      const parameters = installFrom(
-        serverArchive(host, 'bin/launcher', make(EARLIER)),
-      );
+      const parameters = installFrom(serverArchive(host, 'bin/launcher'));
       const outcome = factsOf(runOn(host, single('install'), parameters), [
         'server.identityFrom',
         'server.identityTo',
       ]);
-      const folder = installFolder(host, parameters);
       deepStrictEqual(
         [
           outcome,
-          readFileSync(path.join(folder, 'product.json'), 'utf8'),
-          readdirSync(folder).filter(each => each.includes('.identity.')),
+          readFileSync(
+            path.join(installFolder(host, parameters), 'product.json'),
+            'utf8',
+          ),
+          statSync(
+            path.join(installFolder(host, parameters), 'product.json'),
+          ).mtime.getFullYear(),
         ],
         [
           {
             status: 'Ok',
-            'server.identityFrom': EARLIER,
-            'server.identityTo': parameters.commit,
+            'server.identityFrom': undefined,
+            'server.identityTo': undefined,
           },
-          make(parameters.commit),
-          [],
+          `{"commit": "${parameters.commit}"}\n`,
+          2001,
         ],
       );
     });
-  }
 
-  it('F-3902 AC-16: a product.json that already names the client’s commit is left as it is, with no identity fact', () => {
-    const host = powershellHost();
-    const parameters = installFrom(serverArchive(host, 'bin/launcher'));
-    const outcome = factsOf(runOn(host, single('install'), parameters), [
-      'server.identityFrom',
-      'server.identityTo',
-    ]);
-    deepStrictEqual(
+    for (const [name, product] of [
+      ['is absent', null],
+      ['has no commit member', '{"nameShort": "Server"}\n'],
       [
-        outcome,
-        readFileSync(
-          path.join(installFolder(host, parameters), 'product.json'),
-          'utf8',
-        ),
-        statSync(
-          path.join(installFolder(host, parameters), 'product.json'),
-        ).mtime.getFullYear(),
+        'holds a commit that is not 40 lowercase hex digits',
+        '{"commit": "abc123"}\n',
       ],
-      [
-        {
-          status: 'Ok',
-          'server.identityFrom': undefined,
-          'server.identityTo': undefined,
-        },
-        `{"commit": "${parameters.commit}"}\n`,
-        2001,
-      ],
-    );
-  });
+    ] as const) {
+      it(`F-3902 AC-16: a server whose product.json ${name} is UnpackFailed`, () => {
+        const host = powershellHost();
+        const parameters = installFrom(
+          serverArchive(host, 'bin/launcher', product),
+        );
+        deepStrictEqual(
+          factsOf(runOn(host, single('install'), parameters), []),
+          {
+            status: 'UnpackFailed',
+          },
+        );
+      });
+    }
 
-  for (const [name, product] of [
-    ['is absent', null],
-    ['has no commit member', '{"nameShort": "Server"}\n'],
-    [
-      'holds a commit that is not 40 lowercase hex digits',
-      '{"commit": "abc123"}\n',
-    ],
-  ] as const) {
-    it(`F-3902 AC-16: a server whose product.json ${name} is UnpackFailed`, () => {
+    it('F-3902 AC-16: a move that is refused is UnpackFailed and leaves no temporary file', () => {
       const host = powershellHost();
       const parameters = installFrom(
-        serverArchive(host, 'bin/launcher', product),
+        serverArchive(host, 'bin/launcher', `{"commit": "${EARLIER}"}\n`),
       );
-      deepStrictEqual(factsOf(runOn(host, single('install'), parameters), []), {
-        status: 'UnpackFailed',
-      });
-    });
-  }
-
-  it('F-3902 AC-16: a move that is refused is UnpackFailed and leaves no temporary file', () => {
-    const host = powershellHost();
-    const parameters = installFrom(
-      serverArchive(host, 'bin/launcher', `{"commit": "${EARLIER}"}\n`),
-    );
-    // Moving onto product.json fails, as it does when the folder cannot be written; every other move goes through.
-    const refusal =
-      "function Move-Item { param($LiteralPath, $Destination, $Force, $ErrorAction) if ($Destination -like '*product.json') { throw 'denied' }; Microsoft.PowerShell.Management\\Move-Item -LiteralPath $LiteralPath -Destination $Destination -Force:$Force }";
-    const outcome = factsOf(
-      runOn(host, single('install'), parameters, WINDOWS_VARIABLES, refusal),
-      [],
-    );
-    const folder = installFolder(host, parameters);
-    deepStrictEqual(
-      [
-        outcome,
-        existsSync(folder)
-          ? readdirSync(folder).filter(each => each.includes('.identity.'))
-          : [],
-      ],
-      [{status: 'UnpackFailed'}, []],
-    );
-  });
-
-  it('F-2403: the archive is unpacked into the data folder, its top folder lifted', () => {
-    const host = powershellHost();
-    const parameters = installFrom(serverArchive(host, 'bin/launcher'));
-    const outcome = factsOf(runOn(host, single('install'), parameters), [
-      'server.installDir',
-    ]);
-    deepStrictEqual(
-      [
-        outcome,
-        readFileSync(
-          path.join(installFolder(host, parameters), 'bin', 'launcher'),
-          'utf8',
-        ),
-      ],
-      [
-        {status: 'Ok', 'server.installDir': installFolder(host, parameters)},
-        'launcher',
-      ],
-    );
-  });
-
-  it('F-2408: the lock file is gone when the install ends', () => {
-    const host = powershellHost();
-    const parameters = installFrom(serverArchive(host, 'bin/launcher'));
-    runOn(host, single('install'), parameters);
-    deepStrictEqual(existsSync(lockFile(host, parameters)), false);
-  });
-
-  it('F-2403: a server already installed is kept, and nothing is unpacked', () => {
-    const host = powershellHost();
-    const parameters = installFrom(path.join(host.root, 'absent.zip'));
-    const launcher = path.join(
-      installFolder(host, parameters),
-      'bin',
-      'launcher',
-    );
-    mkdirSync(path.dirname(launcher), {recursive: true});
-    writeFileSync(launcher, 'kept');
-    deepStrictEqual(
-      [
-        factsOf(runOn(host, single('install'), parameters), []),
-        readFileSync(launcher, 'utf8'),
-      ],
-      [{status: 'Ok'}, 'kept'],
-    );
-  });
-
-  it('F-2403: an archive that is no zip fails to unpack', () => {
-    const host = powershellHost();
-    const archive = path.join(host.root, 'broken.zip');
-    writeFileSync(archive, 'not a zip');
-    deepStrictEqual(
-      factsOf(runOn(host, single('install'), installFrom(archive)), []),
-      {status: 'UnpackFailed'},
-    );
-  });
-
-  it('F-2403: an archive without the launcher fails to unpack', () => {
-    const host = powershellHost();
-    deepStrictEqual(
-      factsOf(
-        runOn(
-          host,
-          single('install'),
-          installFrom(serverArchive(host, 'bin/other')),
-        ),
+      // Moving onto product.json fails, as it does when the folder cannot be written; every other move goes through.
+      const refusal =
+        "function Move-Item { param($LiteralPath, $Destination, $Force, $ErrorAction) if ($Destination -like '*product.json') { throw 'denied' }; Microsoft.PowerShell.Management\\Move-Item -LiteralPath $LiteralPath -Destination $Destination -Force:$Force }";
+      const outcome = factsOf(
+        runOn(host, single('install'), parameters, WINDOWS_VARIABLES, refusal),
         [],
-      ),
-      {status: 'UnpackFailed'},
-    );
-  });
-
-  it('F-2405: an archive the step was told to remove is removed after the install', () => {
-    const host = powershellHost();
-    const archive = serverArchive(host, 'bin/launcher');
-    runOn(host, single('install'), {
-      ...installFrom(archive),
-      removeArchive: true,
-    });
-    deepStrictEqual(existsSync(archive), false);
-  });
-
-  it('F-2408: a lock another install holds gives LockBusy, with the lock named', async () => {
-    const host = powershellHost();
-    const parameters = installFrom(serverArchive(host, 'bin/launcher'));
-    deepStrictEqual(
-      await factsWhileLocked(host, parameters, 'install', ['server.lockPath']),
-      {status: 'LockBusy', 'server.lockPath': lockFile(host, parameters)},
-    );
-  });
-
-  it('F-2408: a lock that cannot be opened is a write failure, named', () => {
-    const host = powershellHost();
-    const parameters = installFrom(serverArchive(host, 'bin/launcher'));
-    const lock = lockFile(host, parameters);
-    mkdirSync(lock, {recursive: true});
-    deepStrictEqual(
-      factsOf(runOn(host, single('install'), parameters), [
-        'server.lockPath',
-        'server.writeFailedPath',
-      ]),
-      {
-        status: 'CreateInstallDirFailed',
-        'server.lockPath': lock,
-        'server.writeFailedPath': lock,
-      },
-    );
-  });
-
-  it('F-2407: an install folder that cannot be made is a write failure, named', () => {
-    const host = powershellHost();
-    const parameters = installFrom(serverArchive(host, 'bin/launcher'));
-    writeFileSync(path.join(host.home, parameters.dataFolderName), 'a file');
-    deepStrictEqual(
-      factsOf(runOn(host, single('install'), parameters), [
-        'server.writeFailedPath',
-      ]),
-      {
-        status: 'CreateInstallDirFailed',
-        'server.writeFailedPath': installFolder(host, parameters),
-      },
-    );
-  });
-
-  it('F-2404: the environment setup runs before the download', () => {
-    const host = powershellHost();
-    const marker = path.join(host.root, 'setup-ran');
-    const setup = path.join(host.root, 'setup.ps1');
-    writeFileSync(setup, `Set-Content -LiteralPath '${marker}' -Value 'yes'\n`);
-    runOn(host, single('install'), {
-      ...installFrom(serverArchive(host, 'bin/launcher')),
-      environmentSetup: setup,
-    });
-    deepStrictEqual(existsSync(marker), true);
-  });
-
-  it('F-2403: the archive is downloaded, unpacked, and the download removed', async () => {
-    const host = powershellHost();
-    const archive = readFileSync(serverArchive(host, 'bin/launcher'));
-    const {server, address} = await serving(200, archive);
-    try {
-      const parameters = {
-        ...parametersFor(),
-        archiveFormat: 'zip' as const,
-        archiveUrl: address,
-      };
-      deepStrictEqual(
-        factsOf(await runOnWhileServing(host, single('install'), parameters), [
-          'server.installDir',
-        ]),
-        {status: 'Ok', 'server.installDir': installFolder(host, parameters)},
       );
-    } finally {
-      server.close();
-    }
-  });
+      const folder = installFolder(host, parameters);
+      deepStrictEqual(
+        [
+          outcome,
+          existsSync(folder)
+            ? readdirSync(folder).filter(each => each.includes('.identity.'))
+            : [],
+        ],
+        [{status: 'UnpackFailed'}, []],
+      );
+    });
 
-  it('F-2403: a download answered 404 fails, and says so', async () => {
-    const {server, address} = await serving(404, Buffer.from('missing'));
-    try {
+    it('F-2403: the archive is unpacked into the data folder, its top folder lifted', () => {
+      const host = powershellHost();
+      const parameters = installFrom(serverArchive(host, 'bin/launcher'));
+      const outcome = factsOf(runOn(host, single('install'), parameters), [
+        'server.installDir',
+      ]);
+      deepStrictEqual(
+        [
+          outcome,
+          readFileSync(
+            path.join(installFolder(host, parameters), 'bin', 'launcher'),
+            'utf8',
+          ),
+        ],
+        [
+          {status: 'Ok', 'server.installDir': installFolder(host, parameters)},
+          'launcher',
+        ],
+      );
+    });
+
+    it('F-2408: the lock file is gone when the install ends', () => {
+      const host = powershellHost();
+      const parameters = installFrom(serverArchive(host, 'bin/launcher'));
+      runOn(host, single('install'), parameters);
+      deepStrictEqual(existsSync(lockFile(host, parameters)), false);
+    });
+
+    it('F-2403: a server already installed is kept, and nothing is unpacked', () => {
+      const host = powershellHost();
+      const parameters = installFrom(path.join(host.root, 'absent.zip'));
+      const launcher = path.join(
+        installFolder(host, parameters),
+        'bin',
+        'launcher',
+      );
+      mkdirSync(path.dirname(launcher), {recursive: true});
+      writeFileSync(launcher, 'kept');
+      deepStrictEqual(
+        [
+          factsOf(runOn(host, single('install'), parameters), []),
+          readFileSync(launcher, 'utf8'),
+        ],
+        [{status: 'Ok'}, 'kept'],
+      );
+    });
+
+    it('F-2403: an archive that is no zip fails to unpack', () => {
+      const host = powershellHost();
+      const archive = path.join(host.root, 'broken.zip');
+      writeFileSync(archive, 'not a zip');
+      deepStrictEqual(
+        factsOf(runOn(host, single('install'), installFrom(archive)), []),
+        {status: 'UnpackFailed'},
+      );
+    });
+
+    it('F-2403: an archive without the launcher fails to unpack', () => {
       const host = powershellHost();
       deepStrictEqual(
         factsOf(
-          await runOnWhileServing(host, single('install'), {
-            ...parametersFor(),
-            archiveFormat: 'zip',
-            archiveUrl: address,
-          }),
-          ['server.downloadStatus'],
+          runOn(
+            host,
+            single('install'),
+            installFrom(serverArchive(host, 'bin/other')),
+          ),
+          [],
         ),
-        {status: 'ServerDownloadFailed', 'server.downloadStatus': '404'},
+        {status: 'UnpackFailed'},
       );
-    } finally {
-      server.close();
-    }
-  });
+    });
 
-  it('#4012: a CLI download reports its progress from 0 to 100', async () => {
-    const host = powershellHost();
-    const archive = readFileSync(
-      serverArchive(host, 'codium', undefined, 20000),
-    );
-    const {server, address} = await servingProgress(archive);
-    try {
-      const parameters = cliParameters(host, {
-        archiveUrl: `${address}parts.zip`,
+    it('F-2405: an archive the step was told to remove is removed after the install', () => {
+      const host = powershellHost();
+      const archive = serverArchive(host, 'bin/launcher');
+      runOn(host, single('install'), {
+        ...installFrom(archive),
+        removeArchive: true,
       });
-      const lines = await outputWhileServing(
-        host,
-        single('installCli'),
-        parameters,
-      );
-      const percents = downloadPercents(lines);
+      deepStrictEqual(existsSync(archive), false);
+    });
+
+    it('F-2408: a lock another install holds gives LockBusy, with the lock named', async () => {
+      const host = powershellHost();
+      const parameters = installFrom(serverArchive(host, 'bin/launcher'));
       deepStrictEqual(
-        [...downloadShape(percents), downloadsBeforeUnpack(lines)],
-        [0, 100, true, true, true, true],
+        await factsWhileLocked(host, parameters, 'install', [
+          'server.lockPath',
+        ]),
+        {status: 'LockBusy', 'server.lockPath': lockFile(host, parameters)},
       );
-    } finally {
-      server.close();
-    }
-  });
+    });
 
-  it('#4012: a download that holds at 98 percent reports every step five points or more, the closing 100 included', async () => {
-    const host = powershellHost();
-    const archive = readFileSync(
-      serverArchive(host, 'codium', undefined, 500000),
-    );
-    const {server, address} = await servingProgress(archive);
-    try {
-      const parameters = cliParameters(host, {
-        archiveUrl: `${address}hold.zip`,
-      });
-      const lines = await outputWhileServing(
-        host,
-        single('installCli'),
-        parameters,
-      );
-      const percents = downloadPercents(lines);
+    it('F-2408: a lock that cannot be opened is a write failure, named', () => {
+      const host = powershellHost();
+      const parameters = installFrom(serverArchive(host, 'bin/launcher'));
+      const lock = lockFile(host, parameters);
+      mkdirSync(lock, {recursive: true});
       deepStrictEqual(
-        downloadShape(percents),
-        [0, 100, true, true, true],
-        `percents: ${percents.join(' ')}`,
+        factsOf(runOn(host, single('install'), parameters), [
+          'server.lockPath',
+          'server.writeFailedPath',
+        ]),
+        {
+          status: 'CreateInstallDirFailed',
+          'server.lockPath': lock,
+          'server.writeFailedPath': lock,
+        },
       );
-    } finally {
-      server.close();
-    }
-  });
+    });
 
-  it('#4012: a CLI download with no Content-Length header reports only 0 and 100', async () => {
-    const host = powershellHost();
-    const archive = readFileSync(serverArchive(host, 'codium'));
-    const {server, address} = await servingProgress(archive);
-    try {
-      const parameters = cliParameters(host, {
-        archiveUrl: `${address}plain.zip`,
-      });
-      const lines = await outputWhileServing(
-        host,
-        single('installCli'),
-        parameters,
-      );
-      deepStrictEqual(downloadPercents(lines), [0, 100]);
-    } finally {
-      server.close();
-    }
-  });
-
-  it('#4012: a CLI download that answers 404 reports 0 and no 100, and still fails with the fact', async () => {
-    const host = powershellHost();
-    const {server, address} = await servingProgress(Buffer.from('missing'));
-    try {
-      const parameters = cliParameters(host, {
-        archiveUrl: `${address}404.zip`,
-      });
-      const lines = await outputWhileServing(
-        host,
-        single('installCli'),
-        parameters,
-      );
+    it('F-2407: an install folder that cannot be made is a write failure, named', () => {
+      const host = powershellHost();
+      const parameters = installFrom(serverArchive(host, 'bin/launcher'));
+      writeFileSync(path.join(host.home, parameters.dataFolderName), 'a file');
       deepStrictEqual(
-        [downloadPercents(lines), ...failureOf(lines)],
-        [[0], 'ServerDownloadFailed', '404'],
+        factsOf(runOn(host, single('install'), parameters), [
+          'server.writeFailedPath',
+        ]),
+        {
+          status: 'CreateInstallDirFailed',
+          'server.writeFailedPath': installFolder(host, parameters),
+        },
       );
-    } finally {
-      server.close();
-    }
-  });
+    });
 
-  it('V9: an install into a server tree is not built yet, and says so', () => {
-    deepStrictEqual(
-      factsOf(
-        runOn(powershellHost(), single('install'), {
+    it('F-2404: the environment setup runs before the download', () => {
+      const host = powershellHost();
+      const marker = path.join(host.root, 'setup-ran');
+      const setup = path.join(host.root, 'setup.ps1');
+      writeFileSync(
+        setup,
+        `Set-Content -LiteralPath '${marker}' -Value 'yes'\n`,
+      );
+      runOn(host, single('install'), {
+        ...installFrom(serverArchive(host, 'bin/launcher')),
+        environmentSetup: setup,
+      });
+      deepStrictEqual(existsSync(marker), true);
+    });
+
+    it('F-2403: the archive is downloaded, unpacked, and the download removed', async () => {
+      const host = powershellHost();
+      const archive = readFileSync(serverArchive(host, 'bin/launcher'));
+      const {server, address} = await serving(200, archive);
+      try {
+        const parameters = {
           ...parametersFor(),
-          installTree: '/srv/tree',
-        }),
-        ['host.note'],
-      ),
-      {
-        status: 'ServerFailedToStart',
-        'host.note':
-          'the Windows bootstrap script has no server tree install yet',
-      },
-    );
-  });
-});
+          archiveFormat: 'zip' as const,
+          archiveUrl: address,
+        };
+        deepStrictEqual(
+          factsOf(
+            await runOnWhileServing(host, single('install'), parameters),
+            ['server.installDir'],
+          ),
+          {status: 'Ok', 'server.installDir': installFolder(host, parameters)},
+        );
+      } finally {
+        server.close();
+      }
+    });
+
+    it('F-2403: a download answered 404 fails, and says so', async () => {
+      const {server, address} = await serving(404, Buffer.from('missing'));
+      try {
+        const host = powershellHost();
+        deepStrictEqual(
+          factsOf(
+            await runOnWhileServing(host, single('install'), {
+              ...parametersFor(),
+              archiveFormat: 'zip',
+              archiveUrl: address,
+            }),
+            ['server.downloadStatus'],
+          ),
+          {status: 'ServerDownloadFailed', 'server.downloadStatus': '404'},
+        );
+      } finally {
+        server.close();
+      }
+    });
+
+    it('#4012: a CLI download reports its progress from 0 to 100', async () => {
+      const host = powershellHost();
+      const archive = readFileSync(
+        serverArchive(host, 'codium', undefined, 20000),
+      );
+      const {server, address} = await servingProgress(archive);
+      try {
+        const parameters = cliParameters(host, {
+          archiveUrl: `${address}parts.zip`,
+        });
+        const lines = await outputWhileServing(
+          host,
+          single('installCli'),
+          parameters,
+        );
+        const percents = downloadPercents(lines);
+        deepStrictEqual(
+          [...downloadShape(percents), downloadsBeforeUnpack(lines)],
+          [0, 100, true, true, true, true],
+        );
+      } finally {
+        server.close();
+      }
+    });
+
+    it('#4012: a download that holds at 98 percent reports every step five points or more, the closing 100 included', async () => {
+      const host = powershellHost();
+      const archive = readFileSync(
+        serverArchive(host, 'codium', undefined, 500000),
+      );
+      const {server, address} = await servingProgress(archive);
+      try {
+        const parameters = cliParameters(host, {
+          archiveUrl: `${address}hold.zip`,
+        });
+        const lines = await outputWhileServing(
+          host,
+          single('installCli'),
+          parameters,
+        );
+        const percents = downloadPercents(lines);
+        deepStrictEqual(
+          downloadShape(percents),
+          [0, 100, true, true, true],
+          `percents: ${percents.join(' ')}`,
+        );
+      } finally {
+        server.close();
+      }
+    });
+
+    it('#4012: a CLI download with no Content-Length header reports only 0 and 100', async () => {
+      const host = powershellHost();
+      const archive = readFileSync(serverArchive(host, 'codium'));
+      const {server, address} = await servingProgress(archive);
+      try {
+        const parameters = cliParameters(host, {
+          archiveUrl: `${address}plain.zip`,
+        });
+        const lines = await outputWhileServing(
+          host,
+          single('installCli'),
+          parameters,
+        );
+        deepStrictEqual(downloadPercents(lines), [0, 100]);
+      } finally {
+        server.close();
+      }
+    });
+
+    it('#4012: a CLI download that answers 404 reports 0 and no 100, and still fails with the fact', async () => {
+      const host = powershellHost();
+      const {server, address} = await servingProgress(Buffer.from('missing'));
+      try {
+        const parameters = cliParameters(host, {
+          archiveUrl: `${address}404.zip`,
+        });
+        const lines = await outputWhileServing(
+          host,
+          single('installCli'),
+          parameters,
+        );
+        deepStrictEqual(
+          [downloadPercents(lines), ...failureOf(lines)],
+          [[0], 'ServerDownloadFailed', '404'],
+        );
+      } finally {
+        server.close();
+      }
+    });
+
+    it('V9: an install into a server tree is not built yet, and says so', () => {
+      deepStrictEqual(
+        factsOf(
+          runOn(powershellHost(), single('install'), {
+            ...parametersFor(),
+            installTree: '/srv/tree',
+          }),
+          ['host.note'],
+        ),
+        {
+          status: 'ServerFailedToStart',
+          'host.note':
+            'the Windows bootstrap script has no server tree install yet',
+        },
+      );
+    });
+  },
+);
 
 /** The current user's SID the stand-ins report. */
 const USER_SID = 'S-1-5-21-100-200-300-1001';
@@ -1194,7 +1229,7 @@ function quickStart(): ScriptParameters {
   return {...parameters, start: {...parameters.start, readySeconds: 1}};
 }
 
-describe('the PowerShell start, run under pwsh', function () {
+describePlayedWindowsHost('the PowerShell start, run under pwsh', function () {
   this.timeout(60000);
 
   it('F-2409: a launched server that says it is ready gives its port, its process and a new token', () => {
@@ -1411,167 +1446,173 @@ function tokenAfterStart(
   return {host, token: readFileSync(serverTokenOf(host, parameters), 'utf8')};
 }
 
-describe("the PowerShell start's connection token, run under pwsh", function () {
-  this.timeout(60000);
+describePlayedWindowsHost(
+  "the PowerShell start's connection token, run under pwsh",
+  function () {
+    this.timeout(60000);
 
-  it('F-2409: a token only the user, SYSTEM and Administrators may read is reused, a deny and a non-reading entry ignored', () => {
-    deepStrictEqual(
-      tokenAfterStart('kept-token', [
-        ...THREE_PRINCIPALS,
-        {principal: 'S-1-5-32-545', rights: 2032127, type: 'Deny'},
-        {principal: 'S-1-5-32-545', rights: 0x100000, type: 'Allow'},
-      ]).token,
-      'kept-token',
-    );
-  });
-
-  it('F-2409: Administrators named in another language are still recognized by their SID', () => {
-    deepStrictEqual(
-      tokenAfterStart('kept-token', [
-        {principal: USER_SID, rights: 2032127, type: 'Allow'},
-        {
-          principal: 'S-1-5-18',
-          rights: 2032127,
-          type: 'Allow',
-          name: 'NT-AUTORITÄT\\SYSTEM',
-        },
-        {
-          principal: 'S-1-5-32-544',
-          rights: 2032127,
-          type: 'Allow',
-          name: 'VORDEFINIERT\\Administratoren',
-        },
-      ]).token,
-      'kept-token',
-    );
-  });
-
-  it('F-2409: a token Users may read is rewritten', () => {
-    deepStrictEqual(
-      /^[A-Za-z0-9]{32}$/.test(
-        tokenAfterStart('loose-token', [
+    it('F-2409: a token only the user, SYSTEM and Administrators may read is reused, a deny and a non-reading entry ignored', () => {
+      deepStrictEqual(
+        tokenAfterStart('kept-token', [
           ...THREE_PRINCIPALS,
-          {principal: 'S-1-5-32-545', rights: 0x1, type: 'Allow'},
+          {principal: 'S-1-5-32-545', rights: 2032127, type: 'Deny'},
+          {principal: 'S-1-5-32-545', rights: 0x100000, type: 'Allow'},
         ]).token,
-      ),
-      true,
-    );
-  });
+        'kept-token',
+      );
+    });
 
-  it('F-2409: a token that is a link is rewritten, and its target left', () => {
-    const host = powershellHost();
-    const parameters = quickStart();
-    standInServer(host, parameters, READY_SERVER);
-    const token = serverTokenOf(host, parameters);
-    mkdirSync(path.dirname(token), {recursive: true});
-    writeFileSync(path.join(host.root, 'elsewhere'), 'linked-token');
-    symlinkSync(path.join(host.root, 'elsewhere'), token);
-    startOn(host, parameters);
-    deepStrictEqual(
-      [
-        lstatSync(token).isSymbolicLink(),
-        readFileSync(path.join(host.root, 'elsewhere'), 'utf8'),
-      ],
-      [false, 'linked-token'],
-    );
-  });
+    it('F-2409: Administrators named in another language are still recognized by their SID', () => {
+      deepStrictEqual(
+        tokenAfterStart('kept-token', [
+          {principal: USER_SID, rights: 2032127, type: 'Allow'},
+          {
+            principal: 'S-1-5-18',
+            rights: 2032127,
+            type: 'Allow',
+            name: 'NT-AUTORITÄT\\SYSTEM',
+          },
+          {
+            principal: 'S-1-5-32-544',
+            rights: 2032127,
+            type: 'Allow',
+            name: 'VORDEFINIERT\\Administratoren',
+          },
+        ]).token,
+        'kept-token',
+      );
+    });
 
-  it('F-2409: after a write, the token has only the three principals, inheritance off, set while the file was empty', () => {
-    const {host} = tokenAfterStart('loose-token', [
-      {principal: 'S-1-5-32-545', rights: 0x1, type: 'Allow'},
-    ]);
-    deepStrictEqual(
-      readFileSync(aclRecordOf(host), 'utf8').trim().split('\n'),
-      [
-        'protected True',
-        'length 0',
-        `rule ${USER_SID} FullControl Allow`,
-        'rule S-1-5-18 FullControl Allow',
-        'rule S-1-5-32-544 FullControl Allow',
-      ],
-    );
-  });
+    it('F-2409: a token Users may read is rewritten', () => {
+      deepStrictEqual(
+        /^[A-Za-z0-9]{32}$/.test(
+          tokenAfterStart('loose-token', [
+            ...THREE_PRINCIPALS,
+            {principal: 'S-1-5-32-545', rights: 0x1, type: 'Allow'},
+          ]).token,
+        ),
+        true,
+      );
+    });
 
-  it('F-2409: a running server whose token Users may read is not reused, and a new one starts', () => {
-    const host = powershellHost();
-    const parameters = quickStart();
-    standInServer(host, parameters, READY_SERVER);
-    startOn(host, parameters);
-    rmSync(aclRecordOf(host), {force: true});
-    deepStrictEqual(
-      factsOf(
-        startOn(host, parameters, [
-          ...THREE_PRINCIPALS,
-          {principal: 'S-1-5-32-545', rights: 0x1, type: 'Allow'},
-        ]),
-        ['server.reused'],
-      ),
-      {status: 'Ok', 'server.reused': 'no'},
-    );
-  });
-});
-
-describe('the PowerShell extension install, run under pwsh', function () {
-  this.timeout(60000);
-
-  it('F-2506: each extension gets its status and the last line it printed, in order', () => {
-    const host = powershellHost();
-    const parameters = parametersFor();
-    standInServer(
-      host,
-      parameters,
-      [
-        'echo "installing $2"',
-        'if [ "$2" = good.one ]; then echo "Extension good.one installed"; exit 0; fi',
-        'echo "Extension $2 not found"',
-        'exit 1',
-      ].join('\n'),
-    );
-    deepStrictEqual(
-      factsOf(
-        runOn(host, single('installExtensions'), {
-          ...parameters,
-          start: {...parameters.start, extensions: ['good.one', 'bad.one']},
-        }),
+    it('F-2409: a token that is a link is rewritten, and its target left', () => {
+      const host = powershellHost();
+      const parameters = quickStart();
+      standInServer(host, parameters, READY_SERVER);
+      const token = serverTokenOf(host, parameters);
+      mkdirSync(path.dirname(token), {recursive: true});
+      writeFileSync(path.join(host.root, 'elsewhere'), 'linked-token');
+      symlinkSync(path.join(host.root, 'elsewhere'), token);
+      startOn(host, parameters);
+      deepStrictEqual(
         [
-          'server.extension.0.status',
-          'server.extension.0.message',
-          'server.extension.1.status',
-          'server.extension.1.message',
+          lstatSync(token).isSymbolicLink(),
+          readFileSync(path.join(host.root, 'elsewhere'), 'utf8'),
         ],
-      ),
-      {
-        status: 'Ok',
-        'server.extension.0.status': 'installed',
-        'server.extension.0.message': 'Extension good.one installed',
-        'server.extension.1.status': 'failed',
-        'server.extension.1.message': 'Extension bad.one not found',
-      },
-    );
-  });
+        [false, 'linked-token'],
+      );
+    });
 
-  it('F-2506: no extension to install is done at once', () => {
-    const host = powershellHost();
-    const parameters = parametersFor();
-    standInServer(host, parameters, 'exit 1');
-    deepStrictEqual(
-      factsOf(runOn(host, single('installExtensions'), parameters), [
-        'server.extension.0.status',
-      ]),
-      {status: 'Ok', 'server.extension.0.status': undefined},
-    );
-  });
+    it('F-2409: after a write, the token has only the three principals, inheritance off, set while the file was empty', () => {
+      const {host} = tokenAfterStart('loose-token', [
+        {principal: 'S-1-5-32-545', rights: 0x1, type: 'Allow'},
+      ]);
+      deepStrictEqual(
+        readFileSync(aclRecordOf(host), 'utf8').trim().split('\n'),
+        [
+          'protected True',
+          'length 0',
+          `rule ${USER_SID} FullControl Allow`,
+          'rule S-1-5-18 FullControl Allow',
+          'rule S-1-5-32-544 FullControl Allow',
+        ],
+      );
+    });
 
-  it('F-2506: a server that is not installed installs nothing', () => {
-    deepStrictEqual(
-      factsOf(
-        runOn(powershellHost(), single('installExtensions'), parametersFor()),
-        [],
-      ),
-      {status: 'ServerFailedToStart'},
-    );
-  });
-});
+    it('F-2409: a running server whose token Users may read is not reused, and a new one starts', () => {
+      const host = powershellHost();
+      const parameters = quickStart();
+      standInServer(host, parameters, READY_SERVER);
+      startOn(host, parameters);
+      rmSync(aclRecordOf(host), {force: true});
+      deepStrictEqual(
+        factsOf(
+          startOn(host, parameters, [
+            ...THREE_PRINCIPALS,
+            {principal: 'S-1-5-32-545', rights: 0x1, type: 'Allow'},
+          ]),
+          ['server.reused'],
+        ),
+        {status: 'Ok', 'server.reused': 'no'},
+      );
+    });
+  },
+);
+
+describePlayedWindowsHost(
+  'the PowerShell extension install, run under pwsh',
+  function () {
+    this.timeout(60000);
+
+    it('F-2506: each extension gets its status and the last line it printed, in order', () => {
+      const host = powershellHost();
+      const parameters = parametersFor();
+      standInServer(
+        host,
+        parameters,
+        [
+          'echo "installing $2"',
+          'if [ "$2" = good.one ]; then echo "Extension good.one installed"; exit 0; fi',
+          'echo "Extension $2 not found"',
+          'exit 1',
+        ].join('\n'),
+      );
+      deepStrictEqual(
+        factsOf(
+          runOn(host, single('installExtensions'), {
+            ...parameters,
+            start: {...parameters.start, extensions: ['good.one', 'bad.one']},
+          }),
+          [
+            'server.extension.0.status',
+            'server.extension.0.message',
+            'server.extension.1.status',
+            'server.extension.1.message',
+          ],
+        ),
+        {
+          status: 'Ok',
+          'server.extension.0.status': 'installed',
+          'server.extension.0.message': 'Extension good.one installed',
+          'server.extension.1.status': 'failed',
+          'server.extension.1.message': 'Extension bad.one not found',
+        },
+      );
+    });
+
+    it('F-2506: no extension to install is done at once', () => {
+      const host = powershellHost();
+      const parameters = parametersFor();
+      standInServer(host, parameters, 'exit 1');
+      deepStrictEqual(
+        factsOf(runOn(host, single('installExtensions'), parameters), [
+          'server.extension.0.status',
+        ]),
+        {status: 'Ok', 'server.extension.0.status': undefined},
+      );
+    });
+
+    it('F-2506: a server that is not installed installs nothing', () => {
+      deepStrictEqual(
+        factsOf(
+          runOn(powershellHost(), single('installExtensions'), parametersFor()),
+          [],
+        ),
+        {status: 'ServerFailedToStart'},
+      );
+    });
+  },
+);
 
 /** Whether a process with the id is still running. */
 function isRunning(processId: number): boolean {
@@ -1616,108 +1657,111 @@ async function endedSoon(processId: number): Promise<boolean> {
   return !isRunning(processId);
 }
 
-describe('the PowerShell kill and uninstall, run under pwsh', function () {
-  this.timeout(60000);
+describePlayedWindowsHost(
+  'the PowerShell kill and uninstall, run under pwsh',
+  function () {
+    this.timeout(60000);
 
-  it('F-2411: Kill ends a recorded server, and removes its PID file and the installs', async () => {
-    const host = powershellHost();
-    const parameters = quickStart();
-    standInServer(host, parameters, READY_SERVER);
-    const started = startOn(host, parameters);
-    const serverId = Number(
-      started === 'none' ? 0 : (started.serverFacts.pid ?? 0),
-    );
-    const dataFolder = path.join(host.home, parameters.dataFolderName);
-    const outcome = factsOf(runOn(host, single('kill'), parameters), []);
-    deepStrictEqual(
-      [
-        outcome,
-        await endedSoon(serverId),
-        existsSync(path.join(dataFolder, 'bin')),
-        readdirSync(dataFolder).filter(name => name.endsWith('.pid')),
-      ],
-      [{status: 'Ok'}, true, false, []],
-    );
-  });
+    it('F-2411: Kill ends a recorded server, and removes its PID file and the installs', async () => {
+      const host = powershellHost();
+      const parameters = quickStart();
+      standInServer(host, parameters, READY_SERVER);
+      const started = startOn(host, parameters);
+      const serverId = Number(
+        started === 'none' ? 0 : (started.serverFacts.pid ?? 0),
+      );
+      const dataFolder = path.join(host.home, parameters.dataFolderName);
+      const outcome = factsOf(runOn(host, single('kill'), parameters), []);
+      deepStrictEqual(
+        [
+          outcome,
+          await endedSoon(serverId),
+          existsSync(path.join(dataFolder, 'bin')),
+          readdirSync(dataFolder).filter(name => name.endsWith('.pid')),
+        ],
+        [{status: 'Ok'}, true, false, []],
+      );
+    });
 
-  it('F-2411: Kill ends a process that runs from the installs without a PID file', async () => {
-    const host = powershellHost();
-    const parameters = parametersFor();
-    const sleeper = sleeperIn(
-      path.join(host.home, parameters.dataFolderName, 'bin', 'old', 'bin'),
-    );
-    runOn(host, single('kill'), parameters);
-    deepStrictEqual(await endedSoon(sleeper), true);
-  });
-
-  it('F-2411: Kill leaves a process that runs from elsewhere', async () => {
-    const host = powershellHost();
-    const parameters = parametersFor();
-    const sleeper = sleeperIn(path.join(host.root, 'elsewhere'));
-    try {
+    it('F-2411: Kill ends a process that runs from the installs without a PID file', async () => {
+      const host = powershellHost();
+      const parameters = parametersFor();
+      const sleeper = sleeperIn(
+        path.join(host.home, parameters.dataFolderName, 'bin', 'old', 'bin'),
+      );
       runOn(host, single('kill'), parameters);
-      deepStrictEqual(await endedSoon(sleeper), false);
-    } finally {
-      process.kill(sleeper);
-    }
-  });
+      deepStrictEqual(await endedSoon(sleeper), true);
+    });
 
-  it('F-2701 AC-22: Uninstall on a home with no data folder completes Ok and leaves the home as it was', () => {
-    const host = powershellHost();
-    // pwsh keeps a cache and a profile folder of its own in the home it runs in; they are not the script's.
-    const ownFolders = ['.cache', '.local'];
-    deepStrictEqual(
-      [
-        factsOf(runOn(host, single('uninstall'), parametersFor()), []),
-        readdirSync(host.home).filter(each => !ownFolders.includes(each)),
-      ],
-      [{status: 'Ok'}, []],
-    );
-  });
+    it('F-2411: Kill leaves a process that runs from elsewhere', async () => {
+      const host = powershellHost();
+      const parameters = parametersFor();
+      const sleeper = sleeperIn(path.join(host.root, 'elsewhere'));
+      try {
+        runOn(host, single('kill'), parameters);
+        deepStrictEqual(await endedSoon(sleeper), false);
+      } finally {
+        process.kill(sleeper);
+      }
+    });
 
-  it('F-2412: Uninstall ends the servers and removes the data folder', async () => {
-    const host = powershellHost();
-    const parameters = parametersFor();
-    const dataFolder = path.join(host.home, parameters.dataFolderName);
-    const sleeper = sleeperIn(path.join(dataFolder, 'bin', 'old'));
-    deepStrictEqual(
-      [
-        factsOf(runOn(host, single('uninstall'), parameters), []),
-        await endedSoon(sleeper),
-        existsSync(dataFolder),
-      ],
-      [{status: 'Ok'}, true, false],
-    );
-  });
+    it('F-2701 AC-22: Uninstall on a home with no data folder completes Ok and leaves the home as it was', () => {
+      const host = powershellHost();
+      // pwsh keeps a cache and a profile folder of its own in the home it runs in; they are not the script's.
+      const ownFolders = ['.cache', '.local'];
+      deepStrictEqual(
+        [
+          factsOf(runOn(host, single('uninstall'), parametersFor()), []),
+          readdirSync(host.home).filter(each => !ownFolders.includes(each)),
+        ],
+        [{status: 'Ok'}, []],
+      );
+    });
 
-  it("F-2407: with an install root, Uninstall also ends the home folder's servers and removes that data folder", async () => {
-    const host = powershellHost();
-    const parameters = {
-      ...parametersFor(),
-      installRoot: path.join(host.root, 'root'),
-    };
-    const homeData = path.join(host.home, parameters.dataFolderName);
-    const sleeper = sleeperIn(path.join(homeData, 'bin', 'old'));
-    runOn(host, single('uninstall'), parameters);
-    deepStrictEqual(
-      [await endedSoon(sleeper), existsSync(homeData)],
-      [true, false],
-    );
-  });
+    it('F-2412: Uninstall ends the servers and removes the data folder', async () => {
+      const host = powershellHost();
+      const parameters = parametersFor();
+      const dataFolder = path.join(host.home, parameters.dataFolderName);
+      const sleeper = sleeperIn(path.join(dataFolder, 'bin', 'old'));
+      deepStrictEqual(
+        [
+          factsOf(runOn(host, single('uninstall'), parameters), []),
+          await endedSoon(sleeper),
+          existsSync(dataFolder),
+        ],
+        [{status: 'Ok'}, true, false],
+      );
+    });
 
-  it('F-2411: no data folder name touches nothing', () => {
-    const host = powershellHost();
-    const parameters = {...parametersFor(), dataFolderName: ''};
-    writeFileSync(path.join(host.home, 'kept'), 'kept');
-    deepStrictEqual(
-      [
-        factsOf(runOn(host, single('kill'), parameters), []),
-        existsSync(path.join(host.home, 'kept')),
-      ],
-      [{status: 'Ok'}, true],
-    );
-  });
-});
+    it("F-2407: with an install root, Uninstall also ends the home folder's servers and removes that data folder", async () => {
+      const host = powershellHost();
+      const parameters = {
+        ...parametersFor(),
+        installRoot: path.join(host.root, 'root'),
+      };
+      const homeData = path.join(host.home, parameters.dataFolderName);
+      const sleeper = sleeperIn(path.join(homeData, 'bin', 'old'));
+      runOn(host, single('uninstall'), parameters);
+      deepStrictEqual(
+        [await endedSoon(sleeper), existsSync(homeData)],
+        [true, false],
+      );
+    });
+
+    it('F-2411: no data folder name touches nothing', () => {
+      const host = powershellHost();
+      const parameters = {...parametersFor(), dataFolderName: ''};
+      writeFileSync(path.join(host.home, 'kept'), 'kept');
+      deepStrictEqual(
+        [
+          factsOf(runOn(host, single('kill'), parameters), []),
+          existsSync(path.join(host.home, 'kept')),
+        ],
+        [{status: 'Ok'}, true],
+      );
+    });
+  },
+);
 
 /** Makes the folders under `bin/`, each with the age in seconds it is given, oldest last. */
 function installsAged(
@@ -1738,256 +1782,262 @@ const COMMIT_A = 'a'.repeat(40);
 const COMMIT_B = 'b'.repeat(40);
 const COMMIT_C = 'c'.repeat(40);
 
-describe('the PowerShell cleanup, run under pwsh', function () {
-  this.timeout(60000);
+describePlayedWindowsHost(
+  'the PowerShell cleanup, run under pwsh',
+  function () {
+    this.timeout(60000);
 
-  it('F-2413, F-2413 AC-30: keepNewest keeps the current install, which counts as one of the installs kept, and the newest old ones, whether the current one is the oldest, the newest or in between', () => {
-    const parameters = {
-      ...parametersFor(),
-      cleanup: {kind: 'keepNewest' as const, count: 3},
-    };
-    deepStrictEqual(
-      [
-        {
-          [parameters.commit]: 400,
-          [COMMIT_A]: 10,
-          [COMMIT_B]: 20,
-          [COMMIT_C]: 30,
-        },
-        {
-          [parameters.commit]: 5,
-          [COMMIT_A]: 10,
-          [COMMIT_B]: 20,
-          [COMMIT_C]: 30,
-        },
-        {
-          [parameters.commit]: 15,
-          [COMMIT_A]: 10,
-          [COMMIT_B]: 20,
-          [COMMIT_C]: 30,
-        },
-      ].map(ages => {
-        const host = powershellHost();
-        const installs = installsAged(host, parameters, ages);
-        runOn(host, single('cleanup'), parameters);
-        return readdirSync(installs).sort();
-      }),
-      [
-        [COMMIT_A, COMMIT_B, parameters.commit].sort(),
-        [COMMIT_A, COMMIT_B, parameters.commit].sort(),
-        [COMMIT_A, COMMIT_B, parameters.commit].sort(),
-      ],
-    );
-  });
-
-  it('F-2413 AC-30: keepNewest of a data folder with no install of the current commit keeps the newest installs up to the count', () => {
-    const host = powershellHost();
-    const parameters = {
-      ...parametersFor(),
-      cleanup: {kind: 'keepNewest' as const, count: 2},
-    };
-    const installs = installsAged(host, parameters, {
-      [COMMIT_A]: 10,
-      [COMMIT_B]: 20,
-      [COMMIT_C]: 30,
+    it('F-2413, F-2413 AC-30: keepNewest keeps the current install, which counts as one of the installs kept, and the newest old ones, whether the current one is the oldest, the newest or in between', () => {
+      const parameters = {
+        ...parametersFor(),
+        cleanup: {kind: 'keepNewest' as const, count: 3},
+      };
+      deepStrictEqual(
+        [
+          {
+            [parameters.commit]: 400,
+            [COMMIT_A]: 10,
+            [COMMIT_B]: 20,
+            [COMMIT_C]: 30,
+          },
+          {
+            [parameters.commit]: 5,
+            [COMMIT_A]: 10,
+            [COMMIT_B]: 20,
+            [COMMIT_C]: 30,
+          },
+          {
+            [parameters.commit]: 15,
+            [COMMIT_A]: 10,
+            [COMMIT_B]: 20,
+            [COMMIT_C]: 30,
+          },
+        ].map(ages => {
+          const host = powershellHost();
+          const installs = installsAged(host, parameters, ages);
+          runOn(host, single('cleanup'), parameters);
+          return readdirSync(installs).sort();
+        }),
+        [
+          [COMMIT_A, COMMIT_B, parameters.commit].sort(),
+          [COMMIT_A, COMMIT_B, parameters.commit].sort(),
+          [COMMIT_A, COMMIT_B, parameters.commit].sort(),
+        ],
+      );
     });
-    runOn(host, single('cleanup'), parameters);
-    deepStrictEqual(readdirSync(installs).sort(), [COMMIT_A, COMMIT_B].sort());
-  });
 
-  it('F-2413: keepNewest removes a leftover that was modified two hours ago, and one modified a minute ago stays, as does another folder', () => {
-    const host = powershellHost();
-    const parameters = {
-      ...parametersFor(),
-      cleanup: {kind: 'keepNewest' as const, count: 5},
-    };
-    const installs = installsAged(host, parameters, {
-      [parameters.commit]: 10,
-      [`${COMMIT_A}-1700000000000`]: 7200,
-      [`${COMMIT_B}-1700000000000`]: 60,
-      notes: 40,
+    it('F-2413 AC-30: keepNewest of a data folder with no install of the current commit keeps the newest installs up to the count', () => {
+      const host = powershellHost();
+      const parameters = {
+        ...parametersFor(),
+        cleanup: {kind: 'keepNewest' as const, count: 2},
+      };
+      const installs = installsAged(host, parameters, {
+        [COMMIT_A]: 10,
+        [COMMIT_B]: 20,
+        [COMMIT_C]: 30,
+      });
+      runOn(host, single('cleanup'), parameters);
+      deepStrictEqual(
+        readdirSync(installs).sort(),
+        [COMMIT_A, COMMIT_B].sort(),
+      );
     });
-    runOn(host, single('cleanup'), parameters);
-    deepStrictEqual(
-      readdirSync(installs).sort(),
-      [`${COMMIT_B}-1700000000000`, 'notes', parameters.commit].sort(),
-    );
-  });
 
-  it('F-2413: onlyCurrentRemoveLeftovers removes other commits and leftovers, and keeps the rest', () => {
-    const host = powershellHost();
-    const parameters = {
-      ...parametersFor(),
-      cleanup: {kind: 'onlyCurrentRemoveLeftovers' as const},
-    };
-    const installs = installsAged(host, parameters, {
-      [parameters.commit]: 10,
-      [COMMIT_A]: 20,
-      [`${COMMIT_B}-1700000000000`]: 30,
-      notes: 40,
+    it('F-2413: keepNewest removes a leftover that was modified two hours ago, and one modified a minute ago stays, as does another folder', () => {
+      const host = powershellHost();
+      const parameters = {
+        ...parametersFor(),
+        cleanup: {kind: 'keepNewest' as const, count: 5},
+      };
+      const installs = installsAged(host, parameters, {
+        [parameters.commit]: 10,
+        [`${COMMIT_A}-1700000000000`]: 7200,
+        [`${COMMIT_B}-1700000000000`]: 60,
+        notes: 40,
+      });
+      runOn(host, single('cleanup'), parameters);
+      deepStrictEqual(
+        readdirSync(installs).sort(),
+        [`${COMMIT_B}-1700000000000`, 'notes', parameters.commit].sort(),
+      );
     });
-    runOn(host, single('cleanup'), parameters);
-    deepStrictEqual(
-      readdirSync(installs).sort(),
-      ['notes', parameters.commit].sort(),
-    );
-  });
 
-  it('F-2413: onlyCurrentKeepLeftovers removes only other commits', () => {
-    const host = powershellHost();
-    const parameters = {
-      ...parametersFor(),
-      cleanup: {kind: 'onlyCurrentKeepLeftovers' as const},
-    };
-    const installs = installsAged(host, parameters, {
-      [parameters.commit]: 10,
-      [COMMIT_A]: 20,
-      [`${COMMIT_B}-1700000000000`]: 30,
+    it('F-2413: onlyCurrentRemoveLeftovers removes other commits and leftovers, and keeps the rest', () => {
+      const host = powershellHost();
+      const parameters = {
+        ...parametersFor(),
+        cleanup: {kind: 'onlyCurrentRemoveLeftovers' as const},
+      };
+      const installs = installsAged(host, parameters, {
+        [parameters.commit]: 10,
+        [COMMIT_A]: 20,
+        [`${COMMIT_B}-1700000000000`]: 30,
+        notes: 40,
+      });
+      runOn(host, single('cleanup'), parameters);
+      deepStrictEqual(
+        readdirSync(installs).sort(),
+        ['notes', parameters.commit].sort(),
+      );
     });
-    runOn(host, single('cleanup'), parameters);
-    deepStrictEqual(
-      readdirSync(installs).sort(),
-      [`${COMMIT_B}-1700000000000`, parameters.commit].sort(),
-    );
-  });
 
-  it('F-2408: an install whose lock another step holds is left', async () => {
-    const host = powershellHost();
-    const parameters = {
-      ...parametersFor(),
-      cleanup: {kind: 'onlyCurrentKeepLeftovers' as const},
-    };
-    const installs = installsAged(host, parameters, {[COMMIT_A]: 20});
-    const lock = path.join(
-      installs,
-      COMMIT_A,
-      `${parameters.lock.filePrefix}.${COMMIT_A}`,
-    );
-    const holder = await holdingLock(lock);
-    try {
-      await runOnWhileServing(host, single('cleanup'), parameters);
-      deepStrictEqual(existsSync(path.join(installs, COMMIT_A)), true);
-    } finally {
-      holder.kill();
-    }
-  });
-
-  describe('the cli-bin stages of killed runs (card #2886)', () => {
-    /** The host's cli-bin, with bin/ present so the cleanup reaches it. */
-    function cliBin(
-      host: PowershellHost,
-      parameters: ScriptParameters,
-    ): string {
-      const data = path.join(host.home, parameters.dataFolderName);
-      mkdirSync(path.join(data, 'bin'), {recursive: true});
-      return path.join(data, 'cli-bin');
-    }
-
-    /** A host with its cli-bin present, the cleanup's parameters, and the per-run name prefix. */
-    function sweepHost(): {
-      host: PowershellHost;
-      parameters: ScriptParameters;
-      cliBinFolder: string;
-      prefix: string;
-    } {
+    it('F-2413: onlyCurrentKeepLeftovers removes only other commits', () => {
       const host = powershellHost();
       const parameters = {
         ...parametersFor(),
         cleanup: {kind: 'onlyCurrentKeepLeftovers' as const},
       };
-      return {
-        host,
-        parameters,
-        cliBinFolder: cliBin(host, parameters),
-        prefix: `${parameters.commit}.1700000000000`,
+      const installs = installsAged(host, parameters, {
+        [parameters.commit]: 10,
+        [COMMIT_A]: 20,
+        [`${COMMIT_B}-1700000000000`]: 30,
+      });
+      runOn(host, single('cleanup'), parameters);
+      deepStrictEqual(
+        readdirSync(installs).sort(),
+        [`${COMMIT_B}-1700000000000`, parameters.commit].sort(),
+      );
+    });
+
+    it('F-2408: an install whose lock another step holds is left', async () => {
+      const host = powershellHost();
+      const parameters = {
+        ...parametersFor(),
+        cleanup: {kind: 'onlyCurrentKeepLeftovers' as const},
       };
-    }
-
-    it('removes a stage of a dead pid with its .stage. and .archive. entries, and keeps the stage of a live pid', () => {
-      const {host, parameters, cliBinFolder, prefix} = sweepHost();
-      deadStage(cliBinFolder, prefix);
-      const liveStageName = liveStage(cliBinFolder, prefix, false);
-      runOn(host, single('cleanup'), parameters);
-      deepStrictEqual(readdirSync(cliBinFolder).sort(), [liveStageName]);
-    });
-
-    it('keeps the .stage. and .archive. entries of a live pid', () => {
-      const {host, parameters, cliBinFolder, prefix} = sweepHost();
-      const liveStageName = liveStage(cliBinFolder, prefix, true);
-      runOn(host, single('cleanup'), parameters);
-      deepStrictEqual(
-        readdirSync(cliBinFolder).sort(),
-        [
-          liveStageName,
-          `${liveStageName}.archive.${String(process.pid)}`,
-          `${liveStageName}.stage.${String(process.pid)}`,
-        ].sort(),
+      const installs = installsAged(host, parameters, {[COMMIT_A]: 20});
+      const lock = path.join(
+        installs,
+        COMMIT_A,
+        `${parameters.lock.filePrefix}.${COMMIT_A}`,
       );
-    });
-
-    it('removes an empty cli-bin', () => {
-      const {host, parameters, cliBinFolder} = sweepHost();
-      mkdirSync(cliBinFolder, {recursive: true});
-      runOn(host, single('cleanup'), parameters);
-      deepStrictEqual(existsSync(cliBinFolder), false);
-    });
-
-    it('leaves a name that is not the per-run form', () => {
-      const {host, parameters, cliBinFolder} = sweepHost();
-      for (const name of ['notes', 'two.fields']) {
-        mkdirSync(path.join(cliBinFolder, name), {recursive: true});
+      const holder = await holdingLock(lock);
+      try {
+        await runOnWhileServing(host, single('cleanup'), parameters);
+        deepStrictEqual(existsSync(path.join(installs, COMMIT_A)), true);
+      } finally {
+        await released(holder);
       }
-      runOn(host, single('cleanup'), parameters);
-      deepStrictEqual(readdirSync(cliBinFolder).sort(), [
-        'notes',
-        'two.fields',
-      ]);
     });
 
-    it('keeps a per-run name whose third field is not a pid', () => {
-      const {host, parameters, cliBinFolder} = sweepHost();
-      for (const name of ['a.b.c', 'x.y.']) {
-        mkdirSync(path.join(cliBinFolder, name), {recursive: true});
+    describe('the cli-bin stages of killed runs (card #2886)', () => {
+      /** The host's cli-bin, with bin/ present so the cleanup reaches it. */
+      function cliBin(
+        host: PowershellHost,
+        parameters: ScriptParameters,
+      ): string {
+        const data = path.join(host.home, parameters.dataFolderName);
+        mkdirSync(path.join(data, 'bin'), {recursive: true});
+        return path.join(data, 'cli-bin');
       }
-      runOn(host, single('cleanup'), parameters);
-      deepStrictEqual(readdirSync(cliBinFolder).sort(), ['a.b.c', 'x.y.']);
-    });
 
-    it('keeps a dead stage younger than the sweep floor of ten minutes', () => {
-      const {host, parameters, cliBinFolder, prefix} = sweepHost();
-      const deadStageName = bareStage(cliBinFolder, prefix);
-      runOn(host, single('cleanup'), parameters);
-      deepStrictEqual(readdirSync(cliBinFolder).sort(), [deadStageName]);
-    });
+      /** A host with its cli-bin present, the cleanup's parameters, and the per-run name prefix. */
+      function sweepHost(): {
+        host: PowershellHost;
+        parameters: ScriptParameters;
+        cliBinFolder: string;
+        prefix: string;
+      } {
+        const host = powershellHost();
+        const parameters = {
+          ...parametersFor(),
+          cleanup: {kind: 'onlyCurrentKeepLeftovers' as const},
+        };
+        return {
+          host,
+          parameters,
+          cliBinFolder: cliBin(host, parameters),
+          prefix: `${parameters.commit}.1700000000000`,
+        };
+      }
 
-    it('keeps a dead stage whose mtime is in the future', () => {
-      const {host, parameters, cliBinFolder, prefix} = sweepHost();
-      const deadStageName = bareStage(cliBinFolder, prefix);
-      const future = new Date(Date.now() + 2 * 60_000);
-      utimesSync(path.join(cliBinFolder, deadStageName), future, future);
-      runOn(host, single('cleanup'), parameters);
-      deepStrictEqual(readdirSync(cliBinFolder).sort(), [deadStageName]);
-    });
+      it('removes a stage of a dead pid with its .stage. and .archive. entries, and keeps the stage of a live pid', () => {
+        const {host, parameters, cliBinFolder, prefix} = sweepHost();
+        deadStage(cliBinFolder, prefix);
+        const liveStageName = liveStage(cliBinFolder, prefix, false);
+        runOn(host, single('cleanup'), parameters);
+        deepStrictEqual(readdirSync(cliBinFolder).sort(), [liveStageName]);
+      });
 
-    it('keeps a non-empty cli-bin without asking for confirmation', () => {
-      const {host, parameters, cliBinFolder, prefix} = sweepHost();
-      const liveStageName = liveStage(cliBinFolder, prefix, false);
-      // A file inside the stage, so cli-bin stays non-empty after the sweep.
-      writeFileSync(path.join(cliBinFolder, liveStageName, 'partial'), '');
-      // The file moves the stage's own mtime: age it again, so only the pid check can keep it.
-      agePastFloor(cliBinFolder, [liveStageName]);
-      const {stdout, stderr} = streamsOf(host, single('cleanup'), parameters);
-      deepStrictEqual(
-        [
-          factsOf(blockOf(stdout), []),
+      it('keeps the .stage. and .archive. entries of a live pid', () => {
+        const {host, parameters, cliBinFolder, prefix} = sweepHost();
+        const liveStageName = liveStage(cliBinFolder, prefix, true);
+        runOn(host, single('cleanup'), parameters);
+        deepStrictEqual(
           readdirSync(cliBinFolder).sort(),
-          stderr,
-        ],
-        [{status: 'Ok'}, [liveStageName], ''],
-      );
+          [
+            liveStageName,
+            `${liveStageName}.archive.${String(process.pid)}`,
+            `${liveStageName}.stage.${String(process.pid)}`,
+          ].sort(),
+        );
+      });
+
+      it('removes an empty cli-bin', () => {
+        const {host, parameters, cliBinFolder} = sweepHost();
+        mkdirSync(cliBinFolder, {recursive: true});
+        runOn(host, single('cleanup'), parameters);
+        deepStrictEqual(existsSync(cliBinFolder), false);
+      });
+
+      it('leaves a name that is not the per-run form', () => {
+        const {host, parameters, cliBinFolder} = sweepHost();
+        for (const name of ['notes', 'two.fields']) {
+          mkdirSync(path.join(cliBinFolder, name), {recursive: true});
+        }
+        runOn(host, single('cleanup'), parameters);
+        deepStrictEqual(readdirSync(cliBinFolder).sort(), [
+          'notes',
+          'two.fields',
+        ]);
+      });
+
+      it('keeps a per-run name whose third field is not a pid', () => {
+        const {host, parameters, cliBinFolder} = sweepHost();
+        for (const name of ['a.b.c', 'x.y.']) {
+          mkdirSync(path.join(cliBinFolder, name), {recursive: true});
+        }
+        runOn(host, single('cleanup'), parameters);
+        deepStrictEqual(readdirSync(cliBinFolder).sort(), ['a.b.c', 'x.y.']);
+      });
+
+      it('keeps a dead stage younger than the sweep floor of ten minutes', () => {
+        const {host, parameters, cliBinFolder, prefix} = sweepHost();
+        const deadStageName = bareStage(cliBinFolder, prefix);
+        runOn(host, single('cleanup'), parameters);
+        deepStrictEqual(readdirSync(cliBinFolder).sort(), [deadStageName]);
+      });
+
+      it('keeps a dead stage whose mtime is in the future', () => {
+        const {host, parameters, cliBinFolder, prefix} = sweepHost();
+        const deadStageName = bareStage(cliBinFolder, prefix);
+        const future = new Date(Date.now() + 2 * 60_000);
+        utimesSync(path.join(cliBinFolder, deadStageName), future, future);
+        runOn(host, single('cleanup'), parameters);
+        deepStrictEqual(readdirSync(cliBinFolder).sort(), [deadStageName]);
+      });
+
+      it('keeps a non-empty cli-bin without asking for confirmation', () => {
+        const {host, parameters, cliBinFolder, prefix} = sweepHost();
+        const liveStageName = liveStage(cliBinFolder, prefix, false);
+        // A file inside the stage, so cli-bin stays non-empty after the sweep.
+        writeFileSync(path.join(cliBinFolder, liveStageName, 'partial'), '');
+        // The file moves the stage's own mtime: age it again, so only the pid check can keep it.
+        agePastFloor(cliBinFolder, [liveStageName]);
+        const {stdout, stderr} = streamsOf(host, single('cleanup'), parameters);
+        deepStrictEqual(
+          [
+            factsOf(blockOf(stdout), []),
+            readdirSync(cliBinFolder).sort(),
+            stderr,
+          ],
+          [{status: 'Ok'}, [liveStageName], ''],
+        );
+      });
     });
-  });
-});
+  },
+);
 
 /** The key of the CLI's place in the parameters. */
 const CLI_PARAMETERS = 'cli';
@@ -2018,149 +2068,156 @@ function cliFileOf(host: PowershellHost, parameters: ScriptParameters): string {
   );
 }
 
-describe('the PowerShell CLI install, run under pwsh', function () {
-  this.timeout(60000);
+describePlayedWindowsHost(
+  'the PowerShell CLI install, run under pwsh',
+  function () {
+    this.timeout(60000);
 
-  it('F-2403: the CLI is unpacked into a stage and its program moved into the data folder', () => {
-    const host = powershellHost();
-    const parameters = cliParameters(host, {
-      archivePath: serverArchive(host, 'codium'),
-    });
-    const outcome = factsOf(runOn(host, single('installCli'), parameters), [
-      'cli.path',
-    ]);
-    deepStrictEqual(
-      [
-        outcome,
-        readFileSync(cliFileOf(host, parameters), 'utf8'),
-        existsSync(path.join(host.home, parameters.dataFolderName, 'cli-bin')),
-      ],
-      [
-        {status: 'Ok', 'cli.path': cliFileOf(host, parameters)},
-        'launcher',
-        false,
-      ],
-    );
-  });
-
-  it('F-2103 AC-2 (ruling-3082-cli-data-dir): the CLI install makes no bin folder, and a data folder that cannot be made is a write failure, named', () => {
-    const host = powershellHost();
-    const parameters = cliParameters(host, {
-      archivePath: serverArchive(host, 'codium'),
-    });
-    const installed = factsOf(runOn(host, single('installCli'), parameters), [
-      'cli.path',
-    ]);
-    const dataFolder = path.join(host.home, parameters.dataFolderName);
-    const blocked = powershellHost();
-    const blockedParameters = cliParameters(blocked, {
-      archivePath: serverArchive(blocked, 'codium'),
-    });
-    writeFileSync(
-      path.join(blocked.home, blockedParameters.dataFolderName),
-      'a file',
-    );
-    deepStrictEqual(
-      [
-        installed,
-        existsSync(path.join(dataFolder, 'bin')),
-        factsOf(runOn(blocked, single('installCli'), blockedParameters), [
-          'server.writeFailedPath',
-        ]),
-      ],
-      [
-        {status: 'Ok', 'cli.path': cliFileOf(host, parameters)},
-        false,
-        {
-          status: 'CreateInstallDirFailed',
-          'server.writeFailedPath': path.join(
-            blocked.home,
-            blockedParameters.dataFolderName,
-          ),
-        },
-      ],
-    );
-  });
-
-  it('F-2403: an installed CLI is kept', () => {
-    const host = powershellHost();
-    const parameters = cliParameters(host, {
-      archivePath: path.join(host.root, 'absent.zip'),
-    });
-    mkdirSync(path.dirname(cliFileOf(host, parameters)), {recursive: true});
-    writeFileSync(cliFileOf(host, parameters), 'kept');
-    deepStrictEqual(
-      [
-        factsOf(runOn(host, single('installCli'), parameters), []),
-        readFileSync(cliFileOf(host, parameters), 'utf8'),
-      ],
-      [{status: 'Ok'}, 'kept'],
-    );
-  });
-
-  it('F-2403: an archive without the CLI fails to unpack, and the stage is cleared', () => {
-    const host = powershellHost();
-    const parameters = cliParameters(host, {
-      archivePath: serverArchive(host, 'other'),
-    });
-    deepStrictEqual(
-      [
-        factsOf(runOn(host, single('installCli'), parameters), []),
-        existsSync(path.join(host.home, parameters.dataFolderName, 'cli-bin')),
-      ],
-      [{status: 'UnpackFailed'}, false],
-    );
-  });
-
-  it('F-2408 BR-9 (ruling-2818-cli-no-host-lock): a lock another install holds does not stop the CLI install', async () => {
-    const host = powershellHost();
-    const parameters = cliParameters(host, {
-      archivePath: serverArchive(host, 'codium'),
-    });
-    deepStrictEqual(
-      await factsWhileLocked(host, parameters, 'installCli', []),
-      {status: 'Ok'},
-    );
-  });
-
-  it('ruling-2818-cli-no-host-lock: each run stages in its own folder and clears only that one', () => {
-    const host = powershellHost();
-    const parameters = cliParameters(host, {
-      archivePath: serverArchive(host, 'codium'),
-    });
-    const cliBin = path.join(host.home, parameters.dataFolderName, 'cli-bin');
-    mkdirSync(path.join(cliBin, `${parameters.commit}.1.1`), {
-      recursive: true,
-    });
-    deepStrictEqual(
-      [
-        factsOf(runOn(host, single('installCli'), parameters), []),
-        readdirSync(cliBin),
-      ],
-      [{status: 'Ok'}, [`${parameters.commit}.1.1`]],
-    );
-  });
-
-  it('F-2403: a CLI download answered 404 fails, and says so', async () => {
-    const {server, address} = await serving(404, Buffer.from('missing'));
-    try {
+    it('F-2403: the CLI is unpacked into a stage and its program moved into the data folder', () => {
       const host = powershellHost();
+      const parameters = cliParameters(host, {
+        archivePath: serverArchive(host, 'codium'),
+      });
+      const outcome = factsOf(runOn(host, single('installCli'), parameters), [
+        'cli.path',
+      ]);
       deepStrictEqual(
-        factsOf(
-          await runOnWhileServing(
-            host,
-            single('installCli'),
-            cliParameters(host, {archiveUrl: address}),
+        [
+          outcome,
+          readFileSync(cliFileOf(host, parameters), 'utf8'),
+          existsSync(
+            path.join(host.home, parameters.dataFolderName, 'cli-bin'),
           ),
-          ['server.downloadStatus'],
-        ),
-        {status: 'ServerDownloadFailed', 'server.downloadStatus': '404'},
+        ],
+        [
+          {status: 'Ok', 'cli.path': cliFileOf(host, parameters)},
+          'launcher',
+          false,
+        ],
       );
-    } finally {
-      server.close();
-    }
-  });
-});
+    });
+
+    it('F-2103 AC-2 (ruling-3082-cli-data-dir): the CLI install makes no bin folder, and a data folder that cannot be made is a write failure, named', () => {
+      const host = powershellHost();
+      const parameters = cliParameters(host, {
+        archivePath: serverArchive(host, 'codium'),
+      });
+      const installed = factsOf(runOn(host, single('installCli'), parameters), [
+        'cli.path',
+      ]);
+      const dataFolder = path.join(host.home, parameters.dataFolderName);
+      const blocked = powershellHost();
+      const blockedParameters = cliParameters(blocked, {
+        archivePath: serverArchive(blocked, 'codium'),
+      });
+      writeFileSync(
+        path.join(blocked.home, blockedParameters.dataFolderName),
+        'a file',
+      );
+      deepStrictEqual(
+        [
+          installed,
+          existsSync(path.join(dataFolder, 'bin')),
+          factsOf(runOn(blocked, single('installCli'), blockedParameters), [
+            'server.writeFailedPath',
+          ]),
+        ],
+        [
+          {status: 'Ok', 'cli.path': cliFileOf(host, parameters)},
+          false,
+          {
+            status: 'CreateInstallDirFailed',
+            'server.writeFailedPath': path.join(
+              blocked.home,
+              blockedParameters.dataFolderName,
+            ),
+          },
+        ],
+      );
+    });
+
+    it('F-2403: an installed CLI is kept', () => {
+      const host = powershellHost();
+      const parameters = cliParameters(host, {
+        archivePath: path.join(host.root, 'absent.zip'),
+      });
+      mkdirSync(path.dirname(cliFileOf(host, parameters)), {recursive: true});
+      writeFileSync(cliFileOf(host, parameters), 'kept');
+      deepStrictEqual(
+        [
+          factsOf(runOn(host, single('installCli'), parameters), []),
+          readFileSync(cliFileOf(host, parameters), 'utf8'),
+        ],
+        [{status: 'Ok'}, 'kept'],
+      );
+    });
+
+    it('F-2403: an archive without the CLI fails to unpack, and the stage is cleared', () => {
+      const host = powershellHost();
+      const parameters = cliParameters(host, {
+        archivePath: serverArchive(host, 'other'),
+      });
+      deepStrictEqual(
+        [
+          factsOf(runOn(host, single('installCli'), parameters), []),
+          existsSync(
+            path.join(host.home, parameters.dataFolderName, 'cli-bin'),
+          ),
+        ],
+        [{status: 'UnpackFailed'}, false],
+      );
+    });
+
+    it('F-2408 BR-9 (ruling-2818-cli-no-host-lock): a lock another install holds does not stop the CLI install', async () => {
+      const host = powershellHost();
+      const parameters = cliParameters(host, {
+        archivePath: serverArchive(host, 'codium'),
+      });
+      deepStrictEqual(
+        await factsWhileLocked(host, parameters, 'installCli', []),
+        {status: 'Ok'},
+      );
+    });
+
+    it('ruling-2818-cli-no-host-lock: each run stages in its own folder and clears only that one', () => {
+      const host = powershellHost();
+      const parameters = cliParameters(host, {
+        archivePath: serverArchive(host, 'codium'),
+      });
+      const cliBin = path.join(host.home, parameters.dataFolderName, 'cli-bin');
+      mkdirSync(path.join(cliBin, `${parameters.commit}.1.1`), {
+        recursive: true,
+      });
+      deepStrictEqual(
+        [
+          factsOf(runOn(host, single('installCli'), parameters), []),
+          readdirSync(cliBin),
+        ],
+        [{status: 'Ok'}, [`${parameters.commit}.1.1`]],
+      );
+    });
+
+    it('F-2403: a CLI download answered 404 fails, and says so', async () => {
+      const {server, address} = await serving(404, Buffer.from('missing'));
+      try {
+        const host = powershellHost();
+        deepStrictEqual(
+          factsOf(
+            await runOnWhileServing(
+              host,
+              single('installCli'),
+              cliParameters(host, {archiveUrl: address}),
+            ),
+            ['server.downloadStatus'],
+          ),
+          {status: 'ServerDownloadFailed', 'server.downloadStatus': '404'},
+        );
+      } finally {
+        server.close();
+      }
+    });
+  },
+);
 
 /** The token's stand-ins for `entries`, and the parent `parent` unless the native query is to run. */
 function cliStub(
@@ -2323,227 +2380,240 @@ function cliStartedRecording(child: 'present' | 'absent' | 'shortPath'): {
   };
 }
 
-describe('the PowerShell CLI start, run under pwsh', function () {
-  this.timeout(60000);
+describePlayedWindowsHost(
+  'the PowerShell CLI start, run under pwsh',
+  function () {
+    this.timeout(60000);
 
-  it('#3333: a CLI that does not show ends the whole tree of the process Create returned, not only that process', () => {
-    deepStrictEqual(cliStartedRecording('absent').trees, ['tree 999999']);
-  });
+    it('#3333: a CLI that does not show ends the whole tree of the process Create returned, not only that process', () => {
+      deepStrictEqual(cliStartedRecording('absent').trees, ['tree 999999']);
+    });
 
-  it('#3333: a CLI that shows under the wrapper is found by its name when the host lists its path with 8.3 short names, and no tree is ended', () => {
-    const {block, trees} = cliStartedRecording('shortPath');
-    deepStrictEqual(
-      [
-        factsOf(block, ['cli.startDetached']),
-        block !== 'none' && block.cliFacts.pid !== '999999',
-        trees,
-      ],
-      [{status: 'Ok', 'cli.startDetached': undefined}, true, []],
-    );
-  });
-
-  it('#3333: the CLI log is emptied and the server and CLI PID writes are made by Set-Content, which a constrained language mode allows', () => {
-    const parameters = parametersFor();
-    const startCli = scriptFor(
-      single('startCli'),
-      'powershell',
-      cliParameters(powershellHost()),
-    );
-    const start = scriptFor(single('start'), 'powershell', parameters);
-    deepStrictEqual(
-      [
-        startCli.includes(
-          "Set-Content -LiteralPath $CliLog -Value '' -NoNewline",
-        ),
-        startCli.includes('WriteAllText($CliLog'),
-        start.includes(
-          "Set-Content -LiteralPath $PID_FILE -Value ([string]$ServerProcess.Id + ' ' + [string]$ServerProcess.StartTime.Ticks) -NoNewline -Encoding ascii",
-        ),
-        start.includes('WriteAllText($PID_FILE'),
-      ],
-      [true, false, true, false],
-    );
-  });
-
-  it('#3333: the CLI created through cmd is recorded by its own process, the child of the one Create returned', () => {
-    const block = cliStartedWith(cliCimStub('present'));
-    deepStrictEqual(
-      [
-        factsOf(block, ['cli.port', 'cli.startDetached']),
-        block !== 'none' &&
-          block.cliFacts.pid !== undefined &&
-          block.cliFacts.pid !== '999999',
-      ],
-      [
-        {status: 'Ok', 'cli.port': '4243', 'cli.startDetached': undefined},
-        true,
-      ],
-    );
-  });
-
-  it('#3333: a CLI that does not show under the process Create returned within 5 s ends that process and starts as before, and the fact names it', () => {
-    deepStrictEqual(
-      factsOf(cliStartedWith(cliCimStub('absent')), [
-        'cli.port',
-        'cli.startDetached',
-      ]),
-      {
-        status: 'Ok',
-        'cli.port': '4243',
-        'cli.startDetached':
-          'the CLI did not start under process 999999 within 5 s',
-      },
-    );
-  });
-
-  it('#3333: where the host has no CIM cmdlets the CLI starts as before and the fact says why', () => {
-    const block = cliStartedWith('');
-    const reason = block === 'none' ? undefined : block.cliFacts.startDetached;
-    deepStrictEqual(
-      [
-        factsOf(block, ['cli.port']),
-        typeof reason === 'string' && reason !== '',
-      ],
-      [{status: 'Ok', 'cli.port': '4243'}, true],
-    );
-  });
-
-  it('F-2403: the CLI starts with a new token whose ACL is set before the secret, and with its native parent', () => {
-    const {host, parameters, block} = startedCli(
-      undefined,
-      THREE_PRINCIPALS,
-      4242,
-    );
-    deepStrictEqual(
-      [
-        factsOf(block, ['cli.port', 'cli.parent']),
-        isNewToken(parameters),
-        readFileSync(aclRecordOf(host), 'utf8').trim().split('\n'),
-        cliLogOf(host, parameters).includes('--parent-process-id 4242'),
-      ],
-      [
-        {status: 'Ok', 'cli.port': '4243', 'cli.parent': 'native'},
-        true,
+    it('#3333: a CLI that shows under the wrapper is found by its name when the host lists its path with 8.3 short names, and no tree is ended', () => {
+      const {block, trees} = cliStartedRecording('shortPath');
+      deepStrictEqual(
         [
-          'protected True',
-          'length 0',
-          `rule ${USER_SID} FullControl Allow`,
-          'rule S-1-5-18 FullControl Allow',
-          'rule S-1-5-32-544 FullControl Allow',
+          factsOf(block, ['cli.startDetached']),
+          block !== 'none' && block.cliFacts.pid !== '999999',
+          trees,
         ],
-        true,
-      ],
-    );
-  });
+        [{status: 'Ok', 'cli.startDetached': undefined}, true, []],
+      );
+    });
 
-  it('F-2403: where the native parent query fails, the CLI starts without the flag, and says so', () => {
-    const {host, parameters, block} = startedCli(
-      undefined,
-      THREE_PRINCIPALS,
-      'native',
-    );
-    deepStrictEqual(
-      [
-        factsOf(block, ['cli.parent']),
-        cliLogOf(host, parameters).includes('--parent-process-id'),
-      ],
-      [{status: 'Ok', 'cli.parent': 'none'}, false],
-    );
-  });
+    it('#3333: the CLI log is emptied and the server and CLI PID writes are made by Set-Content, which a constrained language mode allows', () => {
+      const parameters = parametersFor();
+      const startCli = scriptFor(
+        single('startCli'),
+        'powershell',
+        cliParameters(powershellHost()),
+      );
+      const start = scriptFor(single('start'), 'powershell', parameters);
+      deepStrictEqual(
+        [
+          startCli.includes(
+            "Set-Content -LiteralPath $CliLog -Value '' -NoNewline",
+          ),
+          startCli.includes('WriteAllText($CliLog'),
+          start.includes(
+            "Set-Content -LiteralPath $PID_FILE -Value ([string]$ServerProcess.Id + ' ' + [string]$ServerProcess.StartTime.Ticks) -NoNewline -Encoding ascii",
+          ),
+          start.includes('WriteAllText($PID_FILE'),
+        ],
+        [true, false, true, false],
+      );
+    });
 
-  it('F-2403: a token only the user, SYSTEM and Administrators may read is kept, a deny entry and a non-reading right ignored', () => {
-    const {parameters} = startedCli(
-      'kept-token',
-      [
-        ...THREE_PRINCIPALS,
-        {principal: 'S-1-5-32-545', rights: 2032127, type: 'Deny'},
-        {principal: 'S-1-5-32-545', rights: 0x100000, type: 'Allow'},
-      ],
-      0,
-    );
-    deepStrictEqual(readFileSync(tokenOf(parameters), 'utf8'), 'kept-token');
-  });
+    it('#3333: the CLI created through cmd is recorded by its own process, the child of the one Create returned', () => {
+      const block = cliStartedWith(cliCimStub('present'));
+      deepStrictEqual(
+        [
+          factsOf(block, ['cli.port', 'cli.startDetached']),
+          block !== 'none' &&
+            block.cliFacts.pid !== undefined &&
+            block.cliFacts.pid !== '999999',
+        ],
+        [
+          {status: 'Ok', 'cli.port': '4243', 'cli.startDetached': undefined},
+          true,
+        ],
+      );
+    });
 
-  it('F-2403: a token another principal may read is rewritten, compared by SID', () => {
-    const {parameters} = startedCli(
-      'loose-token',
-      [
-        ...THREE_PRINCIPALS,
-        {principal: 'S-1-5-32-545', rights: 0x1, type: 'Allow'},
-      ],
-      0,
-    );
-    deepStrictEqual(isNewToken(parameters), true);
-  });
+    it('#3333: a CLI that does not show under the process Create returned within 5 s ends that process and starts as before, and the fact names it', () => {
+      deepStrictEqual(
+        factsOf(cliStartedWith(cliCimStub('absent')), [
+          'cli.port',
+          'cli.startDetached',
+        ]),
+        {
+          status: 'Ok',
+          'cli.port': '4243',
+          'cli.startDetached':
+            'the CLI did not start under process 999999 within 5 s',
+        },
+      );
+    });
 
-  it('F-2403: no token required, no CLI, or a CLI that ends early fails the start', () => {
-    const host = powershellHost();
-    const parameters = cliParameters(host);
-    const stub = cliStub(host, THREE_PRINCIPALS, 0);
-    const missing = factsOf(
-      runOn(host, single('startCli'), parameters, CLI_VARIABLES, stub),
-      [],
-    );
-    standInCli(host, parameters, 'exit 1');
-    deepStrictEqual(
-      [
-        missing,
-        factsOf(
-          runOn(host, single('startCli'), parameters, WINDOWS_VARIABLES, stub),
-          ['cli.tokenMissing'],
-        ),
-        factsOf(
-          runOn(host, single('startCli'), parameters, CLI_VARIABLES, stub),
-          [],
-        ),
-      ],
-      [
-        {status: 'ServerFailedToStart'},
-        {status: 'ServerFailedToStart', 'cli.tokenMissing': 'yes'},
-        {status: 'ServerFailedToStart'},
-      ],
-    );
-  });
-});
+    it('#3333: where the host has no CIM cmdlets the CLI starts as before and the fact says why', () => {
+      const block = cliStartedWith('');
+      const reason =
+        block === 'none' ? undefined : block.cliFacts.startDetached;
+      deepStrictEqual(
+        [
+          factsOf(block, ['cli.port']),
+          typeof reason === 'string' && reason !== '',
+        ],
+        [{status: 'Ok', 'cli.port': '4243'}, true],
+      );
+    });
 
-describe('the PowerShell CLI stop, run under pwsh', function () {
-  this.timeout(60000);
-
-  it('F-2403: the recorded CLI is ended while it is still the CLI, and nothing else is', async () => {
-    const host = powershellHost();
-    const base = cliParameters(host);
-    const cliProgram = sleepCopyAt(cliFileOf(host, base));
-    const other = sleeperIn(path.join(host.root, 'other'));
-    try {
-      const outcomes = [cliProgram.pid ?? 0, other, 'x1'].map(processId =>
-        factsOf(
-          runOn(host, single('stopCli'), {
-            ...base,
-            [CLI_PARAMETERS]: {
-              ...(base.cli ?? {name: '', dataFolder: ''}),
-              stopProcessId: processId as number,
-            },
-          }),
-          ['cli.stopped'],
-        ),
+    it('F-2403: the CLI starts with a new token whose ACL is set before the secret, and with its native parent', () => {
+      const {host, parameters, block} = startedCli(
+        undefined,
+        THREE_PRINCIPALS,
+        4242,
       );
       deepStrictEqual(
-        [outcomes, await endedSoon(cliProgram.pid ?? 0), isRunning(other)],
         [
-          [
-            {status: 'Ok', 'cli.stopped': 'yes'},
-            {status: 'Ok', 'cli.stopped': 'no'},
-            {status: 'Ok', 'cli.stopped': 'no'},
-          ],
+          factsOf(block, ['cli.port', 'cli.parent']),
+          isNewToken(parameters),
+          readFileSync(aclRecordOf(host), 'utf8').trim().split('\n'),
+          cliLogOf(host, parameters).includes('--parent-process-id 4242'),
+        ],
+        [
+          {status: 'Ok', 'cli.port': '4243', 'cli.parent': 'native'},
           true,
+          [
+            'protected True',
+            'length 0',
+            `rule ${USER_SID} FullControl Allow`,
+            'rule S-1-5-18 FullControl Allow',
+            'rule S-1-5-32-544 FullControl Allow',
+          ],
           true,
         ],
       );
-    } finally {
-      process.kill(other);
-    }
-  });
-});
+    });
+
+    it('F-2403: where the native parent query fails, the CLI starts without the flag, and says so', () => {
+      const {host, parameters, block} = startedCli(
+        undefined,
+        THREE_PRINCIPALS,
+        'native',
+      );
+      deepStrictEqual(
+        [
+          factsOf(block, ['cli.parent']),
+          cliLogOf(host, parameters).includes('--parent-process-id'),
+        ],
+        [{status: 'Ok', 'cli.parent': 'none'}, false],
+      );
+    });
+
+    it('F-2403: a token only the user, SYSTEM and Administrators may read is kept, a deny entry and a non-reading right ignored', () => {
+      const {parameters} = startedCli(
+        'kept-token',
+        [
+          ...THREE_PRINCIPALS,
+          {principal: 'S-1-5-32-545', rights: 2032127, type: 'Deny'},
+          {principal: 'S-1-5-32-545', rights: 0x100000, type: 'Allow'},
+        ],
+        0,
+      );
+      deepStrictEqual(readFileSync(tokenOf(parameters), 'utf8'), 'kept-token');
+    });
+
+    it('F-2403: a token another principal may read is rewritten, compared by SID', () => {
+      const {parameters} = startedCli(
+        'loose-token',
+        [
+          ...THREE_PRINCIPALS,
+          {principal: 'S-1-5-32-545', rights: 0x1, type: 'Allow'},
+        ],
+        0,
+      );
+      deepStrictEqual(isNewToken(parameters), true);
+    });
+
+    it('F-2403: no token required, no CLI, or a CLI that ends early fails the start', () => {
+      const host = powershellHost();
+      const parameters = cliParameters(host);
+      const stub = cliStub(host, THREE_PRINCIPALS, 0);
+      const missing = factsOf(
+        runOn(host, single('startCli'), parameters, CLI_VARIABLES, stub),
+        [],
+      );
+      standInCli(host, parameters, 'exit 1');
+      deepStrictEqual(
+        [
+          missing,
+          factsOf(
+            runOn(
+              host,
+              single('startCli'),
+              parameters,
+              WINDOWS_VARIABLES,
+              stub,
+            ),
+            ['cli.tokenMissing'],
+          ),
+          factsOf(
+            runOn(host, single('startCli'), parameters, CLI_VARIABLES, stub),
+            [],
+          ),
+        ],
+        [
+          {status: 'ServerFailedToStart'},
+          {status: 'ServerFailedToStart', 'cli.tokenMissing': 'yes'},
+          {status: 'ServerFailedToStart'},
+        ],
+      );
+    });
+  },
+);
+
+describePlayedWindowsHost(
+  'the PowerShell CLI stop, run under pwsh',
+  function () {
+    this.timeout(60000);
+
+    it('F-2403: the recorded CLI is ended while it is still the CLI, and nothing else is', async () => {
+      const host = powershellHost();
+      const base = cliParameters(host);
+      const cliProgram = sleepCopyAt(cliFileOf(host, base));
+      const other = sleeperIn(path.join(host.root, 'other'));
+      try {
+        const outcomes = [cliProgram.pid ?? 0, other, 'x1'].map(processId =>
+          factsOf(
+            runOn(host, single('stopCli'), {
+              ...base,
+              [CLI_PARAMETERS]: {
+                ...(base.cli ?? {name: '', dataFolder: ''}),
+                stopProcessId: processId as number,
+              },
+            }),
+            ['cli.stopped'],
+          ),
+        );
+        deepStrictEqual(
+          [outcomes, await endedSoon(cliProgram.pid ?? 0), isRunning(other)],
+          [
+            [
+              {status: 'Ok', 'cli.stopped': 'yes'},
+              {status: 'Ok', 'cli.stopped': 'no'},
+              {status: 'Ok', 'cli.stopped': 'no'},
+            ],
+            true,
+            true,
+          ],
+        );
+      } finally {
+        process.kill(other);
+      }
+    });
+  },
+);
 
 describe('the PowerShell bootstrap script, as text', () => {
   it('F-2701: a step it does not have yet still answers with a failure', () => {
@@ -2615,151 +2685,228 @@ function cimStub(record: string, result: {value: number}): string {
   ].join('\n');
 }
 
-describe('the PowerShell start outside the session, run under pwsh with the CIM cmdlets stood in', function () {
-  this.timeout(60000);
+describePlayedWindowsHost(
+  'the PowerShell start outside the session, run under pwsh with the CIM cmdlets stood in',
+  function () {
+    this.timeout(60000);
 
-  /** A start on a host whose CIM calls are the stand-ins, with the launcher `launcher`; the record of the Create call. */
-  function createdOn(
-    launcher: string,
-    value = 0,
-  ): {block: ResultBlock | 'none'; record: string[]; host: PowershellHost} {
-    const host = powershellHost();
-    const parameters = quickStart();
-    const named = {...parameters, launcher};
-    standInServer(host, named, READY_SERVER);
-    const record = path.join(host.root, 'create.txt');
-    const block = runOn(
-      host,
-      single('start'),
-      named,
-      {
-        ...WINDOWS_VARIABLES,
-        ComSpec: 'C:\\Windows\\System32\\cmd.exe',
-        REMOTE_OSS_PROBE: 'probe-value',
-      },
-      `${tokenStub(host, THREE_PRINCIPALS)}\n${cimStub(record, {value})}`,
-    );
-    return {
-      block,
-      record: existsSync(record)
-        ? readFileSync(record, 'utf8').split('\n').filter(Boolean)
-        : [],
-      host,
-    };
-  }
+    /** A start on a host whose CIM calls are the stand-ins, with the launcher `launcher`; the record of the Create call. */
+    function createdOn(
+      launcher: string,
+      value = 0,
+    ): {block: ResultBlock | 'none'; record: string[]; host: PowershellHost} {
+      const host = powershellHost();
+      const parameters = quickStart();
+      const named = {...parameters, launcher};
+      standInServer(host, named, READY_SERVER);
+      const record = path.join(host.root, 'create.txt');
+      const block = runOn(
+        host,
+        single('start'),
+        named,
+        {
+          ...WINDOWS_VARIABLES,
+          ComSpec: 'C:\\Windows\\System32\\cmd.exe',
+          REMOTE_OSS_PROBE: 'probe-value',
+        },
+        `${tokenStub(host, THREE_PRINCIPALS)}\n${cimStub(record, {value})}`,
+      );
+      return {
+        block,
+        record: existsSync(record)
+          ? readFileSync(record, 'utf8').split('\n').filter(Boolean)
+          : [],
+        host,
+      };
+    }
 
-  it('#3333: the server is created through cmd with its output files, the session’s whole environment and no window, and its pid file holds the process created', () => {
-    const {block, record, host} = createdOn('bin/launcher.exe');
-    const parameters = quickStart();
-    const prefix = path.join(
-      host.home,
-      parameters.dataFolderName,
-      `.${parameters.commit}`,
-    );
-    const launcher = path.join(
-      installFolder(host, parameters),
-      'bin/launcher.exe',
-    );
-    deepStrictEqual(
-      [
-        factsOf(block, ['server.port', 'server.startDetached']),
+    it('#3333: the server is created through cmd with its output files, the session’s whole environment and no window, and its pid file holds the process created', () => {
+      const {block, record, host} = createdOn('bin/launcher.exe');
+      const parameters = quickStart();
+      const prefix = path.join(
+        host.home,
+        parameters.dataFolderName,
+        `.${parameters.commit}`,
+      );
+      const launcher = path.join(
+        installFolder(host, parameters),
+        'bin/launcher.exe',
+      );
+      deepStrictEqual(
+        [
+          factsOf(block, ['server.port', 'server.startDetached']),
+          record[0]?.startsWith(
+            `line "C:\\Windows\\System32\\cmd.exe" /d /s /c ""${launcher}" `,
+          ),
+          record[0]?.endsWith(` > "${prefix}.log" 2> "${prefix}.err.log""`),
+          record.slice(1),
+          /^[0-9]+ [0-9]+$/.test(readFileSync(`${prefix}.pid`, 'utf8')),
+        ],
+        [
+          {
+            status: 'Ok',
+            'server.port': '4242',
+            'server.startDetached': undefined,
+          },
+          true,
+          true,
+          [
+            `folder ${process.cwd()}`,
+            'show 0 UInt16',
+            'environment True',
+            'entries True',
+          ],
+          true,
+        ],
+      );
+    });
+
+    it('#3333: a batch launcher is created through the same cmd line, its path quoted once', () => {
+      const {record, host} = createdOn('bin/launcher.cmd');
+      const parameters = quickStart();
+      const launcher = path.join(
+        installFolder(host, parameters),
+        'bin/launcher.cmd',
+      );
+      deepStrictEqual(
         record[0]?.startsWith(
           `line "C:\\Windows\\System32\\cmd.exe" /d /s /c ""${launcher}" `,
         ),
-        record[0]?.endsWith(` > "${prefix}.log" 2> "${prefix}.err.log""`),
-        record.slice(1),
-        /^[0-9]+ [0-9]+$/.test(readFileSync(`${prefix}.pid`, 'utf8')),
-      ],
-      [
-        {
-          status: 'Ok',
-          'server.port': '4242',
-          'server.startDetached': undefined,
-        },
         true,
-        true,
-        [
-          `folder ${process.cwd()}`,
-          'show 0 UInt16',
-          'environment True',
-          'entries True',
-        ],
-        true,
-      ],
-    );
-  });
-
-  it('#3333: a batch launcher is created through the same cmd line, its path quoted once', () => {
-    const {record, host} = createdOn('bin/launcher.cmd');
-    const parameters = quickStart();
-    const launcher = path.join(
-      installFolder(host, parameters),
-      'bin/launcher.cmd',
-    );
-    deepStrictEqual(
-      record[0]?.startsWith(
-        `line "C:\\Windows\\System32\\cmd.exe" /d /s /c ""${launcher}" `,
-      ),
-      true,
-    );
-  });
-
-  it('#3333: a Create that returns a non-zero value falls back to Start-Process and says why', () => {
-    const {block} = createdOn('bin/launcher.exe', 9);
-    deepStrictEqual(factsOf(block, ['server.port', 'server.startDetached']), {
-      status: 'Ok',
-      'server.port': '4242',
-      'server.startDetached': 'Win32_Process.Create returned 9',
+      );
     });
+
+    it('#3333: a Create that returns a non-zero value falls back to Start-Process and says why', () => {
+      const {block} = createdOn('bin/launcher.exe', 9);
+      deepStrictEqual(factsOf(block, ['server.port', 'server.startDetached']), {
+        status: 'Ok',
+        'server.port': '4242',
+        'server.startDetached': 'Win32_Process.Create returned 9',
+      });
+    });
+  },
+);
+
+describePlayedWindowsHost(
+  'the Windows arguments of the PowerShell script, under pwsh',
+  function () {
+    this.timeout(30000);
+
+    /** Values a command line splits wrongly unless they are quoted as the C runtime reads them. */
+    const VALUES = [
+      'plain',
+      'a b',
+      'say "hi"',
+      'a\\"b',
+      'C:\\dir\\',
+      'C:\\dir\\file',
+      '',
+    ];
+
+    it('ADR-0013: ConvertTo-WindowsArgument quotes as windowsArgument does, and .NET splits the joined line back into the values', () => {
+      const script = [
+        ...POWERSHELL_FUNCTIONS.common,
+        `$Values = @(${VALUES.map(value => powershellQuote(value)).join(', ')})`,
+        '$Quoted = @($Values | ForEach-Object { ConvertTo-WindowsArgument $_ })',
+        '$Quoted | ForEach-Object { [Console]::Out.Write(\'quoted \' + $_ + "`n") }',
+        "$Start = New-Object System.Diagnostics.ProcessStartInfo 'printf'",
+        "$Start.Arguments = (ConvertTo-WindowsArgument '%s|') + ' ' + ($Quoted -join ' ')",
+        '$Start.UseShellExecute = $false',
+        '$Start.RedirectStandardOutput = $true',
+        '$Child = [System.Diagnostics.Process]::Start($Start)',
+        '[Console]::Out.Write(\'split \' + $Child.StandardOutput.ReadToEnd() + "`n")',
+        '$Child.WaitForExit()',
+      ].join('\n');
+      const host = powershellHost();
+      const file = path.join(host.root, 'arguments.ps1');
+      writeFileSync(file, script);
+      const pwshRun = spawnSync(
+        'pwsh',
+        ['-NoLogo', '-NoProfile', '-NonInteractive', '-File', file],
+        {encoding: 'utf8'},
+      );
+      const lines = pwshRun.stdout.split('\n');
+      deepStrictEqual(
+        [
+          lines.filter(line => line.startsWith('quoted ')),
+          lines.find(line => line.startsWith('split ')),
+        ],
+        [
+          VALUES.map(value => `quoted ${windowsArgument(value)}`),
+          `split ${VALUES.map(value => `${value}|`).join('')}`,
+        ],
+      );
+    });
+  },
+);
+
+/** Runs `script` under pwsh with this client's own environment, and gives its standard output's lines. */
+function realOutputOf(script: readonly string[]): string[] {
+  const host = powershellHost();
+  const file = path.join(host.root, 'real.ps1');
+  writeFileSync(file, script.join('\n'));
+  const pwshRun = spawnSync('pwsh', [...PWSH_ARGUMENTS, file], {
+    encoding: 'utf8',
+    env: {...process.env, POWERSHELL_TELEMETRY_OPTOUT: '1'},
   });
-});
+  return pwshRun.stdout.split(/\r?\n/u);
+}
 
-describe('the Windows arguments of the PowerShell script, under pwsh', function () {
-  this.timeout(30000);
+/** The values of the lines of `lines` that start with `name` and a space, in order. */
+function valuesNamed(lines: readonly string[], name: string): string[] {
+  return lines
+    .filter(line => line.startsWith(`${name} `))
+    .map(line => line.slice(name.length + 1));
+}
 
-  /** Values a command line splits wrongly unless they are quoted as the C runtime reads them. */
-  const VALUES = [
-    'plain',
-    'a b',
-    'say "hi"',
-    'a\\"b',
-    'C:\\dir\\',
-    'C:\\dir\\file',
-    '',
-  ];
+describeWindowsClientRuns(
+  'the PowerShell script on this Windows client, under its real pwsh',
+  function () {
+    this.timeout(60000);
 
-  it('ADR-0013: ConvertTo-WindowsArgument quotes as windowsArgument does, and .NET splits the joined line back into the values', () => {
-    const script = [
-      ...POWERSHELL_FUNCTIONS.common,
-      `$Values = @(${VALUES.map(value => powershellQuote(value)).join(', ')})`,
-      '$Quoted = @($Values | ForEach-Object { ConvertTo-WindowsArgument $_ })',
-      '$Quoted | ForEach-Object { [Console]::Out.Write(\'quoted \' + $_ + "`n") }',
-      "$Start = New-Object System.Diagnostics.ProcessStartInfo 'printf'",
-      "$Start.Arguments = (ConvertTo-WindowsArgument '%s|') + ' ' + ($Quoted -join ' ')",
-      '$Start.UseShellExecute = $false',
-      '$Start.RedirectStandardOutput = $true',
-      '$Child = [System.Diagnostics.Process]::Start($Start)',
-      '[Console]::Out.Write(\'split \' + $Child.StandardOutput.ReadToEnd() + "`n")',
-      '$Child.WaitForExit()',
-    ].join('\n');
-    const host = powershellHost();
-    const file = path.join(host.root, 'arguments.ps1');
-    writeFileSync(file, script);
-    const pwshRun = spawnSync(
-      'pwsh',
-      ['-NoLogo', '-NoProfile', '-NonInteractive', '-File', file],
-      {encoding: 'utf8'},
-    );
-    const lines = pwshRun.stdout.split('\n');
-    deepStrictEqual(
-      [
-        lines.filter(line => line.startsWith('quoted ')),
-        lines.find(line => line.startsWith('split ')),
-      ],
-      [
-        VALUES.map(value => `quoted ${windowsArgument(value)}`),
-        `split ${VALUES.map(value => `${value}|`).join('')}`,
-      ],
-    );
-  });
-});
+    it('F-2701: the probe of this client reports it as win32, with its own profile folder as the home', () => {
+      const {head, body} = powershellParts(single('probe'), parametersFor());
+      const lines = realOutputOf([head, body]);
+      deepStrictEqual(
+        factsOf(blockOf(lines.join('\n')), ['host.os', 'host.home']),
+        {status: 'Ok', 'host.os': 'win32', 'host.home': homedir()},
+      );
+    });
+
+    it('F-2409: a written token carries only the user, SYSTEM and Administrators, inheritance off, and reads as a valid token', () => {
+      const host = powershellHost();
+      const token = powershellQuote(path.join(host.root, 'token'));
+      const lines = realOutputOf([
+        ...POWERSHELL_FUNCTIONS.common,
+        ...POWERSHELL_FUNCTIONS.secretToken,
+        `Write-ConnectionToken ${token}`,
+        `$Acl = Get-Acl -LiteralPath ${token}`,
+        '[Console]::Out.Write(\'protected \' + $Acl.AreAccessRulesProtected + "`n")',
+        "foreach ($Entry in @($Acl.Access)) { [Console]::Out.Write('entry ' + $Entry.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]).Value + ' ' + $Entry.AccessControlType + \"`n\") }",
+        '[Console]::Out.Write(\'user \' + (Get-CurrentUserSid) + "`n")',
+        `[Console]::Out.Write('valid ' + (Test-ConnectionToken ${token}) + "\`n")`,
+      ]);
+      const [user = ''] = valuesNamed(lines, 'user');
+      deepStrictEqual(
+        [
+          valuesNamed(lines, 'protected'),
+          valuesNamed(lines, 'entry').sort(),
+          valuesNamed(lines, 'valid'),
+        ],
+        [
+          ['True'],
+          [`${user} Allow`, 'S-1-5-18 Allow', 'S-1-5-32-544 Allow'].sort(),
+          ['True'],
+        ],
+      );
+    });
+
+    it('F-2409: the parent process the CLI start reads is the process that started pwsh', () => {
+      const lines = realOutputOf([
+        ...POWERSHELL_FUNCTIONS.cliStart,
+        '[Console]::Out.Write(\'parent \' + (Get-ParentProcessId) + "`n")',
+      ]);
+      deepStrictEqual(valuesNamed(lines, 'parent'), [String(process.pid)]);
+    });
+  },
+);
