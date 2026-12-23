@@ -540,7 +540,8 @@ describe('ssh_config keywords passed through to ssh (card #2593)', function () {
     deepStrictEqual(result, {written: '', questions: 0});
   });
 
-  it('F-2109 AC-8 (c2593-other-key-type): a keyword that makes ssh select a host key type the known-hosts file lacks shows the dialog about the changed host key', async () => {
+  it('F-2109 AC-8 (c2593-other-key-type): a keyword that makes ssh select a host key type the known-hosts file lacks shows the dialog about the changed host key', async function () {
+    skipWhereNoLocalServer(this);
     const alias = 'c2593-keytype';
     const known = path.join(variable('HARNESS_RUN_FOLDER'), `${alias}.known`);
     writeFileSync(known, `${(await hostKeyLines('ed25519')).join('\n')}\n`);

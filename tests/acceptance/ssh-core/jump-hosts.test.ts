@@ -57,16 +57,13 @@ import {
   startHostSshd,
   target,
   writeConfig,
+  reasonless,
 } from '../windows/config-keywords-support.ts';
 import {recordedButtons} from '../windows/platform-forms.ts';
 import {clientProcesses, idsHoldingInOrder} from '../windows/host-processes.ts';
+import {skipWhereNoLocalServer} from '../windows/client-skips.ts';
 
 const execFileAsync = promisify(execFile);
-
-/** The dialog without a reason that a failed connect of `alias` shows. */
-function reasonless(alias: string): string {
-  return `Could not establish connection to "${alias}".`;
-}
 
 /**
  * A Node server on 127.0.0.1 that accepts every connection and never writes: the port it took, and what closes it.
@@ -652,7 +649,8 @@ describe('jump hosts and proxy commands (card #2601)', function () {
     deepStrictEqual(result, reasonless(alias));
   });
 
-  it('F-2310 AC-19 (c2601-hostkey-changed): a known-hosts line for the jump host that does not match its key fails with the changed host key dialog', async () => {
+  it('F-2310 AC-19 (c2601-hostkey-changed): a known-hosts line for the jump host that does not match its key fails with the changed host key dialog', async function () {
+    skipWhereNoLocalServer(this);
     const alias = 'c2601-changed';
     const known = freshKnown(alias);
     const keyFile = `${known}.key`;
