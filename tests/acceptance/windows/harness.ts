@@ -391,9 +391,12 @@ function stampedLogLinesOf(variableName: string): string[] {
     .filter(line => line !== '');
 }
 
-/** `line` without its time stamp. */
-function withoutStamp(line: string): string {
-  return line.slice(line.indexOf('] ') + 2);
+/** A log line's time stamp: the date and time with the level in brackets, or the time alone in brackets. */
+const STAMP = /^(?:\d{4}-\d\d-\d\d[^[]*\[\w+\]|\[[\d:.]+\]) /u;
+
+/** `line` without its time stamp; a line with none, the continuation of a message of several lines, whole. */
+export function withoutStamp(line: string): string {
+  return line.replace(STAMP, '');
 }
 
 /** The lines of the log file named by `variableName`, without their time stamps; none before the first is written. */
@@ -1125,15 +1128,19 @@ export function windowNameOrder(name: string): string {
 }
 
 /**
- * Reloads window `name` and resolves on its next `activated`. The reload command's own `failed` is ignored: the
- * extension host may end before it can answer.
+ * Reloads window `name` and resolves on its next `activated`, waiting up to `milliseconds` for it. The reload command's
+ * own `failed` is ignored: the extension host may end before it can answer.
  */
-export async function reloadWindow(name: string): Promise<void> {
+export async function reloadWindow(
+  name: string,
+  milliseconds = WAIT_MILLISECONDS,
+): Promise<void> {
   const before = countOf(name, 'activated');
   send(name, 'workbench.action.reloadWindow', []);
   await waitUntil(
     `window ${name} to activate again`,
     () => countOf(name, 'activated') > before,
+    milliseconds,
   );
 }
 

@@ -11,7 +11,15 @@
   "Did not receive location of the remote node executable": "Did not receive location of the remote node executable",
   "Exception while setting up the WSL server proxy: {0}": "Exception while setting up the WSL server proxy: {0}",
   "Check WSL terminal for more details.": "Check WSL terminal for more details.",
+  "Starting Linux Subsystem": "Starting Linux Subsystem",
+  "Downloading server...": "Downloading server...",
+  "Unpacking server...": "Unpacking server...",
+  "Unpacking: {0}%": "Unpacking: {0}%",
+  "Downloading: {0}%": "Downloading: {0}%",
   "WSL": "WSL",
+  "WSL: {0}": "WSL: {0}",
+  "Running in {0} (WSL {1})": "Running in {0} (WSL {1})",
+  "Running in {0}": "Running in {0}",
   "Select the WSL distro to install": "Select the WSL distro to install",
   "{0} Browse Store...": "{0} Browse Store..."
 }

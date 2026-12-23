@@ -19,6 +19,7 @@ import {cancelled, containerSetupFailed} from '../../src/connect/failures.ts';
 const CLIENT: ClientCli = {
   cliFolder: '/ext/dist/devcontainers-cli',
   preload: '/ext/dist/cli-preload.js',
+  programs: {},
   hashes: {'devcontainer.js': 'a', 'cli-preload.js': 'b'},
 };
 

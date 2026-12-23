@@ -67,6 +67,7 @@ import {
   acceptanceStoreOf,
   downloadPortOf,
   type ExecServer,
+  keptArchiveHashesOf,
   nodeClientFiles,
   nodeCredentialsPort,
 } from 'lib-server';
@@ -324,6 +325,11 @@ import {agentRelayKind, hostAgentPath} from './relays/agent-relay.ts';
 import {connectToDisplay} from './relays/net-host-end.ts';
 import {mountWaylandSocketOf, waylandMountOf} from './relays/wayland.ts';
 import {credentialRelayKind} from './relays/credential-relay.ts';
+import {answerDockerCredential} from './relays/docker-credential-relay.ts';
+import {
+  readHostDockerConfiguration,
+  runHostDockerHelper,
+} from './relays/host-docker-credential.ts';
 import {runHostGitCredential} from './relays/host-git-credential.ts';
 import {startRelayHost} from './relays/relay-host.ts';
 import {ownText} from './surfaces/own-strings.ts';
@@ -451,7 +457,6 @@ import {
   NODE_CACHE_FOLDER_FILES,
 } from './connect/client-cache-folder.ts';
 import {nodeOwnFile} from './connect/own-file.ts';
-import {keptArchiveHashesOf} from './connect/kept-archive-hashes.ts';
 import {isIntentValue, REBUILD_INTENTS_KEY} from './open/rebuild-intent.ts';
 import {handoffKindOf} from './state/handoffs.ts';
 import {rebuildContainer} from './open/rebuild.ts';
@@ -1118,6 +1123,19 @@ function effectiveSetting(entry: SettingEntry): unknown {
     {
       inspectSetting: settingId =>
         vscode.workspace.getConfiguration().inspect(settingId) ?? {},
+    },
+    entry,
+  );
+}
+
+/** The value `entry` holds in the user's settings, as its pair says; none when unset, never a declared default. */
+function userSetting(entry: SettingEntry): unknown {
+  return readSetting(
+    {
+      inspectSetting: settingId => ({
+        globalValue: vscode.workspace.getConfiguration().inspect(settingId)
+          ?.globalValue,
+      }),
     },
     entry,
   );
@@ -4414,7 +4432,10 @@ export async function activate(
         temporaryFolder: os.tmpdir(),
         defaultCacheFolder,
         ownFile: nodeOwnFile(process.platform, process.getuid?.()),
-        archiveHashes: keptArchiveHashesOf(context.globalState),
+        archiveHashes: keptArchiveHashesOf(
+          context.globalState,
+          'remote-oss.remote-containers.keptArchiveHashes',
+        ),
         store: acceptances,
         modal,
         download,
@@ -4489,6 +4510,9 @@ export async function activate(
           vscode.workspace
             .getConfiguration('remote.SSH')
             .get('serverInstallPath'),
+        leases: new WeakMap(),
+        acquireHelper: acquire,
+        newNonce: () => randomBytes(16).toString('hex'),
         logger,
       };
       return {
@@ -4808,12 +4832,18 @@ export async function activate(
             deprecatedCopyGitConfig: configuration.inspect(
               settings.copyGitConfig.legacyId,
             )?.globalValue,
+            dockerCredentialHelper: configuration.inspect(
+              settings.dockerCredentialHelper.id,
+            )?.globalValue,
             gitCredentialHelperConfigLocation: configuration.inspect(
               settings.gitCredentialHelperConfigLocation.id,
             )?.globalValue,
             deprecatedGitCredentialHelperConfigLocation: configuration.inspect(
               settings.gitCredentialHelperConfigLocation.legacyId,
             )?.globalValue,
+            dotfilesRepository: userSetting(settings.repository),
+            dotfilesInstallCommand: userSetting(settings.installCommand),
+            dotfilesTargetPath: userSetting(settings.targetPath),
           },
         };
       },
@@ -4925,9 +4955,32 @@ export async function activate(
               home: os.homedir(),
               environment: process.env,
             }),
+          runDockerCredential: (operation, input, cancellation) =>
+            answerDockerCredential(
+              {
+                readConfiguration: () =>
+                  readHostDockerConfiguration(os.homedir()),
+                runHelper: (
+                  name,
+                  helperOperation,
+                  request,
+                  helperCancellation,
+                ) =>
+                  runHostDockerHelper(
+                    {name, operation: helperOperation, input: request},
+                    helperCancellation,
+                    {home: os.homedir(), environment: process.env},
+                  ),
+              },
+              operation,
+              input,
+              cancellation,
+            ),
         }),
       hostKnownHosts: () => readHostKnownHosts(os.homedir()),
       randomName: () => randomBytes(8).toString('hex'),
+      randomUuid: () => randomUUID(),
+      hostDockerConfiguration: () => readHostDockerConfiguration(os.homedir()),
       hostGitConfig: () =>
         hostGitConfigOf({
           home: os.homedir(),
