@@ -1093,6 +1093,35 @@ function listensOn(port: number): Promise<boolean> {
   });
 }
 
+/** The line that gives the download host's name the runner's loopback, where the download host also listens. */
+const DOWNLOADS_HOSTS_LINE = '127.0.0.1 downloads';
+
+/**
+ * Makes the download host's name resolve on the runner, which is the client and the host at once: the CLI-source editor's
+ * template names the host as `downloads`, a name only the engine's containers get through `--add-host`. Gives the
+ * function that puts the hosts file back. The file may be a bind mount, so it is appended to and rewritten in place.
+ */
+async function pinDownloadsName(): Promise<() => Promise<void>> {
+  const hosts = '/etc/hosts';
+  if (readFileSync(hosts, 'utf8').split('\n').includes(DOWNLOADS_HOSTS_LINE)) {
+    return () => Promise.resolve();
+  }
+  await execFileAsync('sudo', [
+    '-n',
+    'sh',
+    '-c',
+    `echo '${DOWNLOADS_HOSTS_LINE}' >> ${hosts}`,
+  ]);
+  return async () => {
+    await execFileAsync('sudo', [
+      '-n',
+      'sh',
+      '-c',
+      `grep -vx '${DOWNLOADS_HOSTS_LINE}' ${hosts} > ${hosts}.next; cat ${hosts}.next > ${hosts}; rm ${hosts}.next`,
+    ]);
+  };
+}
+
 /**
  * Starts the pinned OpenSSH server as the run's user on the loopback, authorising the run's key for that user, and adds
  * a `Host` block for it to the run's ssh_config. A window opened on the alias is a Remote - SSH window whose host is the
@@ -1103,6 +1132,7 @@ export async function runnerSshHost(): Promise<RunnerSshHost> {
   const folder = path.join(runFolder, 'runner-sshd');
   mkdirSync(folder, {recursive: true});
   const sshd = pinnedSshServer(runCommand, REPOSITORY_ROOT);
+  const unpinDownloads = await pinDownloadsName();
   const hostKey = path.join(folder, 'host_ed25519');
   await execFileAsync(path.join(path.dirname(sshd), 'ssh-keygen'), [
     '-q',
@@ -1139,10 +1169,10 @@ export async function runnerSshHost(): Promise<RunnerSshHost> {
   const config = variable('HARNESS_SSH_CONFIG');
   const original = readFileSync(config, 'utf8');
   const forwardSlashes = runFolder.replaceAll('\\', '/');
-  function stop(): Promise<void> {
+  async function stop(): Promise<void> {
     writeFileSync(config, original);
     server.kill();
-    return Promise.resolve();
+    await unpinDownloads();
   }
   try {
     await waitFor(
