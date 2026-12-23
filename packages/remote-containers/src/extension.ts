@@ -3445,6 +3445,17 @@ export async function activate(
             ? undefined
             : {scheme: picked.scheme, fsPath: picked.fsPath};
         },
+        kindOf: async fsPath => {
+          try {
+            const {type} = await vscode.workspace.fs.stat(
+              vscode.Uri.file(fsPath),
+            );
+            return type & vscode.FileType.Directory ? 'folder' : 'file';
+          } catch {
+            return undefined;
+          }
+        },
+        pick: reshownPickOf(vscode.window),
       });
       const openWorkspace = openWorkspaceInContainer({
         ...reopenPorts,
@@ -3491,6 +3502,7 @@ export async function activate(
                 vscode.workspace.workspaceFile?.path,
               ),
         folderOpen: () => (vscode.workspace.workspaceFolders ?? []).length > 0,
+        attached: () => vscode.env.remoteName === 'attached-container',
         onVolume: () => windowOnVolume(vscode.env.remoteAuthority),
         onSSHVolume: () => volumeOnSSHOf(vscode.env.remoteAuthority),
         opener: reopenPorts.opener,

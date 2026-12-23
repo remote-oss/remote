@@ -35,6 +35,10 @@ export interface OpenedPath {
   folder: string;
   workspaceFile?: string;
   dockerFile: string;
+  /** The window the container opens in; this one when absent. */
+  target?: 'current' | 'new';
+  /** Set to keep the opened folder out of the editor's recent entries. */
+  noRecentEntry?: boolean;
 }
 
 /**
@@ -65,7 +69,8 @@ export async function reloadOnPath(
       return;
     }
     reloaded = await reloadIntoContainer(ports, {
-      target: 'current',
+      target: opened.target ?? 'current',
+      ...(opened.noRecentEntry === true ? {noRecentEntry: true} : {}),
       title: opened.title,
       folder: opened.folder,
       ...(opened.workspaceFile === undefined

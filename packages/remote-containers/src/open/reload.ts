@@ -56,6 +56,8 @@ export interface ReloadRequest {
   folder: string;
   /** Set in a window reached through another remote: that remote's authority, which the container's carries as its outer hop. */
   outer?: DecodedTarget;
+  /** Set to keep the opened folder out of the editor's recent entries. */
+  noRecentEntry?: boolean;
   /** Set for a saved workspace: the path of its `.code-workspace` file relative to `folder`, with `/` separators. */
   workspaceFile?: string;
   /** The Docker executable the context is asked of. */
@@ -108,6 +110,7 @@ export async function reloadIntoContainer(
 ): Promise<boolean> {
   const {logger} = ports;
   const {title, folder, chosen, rebuild} = request;
+  const unlisted = request.noRecentEntry === true ? {noRecentEntry: true} : {};
   // The checks before the reload are the reading of the configuration, which ends here; the engine is asked after the
   // progress, which would otherwise outlast the reading by the engine query and the store of a rebuild.
   request.progress.close();
@@ -146,11 +149,13 @@ export async function reloadIntoContainer(
           path: chosen.workspaceFolder,
           pathKind: 'folder',
           target: request.target,
+          ...unlisted,
         }
       : {
           path: posix.join(chosen.workspaceFolder, request.workspaceFile),
           pathKind: 'workspace',
           target: request.target,
+          ...unlisted,
         },
   );
   if (opened.kind === 'rejected') {

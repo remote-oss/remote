@@ -21,6 +21,13 @@ interface Dialog {
   answer: {scheme: string; fsPath: string} | undefined;
   /** Holds the dialog until it is released. */
   hold: Promise<void>;
+  /** What each local path is: a folder, a file, or nothing when it is not listed. */
+  kinds: Record<string, 'folder' | 'file'>;
+  /** The modal errors shown (icon, message, detail, buttons), the picks asked and the label the user chooses, and the pages opened. */
+  modals: Array<[string, string, string, string[]]>;
+  picks: Array<[string, string[]]>;
+  chosen: string | undefined;
+  opened: string[];
 }
 
 /** The command over a setup, with a dialog that answers the folder of the setup unless a row changes it. */
@@ -30,9 +37,35 @@ function commandOf(state: Setup, authority?: string) {
     starts: [],
     answer: {scheme: 'file', fsPath: FOLDER},
     hold: Promise.resolve(),
+    kinds: {[FOLDER]: 'folder'},
+    modals: [],
+    picks: [],
+    chosen: undefined,
+    opened: [],
   };
   const handler = openFolderInContainer({
     ...ports,
+    dialogs: {
+      ...ports.dialogs,
+      showModal: (icon, message, detail, buttons) => {
+        dialog.modals.push([
+          icon,
+          message,
+          detail,
+          buttons.map(button => button.title),
+        ]);
+        return Promise.resolve(undefined);
+      },
+      openExternal: address => {
+        dialog.opened.push(address);
+        return Promise.resolve(undefined);
+      },
+    },
+    kindOf: fsPath => Promise.resolve(dialog.kinds[fsPath]),
+    pick: (placeholder, labels) => {
+      dialog.picks.push([placeholder, [...labels]]);
+      return Promise.resolve(dialog.chosen);
+    },
     window: {
       ...ports.window,
       remoteAuthority: () => authority,
@@ -398,6 +431,140 @@ describe('Open Folder in Container', () => {
           'info: Open Folder in Container needs the proposed API: resolvers; the window stays as it is',
         ],
       ],
+    );
+  });
+});
+
+/** The options the editor's open command was given. */
+function openedWith(state: Setup): unknown {
+  return state.commands.map(each => each.parameters[1]);
+}
+
+describe('Open Folder in Container with arguments (card #5718, F-0109 6.7)', () => {
+  const NOT_A_FOLDER = '/w/bad';
+
+  it('F-0109 AC-31, BR-8: a folder given as an editor URI or as an object with a path skips the folder dialog and opens that folder', async () => {
+    const rows = [];
+    for (const given of [
+      {scheme: 'file', fsPath: FOLDER, path: FOLDER},
+      {path: FOLDER},
+    ]) {
+      const state = setup();
+      const {handler, dialog} = commandOf(state);
+      dialog.answer = undefined;
+      await handler(given);
+      await settled();
+      rows.push([
+        dialog.starts,
+        state.calls.includes(`readConfiguration ${FOLDER}`),
+      ]);
+    }
+    deepStrictEqual(rows, [
+      [[], true],
+      [[], true],
+    ]);
+  });
+
+  it('F-0109 AC-31: forceNewWindow opens a new window and leaves this one, forceReuseWindow reuses it and wins when both are true, and none asks the window of today', async () => {
+    const rows = [];
+    for (const options of [
+      {forceNewWindow: true},
+      {forceReuseWindow: true},
+      {forceNewWindow: true, forceReuseWindow: true},
+      {},
+    ]) {
+      const state = setup();
+      const {handler, dialog} = commandOf(state);
+      dialog.answer = undefined;
+      await handler({path: FOLDER}, options);
+      await settled();
+      rows.push(openedWith(state));
+    }
+    deepStrictEqual(rows, [
+      [{forceNewWindow: true, forceReuseWindow: false}],
+      [{forceNewWindow: false, forceReuseWindow: true}],
+      [{forceNewWindow: false, forceReuseWindow: true}],
+      [{forceNewWindow: false, forceReuseWindow: true}],
+    ]);
+  });
+
+  it('F-0109 AC-31: noRecentEntry in the second argument or merged into the object is passed to the open, and absent it is not', async () => {
+    const rows = [];
+    for (const [given, options] of [
+      [{path: FOLDER}, {noRecentEntry: true}],
+      [{path: FOLDER, noRecentEntry: true}, undefined],
+      [{path: FOLDER}, undefined],
+    ] as const) {
+      const state = setup();
+      const {handler, dialog} = commandOf(state);
+      dialog.answer = undefined;
+      await handler(given, options);
+      await settled();
+      rows.push(openedWith(state));
+    }
+    deepStrictEqual(rows, [
+      [{forceNewWindow: false, forceReuseWindow: true, noRecentEntry: true}],
+      [{forceNewWindow: false, forceReuseWindow: true, noRecentEntry: true}],
+      [{forceNewWindow: false, forceReuseWindow: true}],
+    ]);
+  });
+
+  it('F-0109 AC-31: forceNewWindow on the folder this container window already shows opens it in a new window', async () => {
+    const state = setup();
+    state.remoteName = 'dev-container';
+    state.folders = [];
+    const {handler} = commandOf(state, containerAuthority('/w/p'));
+    await handler({path: '/w/p'}, {forceNewWindow: true});
+    await settled();
+    deepStrictEqual(openedWith(state), [
+      {forceNewWindow: true, forceReuseWindow: false},
+    ]);
+  });
+
+  it('F-0109 AC-36, BR-10: a path that names a file or a missing folder ends in the generic error with OK, then the pick with Open Documentation, and nothing is read or opened', async () => {
+    const rows = [];
+    for (const kind of ['file', undefined] as const) {
+      const state = setup();
+      const {handler, dialog} = commandOf(state);
+      if (kind !== undefined) {
+        dialog.kinds[NOT_A_FOLDER] = kind;
+      }
+      dialog.chosen = 'Open Documentation';
+      await handler({path: NOT_A_FOLDER});
+      rows.push([
+        dialog.modals,
+        dialog.picks,
+        dialog.opened.length,
+        state.commands,
+        state.calls.filter(call => call.includes(NOT_A_FOLDER)),
+        state.calls.includes('ensureTrusted'),
+      ]);
+    }
+    const shown = [
+      [['error', '', 'An error occurred setting up the container.', ['OK']]],
+      [['Pick an action to help resolve the problem.', ['Open Documentation']]],
+      1,
+      [],
+      [],
+      false,
+    ];
+    deepStrictEqual(rows, [shown, shown]);
+  });
+
+  it('F-0109 AC-36: a pick that is dismissed opens no page', async () => {
+    const state = setup();
+    const {handler, dialog} = commandOf(state);
+    await handler({path: NOT_A_FOLDER});
+    deepStrictEqual([dialog.picks.length, dialog.opened], [1, []]);
+  });
+
+  it('F-0109 AC-36: a folder of another scheme given by the call does nothing, with no dialog', async () => {
+    const state = setup();
+    const {handler, dialog, sink} = commandOf(state);
+    await handler({scheme: 'vscode-remote', fsPath: NOT_A_FOLDER});
+    deepStrictEqual(
+      [dialog.modals, state.commands, linesOf(sink)],
+      [[], [], ['info: Open Folder in Container needs a local folder']],
     );
   });
 });
