@@ -39,7 +39,7 @@ export async function hostKey(): Promise<string> {
   await execFileAsync('gpgconf', ['--launch', 'gpg-agent'], {
     env: {...process.env, GNUPGHOME: hostHome()},
   });
-  const colons = await hostGpg(['--with-colons', '--list-keys']);
+  const colons = await hostColons();
   const fingerprint = colons
     .split('\n')
     .find(line => line.startsWith('fpr:'))
@@ -48,6 +48,19 @@ export async function hostKey(): Promise<string> {
     throw new Error('the host key has no fingerprint');
   }
   return fingerprint;
+}
+
+/** The host's keys as `gpg --with-colons --list-keys` lists them. */
+export function hostColons(): Promise<string> {
+  return hostGpg(['--with-colons', '--list-keys']);
+}
+
+/** The validity field of the first `pub` line of `gpg --with-colons` output `colons`. */
+export function validityOf(colons: string): string | undefined {
+  return colons
+    .split('\n')
+    .find(line => line.startsWith('pub:'))
+    ?.split(':')[1];
 }
 
 /** Stops the agent of the run's home. */
