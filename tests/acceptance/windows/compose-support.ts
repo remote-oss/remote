@@ -6,6 +6,7 @@
 import {execFile} from 'node:child_process';
 import {
   chmodSync,
+  existsSync,
   mkdirSync,
   readdirSync,
   statSync,
@@ -15,6 +16,7 @@ import path from 'node:path';
 import {promisify} from 'node:util';
 import {
   containersLog,
+  containersStorage,
   devContainersOf,
   reopenInContainer,
   variable,
@@ -398,22 +400,15 @@ export function dockerRun(...parameters: string[]): Promise<string> {
   return docker(...parameters);
 }
 
-/** The path of the newest override file the extension generated for a Compose project, in the launch's global storage. */
-export function newestOverridePath(): string {
-  const folder = path.join(
-    variable('HARNESS_USER_DATA'),
-    'User',
-    'globalStorage',
-    'remote-oss.remote-containers',
-    'data',
-    'docker-compose',
-  );
+/** The path of the newest override file the extension generated for a Compose project, in the launch's global storage; nothing when there is none. */
+export function newestOverridePath(): string | undefined {
+  const folder = containersStorage('data', 'docker-compose');
+  if (!existsSync(folder)) {
+    return undefined;
+  }
   const [newest] = readdirSync(folder)
     .filter(file => file.endsWith('.yml'))
     .map(file => path.join(folder, file))
     .sort((left, right) => statSync(right).mtimeMs - statSync(left).mtimeMs);
-  if (newest === undefined) {
-    throw new Error(`no override file in ${folder}`);
-  }
   return newest;
 }

@@ -6,7 +6,8 @@
 import {deepStrictEqual} from 'node:assert';
 import {readFileSync} from 'node:fs';
 import path from 'node:path';
-import {closeWindow, variable} from '../windows/harness.ts';
+import {closeWindow, reopenInContainer, variable} from '../windows/harness.ts';
+import {openFolderWindow} from '../windows/folder-windows.ts';
 import {dialogOf} from '../windows/renderer.ts';
 import {
   composeFolder,
@@ -26,6 +27,12 @@ interface InspectedMount {
   Source: string;
   Destination: string;
   Type: string;
+}
+
+/** The text of the newest override file, or nothing when the extension generated none. */
+function newestOverrideText(): string {
+  const file = newestOverridePath();
+  return file === undefined ? '' : readFileSync(file, 'utf8');
 }
 
 /** The lines of `text` below the line that opens the service `service`, up to the next key at its own indent or above. */
@@ -50,16 +57,16 @@ async function mountsOf(containerId: string): Promise<InspectedMount[]> {
   ) as InspectedMount[];
 }
 
-/** A compose file whose `app` runs `command`, with the workspace mounted when `workspaceVolume` is given, and a `db`. */
+/** A compose file whose `app` runs `command`, or the image's own command when none is given, with the workspace mounted when `workspaceVolume` is given, and a `db`. */
 function composeTextOf(
-  command: string,
+  command: string | undefined,
   workspaceVolume: string | undefined,
 ): string {
   return [
     'services:',
     '  app:',
     `    image: ${variable('HARNESS_DEVCONTAINER_IMAGE')}`,
-    `    command: ${command}`,
+    ...(command === undefined ? [] : [`    command: ${command}`]),
     ...(workspaceVolume === undefined
       ? []
       : ['    volumes:', `      - "${workspaceVolume}"`]),
@@ -84,35 +91,38 @@ describe('what the generated override file and the mounts give a Compose contain
     const folder = composeFolder({
       name,
       place: 'devcontainer',
-      composeText: composeTextOf(
-        '["sh", "-c", "exit 0"]',
-        `..:/workspaces/${name}`,
-      ),
+      composeText: composeTextOf(undefined, `..:/workspaces/${name}`),
       configuration: {overrideCommand: true},
     });
-    const window = await openedCompose(folder);
+    const window = await openFolderWindow(folder);
     try {
-      await new Promise(resolve => setTimeout(resolve, WATCHED_MILLISECONDS));
-      const service = linesOfService(
-        readFileSync(newestOverridePath(), 'utf8'),
-        'app',
+      const connected = await reopenInContainer(window).then(
+        () => true,
+        () => false,
       );
+      await new Promise(resolve => setTimeout(resolve, WATCHED_MILLISECONDS));
+      const service = linesOfService(newestOverrideText(), 'app');
       deepStrictEqual(
         [
-          await dialogOf(window.name),
+          connected,
+          connected ? await dialogOf(window) : undefined,
           await dockerRun(
-            'inspect',
+            'ps',
+            '--all',
+            '--filter',
+            `label=devcontainer.local_folder=${folder}`,
+            '--filter',
+            'label=com.docker.compose.service=app',
             '--format',
-            '{{.State.Status}}',
-            window.containerId,
+            '{{.State}}',
           ),
           service.some(line => /^\s+entrypoint:/.test(line)),
           service.some(line => /^\s+command:\s*(\[\]|''|"")?$/.test(line)),
         ],
-        [undefined, 'running', true, true],
+        [true, undefined, 'running', true, true],
       );
     } finally {
-      await closeWindow(window.name);
+      await closeWindow(window).catch(() => undefined);
     }
   });
 
@@ -132,10 +142,7 @@ describe('what the generated override file and the mounts give a Compose contain
     const written = readFileSync(composeFile, 'utf8');
     const window = await openedCompose(folder);
     try {
-      const service = linesOfService(
-        readFileSync(newestOverridePath(), 'utf8'),
-        'app',
-      );
+      const service = linesOfService(newestOverrideText(), 'app');
       const volumes = service.findIndex(line => line.trim() === 'volumes:');
       const mount = (await mountsOf(window.containerId)).find(
         each => each.Destination === '/c-mount',
