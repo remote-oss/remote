@@ -317,8 +317,15 @@ async function leaveUntitled(
   rmSync(folder, {recursive: true, force: true});
 }
 
+/**
+ * The longest the row that builds the Python sample's image waits for its window: the macOS runner's engine pulls that
+ * image in about eight minutes and takes a minute for each step of its Dockerfile, so the build ends after the quarter
+ * hour the other rows wait.
+ */
+const BUILD_MILLISECONDS = 1_800_000;
+
 describe('Clone Repository in Named Container Volume (card containers-152)', function () {
-  this.timeout(1_200_000);
+  this.timeout(2_400_000);
   beforeEach(closeStrayWindows);
 
   it('F-0702 AC-2, AC-3, AC-4, AC-22 (c152-picker): after the source is picked, a pick opens in the same, still-unreloaded window with the placeholder S318, the create row first and focused, the eligible volumes below it in character-code order with their creation dates, and unique or unlabeled volumes absent; Escape leaves nothing behind', async () => {
@@ -1375,7 +1382,10 @@ describe('Clone Repository in Named Container Volume (card containers-152)', fun
       const folderBox = await boxOf(window, FOLDER_NAME_PROMPT);
       seen.push(folderBox);
       await answerInputBox(window, folderBox.value);
-      await connectedToContainer('vscode-remote-try-python', 900_000);
+      await connectedToContainer(
+        'vscode-remote-try-python',
+        BUILD_MILLISECONDS,
+      );
       await waitFor(
         'the branch item',
         async () =>
