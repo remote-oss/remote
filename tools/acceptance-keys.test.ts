@@ -20,6 +20,7 @@ import {
   sshConfigPath,
   startRunAgent,
   WINDOWS_AGENT_PIPE,
+  askpassFileOf,
   writeAskpass,
 } from './acceptance-keys.ts';
 import {
@@ -546,6 +547,28 @@ describe('the run agent', function () {
           KEEPS_MODES ? 0o700 : undefined,
           'askpass-passphrase.cmd',
           '@type "C:\\run\\passphrase"\r\n',
+        ],
+      );
+    } finally {
+      rmSync(folder, {recursive: true, force: true});
+    }
+  });
+
+  it('#5858: the askpass file is the batch file on Windows and the shell script elsewhere, the very file writeAskpass writes', () => {
+    const folder = mkdtempSync(path.join(tmpdir(), 'askpass-file-'));
+    try {
+      deepStrictEqual(
+        [
+          askpassFileOf(folder, 'win32'),
+          askpassFileOf(folder, 'linux'),
+          writeAskpass(folder, 'C:\\run\\passphrase', 'win32'),
+          writeAskpass(folder, '/run/passphrase', 'linux'),
+        ],
+        [
+          path.join(folder, 'askpass-passphrase.cmd'),
+          path.join(folder, 'askpass-passphrase'),
+          path.join(folder, 'askpass-passphrase.cmd'),
+          path.join(folder, 'askpass-passphrase'),
         ],
       );
     } finally {

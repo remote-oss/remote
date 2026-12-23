@@ -157,23 +157,33 @@ export function checkProtected(command: CommandRunner, file: string): void {
   }
 }
 
+/** The askpass file of the run in `runFolder`: a batch file on Windows (`platform`), which OpenSSH for Windows starts, else a shell script. */
+export function askpassFileOf(
+  runFolder: string,
+  platform: NodeJS.Platform = process.platform,
+): string {
+  return path.join(
+    runFolder,
+    platform === 'win32' ? 'askpass-passphrase.cmd' : 'askpass-passphrase',
+  );
+}
+
 /**
- * Writes the script that prints the passphrase in `passphraseFile`, for `SSH_ASKPASS`, and gives its file: a shell
- * script, or on Windows (`platform`) a batch file, which OpenSSH for Windows starts.
+ * Writes the script that prints the passphrase in `passphraseFile`, for `SSH_ASKPASS`, and gives its file
+ * (askpassFileOf): a shell script, or on Windows (`platform`) a batch file.
  */
 export function writeAskpass(
   runFolder: string,
   passphraseFile: string,
   platform: NodeJS.Platform = process.platform,
 ): string {
+  const file = askpassFileOf(runFolder, platform);
   if (platform === 'win32') {
-    const batch = path.join(runFolder, 'askpass-passphrase.cmd');
-    writeFileSync(batch, `@type "${passphraseFile}"\r\n`);
-    return batch;
+    writeFileSync(file, `@type "${passphraseFile}"\r\n`);
+    return file;
   }
-  const script = path.join(runFolder, 'askpass-passphrase');
-  writeFileSync(script, `#!/bin/sh\ncat '${passphraseFile}'\n`, {mode: 0o700});
-  return script;
+  writeFileSync(file, `#!/bin/sh\ncat '${passphraseFile}'\n`, {mode: 0o700});
+  return file;
 }
 
 /**
