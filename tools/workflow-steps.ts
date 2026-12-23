@@ -40,9 +40,9 @@ export function stepScript(workflowText: string, stepName: string): string {
   );
 }
 
-/** The non-empty lines of `text`. */
+/** The non-empty lines of `text`, each line ending in LF or, as pwsh writes them on Windows, CR LF. */
 function nonEmptyLines(text: string): string[] {
-  return text.split('\n').filter(line => line !== '');
+  return text.split(/\r?\n/u).filter(line => line !== '');
 }
 
 /**

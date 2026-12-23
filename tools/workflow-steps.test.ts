@@ -56,6 +56,17 @@ describe("a step's script, run over stand-ins", () => {
     );
   });
 
+  it('keeps no CR of the lines and calls that end in CR LF, as a pwsh step writes them on Windows', () => {
+    deepStrictEqual(
+      runStepScript(
+        'tool() { printf \'%s\\r\\n\' "$*" >>"$PROBE_CALLS"; printf \'%s\\r\\n\' "$GREETING"; }',
+        'tool one two',
+        {GREETING: 'hello'},
+      ),
+      {status: 0, lines: ['hello'], calls: ['one two']},
+    );
+  });
+
   it('gives no calls when the script calls no stand-in', () => {
     deepStrictEqual(runStepScript('', 'echo alone', {}), {
       status: 0,
