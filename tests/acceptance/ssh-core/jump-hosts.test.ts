@@ -301,7 +301,7 @@ describe('jump hosts and proxy commands (card #2601)', function () {
           .filter(isQuestion)
           .map(line => `${line.surface}: ${line.question}`),
       }),
-      {file},
+      {file, settings: {'remote.SSH.remotePlatform': {[alias]: 'linux'}}},
     );
     deepStrictEqual(
       [result.plain, result.outcome.dialog, result.asked],
