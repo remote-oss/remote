@@ -63,6 +63,7 @@ import {recordedButtons} from '../windows/platform-forms.ts';
 import {clientProcesses, idsHoldingInOrder} from '../windows/host-processes.ts';
 import {
   NO_FDPASS,
+  NO_NC,
   skipOnWindows,
   skipWhereNoLocalServer,
 } from '../windows/client-skips.ts';
@@ -279,7 +280,8 @@ describe('jump hosts and proxy commands (card #2601)', function () {
     );
   });
 
-  it('F-2310 AC-15 (c2601-proxycommand-nc): a ProxyCommand nc %h %p connects', async () => {
+  it('F-2310 AC-15 (c2601-proxycommand-nc): a ProxyCommand nc %h %p connects', async function () {
+    skipOnWindows(this, NO_NC);
     const alias = 'c2601-nc';
     const file = writeConfig(alias, [
       hostBlock(alias, ['ProxyCommand nc %h %p']),

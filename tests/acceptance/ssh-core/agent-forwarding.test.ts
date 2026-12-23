@@ -41,7 +41,11 @@ import {
   serverSessionSocket,
   settledBarItems,
 } from '../windows/agent-links.ts';
-import {skipWhereNoLocalServer} from '../windows/client-skips.ts';
+import {
+  NO_SECOND_AGENT,
+  skipOnWindows,
+  skipWhereNoLocalServer,
+} from '../windows/client-skips.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -575,7 +579,8 @@ describe('F-2311, SSH agent forwarding into the remote environment (card coverag
     });
   });
 
-  it('F-2311 AC-19 (c99-other-agent): ForwardAgent set to another agent’s socket path, and to $HARNESS_OTHER_AGENT_SOCKET, gives a new terminal only that agent’s keys, and nothing is shown', async () => {
+  it('F-2311 AC-19 (c99-other-agent): ForwardAgent set to another agent’s socket path, and to $HARNESS_OTHER_AGENT_SOCKET, gives a new terminal only that agent’s keys, and nothing is shown', async function () {
+    skipOnWindows(this, NO_SECOND_AGENT);
     const socket = variable('HARNESS_OTHER_AGENT_SOCKET');
     const otherKey = path.join(variable('HARNESS_RUN_FOLDER'), 'c99-other-key');
     for (const file of [socket, otherKey, `${otherKey}.pub`]) {

@@ -30,6 +30,7 @@ import {
 import {dismissals} from '../windows/maintenance.ts';
 import {harnessLines} from '../windows/config-keywords-support.ts';
 import {clientProcesses} from '../windows/host-processes.ts';
+import {NO_BOUNDED_RECURSION, skipOnWindows} from '../windows/client-skips.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -188,19 +189,23 @@ describe('a ProxyJump that recurses (card #2664, F-2310 AC-32)', function () {
     }
   }
 
-  it('F-2310 AC-32 (c2664-recursion-server): in the local-server mode, with a catch-all ProxyJump that applies to the jump alias, no input is asked, the dialog has no reason and no ssh process of the attempt stays', async () => {
+  it('F-2310 AC-32 (c2664-recursion-server): in the local-server mode, with a catch-all ProxyJump that applies to the jump alias, no input is asked, the dialog has no reason and no ssh process of the attempt stays', async function () {
+    skipOnWindows(this, NO_BOUNDED_RECURSION);
     await recursionOf('server', {}, false);
   });
 
-  it('F-2310 AC-32 (c2664-recursion-terminal): in the terminal mode, with a catch-all ProxyJump that applies to the jump alias, no input is asked, the dialog has no reason and no ssh process of the attempt stays', async () => {
+  it('F-2310 AC-32 (c2664-recursion-terminal): in the terminal mode, with a catch-all ProxyJump that applies to the jump alias, no input is asked, the dialog has no reason and no ssh process of the attempt stays', async function () {
+    skipOnWindows(this, NO_BOUNDED_RECURSION);
     await recursionOf('terminal', {'remote.SSH.useLocalServer': false}, false);
   });
 
-  it('card #2664 (c2664-held-chain-server): in the local-server mode, when the attempt ends with its chain of ssh processes alive, none of them is left within 5 s of the dialog', async () => {
+  it('card #2664 (c2664-held-chain-server): in the local-server mode, when the attempt ends with its chain of ssh processes alive, none of them is left within 5 s of the dialog', async function () {
+    skipOnWindows(this, NO_BOUNDED_RECURSION);
     await recursionOf('server', {}, true);
   });
 
-  it('card #2664 (c2664-held-chain-terminal): in the terminal mode, when the attempt ends with its chain of ssh processes alive, none of them is left within 5 s of the dialog', async () => {
+  it('card #2664 (c2664-held-chain-terminal): in the terminal mode, when the attempt ends with its chain of ssh processes alive, none of them is left within 5 s of the dialog', async function () {
+    skipOnWindows(this, NO_BOUNDED_RECURSION);
     await recursionOf('terminal', {'remote.SSH.useLocalServer': false}, true);
   });
 });
