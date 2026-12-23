@@ -142,6 +142,8 @@ interface PreparedVolume {
   bootstrap: string | undefined;
   /** The volume the clone is in. */
   volumeName: string;
+  /** Whether this resolve created the volume, which was not there before it. */
+  volumeCreated: boolean;
   request: VolumeContainerRequest;
   /** The configuration's text, for the CLI runs on the host once the bootstrap is gone. */
   configText: string;
@@ -211,6 +213,7 @@ async function externalContainer(
   external: ExternalConfiguration,
   clone: {
     volumeName: string;
+    volumeCreated: boolean;
     source: CloneSource;
     folder: string;
     shallow: boolean;
@@ -248,6 +251,7 @@ async function externalContainer(
     outcome,
     bootstrap: undefined,
     volumeName: clone.volumeName,
+    volumeCreated: clone.volumeCreated,
     request,
     configText: external.text,
     shallow: clone.shallow,
@@ -256,7 +260,12 @@ async function externalContainer(
 
 /** A bootstrap container that is running, with the CLI placed in it, or why there is none. */
 type RunningBootstrap =
-  | {kind: 'running'; bootstrap: string; placedCli: PlacedCli}
+  | {
+      kind: 'running';
+      bootstrap: string;
+      placedCli: PlacedCli;
+      volumeCreated: boolean;
+    }
   | {kind: 'failed'; failure: Failed};
 
 /** Starts the checked bootstrap container on `volume` and has the CLI placed in it; a failure leaves no container. */
@@ -284,7 +293,12 @@ async function runningBootstrap(
     await removeBootstrap(ports, bootstrap);
     return {kind: 'failed', failure: placed.failure};
   }
-  return {kind: 'running', bootstrap, placedCli: placed.placedCli};
+  return {
+    kind: 'running',
+    bootstrap,
+    placedCli: placed.placedCli,
+    volumeCreated: started.volumeCreated,
+  };
 }
 
 /** What the folder of a volume holds, once it is in place: where it came from, and what the clone found in it. */
@@ -305,7 +319,7 @@ interface VolumeContent {
  */
 async function preparedVolume(
   ports: VolumeResolvePorts,
-  running: {bootstrap: string; placedCli: PlacedCli},
+  running: {bootstrap: string; placedCli: PlacedCli; volumeCreated: boolean},
   content: VolumeContent,
 ): Promise<VolumeResolution> {
   const {bootstrap, placedCli} = running;
@@ -355,6 +369,7 @@ async function preparedVolume(
     outcome,
     bootstrap,
     volumeName: content.volumeName,
+    volumeCreated: running.volumeCreated,
     request,
     configText,
     shallow: content.shallow,
@@ -472,6 +487,7 @@ export async function resolveVolume(
     if (derived?.file === target.externalConfiguration) {
       return externalContainer(ports, bootstrap, derived, {
         volumeName,
+        volumeCreated: running.volumeCreated,
         source,
         folder: target.folder,
         shallow: cloned.shallow,

@@ -25,15 +25,12 @@ import {
   panelTerminalsOf,
   pressEscape,
   primaryButtonOf,
-  type ShownDialog,
   waitForDialog,
   editorGroups,
   quickPickRows,
-  statusItem,
   waitForQuickPick,
-  windowTitle,
 } from '../windows/renderer.ts';
-import {openFolderWindow, removeContainers} from '../windows/folder-windows.ts';
+import {removeContainers} from '../windows/folder-windows.ts';
 import {coreButtons} from '../windows/platform-forms.ts';
 
 import {stateOf} from '../windows/dev-containers-view.ts';
@@ -41,6 +38,12 @@ import {stateOf} from '../windows/dev-containers-view.ts';
 import {recoveryButtons} from '../windows/dialog-reading.ts';
 
 import {imageWithLabel, noWindowLeft} from './support.ts';
+import {
+  nameOf,
+  RECOVERY_PICK,
+  reopenToDialog,
+  sayingOf,
+} from '../windows/setup-failure-support.ts';
 
 describe('F-0304 no-name references met while the configuration is read (card #5645)', function () {
   this.timeout(900_000);
@@ -78,23 +81,6 @@ describe('F-0304 no-name references met while the configuration is read (card #5
       await removeContainers(folder);
     }
   });
-
-  /** Opens `folder`'s window and runs Reopen in Container, which waits on its dialog; returns the dialog with the command. */
-  async function reopenToDialog(folder: string): Promise<{
-    window: string;
-    running: Promise<unknown>;
-    dialog: ShownDialog;
-  }> {
-    const window = await openFolderWindow(folder);
-    opened.push(window);
-    const running = inWindow(window, 'remote-containers.reopenInContainer');
-    return {window, running, dialog: await waitForDialog(window, 120_000)};
-  }
-
-  /** The dialog's detail and buttons. */
-  function sayingOf(dialog: ShownDialog): {details: string; buttons: string[]} {
-    return {details: dialog.details, buttons: [...dialog.buttons]};
-  }
 
   /** What the dev container CLI says when `expression` has no name (STR:S014), whether the log holds it since `mark`. */
   function saidNoName(expression: string, mark: number): boolean {
@@ -135,7 +121,7 @@ describe('F-0304 no-name references met while the configuration is read (card #5
       },
     });
     const mark = containersLog().length;
-    const shown = await reopenToDialog(folder);
+    const shown = await reopenToDialog(folder, opened);
     await waitFor(
       'the configuration file open behind the dialog',
       async () => (await editorTabs(shown.window)).length > 0,
@@ -173,7 +159,7 @@ describe('F-0304 no-name references met while the configuration is read (card #5
       },
     });
     const mark = containersLog().length;
-    const shown = await reopenToDialog(folder);
+    const shown = await reopenToDialog(folder, opened);
     await waitFor(
       'the configuration file open behind the dialog',
       async () => (await editorTabs(shown.window)).length > 0,
@@ -204,7 +190,7 @@ describe('F-0304 no-name references met while the configuration is read (card #5
         containerEnv: {C5645_BARE: '${localEnv}'},
       },
     });
-    const shown = await reopenToDialog(folder);
+    const shown = await reopenToDialog(folder, opened);
     await answerDialog(shown.window, 'Show Log');
     await shown.running.catch(() => undefined);
     await waitFor(
@@ -238,15 +224,6 @@ function noName(variable: string): string {
   return `'\${${variable}}' in devcontainer.json can not be resolved because no environment variable name is given.`;
 }
 
-/** The five-item pick F-0410 shows for More Actions... and Escape, Reload Window focused. */
-const RECOVERY_PICK = [
-  {label: 'Reload Window', focused: true},
-  {label: 'Rebuild Container', focused: false},
-  {label: 'Edit devcontainer.json Locally', focused: false},
-  {label: 'Open Recent...', focused: false},
-  {label: 'Open Documentation', focused: false},
-].map(entry => ({...entry, description: '', buttons: []}));
-
 describe('F-0304 no-name references met once the container exists (card #5647)', function () {
   this.timeout(900_000);
   const opened: string[] = [];
@@ -277,41 +254,9 @@ describe('F-0304 no-name references met once the container exists (card #5647)',
     return folder;
   }
 
-  /** Opens `folder`'s window and runs Reopen in Container, which waits on its dialog. */
-  async function reopenToDialog(folder: string): Promise<{
-    window: string;
-    running: Promise<unknown>;
-    dialog: ShownDialog;
-    mark: number;
-  }> {
-    const window = await openFolderWindow(folder);
-    opened.push(window);
-    const mark = containersLog().length;
-    const running = inWindow(window, 'remote-containers.reopenInContainer');
-    return {
-      window,
-      running,
-      dialog: await waitForDialog(window, 180_000),
-      mark,
-    };
-  }
-
-  /** The dialog's detail and buttons. */
-  function sayingOf(dialog: ShownDialog): {details: string; buttons: string[]} {
-    return {details: dialog.details, buttons: [...dialog.buttons]};
-  }
-
   /** The state of every container the run made for `folder`. */
   async function statesOf(folder: string): Promise<string[]> {
     return Promise.all((await devContainersOf(folder)).map(stateOf));
-  }
-
-  /** The window's title and the remote indicator's text. */
-  async function nameOf(window: string): Promise<[string, string]> {
-    return [
-      await windowTitle(window),
-      (await statusItem(window, 'status.host')).text,
-    ];
   }
 
   /** Edit devcontainer.json Locally on the dialog, once the window is local with its two editor groups. */
@@ -329,7 +274,7 @@ describe('F-0304 no-name references met once the container exists (card #5647)',
 
   it('F-0304 AC-17, AC-36 (c5647-setup-bare): a bare ${containerEnv} in remoteEnv creates and starts the container and shows the setup dialog with the CLI’s line in the log, the title and indicator unchanged while it is open, and More Actions... gives the pick and then the disconnected title and indicator', async () => {
     const folder = bareFolder('c5647-bare');
-    const shown = await reopenToDialog(folder);
+    const shown = await reopenToDialog(folder, opened);
     const open = await nameOf(shown.window);
     const primary = await primaryButtonOf(shown.window);
     const logged = containersLogSince(shown.mark).some(line =>
@@ -370,7 +315,7 @@ describe('F-0304 no-name references met once the container exists (card #5647)',
   });
 
   it('F-0304 AC-23, AC-36 (c5647-setup-escape): Escape on the setup dialog opens the same pick, with the same title and indicator as after More Actions...', async () => {
-    const shown = await reopenToDialog(bareFolder('c5647-escape'));
+    const shown = await reopenToDialog(bareFolder('c5647-escape'), opened);
     await pressEscape(shown.window);
     const pick = await waitForQuickPick(shown.window, 30_000);
     const rows = await quickPickRows(shown.window);
@@ -390,7 +335,7 @@ describe('F-0304 no-name references met once the container exists (card #5647)',
 
   it('F-0304 AC-37 (c5647-setup-retry): Retry on the setup dialog shows the same dialog again, with still one container for the folder', async () => {
     const folder = bareFolder('c5647-retry');
-    const shown = await reopenToDialog(folder);
+    const shown = await reopenToDialog(folder, opened);
     await answerDialog(shown.window, 'Retry');
     const again = await waitForDialog(shown.window, 180_000);
     const containers = await devContainersOf(folder);
@@ -407,7 +352,7 @@ describe('F-0304 no-name references met once the container exists (card #5647)',
 
   it('F-0304 AC-38 (c5647-setup-edit): Edit devcontainer.json Locally on the setup dialog leaves the window local with the configuration in one group and the log in a second, and the container running', async () => {
     const folder = bareFolder('c5647-edit');
-    const shown = await reopenToDialog(folder);
+    const shown = await reopenToDialog(folder, opened);
     await editedLocally(shown);
     deepStrictEqual(
       {
@@ -432,7 +377,7 @@ describe('F-0304 no-name references met once the container exists (card #5647)',
 
   it('F-0304 AC-39 (c5647-setup-again): Reopen in Container again from the local window the container was left from shows the configuration-read dialog, the window stays local and no second container is made', async () => {
     const folder = bareFolder('c5647-again');
-    const shown = await reopenToDialog(folder);
+    const shown = await reopenToDialog(folder, opened);
     await editedLocally(shown);
     const second = inWindow(
       shown.window,
@@ -468,7 +413,7 @@ describe('F-0304 no-name references met once the container exists (card #5647)',
       image,
     });
     folders.push(folder);
-    const shown = await reopenToDialog(folder);
+    const shown = await reopenToDialog(folder, opened);
     const logged = containersLogSince(shown.mark).some(line =>
       line.includes(noName('localEnv')),
     );

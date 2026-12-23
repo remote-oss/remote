@@ -2,6 +2,7 @@ import {deepStrictEqual} from 'node:assert';
 import {connected, loggedAt, type Scene, sceneOf} from './connector.fixture.ts';
 
 const SOCKET = '/home/node/.gnupg/S.gpg-agent';
+const KEYBOXD_SOCKET = '/home/node/.gnupg/S.keyboxd';
 
 /** A scene whose container has GnuPG, whose relay host binds the gpg kind, and whose host keyring has both files. */
 function gpgScene(): Scene {
@@ -110,6 +111,27 @@ describe('the GPG agent in the connect (F-1004, card #5719)', () => {
     deepStrictEqual([scene.gpgKindsAsked, scene.gpgCopies], [[SOCKET], []]);
   });
 
+  it('F-1004 AC-32, AC-33: two consecutive connects of one window and container each ask for the gpg kind at the same socket, so a reload takes the path back from whatever holds it', async () => {
+    const scene = gpgScene();
+    await connected(scene);
+    await connected(scene);
+    deepStrictEqual(
+      [
+        scene.gpgKindsAsked,
+        scene.relayHostRequests.map(request =>
+          request.kinds.map(kind => kind.kind),
+        ),
+      ],
+      [
+        [SOCKET, SOCKET],
+        [
+          ['ssh-agent', 'ipc', 'gpg'],
+          ['ssh-agent', 'ipc', 'gpg'],
+        ],
+      ],
+    );
+  });
+
   it('F-1004 AC-6: a host with no keyring files copies nothing, though the kind is set up', async () => {
     const scene = gpgScene();
     scene.hostKeyring = [];
@@ -127,6 +149,196 @@ describe('the GPG agent in the connect (F-1004, card #5719)', () => {
         'pubring.kbx was not copied: its script ended with status 6',
         'trustdb.gpg was not copied: its script ended with status 6',
       ],
+    );
+  });
+
+  /** A scene whose host is in keyboxd mode, so its keyring is `trustdb.gpg` alone, and whose container's gpgconf names a keyboxd socket. */
+  function keyboxdScene(): Scene {
+    const scene = gpgScene();
+    scene.hostKeyboxd = true;
+    scene.hostKeyring = [
+      {name: 'trustdb.gpg', bytes: Buffer.from('host trust')},
+    ];
+    scene.gpgKeyboxdSocket = KEYBOXD_SOCKET;
+    scene.relayHostStart = {
+      kind: 'started',
+      host: {
+        variables: {},
+        kinds: ['ssh-agent', 'gpg', 'keyboxd'],
+        dispose: () => undefined,
+      },
+    };
+    return scene;
+  }
+
+  it('F-1004 AC-16, AC-18, AC-22: with the host in keyboxd mode the keyboxd kind is asked for at the socket the container’s gpgconf names, after the gpg kind, and trustdb.gpg and a world-readable common.conf are what is copied, as the remote user', async () => {
+    const scene = keyboxdScene();
+    await connected(scene);
+    const [trust, conf] = scene.gpgCopies;
+    deepStrictEqual(
+      [
+        scene.gpgKindsAsked,
+        scene.keyboxdKindsAsked,
+        scene.relayHostRequests[0]?.kinds.map(kind => kind.kind),
+        scene.gpgCopies.length,
+        trust?.includes('"REMOTE_OSS_GPG_FILE":"trustdb.gpg"'),
+        trust?.includes('"REMOTE_OSS_GPG_UMASK":"077"'),
+        conf?.includes('--user node'),
+        conf?.includes('"REMOTE_OSS_GPG_FILE":"common.conf"'),
+        conf?.includes('"REMOTE_OSS_GPG_UMASK":"022"'),
+      ],
+      [
+        [SOCKET],
+        [KEYBOXD_SOCKET],
+        ['ssh-agent', 'ipc', 'gpg', 'keyboxd'],
+        2,
+        true,
+        true,
+        true,
+        true,
+        true,
+      ],
+    );
+  });
+
+  it('F-1004 AC-20: a classic host gets no keyboxd kind and no common.conf, though the container’s gpgconf names a keyboxd socket, and the copy is the classic one', async () => {
+    const scene = gpgScene();
+    scene.gpgKeyboxdSocket = KEYBOXD_SOCKET;
+    await connected(scene);
+    deepStrictEqual(
+      [
+        scene.keyboxdKindsAsked,
+        scene.relayHostRequests[0]?.kinds.map(kind => kind.kind),
+        scene.gpgCopies.map(
+          copy => /"REMOTE_OSS_GPG_FILE":"([^"]+)"/u.exec(copy)?.[1],
+        ),
+      ],
+      [[], ['ssh-agent', 'ipc', 'gpg'], ['pubring.kbx', 'trustdb.gpg']],
+    );
+  });
+
+  it('F-1004 BR-4a: a host in keyboxd mode and a container whose gpgconf names no keyboxd socket get no keyboxd kind', async () => {
+    const scene = keyboxdScene();
+    scene.gpgKeyboxdSocket = undefined;
+    await connected(scene);
+    deepStrictEqual(
+      [
+        scene.keyboxdKindsAsked,
+        scene.relayHostRequests[0]?.kinds.map(kind => kind.kind),
+      ],
+      [[], ['ssh-agent', 'ipc', 'gpg']],
+    );
+  });
+
+  it('F-1004 AC-25: a container with no gpg is not asked of the host’s mode, and gets no keyboxd kind and no common.conf', async () => {
+    const scene = keyboxdScene();
+    scene.gpgStatus = 3;
+    await connected(scene);
+    deepStrictEqual([scene.keyboxdKindsAsked, scene.gpgCopies], [[], []]);
+  });
+
+  /** A scene whose host is classic and whose container's GnuPG home has the lines `containerLines` of the reading, with keys to export. */
+  function importScene(containerLines: string[]): Scene {
+    const scene = gpgScene();
+    scene.containerGnupg = containerLines;
+    scene.hostKeysText = '-----BEGIN PGP PUBLIC KEY BLOCK-----\nHOST KEYS\n';
+    return scene;
+  }
+
+  it('F-1004 AC-20: a classic host and a container whose common.conf reads use-keyboxd get trustdb.gpg and no pubring.kbx, and then the host’s exported keys are imported as the remote user into the home, in that order', async () => {
+    const scene = importScene(['conf # a comment', 'conf use-keyboxd']);
+    await connected(scene);
+    deepStrictEqual(
+      [
+        scene.gpgOrder,
+        scene.hostKeysAsked,
+        scene.gpgImports.length,
+        scene.gpgImports[0]?.includes('--user node'),
+        scene.gpgImports[0]?.includes(
+          '"REMOTE_OSS_GPG_HOME":"/home/node/.gnupg"',
+        ),
+        scene.gpgImports[0]?.includes(
+          Buffer.from(scene.hostKeysText ?? '').toString('base64'),
+        ),
+        loggedAt(scene, 'info').filter(line => line.includes('imported')),
+      ],
+      [
+        ['read', 'copy trustdb.gpg', 'import'],
+        1,
+        1,
+        true,
+        true,
+        true,
+        ["the host's public keys were imported into the container"],
+      ],
+    );
+  });
+
+  it('F-1004 AC-20: a container that has keyboxd’s store gets no import and no key export, though its trustdb.gpg is still copied', async () => {
+    const scene = importScene(['store', 'conf use-keyboxd']);
+    await connected(scene);
+    deepStrictEqual(
+      [scene.gpgOrder, scene.hostKeysAsked, scene.gpgImports.length],
+      [['read', 'copy trustdb.gpg'], 0, 0],
+    );
+  });
+
+  it('F-1004 AC-20: a container whose common.conf has use-keyboxd only in a comment, or none, gets both files and no import', async () => {
+    const orders: string[][] = [];
+    const imports: number[] = [];
+    for (const lines of [['conf # use-keyboxd'], []]) {
+      const scene = importScene(lines);
+      await connected(scene);
+      orders.push(scene.gpgOrder);
+      imports.push(scene.gpgImports.length + scene.hostKeysAsked);
+    }
+    deepStrictEqual(
+      [orders, imports],
+      [
+        [
+          ['read', 'copy pubring.kbx', 'copy trustdb.gpg'],
+          ['read', 'copy pubring.kbx', 'copy trustdb.gpg'],
+        ],
+        [0, 0],
+      ],
+    );
+  });
+
+  it('F-1004 AC-20: a host that has no keys to export gets no import and no log line about one', async () => {
+    const scene = importScene(['conf use-keyboxd']);
+    scene.hostKeysText = undefined;
+    await connected(scene);
+    deepStrictEqual(
+      [
+        scene.hostKeysAsked,
+        scene.gpgImports.length,
+        loggedAt(scene, 'info')
+          .concat(loggedAt(scene, 'warn'))
+          .filter(line => line.includes('imported')),
+      ],
+      [1, 0, []],
+    );
+  });
+
+  it('F-1004 AC-20: an import that fails is one warning that says its status and has no key data, and the connect completes', async () => {
+    const scene = importScene(['conf use-keyboxd']);
+    scene.gpgImportStatus = 2;
+    await connected(scene);
+    deepStrictEqual(
+      loggedAt(scene, 'warn').filter(line => line.includes('imported')),
+      [
+        "the host's public keys were not imported: the import ended with status 2",
+      ],
+    );
+  });
+
+  it('F-1004 AC-18, AC-22: a host in keyboxd mode reads nothing of the container’s home, imports nothing, and copies trustdb.gpg and the common.conf', async () => {
+    const scene = keyboxdScene();
+    scene.hostKeysText = 'HOST KEYS';
+    await connected(scene);
+    deepStrictEqual(
+      [scene.gpgOrder, scene.hostKeysAsked, scene.gpgImports.length],
+      [['copy trustdb.gpg', 'copy common.conf'], 0, 0],
     );
   });
 });

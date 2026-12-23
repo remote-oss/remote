@@ -14,7 +14,8 @@ const BARE_TERMS: readonly RegExp[] = [
   /\bdirty\b/gi,
   /\bclean[- ]rooms?\b/gi,
   /\breimplement\w*/gi,
-  /\bmicrosoft\b/gi,
+  // The store's own name in a distro notice the extension carries word for word, as the user sees it in Windows.
+  /\bmicrosoft\b(?!\s+store\b)/gi,
   /\bms-vscode\S*/gi,
   /\borchestrat\w*/gi,
   // Decision, ruling and feature ids; `ADR-0003` has no boundary before its `R-`.

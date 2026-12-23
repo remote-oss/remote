@@ -22,7 +22,13 @@ import {
 } from '../../src/pipeline/tunnel-step.ts';
 import type {StartedServer} from 'lib-server';
 import type {ConnectionLease} from '../../src/pipeline/steps.ts';
-import {emptyRecording, INPUT, leaseOf, STARTED} from './pipeline.fixture.ts';
+import {
+  DIRECT_TARGET,
+  emptyRecording,
+  INPUT,
+  leaseOf,
+  STARTED,
+} from './pipeline.fixture.ts';
 
 const SECOND_SSH: TunnelSettings = {
   listenOnSocket: false,
@@ -116,6 +122,7 @@ function stepWith(
     },
     environment: () => ENVIRONMENT,
     terminals,
+    tunnelTarget: () => DIRECT_TARGET,
     tunnelInvocation: (forward): Invocation => {
       forwards.push(forward);
       return {program: 'ssh', arguments: ['tunnel'], environment: {}};

@@ -48,6 +48,7 @@ const REQUEST: SshRequest = {
     port: '22',
     localForwards: [],
     clearAllForwardings: false,
+    proxied: false,
   },
   programs: {sshProgram: 'ssh', scpProgram: 'scp'},
   homeFolder: '/home/dev',

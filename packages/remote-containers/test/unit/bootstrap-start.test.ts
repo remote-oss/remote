@@ -105,6 +105,7 @@ describe('the bootstrap start (card containers-151)', () => {
         kind: 'started',
         container: 'c1',
         found: new Set(['docker', 'git', 'node', 'ssh', 'git-lfs']),
+        volumeCreated: true,
       },
     });
   });
@@ -112,8 +113,16 @@ describe('the bootstrap start (card containers-151)', () => {
   it('F-0702 BR-8: an existing volume is used as it is, with no create', async () => {
     const scene = await sceneOf(() => undefined);
     deepStrictEqual(
-      [scene.calls.slice(0, 2), scene.logLines[0]],
-      [['volume inspect', 'build --tag'], 'the volume r-1 exists already'],
+      [
+        scene.calls.slice(0, 2),
+        scene.logLines[0],
+        scene.outcome.kind === 'started' && scene.outcome.volumeCreated,
+      ],
+      [
+        ['volume inspect', 'build --tag'],
+        'the volume r-1 exists already',
+        false,
+      ],
     );
   });
 

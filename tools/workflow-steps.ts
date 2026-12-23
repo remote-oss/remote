@@ -40,25 +40,24 @@ export function stepScript(workflowText: string, stepName: string): string {
   );
 }
 
-/** The non-empty lines of `text`. */
-function nonEmptyLines(text: string): string[] {
-  return text.split('\n').filter(line => line !== '');
+/** The non-empty lines of `text`, each line ending in LF or, as pwsh writes them on Windows, CR LF. */
+export function nonEmptyLines(text: string): string[] {
+  return text.split(/\r?\n/u).filter(line => line !== '');
 }
 
 /**
- * Runs `script` in bash -e, as a workflow runs a step's script, after `standIns`: shell functions in place of the
- * programs it calls, which append each call's arguments to the file $PROBE_CALLS. `environment` is added to this
- * process's, for the stand-ins to read.
+ * Runs `scriptText`, the last of `programArguments`, with `program`, recording the calls its stand-ins append to the
+ * file $PROBE_CALLS. `environment` is added to this process's, for the stand-ins to read.
  */
-export function runStepScript(
-  standIns: string,
-  script: string,
+function runOverStandIns(
+  program: string,
+  programArguments: string[],
   environment: Record<string, string>,
 ): StepEnd {
   const folder = mkdtempSync(path.join(tmpdir(), 'workflow-step-'));
   const callsFile = path.join(folder, 'calls.txt');
   try {
-    const ended = spawnSync('bash', ['-e', '-c', `${standIns}\n${script}`], {
+    const ended = spawnSync(program, programArguments, {
       encoding: 'utf8',
       env: {...process.env, ...environment, PROBE_CALLS: callsFile},
     });
@@ -72,4 +71,44 @@ export function runStepScript(
   } finally {
     rmSync(folder, {recursive: true, force: true});
   }
+}
+
+/**
+ * Runs `script` in bash -e, as a workflow runs a step's script, after `standIns`: shell functions in place of the
+ * programs it calls, which append each call's arguments to the file $PROBE_CALLS. `environment` is added to this
+ * process's, for the stand-ins to read.
+ */
+export function runStepScript(
+  standIns: string,
+  script: string,
+  environment: Record<string, string>,
+): StepEnd {
+  return runOverStandIns(
+    'bash',
+    ['-e', '-c', `${standIns}\n${script}`],
+    environment,
+  );
+}
+
+/**
+ * Runs `script` in pwsh with $ErrorActionPreference 'stop', as a workflow runs a `shell: pwsh` step's script, after
+ * `standIns`: PowerShell functions in place of the commands it calls, which append each call to the file $PROBE_CALLS.
+ * `environment` is added to this process's, for the stand-ins to read.
+ */
+export function runPowerShellStepScript(
+  standIns: string,
+  script: string,
+  environment: Record<string, string>,
+): StepEnd {
+  return runOverStandIns(
+    'pwsh',
+    [
+      '-NoLogo',
+      '-NoProfile',
+      '-NonInteractive',
+      '-Command',
+      `$ErrorActionPreference = 'stop'\n${standIns}\n${script}`,
+    ],
+    environment,
+  );
 }

@@ -946,7 +946,7 @@
         {
           "command": "remote-containers.attachToRunningContainer",
           "group": "remote_30_dev-container_2_actions@2",
-          "when": "!hideConnectCommands && remoteName =~ /^(dev-container|attached-container|exec|k8s-container|apple-container|wsl|ssh-remote|tunnel)?$/ && !remote-containers:standingDown"
+          "when": "!hideConnectCommands && !remote-containers:standingDown"
         }
       ],
       "extension/context": [

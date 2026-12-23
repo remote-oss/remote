@@ -35,6 +35,7 @@ import {
 } from './harness.ts';
 import {
   answerDialog,
+  answerDialogAt,
   answerFolderDialog,
   chooseQuickPickRow,
   dialogOf,
@@ -51,8 +52,10 @@ import {
   terminalText,
   typeInTerminal,
   waitForDialog,
+  waitForDialogElsewhere,
   waitForQuickPick,
 } from './renderer.ts';
+import {coreButtons} from './platform-forms.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -171,6 +174,48 @@ export async function pickedAfter(
   await openedPickerListing(label);
   await change();
   await chooseQuickPickRow('local', label);
+}
+
+/** What the dialog of an attach that fails to place the server reads: its detail and its buttons (F-0601 7.E4). */
+export const ATTACH_FAILED = [
+  'An error occurred attaching to the container.',
+  coreButtons(['Close Remote', 'More Actions...', 'Retry']),
+];
+
+/**
+ * Answers the failed attach's dialog at `address` with Close Remote, and waits for the empty window it reloads the failed
+ * one as, under a name that is not in `known` (the windows open when the dialog showed). The cleanup must see that window,
+ * or the next row or file takes it for the window its own attach opens.
+ */
+export async function closedRemoteAt(
+  address: string,
+  known: readonly string[],
+): Promise<void> {
+  await answerDialogAt(address, 'Close Remote');
+  await waitFor(
+    'the empty window Close Remote opens',
+    () =>
+      Promise.resolve(openWindowNames().some(each => !known.includes(each))),
+    60_000,
+  );
+}
+
+/** Picks the container `name` after it started, and gives the dialog of the new window (7.E4), answered with Close Remote. */
+export async function attachFailure(name: string): Promise<unknown[]> {
+  const before = windowNames();
+  const earlierPages = await pageAddresses();
+  try {
+    await pickedAfter(`/${name}`, () => Promise.resolve());
+    const {dialog, address} = await waitForDialogElsewhere(
+      'local',
+      240_000,
+      earlierPages,
+    );
+    await closedRemoteAt(address, windowNames());
+    return [dialog.details, dialog.buttons];
+  } finally {
+    await closedSince(before);
+  }
 }
 
 /**
