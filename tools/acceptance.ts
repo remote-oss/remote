@@ -2133,8 +2133,8 @@ function stateOf(
 
 /**
  * What a launch whose rows failed leaves for the job's log, so that a connect the resolver gave up on can be read
- * there: the last lines of the log its extensions wrote (the Remote - SSH channel, and the Dev Containers one when
- * there is one), then its host's listeners, processes and server install folders and the last lines of the host's sshd log.
+ * there: the last lines of the log its extensions wrote (the Remote - SSH channel, the Dev Containers one and the WSL
+ * terminal's copy, each when there is one), then its host's listeners, processes and server install folders and the last lines of the host's sshd log.
  */
 export function failureReport(
   runFolder: string,
@@ -2143,7 +2143,11 @@ export function failureReport(
   command: CommandRunner,
 ): string[] {
   const files = launchFiles(runFolder, label);
-  const logs = [files.logFile, files.containersLogFile].flatMap(file => {
+  const logs = [
+    files.logFile,
+    files.containersLogFile,
+    files.wslTerminalFile,
+  ].flatMap(file => {
     if (!existsSync(file)) {
       return [];
     }

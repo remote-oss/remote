@@ -343,6 +343,7 @@ describe('policy record (card server-01 table)', () => {
     [['forceDisableUserEnv'], []],
     [['disableTelemetry'], []],
     [['debug'], []],
+    [['newSession'], []],
     [
       ['other'],
       [{path: 'allowedExtraStartOptions[0]', problem: 'invalid value'}],
