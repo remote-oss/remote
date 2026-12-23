@@ -392,3 +392,30 @@ export function cliReadsImageWithoutPull(
 export function isUriAddress(address: string): boolean {
   return /^[A-Za-z][A-Za-z0-9+.-]+:/.test(address);
 }
+
+/**
+ * The program of a ProxyCommand that joins the client's stdin and stdout to `%h:%p`: the relay a row writes where the
+ * client has no `nc`, as a Windows client has none.
+ */
+export const PROXY_RELAY_SOURCE = `const net = require('node:net');
+const socket = net.connect(Number(process.argv[3]), process.argv[2]);
+process.stdin.pipe(socket);
+socket.pipe(process.stdout);
+socket.on('error', () => process.exit(1));
+socket.on('close', () => process.exit(0));
+`;
+
+/**
+ * The ProxyCommand line of a row that wants `nc %h %p`: that on Linux and macOS, and on Windows, which has no `nc`, the
+ * run's own node with the relay script `relay` (`PROXY_RELAY_SOURCE` in a file), each path in quotes and with `/`.
+ */
+export function proxyCommandOf(
+  relay: string,
+  platform: string = process.platform,
+  node: string = process.execPath,
+): string {
+  const quoted = (file: string): string => `"${file.split('\\').join('/')}"`;
+  return platform === 'win32'
+    ? `ProxyCommand ${quoted(node)} ${quoted(relay)} %h %p`
+    : 'ProxyCommand nc %h %p';
+}

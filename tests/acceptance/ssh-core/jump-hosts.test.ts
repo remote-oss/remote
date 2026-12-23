@@ -58,7 +58,11 @@ import {
   target,
   writeConfig,
 } from '../windows/config-keywords-support.ts';
-import {recordedButtons} from '../windows/platform-forms.ts';
+import {
+  PROXY_RELAY_SOURCE,
+  proxyCommandOf,
+  recordedButtons,
+} from '../windows/platform-forms.ts';
 import {clientProcesses, idsHoldingInOrder} from '../windows/host-processes.ts';
 
 const execFileAsync = promisify(execFile);
@@ -280,8 +284,10 @@ describe('jump hosts and proxy commands (card #2601)', function () {
 
   it('F-2310 AC-15 (c2601-proxycommand-nc): a ProxyCommand nc %h %p connects', async () => {
     const alias = 'c2601-nc';
+    const relay = path.join(variable('HARNESS_RUN_FOLDER'), 'relay.cjs');
+    writeFileSync(relay, PROXY_RELAY_SOURCE);
     const file = writeConfig(alias, [
-      hostBlock(alias, ['ProxyCommand nc %h %p']),
+      hostBlock(alias, [proxyCommandOf(relay)]),
     ]);
     const result = await connectWith(
       alias,
