@@ -145,14 +145,26 @@ describe('what the generated override file and the mounts give a Compose contain
           volumes !== -1 &&
             service.slice(volumes + 1).some(line => line.includes(volume)),
           readFileSync(composeFile, 'utf8') === written,
-          [mount?.Destination, mount?.Name],
+          [mount?.Destination, mount?.Type, mount?.Name],
+          await dockerRun(
+            'exec',
+            window.containerId,
+            'sh',
+            '-c',
+            'echo c5865 > /c-mount/probe && cat /c-mount/probe',
+          ),
         ],
-        [true, true, ['/c-mount', volume]],
+        [
+          true,
+          true,
+          ['/c-mount', 'volume', `${window.project}_${volume}`],
+          'c5865',
+        ],
       );
     } finally {
       await closeWindow(window.name);
       await removeComposeContainers();
-      await dockerRun('volume', 'rm', '--force', volume);
+      await dockerRun('volume', 'rm', '--force', `${window.project}_${volume}`);
     }
   });
 
