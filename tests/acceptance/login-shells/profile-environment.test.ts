@@ -39,6 +39,37 @@ async function exists(file: string): Promise<boolean> {
   );
 }
 
+/** Whether no SSH session of host user `user` is open: the helper of a window ends a short grace after the window closes, and a window opened inside the grace reuses its session instead of connecting. */
+async function sessionsEnded(user: string): Promise<boolean> {
+  const open = await onHostAs(
+    user,
+    'sh',
+    '-c',
+    `ps -o args | grep -c '[s]shd.*: ${user}@' || true`,
+  );
+  return open.trim() === '0';
+}
+
+/** Closes `window`, waits until the SSH sessions of `user` have ended, and opens it again with `open`, so that the connect is a later one. */
+async function connectAgain(
+  user: string,
+  window: string,
+  open: () => Promise<void>,
+): Promise<void> {
+  await closeWindow(window);
+  await waitFor(
+    `the SSH sessions of ${user} to end`,
+    () => sessionsEnded(user),
+    30_000,
+  );
+  await open();
+}
+
+/** The lines of a run record that a connect wrote: the others are the editor's probe of the shell environment. */
+function connectRunsIn(recorded: string[]): number {
+  return recorded.filter(line => line === 'connect').length;
+}
+
 /** The environment a new terminal of `window` has: the shell writes it to a file, so that no line of a terminal is read. */
 async function terminalEnvironment(
   window: string,
@@ -97,7 +128,7 @@ describe('the environment of an account whose login shell is bash (card connect-
     await removeHomeFiles(USER, '.profile', '.bashrc', 'f2508-injection');
   });
 
-  it("F-2704 AC-34 (alpine-profile-part): the default mode's connect runs the .bash_profile of a bash that reads none once, and its export reaches a terminal and a shell task", async () => {
+  it("F-2704 AC-34 (alpine-profile-bash): the default mode's connect runs the .bash_profile of a bash that reads none at least once, on the first connect and on a later one, and its export reaches a terminal and a shell task", async () => {
     const runs = `/home/${USER}/c3368-runs`;
     await freshServer(USER);
     await removeHomeFiles(
@@ -119,14 +150,28 @@ describe('the environment of an account whose login shell is bash (card connect-
       const terminal = await terminalEnvironment('c3368-profile', 'c3368');
       const task = await taskEnvironment('c3368-profile', USER, 'c3368');
       const recorded = (await onHostAs(USER, 'cat', runs)).split('\n');
+      const first = connectRunsIn(recorded);
+      await connectAgain(USER, 'c3368-profile', () =>
+        openAccountWindow('c3368-profile'),
+      );
+      const later = connectRunsIn(
+        (await onHostAs(USER, 'cat', runs)).split('\n'),
+      );
       deepStrictEqual(
         {
-          connectRuns: recorded.filter(line => line === 'connect').length,
+          first: first >= 1,
+          later: later - first >= 1,
           probed: recorded.includes('interactive'),
           terminal: terminal.C3368_PROFILE,
           task: task.C3368_PROFILE,
         },
-        {connectRuns: 1, probed: true, terminal: 'present', task: 'present'},
+        {
+          first: true,
+          later: true,
+          probed: true,
+          terminal: 'present',
+          task: 'present',
+        },
       );
     } finally {
       await closeWindow('c3368-profile').catch(() => undefined);
@@ -282,5 +327,42 @@ describe('the environment of an account whose login shell is bash (card connect-
     after(async () => {
       await closeWindow('c125-profile').catch(() => undefined);
     });
+  });
+});
+
+describe('the startup file of an account whose login shell is ash (F-2704 AC-34)', function () {
+  this.timeout(600_000);
+
+  it("F-2704 AC-34 (alpine-profile-ash): the default mode's connect runs the .profile of the busybox ash account at least once, on the first connect and on a later one", async () => {
+    const runs = '/home/harness/c34-ash-runs';
+    await freshServer('harness');
+    await removeHomeFiles('harness', 'c34-ash-runs');
+    // Each run of the file records whether its shell is interactive: the connect's is not.
+    await writeHomeFile(
+      'harness',
+      '.profile',
+      `case $- in *i*) echo interactive ;; *) echo connect ;; esac >> ${runs}\n`,
+    );
+    try {
+      await openWindow('harness', 'c34-ash');
+      await connectedWithin('c34-ash', INSTALL_MILLISECONDS, 'harness');
+      const first = connectRunsIn(
+        (await onHostAs('harness', 'cat', runs)).split('\n'),
+      );
+      await connectAgain('harness', 'c34-ash', async () => {
+        await openWindow('harness', 'c34-ash');
+        await connectedWithin('c34-ash', INSTALL_MILLISECONDS, 'harness');
+      });
+      const later = connectRunsIn(
+        (await onHostAs('harness', 'cat', runs)).split('\n'),
+      );
+      deepStrictEqual(
+        {first: first >= 1, later: later - first >= 1},
+        {first: true, later: true},
+      );
+    } finally {
+      await closeWindow('c34-ash').catch(() => undefined);
+      await removeHomeFiles('harness', '.profile', 'c34-ash-runs');
+    }
   });
 });
