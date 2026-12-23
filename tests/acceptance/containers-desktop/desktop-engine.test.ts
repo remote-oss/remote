@@ -219,17 +219,6 @@ describe('Dev Containers on Docker Desktop for Windows: the engine and the progr
       const starting = watched.toasts.find(sample =>
         sample.messages.includes(STARTING),
       );
-      process.stdout.write(
-        `c4111-pipe-missing: ${JSON.stringify({
-          begin,
-          dialogAt: watched.dialogAt,
-          checks,
-          gaps,
-          calls: standIn
-            .calls()
-            .map(call => [call.millis, call.text.slice(0, 60)]),
-        })}\n`,
-      );
       deepStrictEqual(
         {
           desktopRunning: processesBefore > 0,
@@ -337,7 +326,6 @@ describe('Dev Containers on Docker Desktop for Windows: the engine and the progr
     });
     let name = '';
     let reloadedAt = 0;
-    let steeredAt = 0;
     let surfaces: ReturnType<typeof sampling> | undefined;
     let taken:
       Awaited<ReturnType<ReturnType<typeof sampling>['stop']>> | undefined;
@@ -370,7 +358,6 @@ describe('Dev Containers on Docker Desktop for Windows: the engine and the progr
         );
       });
       standIn.steer({});
-      steeredAt = Date.now();
       let dialogText = '';
       await waitFor(
         'the window to connect to its container or a dialog to show',
@@ -412,19 +399,6 @@ describe('Dev Containers on Docker Desktop for Windows: the engine and the progr
         },
       );
     } finally {
-      const hosts = standIn.hosts();
-      process.stdout.write(
-        `c5699-reload-recovers trace (milliseconds after the reload; steer({}) at ${String(steeredAt - reloadedAt)}): ${JSON.stringify(
-          standIn
-            .calls()
-            .filter(call => call.millis >= reloadedAt - 2000)
-            .map(call => [
-              call.millis - reloadedAt,
-              call.text,
-              hosts.find(each => each.millis === call.millis)?.text,
-            ]),
-        )}\n`,
-      );
       if (taken === undefined) {
         await surfaces?.stop().catch(() => undefined);
       }
