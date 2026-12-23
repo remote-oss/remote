@@ -106,8 +106,9 @@ async function connectedWindow(
 
 /** What the sampling of a window while core retries kept. */
 interface Observed {
-  /** The messages of the toasts the extension raised, and the dialogs that are not core's reconnectBox. */
-  ours: string[];
+  /** The messages of the toasts shown, whatever their source (a toast's source is not in its DOM on Windows). */
+  toasts: string[];
+  /** The dialogs that are not core's reconnectBox. */
   strays: string[];
   /** The remote indicator's text each time it changed, with the seconds since the sampling began. */
   indicators: string[];
@@ -119,7 +120,7 @@ interface Observed {
 
 /**
  * Samples window `label` every 500 ms until core's reconnectBox shows, for up to `milliseconds`, and then for `after` more
- * milliseconds: the toasts the extension raised, the dialogs of any other kind, the indicator and, when `suffix` names a
+ * milliseconds: the toasts shown, the dialogs of any other kind, the indicator and, when `suffix` names a
  * distro, whether the title and the Extensions view's section carry its suffix.
  */
 async function observed(
@@ -129,7 +130,7 @@ async function observed(
   suffix?: string,
 ): Promise<Observed> {
   const seen: Observed = {
-    ours: [],
+    toasts: [],
     strays: [],
     indicators: [],
     suffixKept: true,
@@ -139,8 +140,8 @@ async function observed(
   let boxAt: number | undefined;
   while (Date.now() - started < milliseconds) {
     for (const fact of await toastFacts(label).catch(() => [])) {
-      if (fact.source !== '' && !seen.ours.includes(fact.message)) {
-        seen.ours.push(fact.message);
+      if (!seen.toasts.includes(fact.message)) {
+        seen.toasts.push(fact.message);
       }
     }
     const dialog = await dialogOf(label).catch(() => undefined);
@@ -252,7 +253,7 @@ describe('the WSL window whose distro goes while it is connected (card #5543)', 
       await connectedWindow(ubuntu2, folder, label);
       deepStrictEqual(
         {
-          first: [first.ours, first.strays, first.reconnectBox],
+          first: [first.toasts, first.strays, first.reconnectBox],
           reconnectBox:
             reconnectBox === undefined ? undefined : {...reconnectBox},
           before,
@@ -260,7 +261,7 @@ describe('the WSL window whose distro goes while it is connected (card #5543)', 
             ...afterReload,
             downloads: afterReload.downloads - before.downloads,
           },
-          second: [second.ours, second.strays, second.reconnectBox],
+          second: [second.toasts, second.strays, second.reconnectBox],
           again: await folderRead(current),
         },
         {
@@ -318,7 +319,7 @@ describe('the WSL window whose distro goes while it is connected (card #5543)', 
       deepStrictEqual(
         {
           held: [
-            held.ours.filter(message => message.startsWith('Unknown distro')),
+            held.toasts.filter(message => message.startsWith('Unknown distro')),
             held.strays,
             held.reconnectBox,
           ],
@@ -351,19 +352,20 @@ describe('the WSL window whose distro goes while it is connected (card #5543)', 
         label,
       );
       await handledLine(label, 120_000);
-      const notices = await unknownNotices(label);
+      await unknownNotices(label);
       const facts = await toastFacts(label);
       deepStrictEqual(
         {
-          notices,
-          core: facts
-            .filter(each => each.source === '')
-            .map(each => each.message),
+          toasts: facts.map(each => ({
+            message: each.message,
+            buttons: each.buttons.length,
+          })),
+          handled: handledResolves(rendererLines(label)),
           dialog: (await dialogOf(label)) !== undefined,
         },
         {
-          notices: [{message: `Unknown distro: ${typed}`, buttons: 0}],
-          core: [],
+          toasts: [{message: `Unknown distro: ${typed}`, buttons: 0}],
+          handled: true,
           dialog: false,
         },
         JSON.stringify(facts),
