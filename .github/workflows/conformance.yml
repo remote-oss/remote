@@ -76,13 +76,15 @@ jobs:
       - id: vsix
         run: |
           mkdir -p dist/companions dist/fixtures
+          # a package's name is followed by its version, which starts with a digit: remote-ssh-*.vsix would match
+          # remote-ssh-edit's too
           for name in $COMPANIONS; do
-            set -- dist/"$name"-*.vsix
-            [ "$#" -eq 1 ] && [ -f "$1" ] || { echo "expected one dist/$name-*.vsix, found: $*" >&2; exit 1; }
+            set -- dist/"$name"-[0-9]*.vsix
+            [ "$#" -eq 1 ] && [ -f "$1" ] || { echo "expected one dist/$name-<version>.vsix, found: $*" >&2; exit 1; }
             mv "$1" dist/companions/
           done
-          set -- dist/"$PACKAGE"-*.vsix
-          [ "$#" -eq 1 ] && [ -f "$1" ] || { echo "expected one dist/$PACKAGE-*.vsix, found: $*" >&2; exit 1; }
+          set -- dist/"$PACKAGE"-[0-9]*.vsix
+          [ "$#" -eq 1 ] && [ -f "$1" ] || { echo "expected one dist/$PACKAGE-<version>.vsix, found: $*" >&2; exit 1; }
           echo "path=$1" >> "$GITHUB_OUTPUT"
         env:
           PACKAGE: ${{ inputs.package }}
@@ -143,6 +145,9 @@ jobs:
           token: ${{ secrets.CONFORMANCE_SUITES_TOKEN }}
           sparse-checkout: tests/conformance
           path: suite
+          # the token reads private suites, and nothing after the checkout fetches with it: the replay's editor runs
+          # extensions that are not ours (the memfs sample), so the token is not left in suite/.git/config
+          persist-credentials: false
       - uses: ./.github/actions/setup-pnpm
       - run: pnpm install --frozen-lockfile
       - id: list
@@ -184,6 +189,9 @@ jobs:
           token: ${{ secrets.CONFORMANCE_SUITES_TOKEN }}
           sparse-checkout: tests/conformance
           path: suite
+          # the token reads private suites, and nothing after the checkout fetches with it: the replay's editor runs
+          # extensions that are not ours (the memfs sample), so the token is not left in suite/.git/config
+          persist-credentials: false
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: vsix

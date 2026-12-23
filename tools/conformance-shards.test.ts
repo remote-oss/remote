@@ -223,6 +223,36 @@ describe('the conformance replay workflow', () => {
     deepStrictEqual([rpmVersion, digest], [version, true]);
   });
 
+  it("#5707: the workflow's x64 and arm64 debs are the pinned version, each with its sha256 pinned", () => {
+    const workflow = readFileSync(
+      join(
+        import.meta.dirname,
+        '..',
+        '.github',
+        'workflows',
+        'conformance.yml',
+      ),
+      'utf8',
+    );
+    const version = /VSCODE_VERSION: '(?<version>[\d.]+)'/u.exec(workflow)
+      ?.groups?.version;
+    const debs = [
+      /VSCODE_DEB: 'code_(?<version>[\d.]+)-\d+_amd64\.deb'/u,
+      /VSCODE_DEB_ARM64: 'code_(?<version>[\d.]+)-\d+_arm64\.deb'/u,
+    ].map(pattern => pattern.exec(workflow)?.groups?.version);
+    const digests = [
+      /VSCODE_DEB_SHA256: '[0-9a-f]{64}'/u,
+      /VSCODE_DEB_ARM64_SHA256: '[0-9a-f]{64}'/u,
+    ].map(pattern => pattern.test(workflow));
+    deepStrictEqual(
+      [debs, digests],
+      [
+        [version, version],
+        [true, true],
+      ],
+    );
+  });
+
   it('tooling-49: shard summaries merge: counts add per feature, and the failing cases carry their first difference', () => {
     const merged = merge(
       [
