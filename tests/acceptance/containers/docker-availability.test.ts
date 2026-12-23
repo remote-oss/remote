@@ -39,7 +39,7 @@ import {
   quickPickRows,
   statusItem,
   statusItemIcons,
-  terminalFocused,
+  panelTerminalsOf,
   toastFacts,
   waitForDialog,
   waitForQuickPick,
@@ -64,6 +64,8 @@ import {
 } from './engine-dialog-support.ts';
 
 const STARTING = 'Starting Docker (show log)';
+/** The name of the log terminal the Panel shows. */
+const LOG_TERMINAL = 'Dev Containers';
 /** The detail of the dialog a reloaded window shows when its resolve-time check fails (S144). */
 const RESOLVE_DETAIL =
   'Docker returned an error. Make sure the Docker daemon is running and select an option how to proceed.';
@@ -282,11 +284,11 @@ describe('Docker availability rows (card containers-200, part B)', function () {
       await toastShown(name, STARTING);
       await clickToastLink(name, STARTING, STARTING);
       await waitFor(
-        'the Dev Containers log terminal focused',
-        async () => await terminalFocused(name),
+        'the Panel to show the Dev Containers log terminal',
+        async () => (await panelTerminalsOf(name)).includes(LOG_TERMINAL),
         30_000,
       );
-      const terminal = true;
+      const terminal = (await panelTerminalsOf(name)).includes(LOG_TERMINAL);
       const stillShown = (await notifications(name)).includes(STARTING);
       const links = await notificationLinks(name, STARTING);
       await opening;
