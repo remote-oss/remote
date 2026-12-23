@@ -85,7 +85,7 @@ describe('Variable substitution in a plain Windows window on Docker Desktop (car
             }),
         },
         {
-          home: '',
+          home: 'mutated',
           profile: true,
           folder: true,
           windowsForm: true,
