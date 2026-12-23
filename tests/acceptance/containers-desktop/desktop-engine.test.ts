@@ -335,19 +335,26 @@ describe('Dev Containers on Docker Desktop for Windows: the engine and the progr
       const reloadedAt = Date.now();
       surfaces = sampling(name);
       reloadWindow(name).catch(() => undefined);
-      function rechecks(): number {
+      function callsSinceReload(): string[] {
         return standIn
           .calls()
-          .filter(
-            call =>
-              call.millis >= reloadedAt && call.text.startsWith('version '),
-          ).length;
+          .filter(call => call.millis >= reloadedAt)
+          .map(call => call.text);
+      }
+      function rechecks(): number {
+        return callsSinceReload().filter(
+          text => text.split(' ')[0] === 'version',
+        ).length;
       }
       await waitFor(
         'two re-checks after the reload',
         () => rechecks() >= 2,
         30_000,
-      );
+      ).catch((caught: unknown) => {
+        throw new Error(
+          `${(caught as Error).message}; the calls since the reload: ${JSON.stringify(callsSinceReload())}`,
+        );
+      });
       standIn.steer({});
       let dialogSeen = false;
       await waitFor(
