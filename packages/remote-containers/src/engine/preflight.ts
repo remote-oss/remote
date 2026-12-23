@@ -30,7 +30,11 @@ import {
   type DesktopPorts,
 } from './check-and-start.ts';
 import {type ComposeRoute, composeRouteOf} from './compose-route.ts';
-import {type Executable, executableOf} from './executable.ts';
+import {
+  type Executable,
+  executableOf,
+  type ProgramSearch,
+} from './executable.ts';
 import type {EngineHost} from './engine-host.ts';
 import type {BoxCounter} from './pausable-timer.ts';
 import {QUERY_TIMEOUT_MILLISECONDS, queryDeadline} from './query-deadline.ts';
@@ -85,6 +89,8 @@ export interface PreflightDependencies {
   dockerPath(): unknown;
   /** The platform the Docker program runs on, which reads a relative value that has no folder to resolve against. */
   platform: string;
+  /** Where a bare program name is looked up on a Windows client; the editor's own `PATH` when absent. */
+  programSearch?: ProgramSearch;
   dialogs: EngineDialogPort;
   translate: Translate;
   /** Calls `callback` after `milliseconds`; the result stops the wait. */
@@ -350,7 +356,16 @@ export async function firstCheckEnd(
     dependencies.dockerPath(),
     base,
     dependencies.platform,
+    undefined,
+    dependencies.programSearch,
   );
+  if (executable.kind === 'notFound') {
+    dependencies.logger.warn(
+      executable.relative === true
+        ? `dev.containers.dockerPath is not an absolute path: "${executable.written}"`
+        : `${executable.written} was not found; PATH: ${dependencies.searchPath()}`,
+    );
+  }
   const {endpoint, inTime} = await endpointWithin(
     dependencies,
     base,
@@ -464,6 +479,8 @@ export async function secondCheck(
     dependencies.dockerPath(),
     base,
     dependencies.platform,
+    undefined,
+    dependencies.programSearch,
   );
   if (executable.kind === 'notFound') {
     return secondCheckOutcomeOf(executable, {kind: 'failed', detail: ''});
@@ -493,6 +510,8 @@ export async function dockerResolves(
     dependencies.dockerPath(),
     undefined,
     dependencies.platform,
+    undefined,
+    dependencies.programSearch,
   );
   return (
     executable.kind === 'spawn' &&
@@ -513,6 +532,8 @@ async function resultOf(
     dependencies.dockerPath(),
     base,
     dependencies.platform,
+    undefined,
+    dependencies.programSearch,
   );
   return executable.kind === 'spawn'
     ? query(dependencies, executable, argv, cancellation, started)
@@ -635,6 +656,8 @@ export async function contextState(
     dependencies.dockerPath(),
     base,
     dependencies.platform,
+    undefined,
+    dependencies.programSearch,
   );
   if (executable.kind === 'spawn') {
     const result = await query(
@@ -726,6 +749,8 @@ export function composeRoute(
     dependencies.dockerPath(),
     base,
     dependencies.platform,
+    undefined,
+    dependencies.programSearch,
   );
   return composeRouteOf(
     {
