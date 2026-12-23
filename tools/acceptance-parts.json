@@ -313,7 +313,7 @@
       "row-menus.test.ts": 2,
       "smoke.test.ts": 0.3,
       "viewlet-key.test.ts": 0.5,
-      "volume-explore.test.ts": 0.5
+      "volume-explore.test.ts": 4
     },
     "tools-removed": {"removed.test.ts": 1},
     "tools-restricted": {"restricted.test.ts": 1},
@@ -374,7 +374,7 @@
     "containers-first-pr": {"clone-pull-request-warning.test.ts": 0.5},
     "containers-volume-trust": {
       "clone-restricted.test.ts": 0.5,
-      "explore-volume.test.ts": 12.3,
+      "explore-volume.test.ts": 15.5,
       "try-sample.test.ts": 3
     },
     "default-ports": {
