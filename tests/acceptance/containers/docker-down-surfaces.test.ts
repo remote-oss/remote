@@ -1,6 +1,6 @@
 import {deepStrictEqual} from 'node:assert';
 import {execFile} from 'node:child_process';
-import {readdirSync, statSync} from 'node:fs';
+import {existsSync, readdirSync, statSync} from 'node:fs';
 import path from 'node:path';
 import {promisify} from 'node:util';
 import {
@@ -17,6 +17,7 @@ import {
   devContainerFolder,
   inWindow,
   terminalNames,
+  variable,
   waitFor,
 } from '../windows/harness.ts';
 import {
@@ -41,13 +42,14 @@ const NOTICE_START = 'Folder contains a Dev Container configuration file.';
 /** The line the stand-in's failing version query prints. */
 const ENGINE_LINE = 'failed to connect to the docker API';
 
-/** What the engine holds and what the folder holds, as a row reads them to see that nothing changed. */
+/** What the engine holds, what the folder holds and what the extension's global storage holds, as a row reads them to see that nothing changed. */
 interface Surfaces {
   containers: string[];
   images: string[];
   volumes: string[];
   networks: string[];
   tree: string[];
+  storage: string[];
 }
 
 /** The lines `docker` prints for `parameters`, sorted. */
@@ -59,9 +61,32 @@ async function engineLines(...parameters: string[]): Promise<string[]> {
     .sort();
 }
 
-/** The path, size and modification time of everything below `folder`. */
-function treeOf(folder: string): string[] {
+/** The folder of the extension's global storage in the run's user data. */
+const GLOBAL_STORAGE = path.join(
+  variable('HARNESS_USER_DATA'),
+  'User',
+  'globalStorage',
+  'remote-oss.remote-containers',
+);
+
+/**
+ * What the extension writes to its global storage whenever a command starts, with the daemon up or down: the CLI's
+ * compile cache, and the shutdown helper's registry and log (athena's ruling on card #5567, F-0202 AC-14). Any other
+ * name in the storage fails the row.
+ */
+const BOOKKEEPING = [
+  /^cli-compile-cache(\/|$)/,
+  /^instance-registry(\/remote-containers\.shutdown(\/.*)?)?$/,
+  /^shutdown-helper\.log$/,
+];
+
+/** The path, size and modification time of everything below `folder` that `leftOut` does not name; none when the folder is not there. */
+function treeOf(folder: string, leftOut: readonly RegExp[] = []): string[] {
+  if (!existsSync(folder)) {
+    return [];
+  }
   return readdirSync(folder, {recursive: true, encoding: 'utf8'})
+    .filter(entry => !leftOut.some(pattern => pattern.test(entry)))
     .sort()
     .map(entry => {
       const stat = statSync(path.join(folder, entry));
@@ -77,6 +102,7 @@ async function surfacesOf(folder: string): Promise<Surfaces> {
     volumes: await engineLines('volume', 'ls', '-q'),
     networks: await engineLines('network', 'ls', '-q'),
     tree: treeOf(folder),
+    storage: treeOf(GLOBAL_STORAGE, BOOKKEEPING),
   };
 }
 
