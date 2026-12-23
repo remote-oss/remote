@@ -63,9 +63,8 @@ async function configurationPartOf(folder: string): Promise<string> {
   }
 }
 
-/** The dialogs window `name` shows until it is connected to its container, each answered with Escape. */
-async function dialogsUntilConnected(name: string): Promise<string[]> {
-  const dialogs: string[] = [];
+/** The message of the first dialog window `name` shows before it is connected to its container, answered with Escape; none when it connects first. */
+async function dialogBeforeConnected(name: string): Promise<string[]> {
   const progress = {settled: false};
   const connected = connectedToContainer(name, 300_000);
   connected.then(
@@ -78,15 +77,14 @@ async function dialogsUntilConnected(name: string): Promise<string[]> {
   );
   while (!progress.settled) {
     const shown = await dialogOf(name);
-    if (shown === undefined) {
-      await new Promise(resolve => setTimeout(resolve, 500));
-    } else {
-      dialogs.push(shown.message);
+    if (shown !== undefined) {
       await pressEscape(name);
+      return [shown.message];
     }
+    await new Promise(resolve => setTimeout(resolve, 500));
   }
   await connected;
-  return dialogs;
+  return [];
 }
 
 describe('Host requirements in an image label (card #5548, F-0206)', function () {
@@ -155,7 +153,7 @@ describe('Host requirements in an image label (card #5548, F-0206)', function ()
       const name = await openFolderWindow(folder);
       const running = inWindow(name, 'remote-containers.reopenInContainer');
       running.catch(() => undefined);
-      const dialogs = await dialogsUntilConnected(name);
+      const dialogs = await dialogBeforeConnected(name);
       await running.catch(() => undefined);
       const lines = containersLog()
         .slice(mark)

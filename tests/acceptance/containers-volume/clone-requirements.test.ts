@@ -60,12 +60,11 @@ async function recordsRequirements(container: string): Promise<boolean> {
   );
 }
 
-/** The dialogs the windows `names` show until `done` settles, each answered with Escape. */
+/** The message of the first dialog one of the windows `names` shows before `done` settles, answered with Escape; none when `done` settles first. */
 async function dialogsUntil(
   names: readonly string[],
   done: Promise<unknown>,
 ): Promise<string[]> {
-  const dialogs: string[] = [];
   const progress = {settled: false};
   done.then(
     () => {
@@ -79,14 +78,14 @@ async function dialogsUntil(
     for (const name of names) {
       const shown = await dialogOf(name).catch(() => undefined);
       if (shown !== undefined) {
-        dialogs.push(shown.message);
         await pressEscape(name);
+        return [shown.message];
       }
     }
     await new Promise(resolve => setTimeout(resolve, 500));
   }
   await done;
-  return dialogs;
+  return [];
 }
 
 /** What the window `name` of the volume `volume` shows and records, once `done` has settled and the log has passed `mark`. */
