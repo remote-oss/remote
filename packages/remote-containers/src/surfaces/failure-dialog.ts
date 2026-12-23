@@ -10,7 +10,7 @@ import {failureText, reasonText} from './failure-strings.ts';
 
 /** The page "Learn More" opens when a Dockerfile build fails on the archived Debian 8 update repository. */
 export const CONTAINERS_DEBIAN_EIGHT =
-  'https://github.com/remote-oss/remote/blob/main/docs/remote-containers/README.md#the-base-image-uses-debian-8';
+  'https://github.com/remote-oss/remote/blob/main/docs/remote-containers/README.md#the-base-image-uses-debian-nine';
 
 /** Going back to the configuration's folder: on this machine, or on the SSH host the window was reached through. */
 type EditChoice =
