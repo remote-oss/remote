@@ -366,7 +366,7 @@ describe('the WSL window whose distro goes while it is connected (card #5543)', 
           core: [],
           dialog: false,
         },
-        JSON.stringify(facts),
+        `${JSON.stringify(facts)}\nRENDERER: ${JSON.stringify(rendererLines(label).filter(line => /resolveAuthority|Unknown distro|NotAvailable|remote-wsl|wsl\+/iu.test(line)))}\nWSLLOG: ${JSON.stringify(await wslLogOf(label).catch(() => ['unreadable']))}`,
       );
     } finally {
       await closedQuietly(label);
