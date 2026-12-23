@@ -3281,7 +3281,7 @@ describe('the post-start stage of the background run (card #3718, F-0415 AC-28 B
     ]);
   });
 
-  it('F-1007 AC-1, AC-2 (the options): the dotfiles go to the run that stops for the personalization and to no other', async () => {
+  it('F-1007 AC-2, AC-34 (the options): the dotfiles go to the run that stops for the personalization and to the post-start run, which reports the marker', async () => {
     const bridge = bridgeWithMerged({postStartCommands: ['x']});
     const {lifecycle} = lifecycleOver(bridge);
     await lifecycle.prepare(
@@ -3309,7 +3309,14 @@ describe('the post-start stage of the background run (card #3718, F-0415 AC-28 B
             targetPath: '~/dots',
           },
         },
-        {remoteEnvironment: {}},
+        {
+          remoteEnvironment: {},
+          dotfiles: {
+            repository: 'owner/repo',
+            installCommand: 'make-setup',
+            targetPath: '~/dots',
+          },
+        },
       ],
     );
   });

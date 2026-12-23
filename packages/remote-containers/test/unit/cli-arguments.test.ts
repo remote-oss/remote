@@ -528,6 +528,37 @@ describe('the arguments of the dev container CLI (card containers-04)', () => {
     );
   });
 
+  it('F-1007 AC-41: the target path reaches the CLI’s shell as one literal path: a leading ~ or ~/ stays, and `;`, `$`, a backquote, a quote, `*`, a space and a backslash get a backslash, a new line stands in quotes', () => {
+    function targetOf(targetPath: string): string | undefined {
+      const argv = runUserCommandsArguments(TARGET, 'c1', {
+        dotfiles: {repository: 'r', targetPath},
+      });
+      return argv[argv.indexOf('--dotfiles-target-path') + 1];
+    }
+    deepStrictEqual(
+      [
+        '~/dot;touch ~/x',
+        "~/a$(b)`c`'d\\e*",
+        '~',
+        '/workspaces/f/dots-1_2.x',
+        'rel;path',
+        '~user/x',
+        '~/a\nb',
+        '',
+      ].map(targetOf),
+      [
+        '~/dot\\;touch\\ \\~/x',
+        "~/a\\$\\(b\\)\\`c\\`\\'d\\\\e\\*",
+        '~',
+        '/workspaces/f/dots-1_2.x',
+        'rel\\;path',
+        '\\~user/x',
+        "~/a'\n'b",
+        '',
+      ],
+    );
+  });
+
   it('F-0602 AC-11 (c163-attached-run): run-user-commands for an attached container names the id and the common flags, no folder, and the stages as asked', () => {
     const attached = {
       containerId: 'abc',

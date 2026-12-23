@@ -198,7 +198,7 @@ export interface ContainerLifecycle {
   ): Promise<{kind: 'done'} | Exclude<ContainerOutcome, {kind: 'ready'}>>;
   /**
    * Starts the rest of the lifecycle commands in the background: up to the personalization stop, where the CLI clones
-   * the `dotfiles` into the container, then `personalize`, then the rest. Nothing is started when no container is ready.
+   * the `dotfiles` into the container, then `personalize`, then the rest, which reports a clone already made. Nothing is started when no container is ready.
    */
   startBackground(
     remoteEnvironment: Readonly<Record<string, string>>,
@@ -562,7 +562,11 @@ export function containerLifecycleOf(dependencies: {
       if (first.kind === 'done' && !own.signal.aborted) {
         await personalize();
         if (on.postStartStage) {
-          last = await runCommands(on, {remoteEnvironment}, own.signal);
+          last = await runCommands(
+            on,
+            {remoteEnvironment, ...(dotfiles === undefined ? {} : {dotfiles})},
+            own.signal,
+          );
         } else {
           logger.info(
             'the post-start commands were skipped: the configuration sets neither postStartCommand nor postAttachCommand',

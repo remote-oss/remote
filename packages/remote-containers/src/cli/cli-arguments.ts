@@ -152,6 +152,21 @@ export interface RunUserCommandsOptions {
   dotfiles?: DotfilesOptions;
 }
 
+/**
+ * `path` as the shell of the CLI's dotfiles script reads it as one literal path: a leading `~/` (or a lone `~`) stays
+ * for the shell to expand, and every other character outside the plain path characters gets a backslash, so that
+ * `;`, `$`, a backquote, a quote, `*` and a space are never taken as shell syntax, and a new line, which a backslash
+ * would only join, stands in quotes (F-1007 AC-41).
+ */
+function literalPathOf(path: string): string {
+  const home = path === '~' || path.startsWith('~/') ? '~' : '';
+  return `${home}${path
+    .slice(home.length)
+    .replace(/[^A-Za-z0-9._/+:@%,=-]/gu, character =>
+      character === '\n' ? "'\n'" : `\\${character}`,
+    )}`;
+}
+
 /** The dotfiles options, when a repository is set. */
 function dotfilesArguments(dotfiles: DotfilesOptions | undefined): string[] {
   if (dotfiles === undefined || dotfiles.repository === '') {
@@ -165,7 +180,7 @@ function dotfilesArguments(dotfiles: DotfilesOptions | undefined): string[] {
       : ['--dotfiles-install-command', dotfiles.installCommand]),
     ...(dotfiles.targetPath === undefined
       ? []
-      : ['--dotfiles-target-path', dotfiles.targetPath]),
+      : ['--dotfiles-target-path', literalPathOf(dotfiles.targetPath)]),
   ];
 }
 
