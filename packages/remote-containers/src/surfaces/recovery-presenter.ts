@@ -240,7 +240,8 @@ export function recoveryPresenterOf(
         return 'reload';
       }
       if (button?.action === 'editLocally') {
-        await editLocally(button.folder);
+        ports.disconnected();
+        ports.later(() => void showQuickPick());
       } else if (button?.action === 'editInSsh') {
         await editInSsh(button.folder, button.authority);
       } else if (button?.action === 'closeRemote') {
