@@ -11,6 +11,7 @@ import {
   notifications,
   pressEscape,
   groupedQuickPickRows,
+  groupLabelsOf,
   quickPickFacts,
   quickPickRows,
   statusItem,
@@ -111,7 +112,7 @@ describe('F-0401 the reopen command (card containers-40)', function () {
       await removeContainers(folder);
     }
   });
-  it("F-0101 AC-21 (c74-indicator-menu-part): the remote indicator’s pick in a dev container window has its placeholder, the items of its Dev Containers section in the criterion's order, and its first item focused", async () => {
+  it("F-0101 AC-21 (c74-indicator-menu): the remote indicator’s pick in a dev container window has its placeholder, the items of its Dev Containers section in the criterion's order, and its first item focused", async () => {
     const folder = devContainerFolder('c74-indicator', {name: 'Indicator'});
     const name = await openFolderWindow(folder);
     try {
@@ -125,23 +126,18 @@ describe('F-0401 the reopen command (card containers-40)', function () {
       const groups = await groupedQuickPickRows(name);
       await pressEscape(name);
       await closeWindow(name);
-      // The group label is drawn inside the row of its group's first item.
-      const section: string[] = [];
-      let inSection = false;
-      for (const each of groups) {
-        if (each.separator) {
-          inSection = each.separator === 'Dev Containers';
-        }
-        if (inSection) {
-          section.push(each.label);
-        }
-      }
       deepStrictEqual(
-        [facts?.placeholder, section, rows[0]?.label, rows[0]?.focused],
+        [
+          facts?.placeholder,
+          groupLabelsOf(groups, 'Dev Containers'),
+          rows[0]?.label,
+          rows[0]?.focused,
+        ],
         [
           'Select an option to open a Remote Window',
           [
             'Open Container Configuration File',
+            'New Dev Container...',
             'Attach to Running Container...',
             'Configure Container Features...',
             'Rebuild Container',

@@ -86,7 +86,7 @@
   "label": "spec:draft",
   "title": "Connection sharing: local connection server and Kill Local Connection Server",
   "epic": "E21",
-  "acCount": 40,
+  "acCount": 41,
   "surfaces": {
    "commands": [
     "opensshremotes.cleanLocalServer"

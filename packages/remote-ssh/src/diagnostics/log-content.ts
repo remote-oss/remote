@@ -6,6 +6,7 @@
 
 import path from 'node:path';
 import type {ProbedHost, ResultBlock} from 'lib-server';
+import type {SharingKeyword} from 'lib-ssh';
 
 /** `token` with every digit changed to `1` and every ASCII letter to `a`. */
 export function maskOf(token: string): string {
@@ -47,6 +48,18 @@ export function configFileLine(file: string): string {
 /** The connect timeout, in seconds, that the lookup of the host and `remote.SSH.connectTimeout` give the connection. */
 export function connectTimeoutLine(seconds: number): string {
   return `The connect timeout in use is ${String(seconds)} seconds`;
+}
+
+/** What the log says of the connection sharing a Windows client turned off for `host`. */
+export function sharingTurnedOffLine(
+  keywords: readonly SharingKeyword[],
+  host: string,
+): string {
+  const named =
+    keywords.length === 2
+      ? 'ControlMaster and ControlPath were'
+      : `${keywords.join('')} was`;
+  return `the configuration's ${named} turned off for ${host}: the Windows OpenSSH client has no connection sharing`;
 }
 
 /** A text with a scheme and `://`, its userinfo, its query values and its fragment, which the groups take apart. */

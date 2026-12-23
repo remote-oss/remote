@@ -1,5 +1,13 @@
 import {deepStrictEqual} from 'node:assert';
-import {existsSync, readdirSync, readFileSync, rmSync} from 'node:fs';
+import {
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {
   attachedToIn,
@@ -20,6 +28,8 @@ import {installedIn} from '../windows/container-extensions.ts';
 import {setUserSetting} from '../windows/folder-windows.ts';
 import {
   closeWindow,
+  containersLog,
+  containersLogSince,
   openWindowNames,
   variable,
   waitFor,
@@ -399,6 +409,69 @@ describe('What an attach applies from the file (card #3829, F-0602)', function (
       ]);
     } finally {
       await closedWindowsBut(open);
+    }
+  });
+
+  it('F-0502 AC-16 (c-5781-attach-no-git): an attach to a container with no git raises no dialog or notification, logs that git was not found and sets no credential helper, and the window connects', async () => {
+    const open = openWindowNames();
+    const image = 'c5781-no-git:latest';
+    const context = mkdtempSync(path.join(tmpdir(), 'c5781-'));
+    try {
+      writeFileSync(
+        path.join(context, 'Dockerfile'),
+        `FROM ${variable('HARNESS_DEVCONTAINER_IMAGE')}
+RUN rm -f "$(command -v git)" && ! command -v git
+`,
+      );
+      await docker('build', '-t', image, context);
+      await started(FIRST, GROUP, image, []);
+      const logMark = containersLog().length;
+      const window = await attachedToIn(GROUP, FIRST);
+      const {dialog, notices} = await noticesOf(window);
+      let noGitLine = false;
+      await waitFor(
+        'the log to say the container has no git',
+        () =>
+          Promise.resolve(
+            containersLogSince(logMark).includes(
+              "the container has no git: the host's Git configuration is not copied and no credential helper is set",
+            ),
+          ),
+        60_000,
+      ).then(
+        () => {
+          noGitLine = true;
+        },
+        () => undefined,
+      );
+      const credentialLines = (
+        await inContainer(
+          FIRST,
+          'cat ~/.gitconfig 2>/dev/null | grep -c credential || true',
+        )
+      ).trim();
+      await closeWindow(window);
+      deepStrictEqual(
+        {
+          connected: window !== '',
+          dialog,
+          notices,
+          noGitLine,
+          helper: credentialLines === '0' ? '' : credentialLines,
+        },
+        {
+          connected: true,
+          dialog: undefined,
+          notices: [],
+          noGitLine: true,
+          helper: '',
+        },
+      );
+    } finally {
+      await closedWindowsBut(open);
+      await removeGroup(GROUP);
+      await docker('rmi', '-f', image).catch(() => undefined);
+      rmSync(context, {recursive: true, force: true});
     }
   });
 });

@@ -26,6 +26,7 @@ import type {
 } from '../../src/engine/engine-host.ts';
 import {
   containerLifecycleOf,
+  hasCommandStage,
   hasPostStartStage,
   type ContainerOutcome,
   type ContainerRequest,
@@ -3207,8 +3208,8 @@ describe('the post-start stage of the background run (card #3718, F-0415 AC-28 B
     );
   });
 
-  it('a merged configuration with neither command runs one run-user-commands and logs the skip', async () => {
-    const bridge = bridgeWithMerged({remoteUser: 'vscode'});
+  it('a merged configuration with neither post-start command runs one run-user-commands and logs the skip', async () => {
+    const bridge = bridgeWithMerged({postCreateCommands: ['x']});
     const {calls, lifecycle, sink} = lifecycleOver(bridge);
     await prepareAndStart(
       lifecycle,
@@ -3318,6 +3319,169 @@ describe('the post-start stage of the background run (card #3718, F-0415 AC-28 B
           },
         },
       ],
+    );
+  });
+});
+
+describe('no lifecycle run when the configuration sets no command and no dotfiles apply (card #5760, F-0415 BR-17)', () => {
+  const noCommands = {remoteUser: 'vscode', postStartCommands: []};
+  const dotfiles = {
+    repository: 'owner/repo',
+    installCommand: 'make-setup',
+    targetPath: '~/dots',
+  };
+
+  /** A lifecycle prepared over the merged configuration `merged`, with a presenter that records. */
+  async function preparedOver(merged: Record<string, unknown> | undefined) {
+    const bridge = bridgeWithMerged(merged);
+    const {calls, lifecycle, sink} = lifecycleOver(bridge);
+    await lifecycle.prepare(
+      REQUEST,
+      () => undefined,
+      () => undefined,
+      new AbortController().signal,
+    );
+    return {bridge, calls, lifecycle, sink};
+  }
+
+  /** What the personalization and the presenter did while the background run started with `dotfilesOptions`. */
+  async function backgroundOver(
+    merged: Record<string, unknown> | undefined,
+    dotfilesOptions: Parameters<ContainerLifecycle['startBackground']>[2],
+  ) {
+    const {bridge, calls, lifecycle, sink} = await preparedOver(merged);
+    lifecycle.startBackground(
+      {},
+      () => {
+        calls.push('personalize');
+        return Promise.resolve();
+      },
+      dotfilesOptions,
+    );
+    await settle();
+    await settle();
+    return {
+      runs: bridge.runs.length,
+      calls: calls.filter(
+        call =>
+          call === 'started terminal' ||
+          call === 'personalize' ||
+          call === 'ended',
+      ),
+      finished: sink.lines.filter(
+        line => line.message === 'the lifecycle commands finished',
+      ).length,
+    };
+  }
+
+  it('F-0415 BR-17, AC-42 (c5800-empty-forms): an entry that is [], {}, {"a": ""}, "" or [""] is no command, and a non-empty string, an array with one, or an object with one such value is, whatever else the merged array holds', () => {
+    /** Whether a merged postCreateCommands that holds `entries` gives the command stage. */
+    function stageOf(...entries: unknown[]): boolean {
+      return hasCommandStage({postCreateCommands: entries});
+    }
+    deepStrictEqual(
+      {
+        none: [
+          stageOf([]),
+          stageOf({}),
+          stageOf({a: ''}),
+          stageOf(''),
+          stageOf(['']),
+          stageOf({a: [], b: '', c: ['']}),
+          stageOf([], {}, {a: ''}, '', ['']),
+          stageOf(null),
+          stageOf(7),
+        ],
+        some: [
+          stageOf('x'),
+          stageOf(['x']),
+          stageOf(['', 'x']),
+          stageOf({a: 'x'}),
+          stageOf({a: '', b: ['x']}),
+          stageOf([], {a: ''}, 'x'),
+        ],
+        postStart: [
+          hasPostStartStage({postStartCommands: [[]]}),
+          hasPostStartStage({postAttachCommands: [{a: ''}]}),
+          hasPostStartStage({postAttachCommands: [{a: 'x'}]}),
+        ],
+      },
+      {
+        none: Array.from({length: 9}, () => false),
+        some: Array.from({length: 6}, () => true),
+        postStart: [false, false, true],
+      },
+    );
+  });
+
+  it('hasCommandStage keeps undefined, and runs on any one of the five in-container commands but not on empty ones or the host-side initializeCommand', () => {
+    deepStrictEqual(
+      [
+        hasCommandStage(undefined),
+        hasCommandStage({}),
+        hasCommandStage({onCreateCommands: ['x']}),
+        hasCommandStage({updateContentCommands: ['x']}),
+        hasCommandStage({postCreateCommands: ['x']}),
+        hasCommandStage({postStartCommands: ['x']}),
+        hasCommandStage({postAttachCommands: ['x']}),
+        hasCommandStage({
+          onCreateCommands: [],
+          updateContentCommands: [],
+          postCreateCommands: [],
+          postStartCommands: [],
+          postAttachCommands: [],
+        }),
+        hasCommandStage({initializeCommands: ['x']}),
+      ],
+      [true, false, true, true, true, true, true, false, false],
+    );
+  });
+
+  it('with no command, runBlocking runs no CLI, logs the skip once and is done', async () => {
+    const {bridge, lifecycle, sink} = await preparedOver(noCommands);
+    const done = await lifecycle.runBlocking({}, new AbortController().signal);
+    deepStrictEqual(
+      [
+        done,
+        bridge.runs.length,
+        sink.lines
+          .filter(line => line.message.includes('were skipped'))
+          .map(line => line.message),
+      ],
+      [
+        {kind: 'done'},
+        0,
+        [
+          'the lifecycle commands were skipped: the configuration sets no lifecycle command',
+        ],
+      ],
+    );
+  });
+
+  it('with no command and no dotfiles, startBackground runs no CLI and shows no terminal, personalizes once, ends and logs the finish', async () => {
+    deepStrictEqual(await backgroundOver(noCommands, undefined), {
+      runs: 0,
+      calls: ['personalize', 'ended'],
+      finished: 1,
+    });
+  });
+
+  it('with no command but dotfiles, both background runs go as before', async () => {
+    deepStrictEqual(await backgroundOver(noCommands, dotfiles), {
+      runs: 1,
+      calls: ['started terminal', 'personalize', 'ended'],
+      finished: 1,
+    });
+  });
+
+  it('with one command, the background run goes as before', async () => {
+    deepStrictEqual(
+      await backgroundOver({postCreateCommands: ['x']}, undefined),
+      {
+        runs: 1,
+        calls: ['started terminal', 'personalize', 'ended'],
+        finished: 1,
+      },
     );
   });
 });

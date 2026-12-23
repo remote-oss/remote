@@ -1,7 +1,8 @@
 /**
  * @fileoverview C2's check-and-start step: the check runs; when it fails because the daemon is not up and the provider
  * in use is one the host can start, Docker Desktop or Rancher Desktop (in its dockerd mode), it is started (unless
- * it already runs) and the check is repeated on a bounded schedule. A provider's processes are never stopped. Only
+ * it already runs) and the check is repeated on a bounded schedule, each repeat beginning one interval after the
+ * check before it began. A provider's processes are never stopped. Only
  * the provider in use is started. Cancelling ends the repeats at once.
  */
 
@@ -55,12 +56,16 @@ function isAborted(signal: AbortSignal): boolean {
   return signal.aborted;
 }
 
-/** Starts `starter`'s provider unless it runs, and repeats `check` on its schedule until it passes, the bound ends or `cancellation` does. */
+/**
+ * Starts `starter`'s provider unless it runs, and repeats `check` on its schedule until it passes, the bound ends or
+ * `cancellation` does. A repeat begins one interval after the check before it began, which began at `firstCheckBegan`.
+ */
 async function startAndRecheck(
   starter: Starter,
   check: CheckAndStartPorts['check'],
   firstErrorText: string,
   cancellation: AbortSignal,
+  firstCheckBegan: number,
 ): Promise<CheckAndStartOutcome> {
   const running = await starter.running();
   const began = starter.now();
@@ -69,18 +74,24 @@ async function startAndRecheck(
   }
   const bound = recheckBoundOf(starter.schedule, !running);
   let last = firstErrorText;
+  let checkBegan = firstCheckBegan;
   for (
     let done = 0;
     mayRecheck(bound, done, starter.now() - began);
     done += 1
   ) {
     await starter.wait(
-      starter.schedule.recheckIntervalMilliseconds,
+      Math.max(
+        0,
+        starter.schedule.recheckIntervalMilliseconds -
+          (starter.now() - checkBegan),
+      ),
       cancellation,
     );
     if (isAborted(cancellation)) {
       return {kind: 'stopped'};
     }
+    checkBegan = starter.now();
     const again = await check(cancellation);
     if (again.passed) {
       return {kind: 'ok'};
@@ -99,8 +110,15 @@ export function startRancher(
   check: CheckAndStartPorts['check'],
   firstErrorText: string,
   cancellation: AbortSignal,
+  firstCheckBegan: number,
 ): Promise<CheckAndStartOutcome> {
-  return startAndRecheck(rancher, check, firstErrorText, cancellation);
+  return startAndRecheck(
+    rancher,
+    check,
+    firstErrorText,
+    cancellation,
+    firstCheckBegan,
+  );
 }
 
 /** Runs the check, and when it fails for the reason the provider in use answers, starts it and repeats the check. */
@@ -108,6 +126,7 @@ export async function checkAndStart(
   ports: CheckAndStartPorts,
   cancellation: AbortSignal,
 ): Promise<CheckAndStartOutcome> {
+  const firstBegan = ports.now();
   const first = await ports.check(cancellation);
   if (first.passed) {
     return {kind: 'ok'};
@@ -128,6 +147,7 @@ export async function checkAndStart(
       signal => ports.check(signal),
       first.errorText,
       cancellation,
+      firstBegan,
     );
   }
   if (
@@ -150,5 +170,6 @@ export async function checkAndStart(
     signal => ports.check(signal),
     first.errorText,
     cancellation,
+    firstBegan,
   );
 }

@@ -85,7 +85,8 @@ const MORE_ACTIONS = [
 
 /** The fixture images: their names and what each takes out of the built-in image. */
 const FIXTURE_IMAGES: Readonly<Record<string, string>> = {
-  'c0704-no-docker': 'RUN apk del docker-cli docker-cli-compose',
+  'c0704-no-docker':
+    'RUN apk del docker-cli docker-cli-buildx docker-cli-compose && ! command -v docker',
   'c0704-no-git': 'RUN apk del git git-lfs',
 };
 

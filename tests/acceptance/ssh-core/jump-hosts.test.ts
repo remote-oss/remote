@@ -59,6 +59,7 @@ import {
   writeConfig,
 } from '../windows/config-keywords-support.ts';
 import {recordedButtons} from '../windows/platform-forms.ts';
+import {clientProcesses, idsHoldingInOrder} from '../windows/host-processes.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -175,8 +176,13 @@ function linesOf(file: string): string[] {
     .filter(line => line !== '');
 }
 
-/** The pids of the processes whose command line holds `fragment`, other than the search itself. */
+/** The pids of the processes whose command line holds `fragment`, other than the search itself: by `pgrep -f`, and on Windows, which has none, from the client's process list. */
 async function processesWith(fragment: string): Promise<string[]> {
+  if (process.platform === 'win32') {
+    return idsHoldingInOrder(clientProcesses(), [fragment], process.pid).map(
+      String,
+    );
+  }
   try {
     const {stdout} = await execFileAsync('pgrep', ['-f', '--', fragment]);
     return stdout.split('\n').filter(line => line !== '');

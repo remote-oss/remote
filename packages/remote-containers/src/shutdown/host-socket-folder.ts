@@ -48,7 +48,7 @@ refuse() { printf '%s refused %s\\n' ${MARKER} "$1"; exit 0; }
 [ -n "$(find "$folder" -prune -type d -print)" ] || refuse not-a-directory
 [ -n "$(find "$folder" -prune -user "$user" -print)" ] || refuse not-owned
 [ -n "$(find "$folder" -prune -perm 700 -print)" ] || refuse not-private
-if [ -e "$folder/$name" ] || [ -L "$folder/$name" ]; then
+if [ -n "$name" ] && { [ -e "$folder/$name" ] || [ -L "$folder/$name" ]; }; then
   [ -n "$(find "$folder/$name" -prune -type s -user "$user" -print)" ] || refuse bad-socket
 fi
 printf '%s ok %s\\n' ${MARKER} "$folder"
@@ -94,7 +94,10 @@ export function socketFolderRefusalLine(verdict: SocketFolderVerdict): string {
   return `the shutdown helper's socket folder on the SSH host was refused (${reason}): this window's container on the host won't be stopped when it closes`;
 }
 
-/** The arguments the script takes: the host's runtime folder or none, its temporary folder, and the socket's name. */
+/**
+ * The arguments the script takes: the host's runtime folder or none, its temporary folder, and the socket's name, or
+ * none for the check that runs before the socket's name is known.
+ */
 export function socketFolderArguments(
   hostEnvironment: Readonly<Record<string, string>>,
   socketName: string,

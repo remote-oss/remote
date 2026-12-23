@@ -13,7 +13,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
-import {connect, type Socket} from 'node:net';
+import {connect, createServer, type Socket} from 'node:net';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {
@@ -138,7 +138,7 @@ describe('the relay host in the container (card containers-179)', function () {
   });
 });
 
-describe('the relay host’s socket of its own (F-1008, card containers-184)', function () {
+describe('the relay host’s sockets of its own and at an exact path (F-1008, card containers-184; F-1004)', function () {
   this.timeout(20_000);
   describeHostScriptRuns('run as the container runs it', () => {
     let folder = '';
@@ -302,6 +302,165 @@ describe('the relay host’s socket of its own (F-1008, card containers-184)', f
       deepStrictEqual(
         [first, status, left, second],
         [[`x11=${prefix()}0`], 0, true, [`x11=${prefix()}1`]],
+      );
+    });
+
+    /** The exact path of the socket the `gpg` kind asks for: in folders the row may or may not have made. */
+    function exact(): string {
+      return path.join(folder, 'home', '.gnupg', 'S.gpg-agent');
+    }
+
+    /** Leaves a socket file at `file` that nothing listens on: a process that listens there is killed. */
+    function stale(file: string): void {
+      mkdirSync(path.dirname(file), {recursive: true});
+      spawnSync(process.execPath, [
+        '-e',
+        "require('net').createServer().listen(process.argv[1], () => process.kill(process.pid, 'SIGKILL'))",
+        file,
+      ]);
+    }
+
+    it('F-1004 AC-1, AC-30, BR-12: a kind at an exact path makes the folders missing on the way mode 0700 and binds the socket there, mode 0600, the user’s, and says so in its ready frame', async () => {
+      const lines = await readyLines([`gpg=${exact()}`]);
+      const socket = lstatSync(exact());
+      deepStrictEqual(
+        [
+          lines,
+          (statSync(path.dirname(exact())).mode & 0o7777).toString(8),
+          (
+            statSync(path.dirname(path.dirname(exact()))).mode & 0o7777
+          ).toString(8),
+          socket.isSocket(),
+          (socket.mode & 0o777).toString(8),
+          socket.uid === process.getuid?.(),
+        ],
+        [[`gpg=${exact()}`], '700', '700', true, '600', true],
+      );
+    });
+
+    it('F-1004 BR-12: a folder that exists keeps its mode, and a kind named for a path with an @ and an = in it is still of the form its first sign picks', async () => {
+      const folderOf = path.join(folder, 'a@b=c');
+      mkdirSync(folderOf);
+      chmodSync(folderOf, 0o755);
+      const lines = await readyLines([`gpg=${folderOf}/S.gpg-agent`]);
+      deepStrictEqual(
+        [
+          lines,
+          (statSync(folderOf).mode & 0o7777).toString(8),
+          lstatSync(`${folderOf}/S.gpg-agent`).isSocket(),
+        ],
+        [[`gpg=${folderOf}/S.gpg-agent`], '755', true],
+      );
+    });
+
+    /** Whether a connection to the socket file at `file` is accepted. */
+    function accepts(file: string): Promise<boolean> {
+      return new Promise<boolean>(resolve => {
+        const client = connect(file);
+        client.once('connect', () => {
+          client.destroy();
+          resolve(true);
+        });
+        client.once('error', () => {
+          resolve(false);
+        });
+      });
+    }
+
+    it('F-1004 AC-25: a socket at the exact path that refuses a connection is stale, and is replaced by the new one', async () => {
+      stale(exact());
+      const refusedBefore = !(await accepts(exact()));
+      const lines = await readyLines([`gpg=${exact()}`]);
+      deepStrictEqual(
+        [
+          refusedBefore,
+          lines,
+          lstatSync(exact()).isSocket(),
+          await accepts(exact()),
+        ],
+        [true, [`gpg=${exact()}`], true, true],
+      );
+    });
+
+    it('F-1004 6.13: a socket at the exact path that accepts a connection is replaced too, so the latest start holds the path, and the earlier relay host’s listener no longer gets the connections', async () => {
+      mkdirSync(path.dirname(exact()), {recursive: true});
+      const earlier = createServer();
+      let earlierConnections = 0;
+      earlier.on('connection', () => {
+        earlierConnections += 1;
+      });
+      await new Promise<void>(resolve => earlier.listen(exact(), resolve));
+      try {
+        const inode = lstatSync(exact()).ino;
+        const lines = await readyLines([`gpg=${exact()}`, 'ssh-agent']);
+        const reached = await accepts(exact());
+        deepStrictEqual(
+          [
+            lines.length,
+            lines[0],
+            lstatSync(exact()).ino === inode,
+            reached,
+            earlierConnections,
+          ],
+          [1, `gpg=${exact()}`, false, true, 0],
+        );
+      } finally {
+        earlier.close();
+      }
+    });
+
+    it('F-1004 AC-1: a file, a folder, a link (even to a socket) and a pipe at the exact path are left as they are, and the kind is left out', async () => {
+      mkdirSync(path.dirname(exact()), {recursive: true});
+      const outcomes: unknown[] = [];
+      for (const kind of ['file', 'folder', 'link', 'pipe'] as const) {
+        rmSync(exact(), {recursive: true, force: true});
+        if (kind === 'file') {
+          writeFileSync(exact(), 'kept');
+        } else if (kind === 'folder') {
+          mkdirSync(exact());
+        } else if (kind === 'link') {
+          stale(`${exact()}.target`);
+          symlinkSync(`${exact()}.target`, exact());
+        } else {
+          spawnSync('mkfifo', [exact()]);
+        }
+        frames = [];
+        const lines = await readyLines([`gpg=${exact()}`]);
+        await ended();
+        const entry = lstatSync(exact());
+        outcomes.push([
+          kind,
+          lines,
+          kind === 'file'
+            ? readFileSync(exact(), 'utf8')
+            : [entry.isDirectory(), entry.isSymbolicLink(), entry.isFIFO()],
+        ]);
+      }
+      deepStrictEqual(outcomes, [
+        ['file', [], 'kept'],
+        ['folder', [], [true, false, false]],
+        ['link', [], [false, true, false]],
+        ['pipe', [], [false, false, true]],
+      ]);
+    });
+
+    it('F-1004 BR-12: a path that is not absolute leaves the kind out, and nothing is made', async () => {
+      const lines = await readyLines(['gpg=relative/S.gpg-agent']);
+      deepStrictEqual(
+        [lines, existsSync(path.join(process.cwd(), 'relative'))],
+        [[], false],
+      );
+    });
+
+    it('F-1004 AC-25: the socket at the exact path stays when the relay host ends, and the next start finds it stale and replaces it', async () => {
+      const first = await readyLines([`gpg=${exact()}`]);
+      const status = await ended();
+      const left = lstatSync(exact()).isSocket();
+      frames = [];
+      const second = await readyLines([`gpg=${exact()}`]);
+      deepStrictEqual(
+        [first, status, left, second],
+        [[`gpg=${exact()}`], 0, true, [`gpg=${exact()}`]],
       );
     });
 

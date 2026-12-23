@@ -1942,6 +1942,7 @@ describe('acceptance', () => {
           ...[
             'wsl-linux',
             'wsl-linux-web',
+            'wsl-mac',
             'wsl',
             'wsl-absent',
             'wsl-nodistro',
