@@ -93,5 +93,5 @@ export async function inspected(
     format,
     subject,
   ]);
-  return stdout;
+  return stdout.trim();
 }

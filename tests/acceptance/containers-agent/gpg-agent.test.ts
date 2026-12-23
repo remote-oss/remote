@@ -44,9 +44,9 @@ describe('a dev container with the run’s GnuPG agent reachable (card #5719, F-
     }
   }
 
-  it('F-1004 AC-1, AC-2, AC-3, AC-12, AC-15 (c5719-gpg-live): the remote user’s ~/.gnupg has the agent’s socket and both keyring files, gpg --list-keys shows the host’s key, a signature is made with no private key in the container, and the container’s environment and mounts name nothing of GnuPG', async () => {
+  it('F-1004 AC-1, AC-2, AC-3, AC-12, AC-15 (c5719-live-keys): the remote user’s ~/.gnupg has the agent’s socket and both keyring files, gpg --list-keys shows the host’s key, a signature is made with no private key in the container, and the container’s environment and mounts name nothing of GnuPG', async () => {
     await withContainer(
-      gpgFolder('c5719-gpg-live', WITH_GNUPG),
+      gpgFolder('c5719-live-keys', WITH_GNUPG),
       async containerId => {
         const files = await inContainer(
           containerId,
@@ -105,10 +105,10 @@ describe('a dev container with the run’s GnuPG agent reachable (card #5719, F-
     );
   });
 
-  it('F-1004 AC-30 (c5719-gpg-home): a GNUPGHOME in the configuration’s containerEnv names the directory that is made mode 0700 with the socket and both files, and ~/.gnupg is not made', async () => {
+  it('F-1004 AC-30 (c5719-alt-home): a GNUPGHOME in the configuration’s containerEnv names the directory that is made mode 0700 with the socket and both files, and ~/.gnupg is not made', async () => {
     const home = '/root/gnupg-alt';
     await withContainer(
-      gpgFolder('c5719-gpg-home', WITH_GNUPG, {
+      gpgFolder('c5719-alt-home', WITH_GNUPG, {
         containerEnv: {GNUPGHOME: home},
       }),
       async containerId => {
@@ -126,10 +126,10 @@ describe('a dev container with the run’s GnuPG agent reachable (card #5719, F-
     );
   });
 
-  it('F-1004 AC-7 (c5719-gpg-kept): a keyring file that the image already has is left as it is and the file it lacks is copied, though the host has both', async () => {
+  it('F-1004 AC-7 (c5719-kept-file): a keyring file that the image already has is left as it is and the file it lacks is copied, though the host has both', async () => {
     await withContainer(
       gpgFolder(
-        'c5719-gpg-kept',
+        'c5719-kept-file',
         `${WITH_GNUPG}\nRUN mkdir -m 700 /root/.gnupg && echo kept > /root/.gnupg/pubring.kbx`,
       ),
       async containerId => {
@@ -153,18 +153,15 @@ describe('a dev container with the run’s GnuPG agent reachable (card #5719, F-
   });
 
   it('F-1004 AC-25 (c5719-gpg-absent-half): a container with no gpg gets no ~/.gnupg, no socket and no copy on its first connect', async () => {
-    await withContainer(
-      gpgFolder('c5719-gpg-absent', ''),
-      async containerId => {
-        deepStrictEqual(
-          await inContainer(
-            containerId,
-            'root',
-            'command -v gpg || echo no-gpg; test -e "$HOME/.gnupg" && echo made || echo none',
-          ),
-          'no-gpg\nnone',
-        );
-      },
-    );
+    await withContainer(gpgFolder('c5719-no-gnu', ''), async containerId => {
+      deepStrictEqual(
+        await inContainer(
+          containerId,
+          'root',
+          'command -v gpg || echo no-gpg; test -e "$HOME/.gnupg" && echo made || echo none',
+        ),
+        'no-gpg\nnone',
+      );
+    });
   });
 });
