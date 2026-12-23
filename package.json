@@ -49,6 +49,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
+    "@typescript-eslint/project-service": "~8.71.0",
     "@types/mocha": "^10.0.10",
     "@types/node": "^24.19.1",
     "@types/vscode": "1.125.0",

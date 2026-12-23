@@ -18,5 +18,5 @@ export function canReopenLocallyOf(
     return true;
   }
   const window = volumeWindowOf(authority);
-  return window !== undefined && !window.outer;
+  return window !== undefined && window.outer === undefined;
 }

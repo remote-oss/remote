@@ -1,4 +1,9 @@
 import {deepStrictEqual} from 'node:assert';
+import {execFile} from 'node:child_process';
+import {existsSync, readFileSync, rmSync} from 'node:fs';
+import path from 'node:path';
+import {pathToFileURL} from 'node:url';
+import {promisify} from 'node:util';
 import {
   closeWindow,
   devContainerFolder,
@@ -8,29 +13,34 @@ import {
   reopenInContainer,
   settingDefaultIn,
   settingIn,
+  connectedToContainer,
+  variable,
   waitFor,
   windowState,
 } from '../windows/harness.ts';
 import {
   answerDialog,
+  allQuickPickRows,
   answerNotification,
   chooseQuickPickRow,
-  dialogHasMessageLine,
+  paletteRunRow,
+  clickToastLink,
   dialogOf,
   editorGroups,
   editorTabNames,
   focusedEditorGroup,
-  notificationButtons,
   notificationCentre,
   notificationLinks,
   notifications,
   paletteRun,
-  paletteRunRow,
   pressEscape,
   primaryButtonOf,
+  quickPickOf,
   quickPickRows,
   statusItem,
   statusItemIcons,
+  panelTerminalsOf,
+  toastFacts,
   waitForDialog,
   waitForQuickPick,
   windowTitle,
@@ -40,19 +50,32 @@ import {
   removeContainers,
   setUserSetting,
 } from '../windows/folder-windows.ts';
-import {sampling} from '../windows/sampling.ts';
+import {sampled, sampling} from '../windows/sampling.ts';
+import {docker as dockerCli} from '../windows/attach-support.ts';
 import {coreButtons, skipUntilEngineFakes} from '../windows/platform-forms.ts';
 import {installBrowser, openedUrls} from '../windows/web-ui-support.ts';
 import {NOTICE_START, showsNotice} from './resolve-support.ts';
 import {type DockerStandIn, standInDocker} from '../windows/docker-stand-in.ts';
+import {scriptProgram} from '../windows/script-program.ts';
+import {
+  ENGINE_DIALOG,
+  engineDialogOf,
+  reopenFromPalette,
+} from './engine-dialog-support.ts';
 
 const STARTING = 'Starting Docker (show log)';
-const READING = 'Reading Dev Container Configuration (show log)';
-const ENGINE_ERROR = 'Docker returned an error.';
-
+/** The name of the log terminal the Panel shows. */
+const LOG_TERMINAL = 'Dev Containers';
 /** The detail of the dialog a reloaded window shows when its resolve-time check fails (S144). */
 const RESOLVE_DETAIL =
   'Docker returned an error. Make sure the Docker daemon is running and select an option how to proceed.';
+
+/** The buttons of the dialog a reloaded window shows when its resolve-time check fails, in the order the platform lays them out. */
+const RESOLVE_BUTTONS = coreButtons([
+  'Edit devcontainer.json Locally',
+  'More Actions...',
+  'Retry',
+]);
 
 /** The placeholder of the recovery quick pick (S272). */
 const RECOVERY_PLACEHOLDER = 'Pick an action to help resolve the problem.';
@@ -69,27 +92,6 @@ const RECOVERY_ROWS = [
 const DOCUMENTATION =
   'https://github.com/remote-oss/remote/blob/main/docs/remote-containers/README.md#when-the-dev-container-cant-be-set-up';
 
-/** What `engineDialogOf` reads for F-0202's dialog: its texts and buttons, and a window that is the one it was, with no dialog left. */
-const ENGINE_DIALOG = {
-  message: ENGINE_ERROR,
-  details: 'Make sure the Docker daemon is running.',
-  buttons: coreButtons(['Cancel', 'Show Log']),
-  primary: 'Show Log',
-  sameRemote: true,
-  sameTitle: true,
-  sameWindows: true,
-  dialogAfter: undefined,
-};
-
-/** Runs the palette's row Dev Containers: Reopen in Container, which the fuzzy match lists after the rows that rebuild. */
-function reopenFromPalette(name: string): Promise<void> {
-  return paletteRunRow(
-    name,
-    'Dev Containers: Reopen in Container',
-    'Dev Containers: Reopen in Container',
-  );
-}
-
 /** Waits for the notification that starts with `message` to show in window `name`. */
 async function toastShown(name: string, message: string): Promise<void> {
   await waitFor(
@@ -104,6 +106,82 @@ async function toastShown(name: string, message: string): Promise<void> {
     60_000,
   );
 }
+
+/** One reading of Starting Docker's toast: when it was taken, and the toasts of that text with their buttons. */
+interface StartingReading {
+  takenAt: number;
+  /** How long the read took, in milliseconds. */
+  readMilliseconds: number;
+  starting: Array<{
+    message: string;
+    buttons: Array<{label: string; primary: boolean}>;
+  }>;
+}
+
+/** Reads window `name`'s Starting Docker toast every 100 ms until `stop`; a reading across a reload is skipped. */
+function watchingStarting(name: string) {
+  return sampled<StartingReading>(async () => {
+    const takenAt = Date.now();
+    const starting = (await toastFacts(name)).filter(toast =>
+      toast.message.startsWith(STARTING),
+    );
+    return {takenAt, readMilliseconds: Date.now() - takenAt, starting};
+  });
+}
+
+/** How the Starting Docker readings show it: when it first showed and last showed, how many separate stretches it showed in. */
+function startingStretches(readings: readonly StartingReading[]) {
+  const shown = readings.filter(reading => reading.starting.length > 0);
+  const stretches = readings.reduce(
+    (count, reading, index) =>
+      reading.starting.length > 0 &&
+      (index === 0 || readings[index - 1]?.starting.length === 0)
+        ? count + 1
+        : count,
+    0,
+  );
+  return {
+    first: shown[0],
+    lastAt: shown.at(-1)?.takenAt,
+    stretches,
+  };
+}
+
+/**
+ * The window after the check's start, in milliseconds, in which Starting Docker is first read: two seconds after it, a
+ * little either way (1750 to 2100), and the 250 ms the reading may lag, as it is taken every 100 ms and a read takes up
+ * to 150 ms.
+ */
+const STARTING_AFTER = {earliest: 1750, latest: 2350};
+
+/** What a row quotes of the check it measured, from its first held request's start to its last one's end. */
+function measuredCheck(
+  span: {startedAt: number; endedAt: number} | undefined,
+  first?: StartingReading,
+): string {
+  const shown =
+    span === undefined || first === undefined
+      ? ''
+      : `, Starting Docker first read ${String(first.takenAt - span.startedAt)} ms after the check's first call began (the read took ${String(first.readMilliseconds)} ms)`;
+  return span === undefined
+    ? 'no held request was measured'
+    : `measured check ${String(span.endedAt - span.startedAt)} ms${shown}`;
+}
+
+/** Whether Starting Docker first showed within `STARTING_AFTER` of the check's start. */
+function showedInTime(
+  first: StartingReading | undefined,
+  span: {startedAt: number} | undefined,
+): boolean {
+  const after = (first?.takenAt ?? 0) - (span?.startedAt ?? 0);
+  return (
+    first !== undefined &&
+    after >= STARTING_AFTER.earliest &&
+    after <= STARTING_AFTER.latest
+  );
+}
+
+const execFileAsync = promisify(execFile);
 
 describe('Docker availability rows (card containers-200, part B)', function () {
   this.timeout(600_000);
@@ -125,65 +203,118 @@ describe('Docker availability rows (card containers-200, part B)', function () {
     docker.remove();
   });
 
-  it('F-0202 AC-7 (c200-setting): the setting is contributed as a boolean that is true by default, and setting it to false changes nothing about a failing check', async function () {
+  it('F-0202 AC-7 (c200-setting): the setting is contributed as a boolean that is true by default, and set to true or to false and the window restarted, a failing check shows the same dialog in the same time and no Starting Docker', async function () {
     skipUntilEngineFakes(this);
     docker.steer({down: ''});
     const folder = devContainerFolder('c200-setting', {name: 'C200 Setting'});
-    const name = await openFolderWindow(folder);
-    const before = await settingDefaultIn(
-      name,
-      'dev.containers.optimisticallyLaunchDocker',
-    );
-    await setUserSetting('dev.containers.optimisticallyLaunchDocker', false);
-    const running = inWindow(name, 'remote-containers.reopenInContainer');
-    running.catch(() => undefined);
-    const dialog = await waitForDialog(name);
-    const messageLine = await dialogHasMessageLine(name);
-    await answerDialog(name, 'Cancel');
-    await running.catch(() => undefined);
+    const readings: Array<{
+      value: unknown;
+      dialog: unknown;
+      milliseconds: number;
+      starting: number;
+    }> = [];
+    let before: unknown;
+    // The first window of a launch can show the one-time attach warning: the run it belongs to is not measured.
+    for (const optimistic of [true, true, false]) {
+      await setUserSetting(
+        'dev.containers.optimisticallyLaunchDocker',
+        optimistic,
+      );
+      const name = await openFolderWindow(folder);
+      try {
+        before ??= await settingDefaultIn(
+          name,
+          'dev.containers.optimisticallyLaunchDocker',
+        );
+        const watcher = watchingStarting(name);
+        const marks: {triggeredAt?: number; shownAt?: number} = {};
+        const dialog = await engineDialogOf(
+          name,
+          () => reopenFromPalette(name),
+          'Cancel',
+          marks,
+        );
+        const seen = await watcher.stop();
+        readings.push({
+          value: await settingIn(
+            name,
+            'dev.containers.optimisticallyLaunchDocker',
+          ),
+          dialog,
+          milliseconds: (marks.shownAt ?? 0) - (marks.triggeredAt ?? 0),
+          starting: seen.filter(reading => reading.starting.length > 0).length,
+        });
+      } finally {
+        await closeWindow(name);
+      }
+    }
+    const [, withTrue, withFalse] = readings;
     deepStrictEqual(
       {
         before,
-        value: await settingIn(
-          name,
-          'dev.containers.optimisticallyLaunchDocker',
-        ),
-        dialog: dialog.message,
-        messageLine,
+        values: [withTrue?.value, withFalse?.value],
+        dialogs: [withTrue?.dialog, withFalse?.dialog],
+        sameTime:
+          Math.abs(
+            (withTrue?.milliseconds ?? 0) - (withFalse?.milliseconds ?? 0),
+          ) < 1000,
+        starting: [withTrue?.starting, withFalse?.starting],
         containers: await devContainersOf(folder),
       },
       {
         before: true,
-        value: false,
-        dialog: ENGINE_ERROR,
-        messageLine: true,
+        values: [true, false],
+        dialogs: [ENGINE_DIALOG, ENGINE_DIALOG],
+        sameTime: true,
+        starting: [0, 0],
         containers: [],
       },
     );
-    await closeWindow(name);
   });
 
-  it('F-0202 AC-31, AC-34 (c200-slow-check): a first check that runs two seconds shows Starting Docker (show log) with a Cancel and a link to the log terminal, and the open goes on once the check passes', async function () {
+  it('F-0202 AC-31, AC-34 (c200-slow-check): a first check whose version requests answer 3 s late shows Starting Docker (show log) with Cancel as its primary button from about 2 s until the check ends, its link shows the Dev Containers log terminal and leaves the toast, the open ends in the Dev Container window, and the calls after the reload show no Starting Docker', async function () {
     skipUntilEngineFakes(this);
-    docker.steer({delay: '4'});
+    docker.steer({'delay-versions': '3'});
     const folder = devContainerFolder('c200-slow', {name: 'C200 Slow'});
     try {
       const name = await openFolderWindow(folder);
+      const watcher = watchingStarting(name);
+      const triggeredAt = Date.now();
       const opening = reopenInContainer(name);
       await toastShown(name, STARTING);
-      const facts = {
-        buttons: await notificationButtons(name, STARTING),
-        links: await notificationLinks(name, STARTING),
-      };
+      await clickToastLink(name, STARTING, STARTING);
+      await waitFor(
+        'the Panel to show the Dev Containers log terminal',
+        async () => (await panelTerminalsOf(name)).includes(LOG_TERMINAL),
+        30_000,
+      );
+      const terminal = (await panelTerminalsOf(name)).includes(LOG_TERMINAL);
+      const stillShown = (await notifications(name)).includes(STARTING);
+      const links = await notificationLinks(name, STARTING);
       await opening;
+      const readings = await watcher.stop();
+      const {first, lastAt, stretches} = startingStretches(readings);
+      const span = docker.heldSpan(triggeredAt);
       deepStrictEqual(
         {
-          ...facts,
+          shownAfter: showedInTime(first, span),
+          buttons: first?.starting[0]?.buttons,
+          heldFor: (lastAt ?? 0) - (first?.takenAt ?? 0) >= 2000,
+          stretches,
+          terminal,
+          stillShown,
+          links,
           remoteName: (await windowState(name)).remoteName,
+          title: (await windowTitle(name)).includes('Dev Container: C200 Slow'),
           containers: (await devContainersOf(folder)).length,
         },
         {
-          buttons: ['Cancel'],
+          shownAfter: true,
+          buttons: [{label: 'Cancel', primary: true}],
+          heldFor: true,
+          stretches: 1,
+          terminal: true,
+          stillShown: true,
           links: [
             {
               text: STARTING,
@@ -191,8 +322,10 @@ describe('Docker availability rows (card containers-200, part B)', function () {
             },
           ],
           remoteName: 'dev-container',
+          title: true,
           containers: 1,
         },
+        measuredCheck(span, first),
       );
       await closeWindow(name);
     } finally {
@@ -233,50 +366,37 @@ describe('Docker availability rows (card containers-200, part B)', function () {
     await closeWindow(name);
   });
 
-  it('F-0202 AC-33 (c200-fast-fail): a check that fails within the two seconds shows its dialog and no Starting Docker or Reading notification', async function () {
+  it('F-0202 AC-45 (c200-second-trigger): a second invocation during a running check runs its own check, so two failures show two dialogs, each whole: its message, details, buttons and primary button', async function () {
     skipUntilEngineFakes(this);
-    docker.steer({delay: '1', down: ''});
-    const folder = devContainerFolder('c200-fast', {name: 'C200 Fast'});
-    const name = await openFolderWindow(folder);
-    const sampler = sampling(name);
-    const running = inWindow(name, 'remote-containers.reopenInContainer');
-    running.catch(() => undefined);
-    const dialog = await waitForDialog(name);
-    const samples = await sampler.stop();
-    await answerDialog(name, 'Cancel');
-    await running.catch(() => undefined);
-    deepStrictEqual(
-      {
-        dialog: dialog.message,
-        toasts: samples
-          .flatMap(sample => sample.toasts.map(toast => toast.message))
-          .filter(text => text === STARTING || text === READING),
-      },
-      {dialog: ENGINE_ERROR, toasts: []},
-    );
-    await closeWindow(name);
-  });
-
-  it('F-0202 AC-45 (c200-second-trigger): a second invocation during a running check runs its own check, so two failures show two dialogs', async function () {
-    skipUntilEngineFakes(this);
-    docker.steer({delay: '3', down: ''});
+    docker.steer({'delay-versions': '1', down: ''});
     const folder = devContainerFolder('c200-second', {name: 'C200 Second'});
     const name = await openFolderWindow(folder);
     const first = inWindow(name, 'remote-containers.reopenInContainer');
     const second = inWindow(name, 'remote-containers.reopenInContainer');
     first.catch(() => undefined);
     second.catch(() => undefined);
-    const messages: string[] = [];
+    const dialogs: unknown[] = [];
     for (let shown = 0; shown < 2; shown += 1) {
       const dialog = await waitForDialog(name, 90_000);
-      messages.push(dialog.message);
+      dialogs.push({
+        message: dialog.message,
+        details: dialog.details,
+        buttons: [...dialog.buttons],
+        primary: await primaryButtonOf(name),
+      });
       await answerDialog(name, 'Cancel');
       await new Promise(resolve => setTimeout(resolve, 1000));
     }
     await Promise.all([first, second]).catch(() => undefined);
+    const whole = {
+      message: ENGINE_DIALOG.message,
+      details: ENGINE_DIALOG.details,
+      buttons: ENGINE_DIALOG.buttons,
+      primary: ENGINE_DIALOG.primary,
+    };
     deepStrictEqual(
-      {messages, containers: await devContainersOf(folder)},
-      {messages: [ENGINE_ERROR, ENGINE_ERROR], containers: []},
+      {dialogs, containers: await devContainersOf(folder)},
+      {dialogs: [whole, whole], containers: []},
     );
     await closeWindow(name);
   });
@@ -314,6 +434,84 @@ describe('Docker availability rows (card containers-200, part B)', function () {
     } finally {
       await removeContainers(folder);
     }
+  });
+
+  /** Rebuilds with `command` in a connected window whose daemon then stops answering, then answers Retry once it is back. */
+  async function rebuiltWithDaemonDown(
+    context: Mocha.Context,
+    rowName: string,
+    command: string,
+  ): Promise<void> {
+    skipUntilEngineFakes(context);
+    const folder = devContainerFolder(rowName, {name: rowName});
+    const name = await openFolderWindow(folder);
+    try {
+      await reopenInContainer(name);
+      const [created] = await devContainersOf(folder);
+      const createdAt = await dockerCli(
+        'inspect',
+        '-f',
+        '{{.Created}}',
+        created ?? '',
+      );
+      docker.steer({down: ''});
+      void paletteRunRow(name, command, command).catch(() => undefined);
+      const dialog = await waitForDialog(name, 300_000);
+      const shown = {
+        message: dialog.message,
+        details: dialog.details,
+        buttons: [...dialog.buttons],
+        primary: await primaryButtonOf(name),
+        indicator: await indicatorOf(name),
+      };
+      docker.steer({});
+      await answerDialog(name, 'Retry');
+      await connectedToContainer(name);
+      const [after] = await devContainersOf(folder);
+      deepStrictEqual(
+        {
+          shown,
+          same: after,
+          createdAt:
+            after === undefined
+              ? ''
+              : await dockerCli('inspect', '-f', '{{.Created}}', after),
+          count: (await devContainersOf(folder)).length,
+        },
+        {
+          shown: {
+            message: '',
+            details: RESOLVE_DETAIL,
+            buttons: RESOLVE_BUTTONS,
+            primary: 'Retry',
+            indicator: 'Opening Remote...',
+          },
+          same: created,
+          createdAt,
+          count: 1,
+        },
+      );
+    } finally {
+      docker.steer({});
+      await closeWindow(name);
+      await removeContainers(folder);
+    }
+  }
+
+  it('F-0202 AC-39 (c200-rebuild-down): Dev Containers: Rebuild Container in a connected window whose daemon then stops answering reloads the window to the dialog of the resolve-time check, and Retry with the daemon back reconnects to the same container, which is not rebuilt', async function () {
+    await rebuiltWithDaemonDown(
+      this,
+      'c200-rebuild-down',
+      'Dev Containers: Rebuild Container',
+    );
+  });
+
+  it('F-0202 AC-39 (c200-rebuild-nocache-down): Dev Containers: Rebuild Container Without Cache in a connected window whose daemon then stops answering reloads the window to the dialog of the resolve-time check, and Retry with the daemon back reconnects to the same container, which is not rebuilt', async function () {
+    await rebuiltWithDaemonDown(
+      this,
+      'c200-rebuild-nocache-down',
+      'Dev Containers: Rebuild Container Without Cache',
+    );
   });
 
   /** The folder and window of a connected dev container whose window reloads while the resolve-time check fails, and the dialog that shows. */
@@ -362,11 +560,7 @@ describe('Docker availability rows (card containers-200, part B)', function () {
           shown: {
             message: '',
             details: RESOLVE_DETAIL,
-            buttons: coreButtons([
-              'Edit devcontainer.json Locally',
-              'More Actions...',
-              'Retry',
-            ]),
+            buttons: RESOLVE_BUTTONS,
             primary: 'Retry',
             indicator: 'Opening Remote...',
           },
@@ -553,47 +747,45 @@ describe('Docker availability rows (card containers-200, part B)', function () {
     }
   });
 
-  /** The dialog a trigger shows with the daemon down: its message, details and buttons, then what Cancel or Escape leaves. */
-  async function engineDialogOf(
-    name: string,
-    trigger: () => Promise<unknown>,
-    close: 'Cancel' | 'Escape',
-  ) {
-    const remoteBefore = (await windowState(name)).remoteName;
-    const titleBefore = await windowTitle(name);
-    const windowsBefore = openWindowNames().join();
-    const running = trigger();
-    running.catch(() => undefined);
-    let dialog = await waitForDialog(name);
-    if (dialog.buttons.includes('Got It')) {
-      const warning = dialog.message;
-      await answerDialog(name, 'Got It');
-      await waitFor(
-        'the attach warning to close',
-        async () => (await dialogOf(name))?.message !== warning,
-        30_000,
+  it('F-0202 AC-22 (c5635-cannot-reconnect-first): a connected dev container window whose container goes away shows core\u2019s Cannot reconnect, with Cancel and Reload Window (primary), before the resolve-time check runs, and Reload Window then shows the dialog of S144', async function () {
+    skipUntilEngineFakes(this);
+    const folder = devContainerFolder('c5635-cannot-reconnect', {
+      name: 'c5635-cannot-reconnect',
+    });
+    const name = await openFolderWindow(folder);
+    try {
+      await reopenInContainer(name);
+      docker.steer({'down-resolve': ''});
+      const before = docker.versionCalls();
+      const [containerId = ''] = await devContainersOf(folder);
+      await execFileAsync('docker', ['kill', containerId]);
+      const dialog = await waitForDialog(name, 120_000);
+      const primary = await primaryButtonOf(name);
+      const callsAtDialog = docker.versionCalls() - before;
+      await answerDialog(name, 'Reload Window');
+      const second = await waitForDialog(name, 300_000);
+      deepStrictEqual(
+        {
+          details: dialog.details,
+          buttons: dialog.buttons,
+          primary,
+          callsAtDialog,
+          secondDetails: second.details,
+        },
+        {
+          details: 'Cannot reconnect. Please reload the window.',
+          buttons: coreButtons(['Cancel', 'Reload Window']),
+          primary: 'Reload Window',
+          callsAtDialog: 0,
+          secondDetails: RESOLVE_DETAIL,
+        },
       );
-      dialog = await waitForDialog(name);
+    } finally {
+      docker.steer({});
+      await closeWindow(name).catch(() => undefined);
+      await removeContainers(folder);
     }
-    const primary = await primaryButtonOf(name);
-    if (close === 'Cancel') {
-      await answerDialog(name, 'Cancel');
-    } else {
-      await pressEscape(name);
-    }
-    await running.catch(() => undefined);
-    await new Promise(resolve => setTimeout(resolve, 3000));
-    return {
-      message: dialog.message,
-      details: dialog.details,
-      buttons: [...dialog.buttons],
-      primary,
-      sameRemote: (await windowState(name)).remoteName === remoteBefore,
-      sameTitle: (await windowTitle(name)) === titleBefore,
-      sameWindows: openWindowNames().join() === windowsBefore,
-      dialogAfter: await dialogOf(name),
-    };
-  }
+  });
 
   it('F-0202 AC-1, AC-5 (c5524-notice-reopen): Reopen in Container on the folder notification with the daemon unreachable shows the dialog of Docker’s error with Cancel and Show Log, and Cancel closes it and leaves the window local and unchanged', async function () {
     skipUntilEngineFakes(this);
@@ -613,6 +805,52 @@ describe('Docker availability rows (card containers-200, part B)', function () {
     } finally {
       docker.steer({});
       await closeWindow(name);
+    }
+  });
+
+  it('F-0202 AC-69 (c5623-no-privileged): with the daemon down and no provider of 6.4 in use, Reopen in Container shows the dialog of Docker’s error, and the only program of the editor’s PATH that runs is systemctl, as `--user list-unit-files docker-desktop.service`, which finds no Docker Desktop for Linux: sudo, pkexec, service and a system-wide systemctl are never run', async function () {
+    skipUntilEngineFakes(this);
+    if (process.platform !== 'linux') {
+      this.skip();
+    }
+    docker.steer({down: ''});
+    const calls = path.join(variable('HARNESS_RUN_FOLDER'), 'privileged-calls');
+    rmSync(calls, {force: true});
+    const programs = ['sudo', 'pkexec', 'service', 'systemctl'].map(program =>
+      scriptProgram(
+        variable('HARNESS_PATH_EXTRA'),
+        program,
+        `echo "${program} $*" >> '${calls}'\nexit 1`,
+      ),
+    );
+    const folder = devContainerFolder('c5623-no-privileged', {
+      name: 'C5623 No Privileged',
+    });
+    const name = await openFolderWindow(folder);
+    try {
+      const dialog = await engineDialogOf(
+        name,
+        () => reopenFromPalette(name),
+        'Cancel',
+      );
+      const lines = existsSync(calls)
+        ? readFileSync(calls, 'utf8')
+            .split('\n')
+            .filter(line => line !== '')
+        : [];
+      deepStrictEqual(
+        {dialog, calls: [...new Set(lines)]},
+        {
+          dialog: ENGINE_DIALOG,
+          calls: ['systemctl --user list-unit-files docker-desktop.service'],
+        },
+      );
+    } finally {
+      docker.steer({});
+      await closeWindow(name);
+      for (const program of programs) {
+        rmSync(program, {force: true});
+      }
     }
   });
 
@@ -719,6 +957,97 @@ describe('Docker availability rows (card containers-200, part B)', function () {
     } finally {
       docker.steer({});
       await closeWindow(name);
+    }
+  });
+
+  /** The window and folder of a reloaded dev container whose recovery quick pick has had Open Recent... chosen on it. */
+  async function openedRecent(label: string) {
+    const {folder, name} = await downOnReload(label);
+    await answerDialog(name, 'More Actions...');
+    await recoveryPick(name);
+    await chooseQuickPickRow(name, 'Open Recent...');
+    return {folder, name};
+  }
+
+  /** Waits until window `name` shows a quick pick that is no longer the recovery one, and returns it: core's recently opened picker. */
+  async function recentPick(name: string) {
+    let found: Awaited<ReturnType<typeof quickPickOf>>;
+    await waitFor(
+      `the recently opened picker to replace the recovery pick in window ${name}`,
+      async () => {
+        found = await quickPickOf(name);
+        return (
+          found !== undefined && found.placeholder !== RECOVERY_PLACEHOLDER
+        );
+      },
+      60_000,
+    );
+    return found;
+  }
+
+  it('F-0202 AC-19 (c5621-open-recent): Open Recent... on the recovery quick pick replaces it with core’s recently opened picker, which lists the folder with and without [Dev Container], and Escape there leaves the window disconnected without bringing the recovery pick back', async function () {
+    skipUntilEngineFakes(this);
+    const {folder, name} = await openedRecent('c5621-recent');
+    try {
+      const pick = await recentPick(name);
+      const rows = await allQuickPickRows(name);
+      await pressEscape(name);
+      await new Promise(resolve => setTimeout(resolve, 3000));
+      deepStrictEqual(
+        {
+          replaced: pick?.placeholder !== RECOVERY_PLACEHOLDER,
+          container: rows.some(entry =>
+            entry.label.startsWith(`${path.basename(folder)} [Dev Container`),
+          ),
+          local: rows.some(entry => entry.label === path.basename(folder)),
+          afterEscape: await quickPickOf(name),
+          indicator: (await indicatorOf(name)).startsWith(
+            'Disconnected from Dev Container',
+          ),
+        },
+        {
+          replaced: true,
+          container: true,
+          local: true,
+          afterEscape: undefined,
+          indicator: true,
+        },
+      );
+    } finally {
+      docker.steer({});
+      await closeWindow(name).catch(() => undefined);
+      await removeContainers(folder);
+    }
+  });
+
+  it('F-0202 AC-41 (c5621-open-recent-local): choosing the plain local folder in the recently opened picker reopens the same window on the local folder and shows the folder notification', async function () {
+    skipUntilEngineFakes(this);
+    const {folder, name} = await openedRecent('c5621-recent-local');
+    try {
+      await recentPick(name);
+      await chooseQuickPickRow(name, path.basename(folder));
+      await waitFor(
+        `window ${name} to be local on ${folder}`,
+        async () => {
+          const state = await windowState(name);
+          return state.remoteName === null && state.folders.length > 0;
+        },
+        120_000,
+      );
+      const state = await windowState(name);
+      deepStrictEqual(
+        {
+          remoteName: state.remoteName,
+          folder: pathToFileURL(folder).toString() === state.folders[0],
+          windows: openWindowNames().filter(each => each === name).length,
+          notice: await showsNotice(name, 60_000),
+        },
+        {remoteName: null, folder: true, windows: 1, notice: true},
+      );
+    } finally {
+      docker.steer({});
+      await closeWindow(name).catch(() => undefined);
+      await removeContainers(folder);
     }
   });
 });

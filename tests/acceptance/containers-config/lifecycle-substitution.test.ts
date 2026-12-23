@@ -3,6 +3,12 @@ import {closeWindow} from '../windows/harness.ts';
 import {connectedWindow, removeContainers} from '../windows/folder-windows.ts';
 import {statusItemText} from '../windows/renderer.ts';
 import {docker} from '../windows/dev-containers-view.ts';
+import {
+  composeFolder,
+  openedCompose,
+  removeComposeContainers,
+  serviceLines,
+} from '../windows/compose-support.ts';
 import {noWindowLeft, textOfFile} from './support.ts';
 
 /** The shortest time the indicator is given to follow a connect, in milliseconds. */
@@ -76,6 +82,68 @@ describe('Container references in remoteEnv and in lifecycle commands (card cove
     } finally {
       await closeWindow(name).catch(() => undefined);
       await removeContainers(folder);
+    }
+  });
+
+  it('F-0304 AC-33, AC-46, AC-53 (c5661-compose): in a Compose dev container containerEnv is in the service container’s Config.Env, a containerEnv default and a compose variable resolve in remoteEnv, and the lifecycle commands see localEnv and containerEnv resolved', async () => {
+    const {HOME: home = ''} = process.env;
+    const folder = composeFolder({
+      name: 'c5661-compose',
+      place: 'devcontainer',
+      composeText: [
+        'services:',
+        ...serviceLines('app', [
+          '    environment:',
+          '      C5661_COMPOSE: from-compose',
+          '    volumes:',
+          '      - "..:/workspaces/c5661-compose"',
+        ]),
+        '',
+      ].join('\n'),
+      configuration: {
+        containerEnv: {C5661_HOME: '${localEnv:HOME}'},
+        remoteEnv: {
+          C5661_LOCAL: '${localEnv:HOME}',
+          C5661_PATH: '${containerEnv:PATH}',
+          C5661_DEFAULT: '${containerEnv:HOME:unused}',
+          C5661_FROM_COMPOSE: '${containerEnv:C5661_COMPOSE}',
+        },
+        postCreateCommand:
+          'printf "%s|%s|%s|%s" "$C5661_LOCAL" "$C5661_PATH" "$C5661_DEFAULT" "$C5661_FROM_COMPOSE" > /tmp/c5661-post-create',
+      },
+    });
+    const {name, containerId} = await openedCompose(folder);
+    try {
+      const environment = JSON.parse(
+        await docker(
+          'inspect',
+          '--format',
+          '{{json .Config.Env}}',
+          containerId,
+        ),
+      ) as string[];
+      const homeGiven = environment.some(line => line.startsWith('HOME='));
+      const containerPath = await docker(
+        'exec',
+        containerId,
+        'printenv',
+        'PATH',
+      );
+      deepStrictEqual(
+        {
+          homeGiven,
+          homeInEnv: environment.includes(`C5661_HOME=${home}`),
+          postCreate: await textOfFile(containerId, '/tmp/c5661-post-create'),
+        },
+        {
+          homeGiven: false,
+          homeInEnv: true,
+          postCreate: `${home}|${containerPath}|unused|from-compose`,
+        },
+      );
+    } finally {
+      await closeWindow(name).catch(() => undefined);
+      await removeComposeContainers();
     }
   });
 });

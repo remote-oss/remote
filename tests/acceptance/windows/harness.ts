@@ -59,6 +59,7 @@ import {
 } from './process-control.ts';
 import {
   appendScriptTo,
+  scriptTextOf,
   signalFile,
   type AppendedEntry,
 } from '../../../tools/script-file.ts';
@@ -99,6 +100,7 @@ import {
 } from './display.ts';
 import {readsSetting} from './user-settings.ts';
 import {staleFailure} from './stale-windows.ts';
+import {progressStepOf, type WaitProgress} from './wait-progress.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -253,6 +255,8 @@ export interface RecordLine {
   active?: string | undefined;
   /** The message a masked input was shown with; only the lines of a `maskedInput` surface that had one have it. */
   message?: string;
+  /** The line of an answer the script's defaults gave: it never counts for the cursor. */
+  default?: true;
   time: number;
 }
 
@@ -356,14 +360,14 @@ export function commandEventsSince(name: string, since: number): string[] {
 }
 
 /**
- * Writes the launch's script with `entries`, which the extensions read when they activate: a window that opens after
- * the write answers its questions from it. A window that activated before the write keeps the entries it read, so an
- * entry names the window it prepares for.
+ * Writes the launch's script with `entries` and the client's defaults (scriptTextOf), which the extensions read when
+ * they activate: a window that opens after the write answers its questions from it. A window that activated before the
+ * write keeps the entries it read, so an entry names the window it prepares for.
  */
 export function scriptEntries(entries: readonly WindowScriptEntry[]): void {
   writeFileSync(
     variable('REMOTE_OSS_ACCEPTANCE_SCRIPT'),
-    JSON.stringify({entries}),
+    scriptTextOf(entries),
   );
 }
 
@@ -463,6 +467,25 @@ export function companionCalls(commandId?: string): CompanionCall[] {
 /** The lines of the Dev Containers log, without their time stamps; none before the first is written. */
 export function containersLog(): string[] {
   return logLinesOf('REMOTE_OSS_ACCEPTANCE_CONTAINERS_LOG');
+}
+
+/**
+ * What the WSL extension wrote to its terminal in this launch, as written, escapes and `\r\n` included; empty before
+ * the first write. The file is the launch's, not a window's: a row takes its length before the step it reads.
+ */
+export function wslTerminalText(): string {
+  const file = variable('REMOTE_OSS_ACCEPTANCE_WSL_TERMINAL');
+  return existsSync(file) ? readFileSync(file, 'utf8') : '';
+}
+
+/**
+ * What Add a Distro did outside the editor in this launch, a line each: `create NAME` for a terminal it made, `show`,
+ * `send TEXT` for the install line it would have typed (nothing is typed or installed) and `open LINK` for the link it
+ * would have opened (nothing opens). The file is the launch's: a row takes its length before the step it reads.
+ */
+export function wslInstallText(): string {
+  const file = variable('REMOTE_OSS_ACCEPTANCE_WSL_INSTALL');
+  return existsSync(file) ? readFileSync(file, 'utf8') : '';
 }
 
 /** The lines of the Dev Containers log after the first `mark` of them, `mark` being a count taken earlier. */
@@ -1102,15 +1125,19 @@ export function windowNameOrder(name: string): string {
 }
 
 /**
- * Reloads window `name` and resolves on its next `activated`. The reload command's own `failed` is ignored: the
- * extension host may end before it can answer.
+ * Reloads window `name` and resolves on its next `activated`, waiting up to `milliseconds` for it. The reload command's
+ * own `failed` is ignored: the extension host may end before it can answer.
  */
-export async function reloadWindow(name: string): Promise<void> {
+export async function reloadWindow(
+  name: string,
+  milliseconds = WAIT_MILLISECONDS,
+): Promise<void> {
   const before = countOf(name, 'activated');
   send(name, 'workbench.action.reloadWindow', []);
   await waitUntil(
     `window ${name} to activate again`,
     () => countOf(name, 'activated') > before,
+    milliseconds,
   );
 }
 
@@ -1430,10 +1457,30 @@ export async function connectedToContainer(
     throw new Error(leftover);
   }
   const mark = containersLog().length;
+  let progress: WaitProgress = {
+    length: mark,
+    reportedAt: Date.now(),
+    startedAt: Date.now(),
+  };
   try {
     await waitFor(
       `window ${name} to connect to its container`,
-      () => containerConnectionHeld(name),
+      async () => {
+        const held = await containerConnectionHeld(name);
+        if (!held) {
+          const step = progressStepOf(
+            name,
+            containersLog(),
+            progress,
+            Date.now(),
+          );
+          progress = step.progress;
+          if (step.line !== undefined) {
+            process.stderr.write(step.line);
+          }
+        }
+        return held;
+      },
       milliseconds,
     );
   } catch (caught) {

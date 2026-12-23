@@ -26,7 +26,11 @@ import {
   devContainerTargetOf,
   folderTargetOf,
 } from '../authority/payload.ts';
-import type {AttachedCliTarget, CliTarget} from '../cli/cli-arguments.ts';
+import type {
+  AttachedCliTarget,
+  CliTarget,
+  DotfilesOptions,
+} from '../cli/cli-arguments.ts';
 import {
   attachedReadyTarget,
   attachedRunsBridge,
@@ -89,6 +93,7 @@ import {
   type CliEvent,
   type CliFailure,
   cliDescriptionOf,
+  noNameFailure,
   cliFailureText,
   withoutControlSequences,
 } from '../cli/cli-lines.ts';
@@ -249,6 +254,15 @@ import {
   remoteUserId,
   setSystemHelper,
 } from '../personalization/git-credentials.ts';
+import {
+  dockerOnPath,
+  setDockerCredentials,
+} from '../personalization/docker-credentials.ts';
+import {OWN_PREFIX} from '../personalization/docker-config-file.ts';
+import {
+  dockerConfigurationOf,
+  hasCredentialSource,
+} from '../relays/docker-credential-relay.ts';
 import {
   installRelayIpcScript,
   relayIpcScriptPath,
@@ -688,6 +702,10 @@ export interface ContainerConnectorDependencies {
   hostKnownHosts(): Promise<Buffer | undefined>;
   /** A fresh random name part, for a file of one connection. */
   randomName(): string;
+  /** A fresh random UUID in lower-case hex, version 4, for the value of one connection's Docker credential helper. */
+  randomUuid(): string;
+  /** The text of this machine's Docker configuration file, or `undefined` when there is none or it can't be read. */
+  hostDockerConfiguration(): Promise<string | undefined>;
   /** This machine's Git configuration files and Git, which the personalization copies from. */
   hostGitConfig(): HostGitConfig;
   /** Starts a connection's relay host (`relays/relay-host.ts`). */
@@ -910,6 +928,7 @@ interface ChannelTargetBase {
   afterConnect: (
     relays: Readonly<Record<string, string>>,
     personalize: () => Promise<void>,
+    dotfiles: DotfilesOptions | undefined,
   ) => void;
 }
 
@@ -2222,14 +2241,15 @@ export function containerConnectorOf(
     if (failure !== undefined) {
       return failure;
     }
-    // A read that failed with the engine answering is the CLI's own failure, unless its configuration is gone; one
-    // that ran out of time is not.
+    // A read that failed with the engine answering is the CLI's own failure, unless its configuration is gone or the
+    // CLI refused a bare `${name}` in it (the configuration's own fault, so the setup dialog); one that ran out
+    // of time is not.
     if (
       reading !== undefined &&
       reading.kind !== 'configuration' &&
       reading.kind !== 'cancelled'
     ) {
-      return (await pathExists(configFile))
+      return (await pathExists(configFile)) && !noNameFailure(reading)
         ? commandFailed(cliDescriptionOf(reading))
         : containerSetupFailed();
     }
@@ -2573,8 +2593,8 @@ export function containerConnectorOf(
           created: prepared.created,
           serviceDockerfile: prepared.serviceDockerfile,
         },
-        afterConnect: (relays, personalize) => {
-          lifecycle?.startBackground(relays, personalize);
+        afterConnect: (relays, personalize, dotfiles) => {
+          lifecycle?.startBackground(relays, personalize, dotfiles);
         },
       },
       cancellation,
@@ -2670,6 +2690,7 @@ export function containerConnectorOf(
       : undefined;
     // A rejection that nothing awaits, because the relay host did not start, is not the connect's to report.
     userAsked?.catch(() => undefined);
+    const docker = await dockerWanted(tail, personalization, cancellation);
     const agent = dependencies.agentRelay();
     const {containerEnv, waylandTarget, ...target} = tail.relayHost;
     const started = await dependencies.startRelayHost({
@@ -2679,7 +2700,7 @@ export function containerConnectorOf(
       kinds: [
         agent.kind,
         ...(await dependencies.relayKinds(containerEnv, cancellation)),
-        ...(credentials ? [dependencies.credentialRelayKind()] : []),
+        ...(credentials || docker ? [dependencies.credentialRelayKind()] : []),
       ],
       cancellation,
     });
@@ -2706,7 +2727,10 @@ export function containerConnectorOf(
         `ssh-agent: SSH_AUTH_SOCK in container (${relayPath}) forwarded to local host (${agent.hostAgentPath}).`,
       );
     }
-    if (userAsked !== undefined && IPC_VARIABLE in started.host.variables) {
+    if (!(IPC_VARIABLE in started.host.variables)) {
+      return;
+    }
+    if (userAsked !== undefined) {
       await systemCredentialHelper(
         tail,
         files,
@@ -2714,6 +2738,73 @@ export function containerConnectorOf(
         userAsked,
         cancellation,
       );
+    }
+    if (docker) {
+      await dockerCredentialHelper(tail, files, cancellation);
+    }
+  }
+
+  /**
+   * Whether this connection registers a Docker credential helper: the setting is not `false`, the host's
+   * Docker configuration has a usable credential source, and the remote user's `PATH` holds a `docker`. A check that
+   * can't be made is logged and counts as no.
+   */
+  async function dockerWanted(
+    tail: ChannelTarget,
+    personalization: PersonalizationSettings,
+    cancellation: AbortSignal,
+  ): Promise<boolean> {
+    if (
+      !personalization.dockerCredentialHelper ||
+      !hasCredentialSource(
+        dockerConfigurationOf(await dependencies.hostDockerConfiguration()),
+      )
+    ) {
+      return false;
+    }
+    const found = await dockerOnPath(tail.channel, cancellation);
+    if (found.kind === 'failed') {
+      logger.warn(`the docker program was not looked for: ${found.detail}`);
+      return false;
+    }
+    return found.value;
+  }
+
+  /**
+   * Docker credentials: the client goes beside the server as the remote user, the helper that runs it goes in
+   * `/usr/local/bin` as root, and the remote user's configuration file names it. A step that fails is logged at warn and
+   * never fails the connect.
+   */
+  async function dockerCredentialHelper(
+    tail: ChannelTarget,
+    files: ServerFiles,
+    cancellation: AbortSignal,
+  ): Promise<void> {
+    const client = await installRelayIpcScript(
+      tail.channel,
+      files.dataFolder,
+      cancellation,
+    );
+    if (client.kind === 'failed') {
+      logger.warn(
+        `the Docker credential helper was not written: ${client.detail}`,
+      );
+      return;
+    }
+    const outcome = await setDockerCredentials(
+      {
+        userChannel: tail.channel,
+        rootChannel: tail.rootChannel,
+        nodePath: files.nodePath,
+        clientPath: relayIpcScriptPath(files.dataFolder),
+        value: `${OWN_PREFIX}${dependencies.randomUuid()}`,
+      },
+      cancellation,
+    );
+    if (outcome.kind === 'failed') {
+      logger.warn(outcome.detail);
+    } else if (outcome.value.kind === 'set') {
+      logger.info('the Docker credential helper is set');
     }
   }
 
@@ -3028,8 +3119,10 @@ export function containerConnectorOf(
       },
       {once: true},
     );
-    tail.afterConnect(relayVariablesOf(relays), () =>
-      personalizeAfterHooks(tail, relays, cancellation),
+    tail.afterConnect(
+      relayVariablesOf(relays),
+      () => personalizeAfterHooks(tail, relays, cancellation),
+      relays.personalization?.dotfiles,
     );
     return connected;
   }
@@ -3804,8 +3897,9 @@ export function containerConnectorOf(
           created: false,
           serviceDockerfile: undefined,
         },
+        // An attach never runs the dotfiles, whatever the settings say.
         afterConnect: (relays, personalize) => {
-          lifecycle?.startBackground(relays, personalize);
+          lifecycle?.startBackground(relays, personalize, undefined);
         },
       },
       cancellation,

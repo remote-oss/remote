@@ -1,10 +1,13 @@
 import {deepStrictEqual} from 'node:assert';
 import {
   closeWindow,
+  containersLog,
+  containersLogSince,
   devContainerFolder,
+  settingIn,
   windowState,
 } from '../windows/harness.ts';
-import {answerDialog} from '../windows/renderer.ts';
+import {answerDialog, dialogOf, pressEscape} from '../windows/renderer.ts';
 import {openFolderWindow, setUserSetting} from '../windows/folder-windows.ts';
 import {
   DISTRO,
@@ -12,6 +15,7 @@ import {
   inDistro,
 } from '../windows/distro-engine.ts';
 import {
+  cleanedUp,
   daemonLine,
   figuresOf,
   listsNvidia,
@@ -37,10 +41,24 @@ describe('Host requirements with the engine in the WSL distro (card #5551, F-020
     await setUserSetting('dev.containers.executeInWSL', true);
     await setUserSetting('dev.containers.executeInWSLDistro', DISTRO);
     let window: string | undefined;
+    let bodyFailed = false;
     try {
+      const mark = containersLog().length;
       const name = await openFolderWindow(folder);
       window = name;
-      const {reading, running} = await requirementsDialogOf(name);
+      // Read before the command: a dialog the command raises holds the window's agent, which then answers nothing.
+      const read = JSON.stringify([
+        await settingIn(name, 'dev.containers.executeInWSL'),
+        await settingIn(name, 'dev.containers.executeInWSLDistro'),
+      ]);
+      const {reading, running} = await requirementsDialogOf(name).catch(
+        (caught: unknown) => {
+          throw new Error(
+            `${String(caught)}; the window read executeInWSL and executeInWSLDistro as ${read} before the command; its Dev Containers log: ${JSON.stringify(containersLogSince(mark))}`,
+            {cause: caught},
+          );
+        },
+      );
       await answerDialog(name, 'Cancel');
       await running.catch(() => undefined);
       deepStrictEqual(
@@ -61,12 +79,26 @@ describe('Host requirements with the engine in the WSL distro (card #5551, F-020
           containers: '',
         },
       );
+    } catch (caught) {
+      bodyFailed = true;
+      throw caught;
     } finally {
-      await setUserSetting('dev.containers.executeInWSL', undefined);
-      await setUserSetting('dev.containers.executeInWSLDistro', undefined);
-      if (window !== undefined) {
-        await closeWindow(window);
-      }
+      const opened = window;
+      await cleanedUp(bodyFailed, [
+        // A dialog the failed row left open holds the window's agent: close it first, so the steps below can run.
+        async () => {
+          if (opened !== undefined && (await dialogOf(opened)) !== undefined) {
+            await pressEscape(opened);
+          }
+        },
+        () => setUserSetting('dev.containers.executeInWSL', undefined),
+        () => setUserSetting('dev.containers.executeInWSLDistro', undefined),
+        async () => {
+          if (opened !== undefined) {
+            await closeWindow(opened);
+          }
+        },
+      ]);
     }
   });
 });

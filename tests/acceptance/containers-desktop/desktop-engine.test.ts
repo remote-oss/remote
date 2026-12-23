@@ -5,7 +5,10 @@ import path from 'node:path';
 import {docker, removeGroup, started} from '../windows/attach-support.ts';
 import {
   closeWindow,
+  containerConnectionHeld,
+  containersLog,
   devContainerFolder,
+  devContainersOf,
   inWindow,
   reloadWindow,
   reopenInContainer,
@@ -21,6 +24,7 @@ import {
   removeContainers,
   setUserSetting,
 } from '../windows/folder-windows.ts';
+import {rowsOfOpenedView, VIEW} from '../windows/dev-containers-view.ts';
 import {sampling} from '../windows/sampling.ts';
 import {
   composeFolder,
@@ -33,12 +37,17 @@ import {
   answerDialog,
   answerDialogAt,
   chooseQuickPickRow,
+  dialogOf,
+  notificationCentre,
   pressEscape,
   quickPickRows,
   rememberPage,
+  statusBarText,
   waitForDialog,
   waitForDialogElsewhere,
   waitForQuickPick,
+  welcomeLinks,
+  welcomeText,
 } from '../windows/renderer.ts';
 
 const DOCKER_PATH = 'dev.containers.dockerPath';
@@ -304,6 +313,222 @@ describe('Dev Containers on Docker Desktop for Windows: the engine and the progr
       await setUserSetting(DOCKER_PATH, undefined);
       await removeContainers(folder).catch(() => undefined);
       standIn.remove();
+    }
+  });
+
+  it('F-0202 AC-48, AC-58 (c5529-no-desktop-phrase): with Docker Desktop running and a fresh-open check that fails with a refused tcp port, a failing ssh DOCKER_HOST or no output at all, Reopen in Container shows the dialog as the check ends, with no re-check and no Docker Desktop start, and Starting Docker only for a check that runs past its two seconds', async () => {
+    const forms: Array<Record<string, string>> = [
+      {host: 'tcp://127.0.0.1:1'},
+      {host: 'ssh://nobody@127.0.0.1:1'},
+      {silent: ''},
+    ];
+    const seen: Array<{observed: unknown; band: string}> = [];
+    const timings: string[] = [];
+    for (const [index, files] of forms.entries()) {
+      const group = `c5529-form-${String(index)}`;
+      const standIn = dockerExeStandIn(
+        path.join(variable('HARNESS_RUN_FOLDER'), group),
+      );
+      await setUserSetting(DOCKER_PATH, standIn.program);
+      const folder = devContainerFolder(group, {name: group});
+      let name = '';
+      try {
+        name = await openFolderWindow(folder);
+        const processesBefore = desktopProcesses();
+        // The first start of the CLI on a fresh runner is not the check's time: run it once in this form first.
+        standIn.steer({...files, timed: ''});
+        try {
+          execFileSync(standIn.program, ['version'], {stdio: 'ignore'});
+        } catch {
+          // The form fails the call.
+        }
+        const warm = standIn.calls().length;
+        const logged = containersLog().length;
+        const watched = await watchedUntilDialog(name, () => {
+          inWindow(name, 'remote-containers.reopenInContainer').catch(
+            () => undefined,
+          );
+        });
+        for (const line of containersLog()
+          .slice(logged)
+          .filter(each => each.includes('engine check:'))) {
+          console.log(`acceptance: c5529 ${group}: ${line}`);
+        }
+        const checks = standIn.calls().slice(warm);
+        const checkStart = checks[0]?.millis ?? 0;
+        // Each end is paired with its own start, so calls that overlap or outlive the check cannot mix their times.
+        const ends = standIn.ends().filter(each => each.started >= checkStart);
+        const checkEnd = Math.max(...ends.map(each => each.ended), checkStart);
+        const checkMilliseconds = checkEnd - checkStart;
+        const cliMilliseconds = ends.reduce(
+          (total, each) => total + (each.ended - each.started),
+          0,
+        );
+        timings.push(
+          `${group}: check ${String(checkMilliseconds)} ms, of which the CLI calls ${String(cliMilliseconds)} ms and the rest ${String(checkMilliseconds - cliMilliseconds)} ms; dialog ${String(watched.dialogAt - checkEnd)} ms after the check's end`,
+        );
+        console.log(`acceptance: c5529 ${timings.at(-1) ?? ''}`);
+        // S332 was shown when a sampled toast carries it or the centre holds it at the dialog. It is gone when the check
+        // ends, within core's 800 ms minimum: from the dialog the centre is polled until none is left, and what is left
+        // 1000 ms after the check's end is quoted. A check that never showed it is read to 1000 ms after its end too.
+        async function startingEntries(): Promise<string[]> {
+          return (await notificationCentre(name)).filter(text =>
+            text.startsWith('Starting Docker'),
+          );
+        }
+        let startingLeft = await startingEntries();
+        const startingAtDialog = startingLeft.length > 0;
+        const settleBy = checkEnd + 1_000;
+        while (startingLeft.length > 0 && Date.now() < settleBy) {
+          await new Promise(resolve => setTimeout(resolve, 100));
+          startingLeft = await startingEntries();
+        }
+        if (!startingAtDialog && Date.now() < settleBy) {
+          await new Promise(resolve =>
+            setTimeout(resolve, settleBy - Date.now()),
+          );
+          startingLeft = await startingEntries();
+        }
+        const startingShown =
+          watched.toasts.some(sample => sample.messages.includes(STARTING)) ||
+          startingAtDialog ||
+          startingLeft.length > 0;
+        if (startingLeft.length > 0) {
+          timings.push(
+            `${group}: left in the centre ${String(Date.now() - checkEnd)} ms after the check's end: ${JSON.stringify(startingLeft)}`,
+          );
+        }
+        // AC-48: S332 never shows for a check under 1.75 s, and shows for one over 2.7 s; in between, either.
+        const band =
+          checkMilliseconds < 1_750
+            ? 'never'
+            : checkMilliseconds > 2_700
+              ? 'shown'
+              : 'either';
+        seen.push({
+          band,
+          observed: {
+            desktopRunning: processesBefore > 0,
+            processesUnchanged: desktopProcesses() === processesBefore,
+            rechecks:
+              checks.filter(call => call.text.startsWith('version ')).length -
+              1,
+            starting:
+              band === 'either' ? band : startingShown ? 'shown' : 'never',
+            startingInCentre: startingLeft,
+            dialogWithinSecond: watched.dialogAt - checkEnd <= 1_000,
+            dialog: watched.dialog,
+          },
+        });
+      } finally {
+        await answerDialog(name, 'Cancel').catch(() => undefined);
+        await closeWindow(name).catch(() => undefined);
+        await setUserSetting(DOCKER_PATH, undefined);
+        await removeContainers(folder).catch(() => undefined);
+        standIn.remove();
+      }
+    }
+    deepStrictEqual(
+      seen.map(each => each.observed),
+      seen.map(each => ({
+        desktopRunning: true,
+        processesUnchanged: true,
+        rechecks: 0,
+        starting: each.band,
+        startingInCentre: [],
+        dialogWithinSecond: true,
+        dialog: {
+          message: 'Docker returned an error.',
+          details: 'Make sure the Docker daemon is running.',
+          buttons: ['Show Log', 'Cancel'],
+        },
+      })),
+      timings.join('; '),
+    );
+  });
+
+  it('F-0202 AC-54 (c5529-reload-retry): Retry on the dialog that a reload shows once the engine answers again reconnects the window to the same container, its indicator starting with Dev Container: and the name', async () => {
+    const standIn = dockerExeStandIn(
+      path.join(variable('HARNESS_RUN_FOLDER'), 'c5529-reload'),
+    );
+    await setUserSetting(DOCKER_PATH, standIn.program);
+    const folder = devContainerFolder('c5529-reload-retry', {
+      name: 'c5529-reload-retry',
+    });
+    let name = '';
+    try {
+      name = await openFolderWindow(folder);
+      await reopenInContainer(name);
+      const before = await devContainersOf(folder);
+      standIn.steer({host: MISSING_PIPE});
+      await watchedUntilDialog(name, () => {
+        reloadWindow(name).catch(() => undefined);
+      });
+      standIn.steer({});
+      await answerDialog(name, 'Retry');
+      await waitFor(
+        'the window to hold its connection to the container again',
+        () => containerConnectionHeld(name),
+        300_000,
+      );
+      const indicator = await statusBarText(name, 'status.host');
+      deepStrictEqual(
+        {
+          before: before.length,
+          sameContainer: (await devContainersOf(folder)).join(),
+          indicator: indicator.startsWith('Dev Container: c5529-reload-retry'),
+        },
+        {before: 1, sameContainer: before.join(), indicator: true},
+      );
+    } finally {
+      await answerDialog(name, 'Cancel').catch(() => undefined);
+      await closeWindow(name).catch(() => undefined);
+      await setUserSetting(DOCKER_PATH, undefined);
+      await removeContainers(folder).catch(() => undefined);
+      standIn.remove();
+    }
+  });
+
+  it('F-0203 AC-21 (c5529-desktop-running): with Docker Desktop running and the default dockerPath, the Dev Containers view shows no installing Docker link and the reopen shows no dialog', async () => {
+    await setUserSetting(DOCKER_PATH, undefined);
+    const folder = devContainerFolder('c5529-desktop-running', {
+      name: 'c5529-desktop-running',
+    });
+    let name = '';
+    try {
+      name = await openFolderWindow(folder);
+      await rowsOfOpenedView(name, () => true, 120_000, true);
+      const installLinks = [
+        ...(await welcomeLinks(name, VIEW)),
+        (await welcomeText(name, VIEW)) ?? '',
+      ].filter(text => /install(ing)? docker/iu.test(text));
+      const running = inWindow(name, 'remote-containers.reopenInContainer');
+      running.catch(() => undefined);
+      const dialogs: string[] = [];
+      await waitFor(
+        'the window to hold its container, with no dialog on the way',
+        async () => {
+          const shown = await dialogOf(name);
+          if (shown !== undefined) {
+            dialogs.push(shown.message);
+            return true;
+          }
+          return containerConnectionHeld(name);
+        },
+        300_000,
+      );
+      deepStrictEqual(
+        [
+          desktopProcesses() > 0,
+          installLinks,
+          dialogs,
+          (await devContainersOf(folder)).length,
+        ],
+        [true, [], [], 1],
+      );
+    } finally {
+      await closeWindow(name).catch(() => undefined);
+      await removeContainers(folder).catch(() => undefined);
     }
   });
 

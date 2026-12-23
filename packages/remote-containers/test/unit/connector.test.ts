@@ -17,6 +17,7 @@ import {
   IPC_KIND,
   FOLDER,
   containerReadsFail,
+  connected,
   inputOf,
   preparedAroundRegister,
   leaveRebuildIntent,
@@ -68,14 +69,6 @@ function heldPreparation(scene: Scene): () => void {
   return () => {
     release?.();
   };
-}
-
-async function connected(scene: Scene) {
-  const result = await scene.connector.connect(inputOf(PAYLOAD));
-  if (!('connectionToken' in result)) {
-    throw new Error(`the connect failed: ${JSON.stringify(result)}`);
-  }
-  return result;
 }
 
 /** The CLI's answer for a configuration whose merged form is `merged`. */
@@ -352,6 +345,33 @@ describe('the container connector: the connect (card containers-08)', () => {
     deepStrictEqual('reason' in result ? result.reason : undefined, {
       id: 'S034',
     });
+  });
+
+  it('F-0304 AC-37 (athena on #5647): a read the CLI refused for a bare `${containerEnv}` or `${localEnv}`, which Retry meets once the container exists, gives S034 and not S420; any other read failure keeps S420', async () => {
+    function refused(name: string): string {
+      return `Error: '\${${name}}' in devcontainer.json can not be resolved because no environment variable name is given.`;
+    }
+    const reasons = [];
+    for (const message of [
+      refused('containerEnv'),
+      refused('localEnv'),
+      "'${containerEnv:HOME}' in devcontainer.json can not be resolved",
+    ]) {
+      const scene = sceneOf();
+      scene.configuration = {kind: 'configurationFailed', message};
+      const result = await scene.connector.connect(inputOf(PAYLOAD));
+      reasons.push('reason' in result ? result.reason : undefined);
+    }
+    deepStrictEqual(reasons, [
+      {id: 'S034'},
+      {id: 'S034'},
+      {
+        id: 'S420',
+        values: [
+          "'${containerEnv:HOME}' in devcontainer.json can not be resolved",
+        ],
+      },
+    ]);
   });
 
   it('F-0410 AC-21: a read before the start that was cancelled is no command failure', async () => {
@@ -3630,6 +3650,33 @@ describe('the container connector: the extensions cache after the start (#1810)'
       'server start',
       'background {}',
     ]);
+  });
+
+  it('F-1007 AC-1, AC-17: the background run gets the dotfiles the user’s settings name, and the container’s machine file’s over them; with no repository it gets none', async () => {
+    const byUser = sceneOf();
+    byUser.personalization.dotfilesRepository = 'owner/user';
+    byUser.personalization.dotfilesInstallCommand = 'make-setup';
+    const byMachine = sceneOf();
+    byMachine.personalization.dotfilesRepository = 'owner/user';
+    byMachine.machineSettingsFile = '{"dotfiles.repository": "owner/machine"}';
+    const none = sceneOf();
+    await Promise.all([
+      connected(byUser),
+      connected(byMachine),
+      connected(none),
+    ]);
+    deepStrictEqual(
+      [
+        byUser.backgroundDotfiles,
+        byMachine.backgroundDotfiles,
+        none.backgroundDotfiles,
+      ],
+      [
+        [{repository: 'owner/user', installCommand: 'make-setup'}],
+        [{repository: 'owner/machine'}],
+        [undefined],
+      ],
+    );
   });
 
   it('F-0410 with brief-personalization §1 step 4: a failed blocking command ends the connect with the setup failure, and the server never starts', async () => {

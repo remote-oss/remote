@@ -408,6 +408,7 @@ export async function startOrReuse(
       debug:
         startPolicy.allowedExtraStartOptions.includes('debug') &&
         options.debug === true,
+      newSession: startPolicy.allowedExtraStartOptions.includes('newSession'),
       requirementsHelper: startPolicy.requirementsCheck !== 'none',
       readySeconds: options.readySeconds,
       socketMode: options.socketMode,

@@ -40,16 +40,17 @@ The extension host sees these variables:
 | `HARNESS_SSH_CONFIG` | The `ssh_config` with `Host harness`, also set as `remote.SSH.configFile` in the user settings. |
 | `HARNESS_CONTAINER` | The host container's id. |
 | `HARNESS_RUN_FOLDER` | The run's folder: keys, known hosts, user data, extensions. |
+| `HARNESS_PATH_EXTRA` | The run's folder of stand-in programs (`<run>/path-extra`), first on every launch's PATH and empty until a row writes a program into it, as `scriptProgram` does. |
 | `HARNESS_USER_DATA` | The launch's user-data folder, the one its editor starts on: `<run>/user-data-<label>` for a plain launch, `<run>/user-data` for the others. A test reads the editor's settings, state and logs there. |
 | `HARNESS_EXTENSIONS_FOLDER` | A plain launch's extensions folder, the one its editor runs with: `<run>/extensions-<label>` when the launch has extensions of its own or starts VS Code, `<run>/extensions` otherwise. A test reads it by this name, never by the launch's label, so a launch run in parts finds its own. |
 | `HARNESS_VSIX_FILES` | The VSIX files installed, separated by the platform's path delimiter. |
-| `REMOTE_OSS_ACCEPTANCE_SCRIPT` | The JSON file `{"entries": [...]}` that remote-ssh's scripted adapters answer from. Each entry names a surface, a text the question must contain, and the answer; the adapters answer only the next entry in order, dismiss anything else, and the licence modal can only be declined. An entry with an `after` is a held one: it answers only after the signal file of that name in `REMOTE_OSS_ACCEPTANCE_SIGNALS` exists. |
+| `REMOTE_OSS_ACCEPTANCE_SCRIPT` | The JSON file `{"entries": [...]}` that remote-ssh's scripted adapters answer from, with `"defaults"` beside the entries on a Windows client. Each entry names a surface, a text the question must contain, and the answer; the adapters answer only the next entry in order, answer anything else from the script's default for its surface, recorded with `"default": true` and leaving the cursor where it was, dismiss it when there is none, and the licence modal can only be declined. The harness writes the defaults (`tools/script-file.ts`): on a Windows client the platform pick is answered `linux` (athena's ruling on #5197). An entry with an `after` is a held one: it answers only after the signal file of that name in `REMOTE_OSS_ACCEPTANCE_SIGNALS` exists. |
 | `REMOTE_OSS_ACCEPTANCE_RECORD` | The file the adapters append one JSON line per question to: the surface, the question, the answer (a masked input's text is `<supplied>`, a held entry's waiting line is `held` and its withdrawal `withdrawn`) and whether an entry matched. |
 | `REMOTE_OSS_ACCEPTANCE_SIGNALS` | The folder the signal files of held entries live in: the harness's `signal(name)` creates `<folder>/<name>` in it, and a held entry whose question ends first records `withdrawn` and gives nothing. |
 
 The extension reads the script at every question, so a test may append entries at any time — they count from the next
-question on — and a window's place in the script, its cursor, is the count of its matched record lines, so a reloaded
-window continues where it left off. A test that needs its own script writes it before it opens the window that
+question on — and a window's place in the script, its cursor, is the count of its matched record lines other than default
+answers, so a reloaded window continues where it left off. A test that needs its own script writes it before it opens the window that
 connects, and `appendScript` of `windows/harness.ts` adds entries to the launch's script, atomically, between steps.
 
 ## The server lifecycle without the editor

@@ -4,9 +4,16 @@ import {docker} from '../windows/attach-support.ts';
 import {
   closeWindow,
   devContainerFolder,
+  devContainersOf,
+  waitFor,
   windowState,
 } from '../windows/harness.ts';
-import {answerDialog, pressEscape, waitForDialog} from '../windows/renderer.ts';
+import {
+  answerDialog,
+  dialogOf,
+  pressEscape,
+  waitForDialog,
+} from '../windows/renderer.ts';
 import {
   openFolderWindow,
   removeContainers,
@@ -14,6 +21,7 @@ import {
 } from '../windows/folder-windows.ts';
 import {recoveryButtons} from '../windows/dialog-reading.ts';
 import {
+  cleanedUp,
   daemonLine,
   figuresOf,
   gigabytes,
@@ -51,6 +59,7 @@ describe('Host requirements with Docker Desktop (card #5551, F-0206)', function 
     const nvidia = await nvidiaListed();
     const hostRam = gigabytes(totalmem());
     let window: string | undefined;
+    let bodyFailed = false;
     try {
       const name = await openFolderWindow(folder);
       window = name;
@@ -80,11 +89,19 @@ describe('Host requirements with Docker Desktop (card #5551, F-0206)', function 
           limits: '0 0 0',
         },
       );
+    } catch (caught) {
+      bodyFailed = true;
+      throw caught;
     } finally {
-      if (window !== undefined) {
-        await closeWindow(window);
-      }
-      await removeContainers(folder);
+      const opened = window;
+      await cleanedUp(bodyFailed, [
+        async () => {
+          if (opened !== undefined) {
+            await closeWindow(opened);
+          }
+        },
+        () => removeContainers(folder),
+      ]);
     }
   });
 
@@ -106,6 +123,7 @@ describe('Host requirements with Docker Desktop (card #5551, F-0206)', function 
         },
       );
       let window: string | undefined;
+      let bodyFailed = false;
       try {
         const name = await openFolderWindow(folder);
         window = name;
@@ -113,12 +131,20 @@ describe('Host requirements with Docker Desktop (card #5551, F-0206)', function 
         await answerDialog(name, 'Cancel');
         await running.catch(() => undefined);
         lines.push(reading.daemon, reading.configuration);
+      } catch (caught) {
+        bodyFailed = true;
+        throw caught;
       } finally {
-        await setUserSetting('dev.containers.gpuAvailability', undefined);
-        if (window !== undefined) {
-          await closeWindow(window);
-        }
-        await removeContainers(folder);
+        const opened = window;
+        await cleanedUp(bodyFailed, [
+          () => setUserSetting('dev.containers.gpuAvailability', undefined),
+          async () => {
+            if (opened !== undefined) {
+              await closeWindow(opened);
+            }
+          },
+          () => removeContainers(folder),
+        ]);
       }
     }
     deepStrictEqual(lines, [
@@ -139,21 +165,14 @@ describe('Host requirements with Docker Desktop (card #5551, F-0206)', function 
       hostRequirements: {cpus: 64, [GPU_KEY]: true},
     });
     const windows: string[] = [];
+    let bodyFailed = false;
     try {
       const first = await openFolderWindow(detected);
       windows.push(first);
       const {running} = await requirementsDialogOf(first);
       await answerDialog(first, 'Continue');
       const error = await waitForDialog(first, 300_000);
-      const [created = ''] = (
-        await docker(
-          'ps',
-          '-a',
-          '-q',
-          '--filter',
-          `label=devcontainer.local_folder=${detected}`,
-        )
-      ).split('\n');
+      const [created = ''] = await devContainersOf(detected);
       const [status = '', requests = ''] = (
         await inspected(
           created,
@@ -162,6 +181,14 @@ describe('Host requirements with Docker Desktop (card #5551, F-0206)', function 
       ).split('\t');
       await pressEscape(first);
       await running.catch(() => undefined);
+      await waitFor(
+        'the error dialog to close',
+        async () => (await dialogOf(first)) === undefined,
+        30_000,
+      );
+      // Its window is closed before the setting changes: a window that holds a dialog answers no read of the setting.
+      await closeWindow(first);
+      windows.splice(0);
       const devices = JSON.parse(requests) as Array<{
         Capabilities: string[][];
         Count: number;
@@ -203,13 +230,16 @@ describe('Host requirements with Docker Desktop (card #5551, F-0206)', function 
           none: {remoteName: 'dev-container', requests: 'null'},
         },
       );
+    } catch (caught) {
+      bodyFailed = true;
+      throw caught;
     } finally {
-      await setUserSetting('dev.containers.gpuAvailability', undefined);
-      for (const window of windows) {
-        await closeWindow(window);
-      }
-      await removeContainers(detected);
-      await removeContainers(none);
+      await cleanedUp(bodyFailed, [
+        () => setUserSetting('dev.containers.gpuAvailability', undefined),
+        ...windows.map(window => () => closeWindow(window)),
+        () => removeContainers(detected),
+        () => removeContainers(none),
+      ]);
     }
   });
 });

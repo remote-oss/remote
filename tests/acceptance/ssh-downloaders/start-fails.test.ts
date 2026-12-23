@@ -29,7 +29,7 @@ import {
 } from '../windows/maintenance.ts';
 import {installedCommit, reason} from '../windows/bootstrap-support.ts';
 import {failedOn} from '../windows/troubleshooting-support.ts';
-import {coreButtons} from '../windows/platform-forms.ts';
+import {recordedButtons} from '../windows/platform-forms.ts';
 import {hintRecords} from '../windows/hint-store.ts';
 
 const CLEAR = 'opensshremotes.clearAllSessionHints';
@@ -40,12 +40,15 @@ const ALIAS = 'harness';
 const DEAD_LAUNCHER = '#!/bin/sh\nexit 1\n';
 
 /**
- * Makes a legacy connect to `freshHost` install and start the server, closes it, kills its server and replaces the
- * launcher with one that ends at once, then opens `failing` on the host until its failure dialog shows; gives the commit
- * of the install.
+ * Makes a legacy connect to `freshHost`, with the host's platform stored, install and start the server, closes it,
+ * kills its server and replaces the launcher with one that ends at once, then opens `failing` on the host until its
+ * failure dialog shows; gives the commit of the install.
  */
 async function failedStartOn(first: string, failing: string): Promise<string> {
-  await userSettings({'remote.SSH.useExecServer': false});
+  await userSettings({
+    'remote.SSH.useExecServer': false,
+    'remote.SSH.remotePlatform': {[ALIAS]: 'linux'},
+  });
   await freshHost();
   await openConnected(first, 180_000);
   const commit = await installedCommit();
@@ -82,6 +85,12 @@ describe('a legacy-mode connect to a host whose downloaded server cannot start (
     await closeAllButLocal();
   });
 
+  // The platform each row stores, so that a Windows client asks no platform pick before the first connect, goes with
+  // the row (athena on #5197).
+  afterEach(async () => {
+    await userSettings({'remote.SSH.remotePlatform': undefined});
+  });
+
   after(async () => {
     restoreUserSettings(saved);
     await closeAllButLocal();
@@ -101,7 +110,9 @@ describe('a legacy-mode connect to a host whose downloaded server cannot start (
         },
         {
           texts: [reason(ALIAS, 'The VS Code Server failed to start.')],
-          buttons: [coreButtons(['Close Remote', 'Retry', 'More Actions...'])],
+          buttons: [
+            recordedButtons(['Close Remote', 'Retry', 'More Actions...']),
+          ],
           installs: `${commit}\n`,
         },
       );

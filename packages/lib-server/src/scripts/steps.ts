@@ -65,6 +65,8 @@ export interface StartParameters {
   debug?: boolean;
   /** Whether the server's own requirements helper runs before a launch (policy `bundledHelper`). */
   requirementsHelper: boolean;
+  /** Whether a POSIX host's server runs in a session of its own, so that the end of the start's session doesn't hang it up, when the policy allows it. */
+  newSession?: boolean;
   /** How many seconds the start waits for the ready line before it fails. */
   readySeconds: number;
   /** Whether the server listens on a socket in the host's temporary folder instead of a TCP port. */
@@ -301,6 +303,7 @@ export const STEP_OUTCOMES: Readonly<
       'timing.start',
       {key: 'server.socketPath', only: POSIX_ONLY},
       {key: 'server.socketFolderFallback', only: POSIX_ONLY},
+      {key: 'server.newSession', only: POSIX_ONLY},
       {key: 'server.installLink', only: POSIX_ONLY},
       {key: 'server.prerequisitesHelper', only: POSIX_ONLY},
       {key: 'server.prerequisites.<line>', only: POSIX_ONLY},

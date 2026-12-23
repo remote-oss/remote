@@ -36,7 +36,7 @@ describe('the bootstrap container (card containers-151)', () => {
       ],
       [
         'FROM alpine:3.20',
-        'RUN apk add --no-cache ca-certificates docker-cli docker-cli-compose git git-lfs nodejs openssh-client',
+        'RUN apk add --no-cache ca-certificates docker-cli docker-cli-buildx docker-cli-compose git git-lfs nodejs openssh-client',
         [
           `COPY devcontainers-cli ${BOOTSTRAP_CLI.entry.slice(0, -'/devcontainer.js'.length)}`,
           `COPY cli-preload.js ${BOOTSTRAP_CLI.preload}`,
@@ -103,6 +103,17 @@ describe('the bootstrap container (card containers-151)', () => {
       ],
       [true, true],
     );
+  });
+
+  it('F-0704 AC-36 (c5619-buildx-named): the bootstrap image installs docker-cli-buildx, so a volume clone builds with BuildKit', () => {
+    const packages = readFileSync(
+      new URL('../../resources/volume-bootstrap/Dockerfile', import.meta.url),
+      'utf8',
+    )
+      .split('\n')
+      .find(line => line.startsWith('RUN apk add'))
+      ?.split(' ');
+    deepStrictEqual(packages?.includes('docker-cli-buildx'), true);
   });
 
   it('F-0410 BR-7: another host temp root, another Dockerfile text or another version gives another tag', () => {
