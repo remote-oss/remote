@@ -61,6 +61,7 @@ import {
   clearRequireLocalPort,
   restoreRequireLocalPort,
 } from '../ports/pending-attributes.ts';
+import {requireLocalPortKeysOf} from '../ports/port-attributes.ts';
 import {
   type MachineSettings,
   type MachineSettingsWrite,
@@ -998,11 +999,12 @@ export async function runServerSteps(
   async function logged(
     written: Promise<MachineSettingsWrite>,
     done: string,
-  ): Promise<void> {
+  ): Promise<MachineSettingsWrite> {
     const outcome = await written;
     if (outcome.kind === 'failed') {
       logger.info(`the port attributes were not ${done}: ${outcome.detail}`);
     }
+    return outcome;
   }
   return {
     kind: 'started',
@@ -1023,10 +1025,15 @@ export async function runServerSteps(
               );
             },
             restore: async (cancellation: AbortSignal) => {
-              await logged(
+              const outcome = await logged(
                 restoreRequireLocalPort(channel, dataFolder, cancellation),
                 'completed',
               );
+              if (outcome.kind === 'written') {
+                logger.info(
+                  `port attributes: requireLocalPort restored for ${requireLocalPortKeysOf(request.lateMachineSettings).join(', ')}`,
+                );
+              }
             },
           },
         }),

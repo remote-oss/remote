@@ -22,13 +22,13 @@ describe('Docker Desktop on each host (card containers-200, §1)', () => {
     const data = desktopDataOf('darwin');
     deepStrictEqual(
       [
-        data?.application,
+        data?.installation,
         data?.start,
         data?.listing,
         data?.recheckIntervalMilliseconds,
       ],
       [
-        '/Applications/Docker.app',
+        {kind: 'file', path: '/Applications/Docker.app'},
         {
           program: '/usr/bin/open',
           parameters: ['--background', '-a', 'Docker'],
@@ -46,9 +46,12 @@ describe('Docker Desktop on each host (card containers-200, §1)', () => {
   it('F-0202 BR-9: Windows has start data: the installed executable is the start, its process listed by tasklist', () => {
     const data = desktopDataOf('win32');
     deepStrictEqual(
-      [data?.application, data?.start, data?.listing],
+      [data?.installation, data?.start, data?.listing],
       [
-        'C:\\Program Files\\Docker\\Docker\\Docker Desktop.exe',
+        {
+          kind: 'file',
+          path: 'C:\\Program Files\\Docker\\Docker\\Docker Desktop.exe',
+        },
         {
           program: 'C:\\Program Files\\Docker\\Docker\\Docker Desktop.exe',
           parameters: [],
@@ -68,10 +71,54 @@ describe('Docker Desktop on each host (card containers-200, §1)', () => {
     );
   });
 
-  it('F-0202 BR-9, AC-7: Linux and any other host have no start data, and a name that is only on the table’s prototype is none either', () => {
+  it('F-0202 BR-9, AC-7: a host that is not macOS, Windows or Linux has no start data, and a name that is only on the table’s prototype is none either', () => {
     deepStrictEqual(
-      ['linux', 'freebsd', '', 'toString', '__proto__'].map(desktopDataOf),
-      [undefined, undefined, undefined, undefined, undefined],
+      ['freebsd', '', 'toString', '__proto__'].map(desktopDataOf),
+      [undefined, undefined, undefined, undefined],
+    );
+  });
+
+  it('F-0202 AC-70: Linux has start data: the unit listing tells it is installed, the user service is started and its state read through systemctl, and a start that took this check waits five minutes', () => {
+    const data = dataOf('linux');
+    deepStrictEqual(
+      [data.installation, data.start, data.listing, recheckBoundOf(data, true)],
+      [
+        {
+          kind: 'listing',
+          program: 'systemctl',
+          parameters: ['--user', 'list-unit-files', 'docker-desktop.service'],
+          text: 'docker-desktop.service',
+        },
+        {
+          program: 'systemctl',
+          parameters: ['--user', 'start', 'docker-desktop'],
+        },
+        {
+          program: 'systemctl',
+          parameters: ['--user', 'is-active', 'docker-desktop'],
+          processName: 'active',
+        },
+        {kind: 'time', limit: 300_000},
+      ],
+    );
+  });
+
+  it('F-0202 AC-69 (c5623-no-privileged): every program Linux runs is systemctl, given --user first, so that no start is privileged and none touches the system service', () => {
+    const data = dataOf('linux');
+    const argvs = [
+      data.installation.kind === 'listing'
+        ? [data.installation.program, ...data.installation.parameters]
+        : [],
+      [data.start.program, ...data.start.parameters],
+      [data.listing.program, ...data.listing.parameters],
+    ];
+    deepStrictEqual(
+      argvs.map(argv => argv.slice(0, 2)),
+      [
+        ['systemctl', '--user'],
+        ['systemctl', '--user'],
+        ['systemctl', '--user'],
+      ],
     );
   });
 
@@ -101,8 +148,10 @@ describe('Docker Desktop on each host (card containers-200, §1)', () => {
         shouldStartDesktop(data, 'podman', down),
         shouldStartDesktop(data, 'rancher', down),
         shouldStartDesktop(data, 'dockerDesktopLinux', down),
+        shouldStartDesktop(dataOf('linux'), 'dockerDesktopLinux', down),
+        shouldStartDesktop(dataOf('linux'), 'none', down),
       ],
-      [true, false, false, false, false, false, false],
+      [true, false, false, false, false, false, true, true, false],
     );
   });
 

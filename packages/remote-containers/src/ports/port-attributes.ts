@@ -120,6 +120,26 @@ export function withoutRequireLocalPortIn(file: unknown): MachineSettings {
   );
 }
 
+/** Whether `attributes` is a record that holds `requireLocalPort`. */
+function asksRequireLocalPort(attributes: unknown): boolean {
+  return isRecord(attributes) && REQUIRE_LOCAL_PORT in attributes;
+}
+
+/** The names of the entries of `settings` that hold `requireLocalPort`: its ports, then `otherPortsAttributes`. */
+export function requireLocalPortKeysOf(settings: MachineSettings): string[] {
+  const ports = settings[PORTS_SETTING];
+  return [
+    ...(isRecord(ports)
+      ? Object.entries(ports)
+          .filter(([, attributes]) => asksRequireLocalPort(attributes))
+          .map(([port]) => port)
+      : []),
+    ...(asksRequireLocalPort(settings[OTHER_PORTS_SETTING])
+      ? ['otherPortsAttributes']
+      : []),
+  ];
+}
+
 /** Whether `requireLocalPort` is in a named port's entry of `ports`, or in the other ports' entry `others`. */
 export function holdsRequireLocalPort(
   ports: unknown,
