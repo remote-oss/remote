@@ -124,7 +124,7 @@ describe('the dotfiles block of a fresh container (card #5713, F-1007)', functio
     const {log} = await connected('c5713-nonexec', 'nonexec');
     deepStrictEqual(
       [
-        mentions(log, 'Setting ~/dotfiles/install.sh as executable'),
+        mentions(log, 'Setting /root/dotfiles/install.sh as executable'),
         log.findIndex(line => line.includes('as executable')) <
           log.findIndex(line => line.includes('c1007 nonexec ran')),
       ],
