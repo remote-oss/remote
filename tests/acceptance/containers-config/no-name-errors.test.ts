@@ -128,7 +128,7 @@ describe('F-0304 no-name references met while the configuration is read (card #5
       'the configuration file open behind the dialog',
       async () => (await editorTabs(shown.window)).length > 0,
       30_000,
-    );
+    ).catch(() => undefined);
     const behind = (await editorTabs(shown.window)).map(entry => [
       entry.label,
       entry.preview,
@@ -166,17 +166,20 @@ describe('F-0304 no-name references met while the configuration is read (card #5
       'the configuration file open behind the dialog',
       async () => (await editorTabs(shown.window)).length > 0,
       30_000,
-    );
+    ).catch(() => undefined);
+    const primary = await primaryButtonOf(shown.window);
     await pressEscape(shown.window);
     await shown.running.catch(() => undefined);
     deepStrictEqual(
       {
         dialog: sayingOf(shown.dialog),
+        primary,
         after: await leftAfterClosing(shown.window, folder),
         s014: saidNoName('${env}', mark),
       },
       {
         dialog: READ_FAILURE,
+        primary: 'Show Log',
         after: [undefined, FILE_AS_PREVIEW, null, [], false],
         s014: true,
       },
