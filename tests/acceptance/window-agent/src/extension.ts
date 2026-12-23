@@ -157,9 +157,7 @@ function pendingCommands(agentFolder: string, name: string): AgentCommand[] {
 }
 
 /** Whether `value` is a URI as the editor marshals it: the marker `$mid` 1 and a scheme. */
-function isMarshalledUri(
-  value: object,
-): value is {
+function isMarshalledUri(value: object): value is {
   scheme: string;
   authority?: string;
   path?: string;
