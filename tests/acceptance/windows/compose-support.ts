@@ -35,7 +35,7 @@ export interface ComposeFolderOptions {
   place: ComposePlace;
   /** Lines put before the `services:` of the compose file, such as a top-level `name:`. */
   headLines?: readonly string[];
-  /** Lines of a second compose file, `override.yml` beside the first, which follows it in `dockerComposeFile`; only for a file in `.devcontainer/`. */
+  /** Lines of a second compose file, `override.yml` beside the first, which follows it in `dockerComposeFile`; only for a file in `.devcontainer/`. A `services: {}` ends them unless they carry a `services:` of their own. */
   overrideLines?: readonly string[];
   /** The content of `.env` beside the workspace folder's root, when the row has one. */
   workspaceEnv?: string;
@@ -144,7 +144,13 @@ export function composeFolder(options: ComposeFolderOptions): string {
   if (options.overrideLines !== undefined) {
     writeFileSync(
       path.join(composeFolder, 'override.yml'),
-      [...options.overrideLines, 'services: {}', ''].join('\n'),
+      [
+        ...options.overrideLines,
+        ...(options.overrideLines.some(line => line.startsWith('services:'))
+          ? []
+          : ['services: {}']),
+        '',
+      ].join('\n'),
     );
   }
   if (options.workspaceEnv !== undefined) {
@@ -176,7 +182,7 @@ export async function docker(...parameters: string[]): Promise<string> {
 }
 
 /** The Compose project of container `containerId`. */
-async function projectOf(containerId: string): Promise<string> {
+export async function projectOf(containerId: string): Promise<string> {
   return docker(
     'inspect',
     '-f',
