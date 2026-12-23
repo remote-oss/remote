@@ -229,6 +229,7 @@ import {
   firstCheckHostOf,
   hostCheckDependencies,
 } from './engine/first-check-host.ts';
+import {programPlatformOf as programPlatformFor} from './engine/program-platform.ts';
 import {distroReadingBridge} from './open/distro-read.ts';
 import {windowsReportOf} from './engine/windows-report.ts';
 import {heldCheckDependencies} from './engine/held-check.ts';
@@ -599,15 +600,6 @@ function windowFolders(): Array<{
     authority: folder.uri.authority,
     path: folder.uri.path,
   }));
-}
-
-/** The platform the Docker program of a command runs on: Linux, in the distro, for a local Windows window with `executeInWSL`. */
-function programPlatform(): string {
-  return process.platform === 'win32' &&
-    vscode.env.remoteName === undefined &&
-    vscode.workspace.getConfiguration().get(settings.executeInWSL.id) === true
-    ? 'linux'
-    : process.platform;
 }
 
 /**
@@ -1482,6 +1474,16 @@ export async function activate(
   /** The SSH side of the connector, made when the extension has served; a window reached through SSH routes its commands over it. */
   let sshHosts: SshConnectDependencies | undefined;
   let wslHosts: WslConnectDependencies | undefined;
+  /** The platform the Docker program of the folder `base` runs on: Linux when the engine is in a WSL distro. */
+  function programPlatformOf(base: string | undefined): string {
+    const hosts = wslHosts;
+    return programPlatformFor(
+      base,
+      vscode.env.remoteName,
+      hosts === undefined ? undefined : () => hosts.settings(),
+      process.platform,
+    );
+  }
   let testConnection: (() => Promise<void>) | undefined;
   /** The engine the Dev Volumes view lists with, once the window's engine is known. */
   let volumeEngine: (() => EngineHost | undefined) | undefined;
@@ -2993,7 +2995,7 @@ export async function activate(
           ReopenPorts,
           'hostRoute' | 'distroRoute' | 'distroRefusal'
         > = {
-          platform: programPlatform(),
+          platformOf: programPlatformOf,
           requirements: {
             daemonFigures: (base, cancellation) =>
               daemonFigures(over.preflight, base, cancellation),
@@ -3986,7 +3988,7 @@ export async function activate(
               const executable = executableOf(
                 route.ports.settings.dockerPath(),
                 undefined,
-                route.ports.platform,
+                route.ports.platformOf(undefined),
               );
               return executable.kind === 'spawn'
                 ? withEnvironment(
@@ -4723,7 +4725,7 @@ export async function activate(
                       {
                         docker: engine,
                         engineFor: nodeEngineHost,
-                        platform: programPlatform(),
+                        platform: programPlatformOf(base),
                         composePath: () =>
                           effectiveSetting(settings.dockerComposePath),
                         base: engineBaseOf({
