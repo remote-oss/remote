@@ -10,8 +10,5 @@ export function askpassFileOf(
   runFolder: string,
   platform: NodeJS.Platform = process.platform,
 ): string {
-  return path.join(
-    runFolder,
-    platform === 'win32' ? 'askpass-passphrase.cmd' : 'askpass-passphrase',
-  );
+  return path.join(runFolder, 'askpass-passphrase');
 }
