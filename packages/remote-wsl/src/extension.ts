@@ -9,6 +9,7 @@ import {homedir, release, tmpdir} from 'node:os';
 import path from 'node:path';
 import * as vscode from 'vscode';
 import {
+  openRemote,
   probeApiOf,
   probeProposals,
   registerResolver,
@@ -65,23 +66,33 @@ import {
   wslOverridePolicy,
   wslServerSettingsOf,
 } from './server/server-policy.ts';
+import {
+  connectHandlers,
+  type ConnectPorts,
+} from './commands/connect-commands.ts';
 import {RUNTIME_COMMAND_IDS} from './commands/runtime-commands.ts';
 import {addDistro, type InstallPickItem} from './commands/add-distro.ts';
 import {acceptanceInstallEffectsFor} from './commands/install-effects.ts';
 import {pendingHandler, pendingHandlers} from './commands/pending-handlers.ts';
 import {withPresenceGate} from './commands/presence-gate.ts';
 import {presenceBoundMilliseconds} from './defaults.ts';
-import {commands, standDown} from './identifiers.generated.ts';
+import {commands, runtimeCommands, standDown} from './identifiers.generated.ts';
 import {wslLogOf} from './log/wsl-log.ts';
 import {
+  ADD_DISTRO_BUTTON,
+  DEFAULT_DISTRO_DESCRIPTION,
   ADD_DISTRO_PLACEHOLDER,
   BROWSE_STORE_TEMPLATE,
   DOCUMENTATION_BUTTON,
+  INSTALL_NEW_ITEM,
   INSTALL_NOW_BUTTON,
   INSTALL_WSL_PAGE,
   STAND_DOWN_BUTTON,
+  NO_DISTRO_FOUND,
+  PICKER_PLACEHOLDER,
   STAND_DOWN_WARNING,
   WSL_NOT_DETECTED,
+  WSL_ONE_DESCRIPTION,
   WSL_TERMINAL_NAME,
 } from './strings.ts';
 
@@ -255,6 +266,10 @@ export async function activate(
     vscode,
     context.extension.packageJSON as CommandManifest,
   );
+  const connecting = connectHandlers(
+    available,
+    connectPortsOf(inventory, logger, closing.signal),
+  );
   const result = await activateWsl({
     table: {
       commands,
@@ -268,33 +283,36 @@ export async function activate(
     standDown: standDownHost(vscode),
     commands: host,
     handlers: {
-      ...withPresenceGate(pendingHandlers(available), {
-        gated: onWindows,
-        presence: cancellation => inventory.presence(cancellation),
-        boundMilliseconds: presenceBoundMilliseconds,
-        startTimer: (milliseconds, callback) => {
-          const timer = setTimeout(callback, milliseconds);
-          return () => {
-            clearTimeout(timer);
-          };
+      ...withPresenceGate(
+        {...pendingHandlers(available), ...connecting},
+        {
+          gated: onWindows,
+          presence: cancellation => inventory.presence(cancellation),
+          boundMilliseconds: presenceBoundMilliseconds,
+          startTimer: (milliseconds, callback) => {
+            const timer = setTimeout(callback, milliseconds);
+            return () => {
+              clearTimeout(timer);
+            };
+          },
+          showError: (message, buttons) =>
+            vscode.window.showErrorMessage(message, ...buttons),
+          texts: {
+            notDetected: vscode.l10n.t(WSL_NOT_DETECTED),
+            installNow: vscode.l10n.t(INSTALL_NOW_BUTTON),
+            documentation: vscode.l10n.t(DOCUMENTATION_BUTTON),
+          },
+          openDocumentation: () =>
+            vscode.env.openExternal(vscode.Uri.parse(INSTALL_WSL_PAGE)),
+          install: cancellation =>
+            installWslElevated(
+              {spawner: localSpawner, session: localSession(process.env)},
+              cancellation,
+            ),
+          cancellation: closing.signal,
+          logger,
         },
-        showError: (message, buttons) =>
-          vscode.window.showErrorMessage(message, ...buttons),
-        texts: {
-          notDetected: vscode.l10n.t(WSL_NOT_DETECTED),
-          installNow: vscode.l10n.t(INSTALL_NOW_BUTTON),
-          documentation: vscode.l10n.t(DOCUMENTATION_BUTTON),
-        },
-        openDocumentation: () =>
-          vscode.env.openExternal(vscode.Uri.parse(INSTALL_WSL_PAGE)),
-        install: cancellation =>
-          installWslElevated(
-            {spawner: localSpawner, session: localSession(process.env)},
-            cancellation,
-          ),
-        cancellation: closing.signal,
-        logger,
-      }),
+      ),
       // Add a Distro: the install picker; it installs nothing without a pick, even with WSL absent (AC-14, AC-17).
       addDistro: {
         isAvailable: available,
@@ -322,7 +340,10 @@ export async function activate(
         },
       },
     },
-    runtimeHandler: () => pendingHandler(() => true),
+    runtimeHandler: commandId =>
+      commandId === runtimeCommands.connectToWSLDefault
+        ? connecting.connect
+        : pendingHandler(() => true),
   });
   if (result.kind !== 'serving') {
     return;
@@ -497,4 +518,43 @@ async function registerConnect(
   if (registration.kind === 'registered') {
     context.subscriptions.push(registration.resolver);
   }
+}
+
+/** The connect commands' ports from the editor. */
+function connectPortsOf(
+  inventory: ConnectPorts['inventory'],
+  logger: ConnectPorts['logger'],
+  cancellation: AbortSignal,
+): ConnectPorts {
+  const opener = {
+    executeCommand: (command: string, ...parameters: unknown[]) =>
+      vscode.commands.executeCommand(command, ...parameters),
+    addressOf: (parts: {scheme: string; authority?: string; path: string}) =>
+      vscode.Uri.from(parts),
+  };
+  return {
+    inventory,
+    showQuickPick: async (items, placeholder) => {
+      const picked = await vscode.window.showQuickPick([...items], {
+        placeHolder: placeholder,
+      });
+      return picked === undefined ? undefined : items.indexOf(picked);
+    },
+    showInformation: (message, buttons) =>
+      vscode.window.showInformationMessage(message, ...buttons),
+    openRemote: (authority, target) =>
+      openRemote(opener, authority, {pathKind: 'folder', target}),
+    addDistro: () => vscode.commands.executeCommand(commands.addDistro.id),
+    texts: {
+      placeholder: vscode.l10n.t(PICKER_PLACEHOLDER),
+      defaultDistro: vscode.l10n.t(DEFAULT_DISTRO_DESCRIPTION),
+      wslOne: vscode.l10n.t(WSL_ONE_DESCRIPTION),
+      installNew: vscode.l10n.t(INSTALL_NEW_ITEM, '$(plus)'),
+      noDistro: vscode.l10n.t(NO_DISTRO_FOUND),
+      addDistro: vscode.l10n.t(ADD_DISTRO_BUTTON),
+    },
+    logger,
+    cancellation,
+    inWslWindow: () => vscode.env.remoteName === 'wsl',
+  };
 }

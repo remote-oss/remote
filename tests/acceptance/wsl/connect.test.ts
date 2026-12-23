@@ -16,18 +16,20 @@ import {
 } from '../windows/renderer.ts';
 import {
   CONNECT_MILLISECONDS,
-  closedQuietly,
   connectedTo,
-  distros,
   folderIn,
   folderRead,
+  unknownNotices,
+  wslLogOf,
+} from './wsl-rows.ts';
+import {
+  closedQuietly,
+  distros,
   indicatorFor,
   inDistro,
   running,
   terminate,
-  unknownNotices,
-  wslLogOf,
-} from './wsl-rows.ts';
+} from './wsl-windows-support.ts';
 
 /** The folder of the server of the editor’s commit in a distro of the run. */
 function serverFolderOf(): string {
@@ -47,7 +49,8 @@ function stageOf(recorded: string): string {
 
 /**
  * Opens `folder` of the distro the authority names as `authorityName` in a window named `label`, and waits for it to
- * connect; gives the indicator's text and each state of every toast the window showed, as `message [bar]`. A window
+ * connect; gives the indicator's text, each state of every toast the window showed, as `message [bar]`, and when the
+ * record began, undefined when it never did. A window
  * takes its name only once its resolve is over, so the record starts in the one page the open added, as soon as it is
  * there, and is read every round, so a state gone before a round, and a record a reload drops, are both kept.
  */
@@ -56,13 +59,19 @@ async function connectWatched(
   distro: string,
   folder: string,
   label: string,
-): Promise<{indicator: string; stages: string[]; seconds: number}> {
+): Promise<{
+  indicator: string;
+  stages: string[];
+  seconds: number;
+  recordingAfterSeconds: number | undefined;
+}> {
   const authority = `wsl+${authorityName}`;
   const stages = new Set<string>();
   const started = Date.now();
   const gate = {done: false};
   const misses: string[] = [];
   const watched: number[] = [];
+  const recording: number[] = [];
   const pagesBefore = await pageAddresses();
   let page: string | undefined;
   async function recorded(): Promise<void> {
@@ -79,7 +88,9 @@ async function connectWatched(
     if (page === undefined) {
       return;
     }
-    await watchToastsAt(page, '');
+    if ((await watchToastsAt(page, '')) && recording.length === 0) {
+      recording.push((Date.now() - started) / 1000);
+    }
     for (const each of await toastsSeenAt(page)) {
       stages.add(stageOf(each));
     }
@@ -115,6 +126,7 @@ async function connectWatched(
         stages: [...stages],
         firstMiss: misses[0] ?? null,
         watchedAfterSeconds: watched[0] ?? null,
+        recordingAfterSeconds: recording[0] ?? null,
         connectedAfterSeconds: (Date.now() - started) / 1000,
       })}`,
     );
@@ -122,6 +134,7 @@ async function connectWatched(
       indicator,
       stages: [...stages],
       seconds: (Date.now() - started) / 1000,
+      recordingAfterSeconds: recording[0],
     };
   } finally {
     gate.done = true;
@@ -176,15 +189,18 @@ describe('the WSL connect (card #5226)', function () {
     terminate(ubuntu2);
     const label = 'c6-installed';
     try {
-      const {stages, seconds} = await connectWatched(
+      const {stages, seconds, recordingAfterSeconds} = await connectWatched(
         ubuntu2,
         ubuntu2,
         folder,
         label,
       );
       deepStrictEqual(
-        stages.filter(each => /Downloading|Unpacking/u.test(each)),
-        [],
+        {
+          recording: recordingAfterSeconds !== undefined,
+          stages: stages.filter(each => /Downloading|Unpacking/u.test(each)),
+        },
+        {recording: true, stages: []},
         `${stages.join('\n')}; connected in ${String(seconds)} s`,
       );
     } finally {
@@ -197,15 +213,18 @@ describe('the WSL connect (card #5226)', function () {
     const folder = folderIn(ubuntu2, 'c6-running');
     const label = 'c6-running';
     try {
-      const {stages, seconds} = await connectWatched(
+      const {stages, seconds, recordingAfterSeconds} = await connectWatched(
         ubuntu2,
         ubuntu2,
         folder,
         label,
       );
       deepStrictEqual(
-        stages.filter(each => /Downloading|Unpacking/u.test(each)),
-        [],
+        {
+          recording: recordingAfterSeconds !== undefined,
+          stages: stages.filter(each => /Downloading|Unpacking/u.test(each)),
+        },
+        {recording: true, stages: []},
         `${stages.join('\n')}; connected in ${String(seconds)} s`,
       );
     } finally {
@@ -239,15 +258,21 @@ describe('the WSL connect (card #5226)', function () {
     const folder = folderIn(ubuntu1, 'c6-wsl1');
     const label = 'c6-wsl1';
     try {
-      const {indicator, stages} = await connectWatched(
+      const {indicator, stages, recordingAfterSeconds} = await connectWatched(
         ubuntu1,
         ubuntu1,
         folder,
         label,
       );
       deepStrictEqual(
-        indicator.includes(indicatorFor(ubuntu1)),
-        true,
+        {
+          connected: indicator.includes(indicatorFor(ubuntu1)),
+          recording: recordingAfterSeconds !== undefined,
+          subsystem: stages.filter(each =>
+            each.includes('Starting Linux Subsystem'),
+          ),
+        },
+        {connected: true, recording: true, subsystem: []},
         `${indicator}; ${stages.join('\n')}`,
       );
     } finally {

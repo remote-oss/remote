@@ -25,18 +25,20 @@ import {
 } from '../windows/renderer.ts';
 import {
   CONNECT_MILLISECONDS,
-  closedQuietly,
   connectedTo,
-  distros,
   folderIn,
   folderRead,
+  unknownNotices,
+  wslLogOf,
+} from './wsl-rows.ts';
+import {
+  closedQuietly,
+  distros,
   indicatorFor,
   inDistro,
   running,
   terminate,
-  unknownNotices,
-  wslLogOf,
-} from './wsl-rows.ts';
+} from './wsl-windows-support.ts';
 import {handledResolves, resolveErrorsOf} from '../windows/resolve-errors.ts';
 
 /** The words core's reconnectBox has when the connection of a window cannot be taken up again. */

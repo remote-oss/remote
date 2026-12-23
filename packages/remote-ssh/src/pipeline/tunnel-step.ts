@@ -27,6 +27,7 @@ import {
   type FailureHint,
   FORWARDING_PROHIBITED_HINT,
   type Forward,
+  type LoginTarget,
   type Invocation,
   LineSplitter,
   type LoginTerminals,
@@ -73,6 +74,8 @@ export interface TunnelStepDependencies {
   recordHint(hint: FailureHint): void;
   /** The tunnel run for one forward: the local port and where it leads on the host. */
   tunnelInvocation(forward: Forward): Invocation;
+  /** The tunnel run's target, whose own login line, not a hop's, lets the tunnel's input be written. */
+  tunnelTarget(): LoginTarget;
   /** What the tunnel run is fed on its input at once: its command, when the host's RemoteCommand is in effect. */
   tunnelInput(): string | undefined;
   /** Shows the tunnel login's questions for this connect and answers the terminal; the handle takes an input down. */
@@ -275,6 +278,7 @@ async function openTerminalTunnel(
   const session = openTunnelSession(
     dependencies.terminals,
     dependencies.tunnelInvocation(forward),
+    dependencies.tunnelTarget(),
     localPort,
     revealed,
     dependencies.tunnelInput(),
