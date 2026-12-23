@@ -5167,6 +5167,24 @@ export async function groupedQuickPickRows(
   );
 }
 
+/** The labels of the rows of the group that `separator` opens in `rows`, up to the next separator, in order. */
+export function groupLabelsOf(
+  rows: readonly GroupedQuickPickRow[],
+  separator: string,
+): string[] {
+  const labels: string[] = [];
+  let inGroup = false;
+  for (const each of rows) {
+    if (each.separator) {
+      inGroup = each.separator === separator;
+    }
+    if (inGroup) {
+      labels.push(each.label);
+    }
+  }
+  return labels;
+}
+
 /** The name of the output channel the Output panel of window `name` shows, or nothing when the panel shows none. */
 export async function outputChannelOf(
   name: string,
