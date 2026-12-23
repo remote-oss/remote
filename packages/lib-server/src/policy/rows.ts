@@ -91,6 +91,7 @@ export function wslPolicy(input: {
       'useHostProxy',
       'disableTelemetry',
       'debug',
+      'newSession',
     ],
     extensionEntries: 'identifiersOnly',
     installUmask: 'inherit',

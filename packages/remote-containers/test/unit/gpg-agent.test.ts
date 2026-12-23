@@ -1,0 +1,287 @@
+import {deepStrictEqual} from 'node:assert';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs';
+import {tmpdir} from 'node:os';
+import path from 'node:path';
+import {type HostChannel, localChannel} from 'lib-host';
+import {createLogger} from 'lib-log';
+import {MemorySink} from 'lib-log/testing/memory-sink';
+import {
+  copyKeyring,
+  gpgTargetOf,
+  type KeyringFile,
+} from '../../src/personalization/gpg-agent.ts';
+import {describeHostScriptRuns} from '../../../../tools/platform-scope.ts';
+import {endingChannel} from './ending-channel.fixture.ts';
+
+const NEVER = new AbortController().signal;
+
+/** The files of a keyring, with `text` as their content. */
+function keyring(text = 'host'): KeyringFile[] {
+  return [
+    {name: 'pubring.kbx', bytes: Buffer.from(`${text} keys`)},
+    {name: 'trustdb.gpg', bytes: Buffer.from(`${text} trust`)},
+  ];
+}
+
+describe('the container’s end of GPG agent forwarding (F-1004, brief-personalization §3.2)', () => {
+  it('F-1004 AC-1, BR-12: the container’s own gpgconf is asked for the agent socket and the home as the remote user, and the two lines it prints are the target', async () => {
+    const channel = endingChannel({kind: 'exit', status: 0}, [
+      'socket /run/user/1000/gnupg/S.gpg-agent',
+      'home /home/node/.gnupg',
+    ]);
+    deepStrictEqual(await gpgTargetOf(channel, NEVER), {
+      kind: 'found',
+      target: {
+        socket: '/run/user/1000/gnupg/S.gpg-agent',
+        home: '/home/node/.gnupg',
+      },
+    });
+  });
+
+  it('F-1004 AC-25: a container whose programs of GnuPG are not all there is absent, and one whose gpgconf fails, prints a path that is not absolute or cannot be run is a failure with its reason', async () => {
+    const results = [];
+    for (const [ending, lines] of [
+      [{kind: 'exit', status: 3}, []],
+      [{kind: 'exit', status: 4}, []],
+      [
+        {kind: 'exit', status: 0},
+        ['socket relative/S.gpg-agent', 'home /home/node/.gnupg'],
+      ],
+      [{kind: 'exit', status: 0}, ['socket /x/S.gpg-agent']],
+      [
+        {
+          kind: 'fail',
+          failure: {kind: 'channelClosed', detail: 'the exec broke'},
+        },
+        [],
+      ],
+    ] as const) {
+      results.push(await gpgTargetOf(endingChannel(ending, [...lines]), NEVER));
+    }
+    const unnamed = {
+      kind: 'failed',
+      detail:
+        'gpgconf did not name the agent socket and the home folder (exit 0)',
+    };
+    deepStrictEqual(results, [
+      {kind: 'absent'},
+      {
+        kind: 'failed',
+        detail:
+          'gpgconf did not name the agent socket and the home folder (exit 4)',
+      },
+      unnamed,
+      unnamed,
+      {kind: 'failed', detail: 'the exec broke'},
+    ]);
+  });
+
+  describe('the copy of the keyring files', () => {
+    /** The log of a copy through `channel`, as `level: message` lines. */
+    async function logOf(channel: HostChannel): Promise<string[]> {
+      const sink = new MemorySink();
+      await copyKeyring({
+        channel,
+        home: '/home/node/.gnupg',
+        files: keyring(),
+        logger: createLogger(sink, {minimumLevel: () => 'info'}),
+        cancellation: NEVER,
+      });
+      return sink.lines.map(line => `${line.level}: ${line.message}`);
+    }
+
+    it('F-1004 AC-2: each file the script reports as written is logged, one that was there is not, and a failing script or channel is a warning that ends only its own file', async () => {
+      const broken = {
+        runScript: () => Promise.reject(new Error('the channel broke')),
+      } as unknown as HostChannel;
+      deepStrictEqual(
+        [
+          await logOf(endingChannel({kind: 'exit', status: 0}, ['wrote'], 2)),
+          await logOf(endingChannel({kind: 'exit', status: 0}, [], 2)),
+          await logOf(endingChannel({kind: 'exit', status: 6}, [], 2)),
+          await logOf(
+            endingChannel(
+              {
+                kind: 'fail',
+                failure: {kind: 'channelClosed', detail: 'the exec broke'},
+              },
+              [],
+              2,
+            ),
+          ),
+          await logOf(broken),
+        ],
+        [
+          [
+            'info: pubring.kbx was copied into the container',
+            'info: trustdb.gpg was copied into the container',
+          ],
+          [],
+          [
+            'warn: pubring.kbx was not copied: its script ended with status 6',
+            'warn: trustdb.gpg was not copied: its script ended with status 6',
+          ],
+          [
+            'warn: pubring.kbx was not copied: the exec broke',
+            'warn: trustdb.gpg was not copied: the exec broke',
+          ],
+          [
+            'warn: pubring.kbx was not copied: Error: the channel broke',
+            'warn: trustdb.gpg was not copied: Error: the channel broke',
+          ],
+        ],
+      );
+    });
+  });
+
+  describeHostScriptRuns(
+    'run by a real shell, in a folder standing for the container',
+    () => {
+      let folder = '';
+      let home = '';
+      let previousPath: string | undefined;
+
+      beforeEach(() => {
+        folder = mkdtempSync(path.join(tmpdir(), 'gpg-agent-'));
+        home = path.join(folder, 'home', '.gnupg');
+        previousPath = process.env.PATH;
+      });
+
+      afterEach(() => {
+        process.env.PATH = previousPath;
+        rmSync(folder, {recursive: true, force: true});
+      });
+
+      function channel() {
+        return localChannel({identity: 'here', platform: 'linux'});
+      }
+
+      /** Copies `files` into the home, and the log it wrote. */
+      async function copy(files: KeyringFile[]): Promise<string[]> {
+        const sink = new MemorySink();
+        await copyKeyring({
+          channel: channel(),
+          home,
+          files,
+          logger: createLogger(sink, {minimumLevel: () => 'info'}),
+          cancellation: NEVER,
+        });
+        return sink.lines.map(line => line.message);
+      }
+
+      it('F-1004 AC-2, AC-30: the files are copied byte for byte into a home that is made mode 0700, each mode 0600, and the log says so', async () => {
+        const log = await copy(keyring());
+        deepStrictEqual(
+          [
+            log,
+            (statSync(home).mode & 0o777).toString(8),
+            readFileSync(path.join(home, 'pubring.kbx'), 'utf8'),
+            readFileSync(path.join(home, 'trustdb.gpg'), 'utf8'),
+            (statSync(path.join(home, 'pubring.kbx')).mode & 0o777).toString(8),
+            existsSync(path.join(folder, 'home', '.gnupg-alt')),
+          ],
+          [
+            [
+              'pubring.kbx was copied into the container',
+              'trustdb.gpg was copied into the container',
+            ],
+            '700',
+            'host keys',
+            'host trust',
+            '600',
+            false,
+          ],
+        );
+      });
+
+      it('F-1004 AC-7: a file that is there, a link included, is left byte for byte and timestamp for timestamp, and only the absent one is copied', async () => {
+        mkdirSync(home, {recursive: true});
+        chmodSync(home, 0o755);
+        const kept = path.join(home, 'pubring.kbx');
+        writeFileSync(kept, 'container keys');
+        utimesSync(kept, 1_000_000, 1_000_000);
+        const log = await copy(keyring());
+        rmSync(path.join(home, 'trustdb.gpg'));
+        symlinkSync(
+          path.join(folder, 'nowhere'),
+          path.join(home, 'trustdb.gpg'),
+        );
+        const second = await copy(keyring());
+        deepStrictEqual(
+          [
+            log,
+            readFileSync(kept, 'utf8'),
+            statSync(kept).mtimeMs,
+            (statSync(home).mode & 0o777).toString(8),
+            second,
+            existsSync(path.join(folder, 'nowhere')),
+          ],
+          [
+            ['trustdb.gpg was copied into the container'],
+            'container keys',
+            1_000_000_000,
+            '755',
+            [],
+            false,
+          ],
+        );
+      });
+
+      it('F-1004 AC-2: a home that cannot be made fails each copy with the script’s status, and nothing is written', async () => {
+        writeFileSync(path.join(folder, 'home'), 'a file');
+        const log = await copy(keyring());
+        deepStrictEqual(log, [
+          'pubring.kbx was not copied: its script ended with status 6',
+          'trustdb.gpg was not copied: its script ended with status 6',
+        ]);
+      });
+
+      /** Puts executables named `names` in a folder that is first on the `PATH`, each printing `output` for its arguments. */
+      function programs(names: string[], gpgconf = ''): void {
+        const binFolder = path.join(folder, 'bin');
+        mkdirSync(binFolder, {recursive: true});
+        for (const name of names) {
+          writeFileSync(
+            path.join(binFolder, name),
+            name === 'gpgconf' ? gpgconf : '#!/bin/sh\nexit 0\n',
+          );
+          chmodSync(path.join(binFolder, name), 0o755);
+        }
+        process.env.PATH = binFolder;
+      }
+
+      it('F-1004 AC-1, AC-25, BR-12: with gpg, gpgconf and gpg-agent on the remote user’s PATH the answer is what gpgconf prints for the socket and the home, and with any of the three missing the container is absent', async () => {
+        const answer = `#!/bin/sh\ncase "$2" in\nagent-socket) echo /run/user/1000/gnupg/S.gpg-agent;;\nhomedir) echo ${home};;\nesac\n`;
+        const results = [];
+        for (const names of [
+          ['gpg', 'gpgconf', 'gpg-agent'],
+          ['gpg', 'gpgconf'],
+          ['gpgconf', 'gpg-agent'],
+        ]) {
+          rmSync(path.join(folder, 'bin'), {recursive: true, force: true});
+          programs(names, answer);
+          results.push(await gpgTargetOf(channel(), NEVER));
+        }
+        deepStrictEqual(results, [
+          {
+            kind: 'found',
+            target: {socket: '/run/user/1000/gnupg/S.gpg-agent', home},
+          },
+          {kind: 'absent'},
+          {kind: 'absent'},
+        ]);
+      });
+    },
+  );
+});

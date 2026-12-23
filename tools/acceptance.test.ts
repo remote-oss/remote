@@ -1942,6 +1942,7 @@ describe('acceptance', () => {
           ...[
             'wsl-linux',
             'wsl-linux-web',
+            'wsl-mac',
             'wsl',
             'wsl-absent',
             'wsl-nodistro',
@@ -1949,6 +1950,7 @@ describe('acceptance', () => {
           containersOnly('containers-wsl'),
           containersOnly('containers-distro-only'),
           containersOnly('containers-desktop'),
+          containersOnly('containers-desktop-tr'),
           wslOnly('wsl-linux-standdown'),
           ...[
             'explorer',
@@ -3517,7 +3519,7 @@ describe('acceptance', () => {
       );
     });
 
-    it('tooling-190: the report keeps the last lines of a long log, says when no log was written or no host is known, and notes a host command that failed', () => {
+    it("tooling-190: the report keeps the last lines of a long log, the WSL terminal's copy among them, says when no log was written or no host is known, and notes a host command that failed", () => {
       writeFileSync(
         path.join(workspace.root, 'long-log.txt'),
         [...Array(FAILURE_LOG_LINES + 5).keys()]
@@ -3528,6 +3530,10 @@ describe('acceptance', () => {
         path.join(workspace.root, 'long-containers-log.txt'),
         'built\n',
       );
+      writeFileSync(
+        path.join(workspace.root, 'long-wsl-terminal.txt'),
+        'connected\n',
+      );
       /** A host command that fails as a container that went away does. */
       function failing(): ReturnType<CommandRunner> {
         return {status: 1, stdout: '', stderr: 'no such container'};
@@ -3537,7 +3543,7 @@ describe('acceptance', () => {
         [
           long[0],
           long[1],
-          long.slice(FAILURE_LOG_LINES + 1, FAILURE_LOG_LINES + 6),
+          long.slice(FAILURE_LOG_LINES + 1, FAILURE_LOG_LINES + 8),
           failureReport(workspace.root, 'none', undefined, failing),
         ],
         [
@@ -3546,6 +3552,8 @@ describe('acceptance', () => {
           [
             'acceptance: long failed: the last 1 of the 1 lines of long-containers-log.txt',
             '  built',
+            'acceptance: long failed: the last 1 of the 1 lines of long-wsl-terminal.txt',
+            '  connected',
             "acceptance: long failed: its host's listeners, processes and server install folders",
             '  (exit 1)',
             '  no such container',

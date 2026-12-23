@@ -180,7 +180,11 @@ import {
   writeStandIns,
 } from './acceptance-plain.ts';
 import {knownRedsJudge} from './known-reds.ts';
-import {LOGS_FOLDER_VARIABLE, reportRunLogs} from './launch-logs.ts';
+import {
+  consoleEcho,
+  LOGS_FOLDER_VARIABLE,
+  reportRunLogs,
+} from './launch-logs.ts';
 import {macHostBlock, macHostLogin} from './acceptance-mac-host.ts';
 import {windowsHostBlock} from './acceptance-windows-host.ts';
 import {
@@ -2133,8 +2137,8 @@ function stateOf(
 
 /**
  * What a launch whose rows failed leaves for the job's log, so that a connect the resolver gave up on can be read
- * there: the last lines of the log its extensions wrote (the Remote - SSH channel, and the Dev Containers one when
- * there is one), then its host's listeners, processes and server install folders and the last lines of the host's sshd log.
+ * there: the last lines of the log its extensions wrote (the Remote - SSH channel, the Dev Containers one and the WSL
+ * terminal's copy, each when there is one), then its host's listeners, processes and server install folders and the last lines of the host's sshd log.
  */
 export function failureReport(
   runFolder: string,
@@ -2143,7 +2147,11 @@ export function failureReport(
   command: CommandRunner,
 ): string[] {
   const files = launchFiles(runFolder, label);
-  const logs = [files.logFile, files.containersLogFile].flatMap(file => {
+  const logs = [
+    files.logFile,
+    files.containersLogFile,
+    files.wslTerminalFile,
+  ].flatMap(file => {
     if (!existsSync(file)) {
       return [];
     }
@@ -3036,8 +3044,8 @@ export function launchLimits(
 
 /**
  * Starts test-cli with the acceptance configuration and the harness variables, and returns its result: the
- * editor's output streams to the job's log as it arrives, and is kept whole for the retry decision, so both
- * attempts show there.
+ * editor's output streams to the job's log and to the launch's console file as it arrives, and is kept whole for the
+ * retry decision, so both attempts show there. A run of every configuration has the configuration's label, acceptance.
  */
 export function runTestCli(
   root: string,
@@ -3053,7 +3061,7 @@ export function runTestCli(
       ...(label === undefined ? [] : ['--label', label]),
     ],
     {cwd: root, env: runEnvironmentOf(process.env, variables)},
-    undefined,
+    consoleEcho(variables.HARNESS_RUN_FOLDER, label ?? 'acceptance'),
     launchLimits(variables.HARNESS_RUN_FOLDER, runCommand),
   );
 }
@@ -3595,7 +3603,7 @@ if (isMainModule(import.meta.url)) {
                   program.file,
                   program.programArguments,
                   {cwd: root, env: program.environment},
-                  undefined,
+                  consoleEcho(variables.HARNESS_RUN_FOLDER, launch.label),
                   launchLimits(variables.HARNESS_RUN_FOLDER, runCommand),
                 ),
             },

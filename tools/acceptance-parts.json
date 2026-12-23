@@ -46,6 +46,7 @@
     "containers-a": {
       "attach-command.test.ts": 1.7,
       "attach-rows.test.ts": 0.2,
+      "attached-features.test.ts": 3,
       "attach-container-apple.test.ts": 0.2,
       "attach-machine-settings.test.ts": 3,
       "host-compose.test.ts": 4,
@@ -92,6 +93,8 @@
       "dev-volumes.test.ts": 0.5,
       "docker-context.test.ts": 0.5,
       "dockerfile.test.ts": 0.7,
+      "dotfiles-block.test.ts": 14,
+      "dotfiles-edge.test.ts": 10,
       "edit-session-dormant.test.ts": 0.1,
       "extensions.test.ts": 2.6,
       "gate.test.ts": 3,
@@ -100,7 +103,7 @@
       "initialize-input.test.ts": 3.5,
       "launch.test.ts": 0,
       "lifecycle-commands.test.ts": 2.4,
-      "lifecycle-markers.test.ts": 0.7,
+      "lifecycle-markers.test.ts": 2.1,
       "lifecycle-more.test.ts": 1.7,
       "lifecycle-order.test.ts": 2.6,
       "log-files.test.ts": 1,
@@ -109,6 +112,7 @@
       "mount-settings.test.ts": 1.5,
       "multi-root.test.ts": 12.2,
       "open-folder-dialog.test.ts": 0.1,
+      "open-folder-arguments.test.ts": 4,
       "open-folder-failure.test.ts": 1.2,
       "open-folder-attached.test.ts": 3.5,
       "open-folder-virtual.test.ts": 3.0,
@@ -172,14 +176,17 @@
     },
     "containers-context": {
       "attach-apply.test.ts": 16,
+      "attach-labels.test.ts": 7.8,
       "attach-connect.test.ts": 0.9,
       "attach-files.test.ts": 5.4,
+      "attach-lifetime.test.ts": 4,
       "attach-merge.test.ts": 12,
       "attach-ports.test.ts": 3.2,
       "attach-states.test.ts": 3.6,
       "attach-variables.test.ts": 12.4,
       "attach-views.test.ts": 19.4,
       "attach-window.test.ts": 20.3,
+      "attached-refusals.test.ts": 3,
       "config-watch-reuse.test.ts": 1.3,
       "context-follow.test.ts": 0.3,
       "context.test.ts": 0.5,
@@ -222,6 +229,7 @@
     "containers-index-down": {"index.test.ts": 0.4},
     "containers-index-proxy": {"index.test.ts": 0.4},
     "containers-k8s": {
+      "docker-down.test.ts": 0.1,
       "no-pods.test.ts": 0.1,
       "remote-explorer.test.ts": 0.7,
       "smoke.test.ts": 0.2
@@ -231,7 +239,8 @@
     "containers-killed-43": {"killed.test.ts": 0.6},
     "containers-agent": {
       "agent-reachable.test.ts": 0.6,
-      "agent-reconnect.test.ts": 1.5
+      "agent-reconnect.test.ts": 1.5,
+      "gpg-agent.test.ts": 2
     },
     "containers-agent-none": {"agent-none.test.ts": 0.55},
     "containers-agent-dead": {"agent-dead.test.ts": 0.47},
@@ -310,6 +319,7 @@
     "containers-tools-ui": {"ui-side.test.ts": 1},
     "containers-trust": {
       "host-requirements-switch.test.ts": 4,
+      "open-folder-path.test.ts": 1,
       "authoring-trust.test.ts": 0.6,
       "configuration.test.ts": 0.5,
       "configure-features.test.ts": 0.1,
@@ -603,6 +613,7 @@
       "clone.test.ts": 0.5,
       "explore-volume.test.ts": 5,
       "host-requirements-ssh.test.ts": 6,
+      "host-shutdown.test.ts": 4,
       "missing-docker.test.ts": 0.6,
       "recovery.test.ts": 5,
       "reopen-in-ssh.test.ts": 3,
@@ -777,11 +788,13 @@
   },
   "bounds": {
     "containers-trust": {
+      "open-folder-path.test.ts": "not measured: two rows of F-0109 AC-36 (card #5718), each opening an untrusted window and dismissing the error and the pick of Open Folder in Container for a path that is no folder, with no hosted measurement yet",
       "host-requirements-trust.test.ts": "not measured: three rows of F-0206 AC-42, AC-43 and AC-53 (card #5549), the three of them together took one minute on a local Linux run, with no hosted measurement yet"
     },
     "ssh-containers-exec": {
+      "host-shutdown.test.ts": "the two shutdown rows of card #5665 (F-0417 AC-31, AC-32), two container starts like tag-hash.test.ts, the second waiting forty seconds after the close, with no hosted measurement yet",
       "recovery.test.ts": "the daemon-down row of card #5633 (F-0202 AC-63) adds one container start and two reloads to the failed build's 0.8, like tag-hash.test.ts, with no hosted measurement yet",
-      "reopen-in-ssh.test.ts": "the four Reopen Folder in SSH rows of cards #5613 and #5614 (F-0406 AC-4, AC-15, AC-19 part, AC-37 part), four container starts and a reload like tag-hash.test.ts, measured on a hosted run at 4febb018f: 4 passing in 2 minutes (job 158383839703)",
+      "reopen-in-ssh.test.ts": "the four Reopen Folder in SSH rows of cards #5613 and #5614 (F-0406 AC-4, AC-15, AC-19, AC-37), four container starts and a reload like tag-hash.test.ts, measured on a hosted run at 4febb018f: 4 passing in 2 minutes (job 158383839703)",
       "reopen-workspace.test.ts": "the two Reopen in Container and Reopen Folder in SSH rows of a saved workspace over SSH (card #5690, F-0401 AC-16, F-0406 AC-31 part), each opening a workspace window and starting a container, measured on a hosted run at 121206e1f: 2 passing in 1 minute (job 158404018702)",
       "volume-clone.test.ts": "the SSH volume clone row of card #5514 (F-0406 AC-35), one clone and a build like first-clone.test.ts, with no hosted measurement yet"
     },
@@ -798,6 +811,10 @@
       "install-container.test.ts": "the dev container row of card #5186, with no measurement yet"
     },
     "containers-a": {
+      "attached-features.test.ts": "not measured: an estimate for the row of F-0109 AC-39 (card #5718) that confirms a Feature in a window attached to a container the row starts, with no hosted measurement yet",
+      "open-folder-arguments.test.ts": "not measured: an estimate for the three rows of F-0109 AC-31 (card #5718), each opening a window and then the container window of a folder given to Open Folder in Container, with no hosted measurement yet",
+      "dotfiles-block.test.ts": "the first batch of F-1007's rows (card #5713), ten connects of about a minute each, with no hosted measurement yet",
+      "dotfiles-edge.test.ts": "the edge rows of F-1007 (card #5713), eight connects of about a minute each and a reload, with no hosted measurement yet",
       "host-compose.test.ts": "not measured: one row of F-0206 AC-19 that reopens an image folder and a Compose folder to their host-requirements dialogs, cancels both, then continues into the Compose container (card #5566), with no hosted measurement yet",
       "host-dialog-lines.test.ts": "not measured: an estimate for the ten rows of F-0206 AC-10 to AC-47 (card #5545), each opening a window and reopening a folder to its host-requirements dialog, two of them going on to a container, with no hosted measurement yet",
       "attach-machine-settings.test.ts": "not measured: three rows of F-0506 AC-10, AC-11 and AC-17, each attaching in a window to a container that the row starts (card #4018), with no hosted measurement yet",
@@ -809,6 +826,7 @@
       "host-requirements-ssh.test.ts": "not measured: one row of F-0206 AC-44 that reopens a folder of the SSH host to its host-requirements dialog, cancels, then continues into a container (card #5566), with no hosted measurement yet"
     },
     "containers-context": {
+      "attached-refusals.test.ts": "not measured: an estimate for the three rows of F-0109 AC-38 (card #5718) in one window attached to a container the rows start, with no hosted measurement yet",
       "attach-merge.test.ts": "Not measured: an estimate of 12 for the four rows of F-0602 AC-48 to AC-51, each starting a container and attaching in a window, one of them stopping and starting it again; the first run of the proof names the minutes.",
       "multi-root-row.test.ts": "one row of F-0901 AC-18 that opens a workspace window and connects it to a dev container, measured locally at 27 seconds, with no hosted measurement yet",
       "subfolders.test.ts": "Not measured: two rows, each opening a window and attaching; the first run of the proof names the minutes."

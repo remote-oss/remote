@@ -180,7 +180,7 @@ F-6102.AC-14	acceptance
 F-6102.AC-15	acceptance	
 F-6102.AC-16	core	core: the terminal staying open with the distro's error output
 F-6102.AC-17	acceptance	
-F-6102.AC-18	todo	
+F-6102.AC-18	open	(c5680-no-button-desktop), (c5680-no-button-web)
 F-6102.AC-19	todo	
 F-6102.AC-20	todo	
 F-6102.AC-21	acceptance	
@@ -211,15 +211,15 @@ F-6201.AC-10	todo
 F-6201.AC-11	todo	
 F-6201.AC-12	todo	
 F-6201.AC-13	todo	
-F-6201.AC-14	todo	
+F-6201.AC-14	acceptance	
 F-6201.AC-15	todo	
 F-6201.AC-16	todo	
 F-6201.AC-17	todo	
 F-6201.AC-18	core	core: the error notification for a malformed remote authority
-F-6201.AC-19	todo	
+F-6201.AC-19	open	(con6-bare-outer), (con6-bare-outer-restricted): the bare-name outer form is met whole; the <family>+<name> form is decided by the editor before our resolver runs, Editor limitation #5462, read by con6-bad-outer-part
 F-6201.AC-21	todo	
 F-6201.AC-22	todo	
-F-6201.AC-23	todo	
+F-6201.AC-23	acceptance	
 F-6201.AC-27	todo	
 F-6201.AC-28	todo	
 F-6201.AC-29	todo	

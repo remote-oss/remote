@@ -12,9 +12,12 @@ These replace contracts.md D6's run list.
 2. **No WSL here.** Off Windows with no outer, `wslMissing` (F-6101's texts, provisional). The resolver is registered on
    every platform (F-6402 Q1, `reading-2348-resolver-everywhere`).
 3. **The session.** If this extension host already holds the distro's session and its proxy answers `/version` within
-   1 s, return its `Connected` (BR-5; core's reconnect loop ends here). If it doesn't answer, drop the session and go on
-   from step 4 (Q3 option (b), `reading-2348-reresolve-check`). After a reload the table is empty, so the window joins
-   through D5h at step 10, which is why AC-17 shows only after a reload.
+   1 s and its `probe` reaches the server (§4, over the session's own lease), return its `Connected` (BR-5; core's
+   reconnect loop ends here), with no progress. Otherwise release the session's lease, drop the session and go on from
+   step 4 (Q3 option (b), `reading-2348-reresolve-check`; #5454: after `wsl --terminate` the helper still answers
+   `/version`, so only the probe tells). After a reload the table is empty, so the window rejoins the helper when its
+   proxy answers `/version` with the commit and, on rejoin, one relay dial reaches its server (§4); otherwise it goes
+   on from step 4 and joins or replaces through D5h at step 10, which is why AC-17 shows only after a reload.
    **A held session whose distro is gone** (AC-33, remote-wsl#44 item 9; added 2026-12-08 for #4955): when the session
    was dropped here and step 4's match then finds no registered distro, the resolve ends with
    `RemoteAuthorityResolverError.NotAvailable('Unknown distro: <name>', false)`, which is **not** handled. It shows no
@@ -33,7 +36,9 @@ These replace contracts.md D6's run list.
 8. **Start:** D7's `start` (§3), phase `starting`, under D6w's watchdog (§5).
 9. **Node check:** `<installDir>/node` must be executable after a start that reported its port, else
    `serverNodeMissing` (STR:S015, F-6208 7.E3; `reading-2348-node-check`, since lib-server's start reports no node path).
-10. **Proxy:** claim or join D5h (§4), then `Connected {address, connectionToken, extensionHostEnv: D11.take(...)}`.
+10. **Proxy:** claim or join D5h (§4), then `Connected {address, connectionToken, extensionHostEnv: D11.take(...)}`. A
+    join needs the helper's proxy to answer `/version` with the commit and to relay to the server steps 7 and 8 found
+    (§4's identity test); any other helper is replaced.
 
 **The progress (BR-8, AC-3, AC-8, AC-27):** the title is STR's "Starting VS Code in WSL ({0})", verbatim on every product
 (D-14), with `{0}` the registered spelling as a link to `remote-wsl.showLog` (`]` and `)` escaped). No phase is emitted
@@ -133,11 +138,22 @@ start command's line in the "WSL" terminal.
 - **Listener:** `127.0.0.1`, one port for the helper's life, so a reload rejoins the same port (AC-8). At most 32
   relays at once; further connections are closed and logged, since each spawns a process before the server checks the
   token.
+- **Join (identity test, #5454):** a window joins a helper only when the helper's `info` gives the server port, the
+  server process id and the token of the server the window found; the token is compared and never logged. Any other
+  helper (one a `wsl --terminate` left relaying to a dead server, or one of another commit) is stopped and replaced, with
+  the log line `the proxy of this distro relays to another server: it is replaced` (or, for the commit,
+  `…answered another version or none: it is replaced`). The helper answers `/version` itself, so the probe stays
+  unauthenticated and spawns no `wsl.exe`; that is why `/version` alone never proves the server is live.
+- **Rejoin (#5454):** a reload has found no server, so after the commit check the window asks the helper to `probe`: the
+  helper dials one D5r relay and answers live only on its readiness marker within 10 s, then ends that relay. No marker
+  gives `none`, and the connect goes on from step 4; step 10 then replaces the helper by the identity test.
 - **End:** 5 s after the last lease, the helper stops the server by the process id its start recorded (`serverFacts.pid`),
   leaving `bin/` in place so nothing is reinstalled (lib-server's `kill` stops every server and deletes it), and exits
   (6.9, AC-15, AC-29, AC-30). The stop is a fixed script run through D4 (`runScript`, so D1's `wsl.exe -d <registered>`)
-  with the pid as an argument: it sends `TERM` only if `/proc/<pid>/exe` is this server's `node`, so a reused pid is
-  never signalled, and it is bounded at 5 s. A helper that can't start ends the connect with `proxyFailed` (STR:S022) within 10 s.
+  with the pid as an argument: it sends `TERM` only if `/proc/<pid>/exe` is this server's `node` **and** the process's
+  start time (field 22 of `/proc/<pid>/stat`) is the one the helper read when it started, so a reused pid is never
+  signalled, even by a later server of the same `node` after the distro restarted (#5454). A start time that can't be
+  read is logged and matches no process. The stop is bounded at 5 s. A helper that can't start ends the connect with `proxyFailed` (STR:S022) within 10 s.
 - **Relay (D5r):** each stream runs `wsl.exe -d <registered> --exec <server node> -e <fixed relay text> <port>`. The text
   is ours and fixed, with nothing interpolated; it writes a fixed readiness marker to standard error once it has
   connected, and the dial resolves only on that marker (10 s). It doesn't go through the drive mount.
