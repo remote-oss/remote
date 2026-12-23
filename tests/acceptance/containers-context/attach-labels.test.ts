@@ -13,7 +13,12 @@ import {
   removeGroup,
   started,
 } from '../windows/attach-support.ts';
-import {variable, waitFor, windowNames} from '../windows/harness.ts';
+import {
+  openWindowNames,
+  variable,
+  waitFor,
+  windowNames,
+} from '../windows/harness.ts';
 import {coreButtons, shownLabel} from '../windows/platform-forms.ts';
 import {
   answerDialogAt,
@@ -90,7 +95,20 @@ describe('The devcontainer.metadata label of an attached container (card #5716, 
         240_000,
         earlierPages,
       );
+      const failed = windowNames().find(each => !before.includes(each));
       await answerDialogAt(address, 'Close Remote');
+      // Close Remote reloads the failed window as an empty local one under a new name; the cleanup must see it, or the
+      // next row or file takes it for the window its own attach opens.
+      await waitFor(
+        'the empty window Close Remote opens',
+        () =>
+          Promise.resolve(
+            openWindowNames().some(
+              each => !before.includes(each) && each !== failed,
+            ),
+          ),
+        60_000,
+      );
       return [dialog.details, dialog.buttons];
     } finally {
       await closedSince(before);
