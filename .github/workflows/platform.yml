@@ -384,6 +384,41 @@ jobs:
           Set-Service ssh-agent -StartupType Manual
           Start-Service ssh-agent
           Get-Service ssh-agent | Format-Table -AutoSize Name, Status, StartType
+      # PROBE-5197-X11, not for merge (#5197 Q6): an X server for the client, and Windows' ssh forwarding X11 to a
+      # Linux sshd in the job's WSL distro; DISPLAY then stays set for the launches, so x11.test.ts runs with it
+      - name: PROBE-5197-X11 an X server for the client, and Windows' ssh forwarding X11
+        if: contains(env.LAUNCHES, 'ssh-core')
+        continue-on-error: true
+        timeout-minutes: 20
+        run: |
+          function Probe([string]$text) { ($text -split "\r?\n") | Where-Object { $_ -ne '' } | ForEach-Object { "PROBE-5197-X11 $_" } }
+          Probe "client ssh: $((Get-Command ssh).Source)"
+          Probe ((ssh -V 2>&1) | Out-String)
+          Probe ((choco install vcxsrv -y --no-progress 2>&1 | Select-Object -Last 3) | Out-String)
+          $server = 'C:\Program Files\VcXsrv\vcxsrv.exe'
+          Probe "vcxsrv present: $(Test-Path $server)"
+          Start-Process $server -ArgumentList ':0', '-multiwindow', '-ac', '-nowgl' -WindowStyle Hidden
+          Start-Sleep 5
+          Probe ((Get-Process vcxsrv -ErrorAction SilentlyContinue | Format-Table -AutoSize Id, ProcessName | Out-String))
+          Probe ((Get-NetTCPConnection -LocalPort 6000 -State Listen -ErrorAction SilentlyContinue | Format-Table -AutoSize LocalAddress, LocalPort, OwningProcess | Out-String))
+          $env:DISPLAY = 'localhost:0.0'
+          'DISPLAY=localhost:0.0' >> $env:GITHUB_ENV
+          Probe "DISPLAY for the client and the launches: $env:DISPLAY"
+          $distro = (wsl -d Ubuntu-24.04 --exec hostname -I).Trim().Split(' ')[0]
+          Probe "distro address: $distro"
+          Probe ((wsl -d Ubuntu-24.04 -u root -- sh -c 'DEBIAN_FRONTEND=noninteractive apt-get install -y -qq openssh-server xauth x11-utils 2>&1 | tail -2; id probe >/dev/null 2>&1 || useradd -m -s /bin/sh probe; printf "X11Forwarding yes\nX11UseLocalhost yes\nPasswordAuthentication no\n" > /etc/ssh/sshd_config.d/probe.conf; mkdir -p /run/sshd; /usr/sbin/sshd -t && /usr/sbin/sshd -p 2299 && echo "sshd started on 2299"' 2>&1) | Out-String)
+          $key = Join-Path $env:RUNNER_TEMP 'probe_ed25519'
+          ssh-keygen -q -t ed25519 -N '' -f $key
+          $public = (Get-Content "$key.pub").Trim()
+          Probe ((wsl -d Ubuntu-24.04 -u root -- sh -c "mkdir -p /home/probe/.ssh && echo '$public' > /home/probe/.ssh/authorized_keys && chown -R probe:probe /home/probe/.ssh && chmod 700 /home/probe/.ssh && chmod 600 /home/probe/.ssh/authorized_keys && echo key installed" 2>&1) | Out-String)
+          $remote = 'echo "DISPLAY=$DISPLAY"; xauth list 2>&1 | head -3; xdpyinfo > /tmp/xdpyinfo.txt 2>&1; echo "xdpyinfo exit $?"; head -5 /tmp/xdpyinfo.txt; echo "SECURITY extension lines: $(xdpyinfo -ext all 2>/dev/null | grep -ci "^ *SECURITY")"'
+          foreach ($flag in '-X', '-Y') {
+            Probe "ssh $flag to probe@${distro}:2299"
+            $out = ssh $flag -v -i $key -p 2299 -o StrictHostKeyChecking=no -o UserKnownHostsFile=NUL -o BatchMode=yes -o ConnectTimeout=15 "probe@$distro" $remote 2>&1
+            Probe "ssh exit: $LASTEXITCODE"
+            Probe (($out | ForEach-Object { "$_" } | Where-Object { $_ -notmatch '^debug' -or $_ -match 'X11|x11|xauth|DISPLAY|forward' }) | Out-String)
+          }
+          exit 0
       # Windows' OpenSSH Server, for the windows-host launch: the image has it installed and running on its default
       # configuration, so the step backs that up and serves 127.0.0.1 alone on a port of the run, with key authentication
       # for the job's account (an administrator, whose key the server reads from administrators_authorized_keys) and
