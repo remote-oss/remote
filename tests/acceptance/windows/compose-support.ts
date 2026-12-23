@@ -19,6 +19,9 @@ import {openFolderWindow} from './folder-windows.ts';
 
 const execFileAsync = promisify(execFile);
 
+/** How long a failure dialog may take to come after Reopen in Container, in milliseconds: a few seconds. */
+export const FEW_SECONDS = 30_000;
+
 /** Where the compose file lies, below the workspace folder. */
 export type ComposePlace = 'workspace' | 'devcontainer' | 'nested' | 'root';
 
