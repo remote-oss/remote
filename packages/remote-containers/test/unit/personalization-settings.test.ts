@@ -20,6 +20,9 @@ const UNSET: LocalPersonalizationSettings = {
   dockerCredentialHelper: undefined,
   gitCredentialHelperConfigLocation: undefined,
   deprecatedGitCredentialHelperConfigLocation: undefined,
+  dotfilesRepository: undefined,
+  dotfilesInstallCommand: undefined,
+  dotfilesTargetPath: undefined,
 };
 
 /** The settings of a connection whose user's values are `local` and whose container's file holds `machine`. */
@@ -40,6 +43,7 @@ describe('the user’s values of the personalization settings (card containers-1
       copyGitConfig: true,
       dockerCredentialHelper: true,
       credentialHelperLocation: 'global',
+      dotfiles: undefined,
     });
   });
 
@@ -297,6 +301,127 @@ describe('the read of the container’s machine settings (card containers-181)',
     deepStrictEqual(
       await readMachineValues(channelOf(reading(undefined, 3)), '/s', NEVER),
       {kind: 'failed', detail: '/s/data/Machine/settings.json is not a file'},
+    );
+  });
+});
+
+describe('the dotfiles settings (F-1007, brief-personalization §4.1 and §5)', () => {
+  const REPOSITORY = 'dotfiles.repository';
+  const COMMAND = 'dotfiles.installCommand';
+  const TARGET = 'dotfiles.targetPath';
+
+  it('F-1007 BR-2: no repository set, or an empty one or only spaces, gives no dotfiles', () => {
+    deepStrictEqual(
+      [
+        settingsOf({}).dotfiles,
+        settingsOf({dotfilesRepository: ''}).dotfiles,
+        settingsOf({dotfilesRepository: ' '}).dotfiles,
+        settingsOf({dotfilesRepository: null}).dotfiles,
+        settingsOf({dotfilesRepository: 7}).dotfiles,
+        settingsOf({}, {[REPOSITORY]: '  '}).dotfiles,
+      ],
+      [undefined, undefined, undefined, undefined, undefined, undefined],
+    );
+  });
+
+  it('F-1007 AC-1: a repository in the user’s settings alone is the dotfiles, with no command and no target path', () => {
+    deepStrictEqual(settingsOf({dotfilesRepository: 'owner/repo'}).dotfiles, {
+      repository: 'owner/repo',
+    });
+  });
+
+  it('F-1007 AC-9, AC-10: the install command and the target path in the user’s settings go with the repository', () => {
+    deepStrictEqual(
+      settingsOf({
+        dotfilesRepository: 'https://example.test/r.git',
+        dotfilesInstallCommand: 'make-setup',
+        dotfilesTargetPath: '~/dots',
+      }).dotfiles,
+      {
+        repository: 'https://example.test/r.git',
+        installCommand: 'make-setup',
+        targetPath: '~/dots',
+      },
+    );
+  });
+
+  it('F-1007 AC-40: an empty install command or target path counts as unset', () => {
+    deepStrictEqual(
+      settingsOf({
+        dotfilesRepository: 'owner/repo',
+        dotfilesInstallCommand: '',
+        dotfilesTargetPath: '',
+      }).dotfiles,
+      {repository: 'owner/repo'},
+    );
+  });
+
+  it('F-1007 AC-17: a repository in the container’s machine file alone is the dotfiles', () => {
+    deepStrictEqual(settingsOf({}, {[REPOSITORY]: 'owner/machine'}).dotfiles, {
+      repository: 'owner/machine',
+    });
+  });
+
+  it('brief-personalization §5: the container’s machine value is read over the user’s, key by key, with no narrowing', () => {
+    deepStrictEqual(
+      settingsOf(
+        {
+          dotfilesRepository: 'owner/user',
+          dotfilesInstallCommand: 'user-setup',
+          dotfilesTargetPath: '~/user-dots',
+        },
+        {[REPOSITORY]: 'owner/machine', [COMMAND]: 'machine-setup'},
+      ).dotfiles,
+      {
+        repository: 'owner/machine',
+        installCommand: 'machine-setup',
+        targetPath: '~/user-dots',
+      },
+    );
+  });
+
+  it('brief-personalization §5: a machine file that turns the repository off turns the user’s off', () => {
+    deepStrictEqual(
+      settingsOf({dotfilesRepository: 'owner/user'}, {[REPOSITORY]: ''})
+        .dotfiles,
+      undefined,
+    );
+  });
+
+  it('F-0102 (the three dotfiles pairs): the deprecated key wins in the machine file when both are set, and an empty one does not count', () => {
+    deepStrictEqual(
+      [
+        settingsOf(
+          {},
+          {
+            [REPOSITORY]: 'owner/current',
+            'remote.containers.dotfiles.repository': 'owner/legacy',
+          },
+        ).dotfiles,
+        settingsOf(
+          {},
+          {
+            [REPOSITORY]: 'owner/current',
+            'remote.containers.dotfiles.repository': '',
+            [TARGET]: '~/current',
+            'remote.containers.dotfiles.targetPath': '~/legacy',
+          },
+        ).dotfiles,
+      ],
+      [
+        {repository: 'owner/legacy'},
+        {repository: 'owner/current', targetPath: '~/legacy'},
+      ],
+    );
+  });
+
+  it('F-1007 AC-41: a target path with shell characters is carried as it is', () => {
+    deepStrictEqual(
+      settingsOf({
+        dotfilesRepository: 'owner/repo',
+        dotfilesTargetPath: '~/dot;touch ~/x',
+      }).dotfiles?.targetPath,
+      '~/dot;touch ~/x',
     );
   });
 });
