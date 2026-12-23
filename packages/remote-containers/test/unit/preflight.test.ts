@@ -1,3 +1,4 @@
+import {offerFakesOf} from './fake-offer-ports.ts';
 import {deepStrictEqual} from 'node:assert';
 import {createLogger} from 'lib-log';
 import {MemorySink} from 'lib-log/testing/memory-sink';
@@ -2567,5 +2568,202 @@ describe('Docker Desktop for Linux, started and offered (card #5623, F-0202 6.4)
       [both, shown.length, starts.length > 0],
       [['proceed', 'proceed'], 1, true],
     );
+  });
+});
+
+describe('the first check with Rancher Desktop (card #5624, F-0202 6.4)', () => {
+  const DOWN = finished(
+    1,
+    '',
+    'Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?',
+  );
+  const MESSAGE_OFFER =
+    "Docker isn't running, and Docker Desktop isn't installed. Rancher Desktop is installed. Start it for dev containers?";
+  const MESSAGE_CONTAINERD =
+    "Rancher Desktop is set to use containerd. Dev Containers needs its dockerd (moby) engine; you can switch it in Rancher Desktop's preferences.";
+
+  /**
+   * A macOS scene whose daemon is down until Rancher Desktop is started; `context` is the Docker context in use, `mode`
+   * Rancher's engine mode, and the offer's buttons are answered as `answers` says. Docker Desktop is installed when `desktop` is.
+   */
+  function rancherSceneOf(options: {
+    context?: string;
+    mode: 'moby' | 'containerd' | undefined;
+    answers?: Array<string | undefined>;
+    desktop?: boolean;
+    dockerPath?: string;
+  }) {
+    const answers: Record<string, Answer> = {
+      ...PASSING,
+      [STRUCTURED.join(' ')]: DOWN,
+      ...(options.context === undefined
+        ? {}
+        : {'context show': finished(0, `${options.context}\n`)}),
+    };
+    const scene = sceneOf(answers, {values: [options.dockerPath ?? 'docker']});
+    const record: string[] = [];
+    const offered = [...(options.answers ?? [])];
+    const {ports, flags, shown} = offerFakesOf(() => offered.shift());
+    scene.dependencies.platform = 'darwin';
+    scene.dependencies.desktop = {
+      ...desktopOf(() => {
+        record.push('docker desktop');
+      }, []),
+      installed: () => Promise.resolve(options.desktop === true),
+    };
+    scene.dependencies.rancher = {
+      schedule: {
+        recheckIntervalMilliseconds: 5,
+        rechecks: {
+          running: {kind: 'count', limit: 1},
+          started: {kind: 'count', limit: 2},
+        },
+      },
+      installed: () => Promise.resolve(true),
+      mode: () => Promise.resolve(options.mode),
+      running: () => Promise.resolve(false),
+      start: () => {
+        record.push('rancher');
+        answers[STRUCTURED.join(' ')] = finished(0, GOOD_REPLY);
+        return Promise.resolve();
+      },
+      wait: () => Promise.resolve(),
+      now: () => 0,
+    };
+    scene.dependencies.rancherOffer = {
+      ...ports,
+      openDocumentation: () => {
+        record.push('documentation');
+        return Promise.resolve(true);
+      },
+    };
+    return {scene, record, shown, flags};
+  }
+
+  it('F-0202 AC-64, AC-65: with Rancher Desktop in use, in dockerd mode, a failed check starts it without a question, though Docker Desktop is installed, and the open goes on', async () => {
+    const {scene, record, shown} = rancherSceneOf({
+      context: 'rancher-desktop',
+      mode: 'moby',
+      desktop: true,
+    });
+    deepStrictEqual(
+      [
+        await firstCheck(scene.dependencies, undefined, NEVER_ABORTED),
+        record,
+        shown,
+        scene.dialogs,
+      ],
+      ['proceed', ['rancher'], [], []],
+    );
+  });
+
+  it('F-0202 AC-67: with Rancher Desktop in use in containerd mode, the message names the mode, "Learn More" opens its documentation, nothing is started and the check’s own dialog shows', async () => {
+    const {scene, record, shown} = rancherSceneOf({
+      context: 'rancher-desktop',
+      mode: 'containerd',
+      answers: ['Learn More'],
+    });
+    deepStrictEqual(
+      [
+        await firstCheck(scene.dependencies, undefined, NEVER_ABORTED),
+        record,
+        shown,
+        scene.dialogs,
+      ],
+      [
+        'stopped',
+        ['documentation'],
+        [[MESSAGE_CONTAINERD, ['Learn More', 'Not Now', "Don't Ask Again"]]],
+        [ERROR_DIALOG],
+      ],
+    );
+  });
+
+  it('F-0202 AC-66: with no provider in use and Rancher Desktop in dockerd mode, nothing is started before the message, and "Start Rancher Desktop" starts it and the open goes on', async () => {
+    const {scene, record, shown} = rancherSceneOf({
+      mode: 'moby',
+      answers: ['Start Rancher Desktop'],
+    });
+    deepStrictEqual(
+      [
+        await firstCheck(scene.dependencies, undefined, NEVER_ABORTED),
+        record,
+        shown,
+        scene.dialogs,
+      ],
+      [
+        'proceed',
+        ['rancher'],
+        [
+          [
+            MESSAGE_OFFER,
+            ['Start Rancher Desktop', 'Not Now', "Don't Ask Again"],
+          ],
+        ],
+        [],
+      ],
+    );
+  });
+
+  it('F-0202 AC-66: "Not Now" and a dismissal start nothing, store nothing, show the check’s own dialog, and the next failed check asks again', async () => {
+    const {scene, record, shown, flags} = rancherSceneOf({
+      mode: 'moby',
+      answers: ['Not Now', undefined],
+    });
+    await firstCheck(scene.dependencies, undefined, NEVER_ABORTED);
+    await firstCheck(scene.dependencies, undefined, NEVER_ABORTED);
+    deepStrictEqual(
+      [record, shown.length, [...flags], scene.dialogs],
+      [[], 2, [], [ERROR_DIALOG, ERROR_DIALOG]],
+    );
+  });
+
+  it('F-0202 AC-66: "Don’t Ask Again" is remembered per message, and the message is not shown again', async () => {
+    const {scene, shown, flags} = rancherSceneOf({
+      mode: 'moby',
+      answers: ["Don't Ask Again"],
+    });
+    await firstCheck(scene.dependencies, undefined, NEVER_ABORTED);
+    await firstCheck(scene.dependencies, undefined, NEVER_ABORTED);
+    deepStrictEqual(
+      [shown.length, [...flags], scene.dialogs.length],
+      [1, [['remote-containers.providers.dontAsk.offerRancher', true]], 2],
+    );
+  });
+
+  it('F-0202 AC-67: with no provider in use and Rancher Desktop in containerd mode, the message names the mode and Docker Desktop and Rancher Desktop are not started', async () => {
+    const {scene, record, shown} = rancherSceneOf({
+      mode: 'containerd',
+      answers: ['Not Now'],
+    });
+    await firstCheck(scene.dependencies, undefined, NEVER_ABORTED);
+    deepStrictEqual(
+      [record, shown.map(([message]) => message)],
+      [[], [MESSAGE_CONTAINERD]],
+    );
+  });
+
+  it('F-0202 AC-66, AC-67: a mode that is not known, a Docker program that is a path or a name, and a host with no offer show no message and start nothing', async () => {
+    const seen: unknown[] = [];
+    const unknown = rancherSceneOf({
+      mode: undefined,
+      answers: ['Start Rancher Desktop'],
+    });
+    const named = rancherSceneOf({
+      mode: 'moby',
+      answers: ['Start Rancher Desktop'],
+      dockerPath: 'dk',
+    });
+    const bare = rancherSceneOf({mode: 'moby'});
+    delete bare.scene.dependencies.rancherOffer;
+    for (const each of [unknown, named, bare]) {
+      await firstCheck(each.scene.dependencies, undefined, NEVER_ABORTED);
+      seen.push([each.record, each.shown]);
+    }
+    deepStrictEqual(seen, [
+      [[], []],
+      [[], []],
+      [[], []],
+    ]);
   });
 });
