@@ -250,6 +250,7 @@ describe('the connector nested in an SSH window (card #3245)', () => {
       kind: 'started',
       host: {
         variables: {REMOTE_CONTAINERS_IPC: '/tmp/i.sock'},
+        kinds: [],
         dispose: () => undefined,
       },
     };
