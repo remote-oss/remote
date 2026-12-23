@@ -33,7 +33,7 @@ export function openStandIn(systemOpen: string = SYSTEM_OPEN): string {
 
 /** The text of the recording `xdg-open`, which appends the addresses it is asked to open to the run's `browser-urls`. */
 export function xdgOpenStandIn(): string {
-  return '#!/bin/sh\nprintf \'%s\\n\' "$*" >> "$(dirname "$0")/../browser-urls"\n';
+  return '#!/bin/sh\nprintf \'%s\\n\' "$*" >> "${0%/*}/../browser-urls"\n';
 }
 
 /** The file name of the recording browser on Windows, where `open` starts the application the setting names through PowerShell and finds it by its extension on the PATH. */

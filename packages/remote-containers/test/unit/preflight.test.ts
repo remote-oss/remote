@@ -379,6 +379,65 @@ describe('the first check', () => {
     deepStrictEqual(scene.dialogs, [ERROR_DIALOG]);
   });
 
+  it('F-0202 AC-4: an engine error of the client version query logs one error line with the query and the line breaks of the answer as "; "', async () => {
+    const scene = sceneOf({
+      '--version': finished(1, '', 'Cannot connect\nIs the daemon running?\n'),
+    });
+    await firstCheck(scene.dependencies, undefined, NEVER_ABORTED);
+    deepStrictEqual(
+      scene.lines.filter(line => line.startsWith('error: ')),
+      [
+        'error: the Docker daemon did not answer `docker --version`: Cannot connect; Is the daemon running?',
+      ],
+    );
+  });
+
+  it('F-0202 AC-4: an engine error of the structured version query logs the line with that query’s arguments', async () => {
+    const scene = sceneOf({
+      '--version': finished(0),
+      [STRUCTURED.join(' ')]: finished(1, '', 'failed to connect'),
+    });
+    await firstCheck(scene.dependencies, undefined, NEVER_ABORTED);
+    deepStrictEqual(
+      scene.lines.filter(line => line.startsWith('error: ')),
+      [
+        'error: the Docker daemon did not answer `docker version --format {{json .}}`: failed to connect',
+      ],
+    );
+  });
+
+  it('F-0202 AC-4: a passing check logs no error line', async () => {
+    const scene = sceneOf(PASSING);
+    await firstCheck(scene.dependencies, undefined, NEVER_ABORTED);
+    deepStrictEqual(
+      scene.lines.filter(line => line.startsWith('error: ')),
+      [],
+    );
+  });
+
+  it('F-0202 AC-4: a program that is not there logs no error line of its own', async () => {
+    const scene = sceneOf(
+      {'--version': {kind: 'failed', detail: 'spawn no-such-docker ENOENT'}},
+      {values: ['no-such-docker']},
+    );
+    await firstCheck(scene.dependencies, undefined, NEVER_ABORTED);
+    deepStrictEqual(
+      scene.lines.filter(line => line.startsWith('error: ')),
+      [],
+    );
+  });
+
+  it('F-0202 AC-4: a program that cannot be started for another reason than its absence is an engine error with no daemon answer to log', async () => {
+    const scene = sceneOf({
+      '--version': {kind: 'failed', detail: 'spawn docker EACCES'},
+    });
+    await firstCheck(scene.dependencies, undefined, NEVER_ABORTED);
+    deepStrictEqual(
+      [scene.dialogs, scene.lines.filter(line => line.startsWith('error: '))],
+      [[ERROR_DIALOG], []],
+    );
+  });
+
   it('F-0408 AC-7: a check whose signal was aborted stops with no dialog, whatever the killed queries printed', async () => {
     const scene = sceneOf({
       '--version': finished(0),
@@ -1879,6 +1938,33 @@ describe('the dialog of a Docker program that is not there, by where the window 
     );
   });
 
+  it('F-0201 AC-55 (windows-search): on Windows a relative dockerPath is logged once as not an absolute path, naming the setting, and a name not on the PATH is logged as not found with the PATH, naming no setting', async () => {
+    const lines = [];
+    for (const value of ['.\\dk.exe', 'other']) {
+      const scene = sceneOf({}, {values: [value], choices: [undefined]});
+      scene.dependencies = {
+        ...scene.dependencies,
+        platform: 'win32',
+        programSearch: {
+          environment: {PATH: 'C:\\D'},
+          lookup: {windows: true, isFile: file => file === 'C:\\D\\dk.exe'},
+        },
+      };
+      await firstCheck(scene.dependencies, undefined, NEVER_ABORTED);
+      lines.push(
+        scene.lines.filter(
+          line =>
+            line.includes('not an absolute path') ||
+            line.includes('was not found'),
+        ),
+      );
+    }
+    deepStrictEqual(lines, [
+      ['warn: dev.containers.dockerPath is not an absolute path: ".\\dk.exe"'],
+      ['warn: other was not found; PATH: /usr/bin:/bin'],
+    ]);
+  });
+
   it('F-0207 AC-12: no report off Windows, in a WSL window, for an engine that is there but fails, or without a report', async () => {
     let reports = 0;
     function windowsReport(): Promise<readonly string[]> {
@@ -1891,7 +1977,14 @@ describe('the dialog of a Docker program that is not there, by where the window 
       {'--version': {kind: 'ran', status: 1, stdout: '', stderr: 'boom'}},
       {values: ['dk'], choices: [undefined]},
     );
-    failing.dependencies = {...failing.dependencies, platform: 'win32'};
+    failing.dependencies = {
+      ...failing.dependencies,
+      platform: 'win32',
+      programSearch: {
+        environment: {PATH: 'C:\\D'},
+        lookup: {windows: true, isFile: file => file === 'C:\\D\\dk.exe'},
+      },
+    };
     for (const scene of [linux, wslWindow, failing]) {
       scene.dependencies = {...scene.dependencies, windowsReport};
       await firstCheck(scene.dependencies, undefined, NEVER_ABORTED);

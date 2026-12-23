@@ -6,21 +6,39 @@ import path from 'node:path';
 import {promisify} from 'node:util';
 import {
   closeWindow,
+  connectedToContainer,
+  containersLog,
   devContainerFolder,
   devContainersOf,
   inWindow,
+  runScopedName,
+  startInWindow,
   variable,
   waitFor,
+  windowNames,
   windowState,
 } from '../windows/harness.ts';
 import {
   answerDialog,
+  chooseQuickPickRow,
+  detailedQuickPickRows,
+  dialogOf,
+  notificationCentre,
   pressEscape,
+  rowMenuAction,
   type ShownDialog,
   waitForDialog,
+  waitForQuickPick,
 } from '../windows/renderer.ts';
 import {openFolderWindow, removeContainers} from '../windows/folder-windows.ts';
 import {cliReadsImageWithoutPull} from '../windows/platform-forms.ts';
+import {
+  docker,
+  pickedContainerReporting,
+  removeGroup,
+  started,
+} from '../windows/attach-support.ts';
+import {stateOf, VIEW, viewed} from '../windows/dev-containers-view.ts';
 import {recoveryButtons} from '../windows/dialog-reading.ts';
 
 const execFileAsync = promisify(execFile);
@@ -50,6 +68,128 @@ async function waitForContainer(name: string, folder: string): Promise<void> {
       (await devContainersOf(folder)).length === 1,
     300_000,
   );
+}
+
+/**
+ * The message of the first dialog that one of the windows `names` shows before `done` settles, which it answers with
+ * Escape and does not wait further for; none when `done` settles first, and then a failure of `done` is thrown.
+ */
+async function dialogBefore(
+  names: readonly string[],
+  done: Promise<unknown>,
+): Promise<string[]> {
+  const progress = {settled: false};
+  done.then(
+    () => {
+      progress.settled = true;
+    },
+    () => {
+      progress.settled = true;
+    },
+  );
+  while (!progress.settled) {
+    for (const name of names) {
+      const shown = await dialogOf(name).catch(() => undefined);
+      if (shown !== undefined) {
+        await pressEscape(name);
+        return [shown.message];
+      }
+    }
+    await new Promise(resolve => setTimeout(resolve, 500));
+  }
+  await done;
+  return [];
+}
+
+/** What a reopen of a folder with `requirements` shows: the dialogs seen while it connects, the host-requirements notices, its log lines that name the requirements, and its containers. */
+async function quietReopen(
+  label: string,
+  requirements: Record<string, unknown>,
+): Promise<unknown[]> {
+  const folder = devContainerFolder(label, {
+    name: label,
+    hostRequirements: requirements,
+  });
+  try {
+    const mark = containersLog().length;
+    const name = await openFolderWindow(folder);
+    const running = inWindow(name, 'remote-containers.reopenInContainer');
+    running.catch(() => undefined);
+    const dialogs = await dialogBefore([name], waitForContainer(name, folder));
+    await running.catch(() => undefined);
+    const notices = (await notificationCentre(name)).filter(text =>
+      text.includes('host requirements'),
+    );
+    const lines = containersLog()
+      .slice(mark)
+      .filter(line => /host ?requirement|\bstorage\b/i.test(line));
+    const containers = (await devContainersOf(folder)).length;
+    await closeWindow(name);
+    return [dialogs, notices, lines, containers];
+  } finally {
+    await removeContainers(folder);
+  }
+}
+
+/** A folder whose requirements the daemon cannot meet, opened once in its container with Continue; gives the connected window. */
+async function connectedAnyway(folder: string): Promise<string> {
+  const name = await openFolderWindow(folder);
+  const {running} = await dialogOfReopen(name);
+  await answerDialog(name, 'Continue');
+  await running;
+  await waitForContainer(name, folder);
+  return name;
+}
+
+/** The host-requirements notices of window `name`. */
+async function requirementNotices(name: string): Promise<string[]> {
+  return (await notificationCentre(name)).filter(text =>
+    text.includes('host requirements'),
+  );
+}
+
+/** Runs `command` in the connected window `name` of `folder` and gives the dialogs seen until the window is connected to a new container, and whether the container is a new one. */
+async function rebuiltBy(
+  name: string,
+  folder: string,
+  command: string,
+): Promise<[string[], boolean]> {
+  const [before = ''] = await devContainersOf(folder);
+  await startInWindow(name, command);
+  const dialogs = await dialogBefore(
+    [name],
+    waitFor(
+      `a new container of ${folder}`,
+      async () => {
+        const containerIds = await devContainersOf(folder);
+        return containerIds.length === 1 && containerIds[0] !== before;
+      },
+      300_000,
+    ).then(() => connectedToContainer(name, 300_000)),
+  );
+  const [after = ''] = await devContainersOf(folder);
+  return [dialogs, after !== before];
+}
+
+/** What the window that opened the container of `containerId` shows: the dialogs seen until it is connected, its host-requirements notices and the container's state; the notices are not read once a dialog stood. */
+async function connectedWindowOf(
+  names: readonly string[],
+  window: string,
+  containerId: string,
+): Promise<[string[], string[], string]> {
+  const dialogs = await dialogBefore(
+    names,
+    waitFor(
+      `window ${window}`,
+      () => Promise.resolve(windowNames().includes(window)),
+      120_000,
+    ).then(() => connectedToContainer(window)),
+  );
+  return [
+    dialogs,
+    dialogs.length > 0 ? [] : await requirementNotices(window),
+    await stateOf(containerId),
+  ];
 }
 
 /** The limits a container's host configuration holds, as the engine reports them. */
@@ -313,6 +453,239 @@ describe('Host requirements rows (card containers-202, F-0206)', function () {
       deepStrictEqual((await devContainersOf(folder)).length, 1);
       await closeWindow(name);
     } finally {
+      await removeContainers(folder);
+    }
+  });
+
+  it('F-0206 AC-1 (c5525-met): requirements the daemon meets show no dialog or notice, and the container is created', async () => {
+    deepStrictEqual(await quietReopen('c5525-met', {cpus: 1, memory: '1gb'}), [
+      [],
+      [],
+      [],
+      1,
+    ]);
+  });
+
+  it('F-0206 AC-14 (c5525-storage): a storage requirement alone shows no dialog, notice or log line, and the container is created', async () => {
+    deepStrictEqual(await quietReopen('c5525-storage', {storage: '999gb'}), [
+      [],
+      [],
+      [],
+      1,
+    ]);
+  });
+
+  it('F-0206 AC-45 (c5525-unparsed-memory): a memory the format does not read, in four forms, shows no dialog or notice, and the container is created', async () => {
+    const results: unknown[][] = [];
+    for (const [index, memory] of [
+      '512GB',
+      '512g',
+      '1.5tb',
+      '512 gb',
+    ].entries()) {
+      const [dialogs, notices, , containers] = await quietReopen(
+        `c5525-memory-${String(index)}`,
+        {memory},
+      );
+      results.push([dialogs, notices, containers]);
+    }
+    const {stdout} = await execFileAsync('docker', [
+      'info',
+      '--format',
+      '{{.MemTotal}}',
+    ]);
+    deepStrictEqual(
+      {smaller: Number(stdout) < 512 * 1024 ** 3, results},
+      {
+        smaller: true,
+        results: [
+          [[], [], 1],
+          [[], [], 1],
+          [[], [], 1],
+          [[], [], 1],
+        ],
+      },
+    );
+  });
+
+  it('F-0206 AC-15 (c5526-rebuild): Rebuild Container and Rebuild Container Without Cache in a connected window whose cpus or memory are unmet rebuild the container and ask nothing', async () => {
+    const folders = [
+      devContainerFolder('c5526-rebuild', {
+        name: 'c5526-rebuild',
+        hostRequirements: {cpus: 4096},
+      }),
+      devContainerFolder('c5526-rebuild-memory', {
+        name: 'c5526-rebuild-memory',
+        hostRequirements: {memory: '512gb'},
+      }),
+    ];
+    try {
+      const results: unknown[] = [];
+      for (const folder of folders) {
+        const name = await connectedAnyway(folder);
+        const first = await rebuiltBy(
+          name,
+          folder,
+          'remote-containers.rebuildContainer',
+        );
+        const second = await rebuiltBy(
+          name,
+          folder,
+          'remote-containers.rebuildContainerNoCache',
+        );
+        await closeWindow(name);
+        results.push([first[0], first[1], second[0], second[1]]);
+      }
+      deepStrictEqual(results, [
+        [[], true, [], true],
+        [[], true, [], true],
+      ]);
+    } finally {
+      for (const folder of folders) {
+        await removeContainers(folder);
+      }
+    }
+  });
+
+  it('F-0206 AC-32 (c5526-attach-label): attaching to a running container whose label records an unmet cpus shows no host-requirements dialog, notice or log line', async () => {
+    const container = runScopedName('c5526-attach');
+    await started(
+      container,
+      'c5526-attach',
+      variable('HARNESS_DEVCONTAINER_IMAGE'),
+      ['devcontainer.metadata=[{"hostRequirements":{"cpus":4096}}]'],
+    );
+    const before = windowNames();
+    const mark = containersLog().length;
+    const attachedWindows: string[] = [];
+    try {
+      await pickedContainerReporting(`/${container}`);
+      const picked = await dialogBefore(
+        ['local'],
+        waitFor(
+          'the attached window',
+          () => Promise.resolve(windowNames().length > before.length),
+          120_000,
+        ),
+      );
+      const attached = windowNames().find(each => !before.includes(each)) ?? '';
+      attachedWindows.push(attached);
+      const connecting = await dialogBefore(
+        ['local', attached],
+        waitFor(
+          'the attached window to connect',
+          async () =>
+            (await windowState(attached)).remoteName === 'attached-container',
+          240_000,
+        ),
+      );
+      const lines = containersLog()
+        .slice(mark)
+        .filter(line => /host ?requirement/i.test(line));
+      deepStrictEqual(
+        [
+          [...picked, ...connecting],
+          [
+            ...(await requirementNotices('local')),
+            ...(await requirementNotices(attached)),
+          ],
+          lines,
+        ],
+        [[], [], []],
+      );
+    } finally {
+      for (const attached of attachedWindows) {
+        await closeWindow(attached).catch(() => undefined);
+      }
+      await removeGroup('c5526-attach');
+    }
+  });
+
+  it('F-0206 AC-48 (c5526-row-open): the row actions Open in Container in Current Window and in New Window on a stopped container whose label records an unmet memory start it, connect, and ask nothing', async () => {
+    const label = 'c5526-row-open';
+    const folder = devContainerFolder(label, {
+      name: label,
+      hostRequirements: {memory: '512gb'},
+    });
+    const starters: string[] = [];
+    try {
+      const first = await connectedAnyway(folder);
+      const [containerId = ''] = await devContainersOf(folder);
+      await closeWindow(first);
+      const results: unknown[] = [];
+      for (const action of [
+        'Open in Container in Current Window',
+        'Open in Container in New Window',
+      ]) {
+        await docker('stop', containerId);
+        const starter = await openFolderWindow(
+          devContainerFolder(`${label}-start-${String(results.length)}`),
+        );
+        starters.push(starter);
+        await viewed(label, starter);
+        await rowMenuAction(starter, VIEW, label, action);
+        results.push(
+          await connectedWindowOf([starter, label], label, containerId),
+        );
+        await closeWindow(label).catch(() => undefined);
+      }
+      deepStrictEqual(results, [
+        [[], [], 'running'],
+        [[], [], 'running'],
+      ]);
+    } finally {
+      await closeWindow(label).catch(() => undefined);
+      for (const starter of starters) {
+        await closeWindow(starter).catch(() => undefined);
+      }
+      await removeContainers(folder);
+    }
+  });
+
+  it('F-0206 AC-49 (c5526-recent): an Open Recent entry of a folder whose requirements are unmet and whose container was removed creates a new container, connects, and asks nothing', async () => {
+    const label = 'c5526-recent';
+    const folder = devContainerFolder(label, {
+      name: label,
+      hostRequirements: {memory: '512gb'},
+    });
+    const starters: string[] = [];
+    try {
+      await closeWindow(await connectedAnyway(folder));
+      await removeContainers(folder);
+      const starter = await openFolderWindow(
+        devContainerFolder(`${label}-start`),
+      );
+      starters.push(starter);
+      await startInWindow(starter, 'workbench.action.openRecent');
+      await waitForQuickPick(starter, 30_000);
+      let entry = '';
+      await waitFor(
+        `the Open Recent entry of ${label}`,
+        async () => {
+          entry =
+            (await detailedQuickPickRows(starter)).find(each =>
+              each.label.startsWith(`${label} [Dev Container`),
+            )?.label ?? '';
+          return entry !== '';
+        },
+        30_000,
+      );
+      await chooseQuickPickRow(starter, entry);
+      const dialogs = await dialogBefore(
+        [starter, label],
+        waitFor(
+          `window ${label}`,
+          () => Promise.resolve(windowNames().includes(label)),
+          120_000,
+        ).then(() => connectedToContainer(label)),
+      );
+      const containers = (await devContainersOf(folder)).length;
+      deepStrictEqual([dialogs, containers], [[], 1]);
+    } finally {
+      await closeWindow(label).catch(() => undefined);
+      for (const starter of starters) {
+        await closeWindow(starter).catch(() => undefined);
+      }
       await removeContainers(folder);
     }
   });

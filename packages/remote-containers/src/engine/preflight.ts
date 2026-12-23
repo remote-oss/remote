@@ -30,7 +30,11 @@ import {
   type DesktopPorts,
 } from './check-and-start.ts';
 import {type ComposeRoute, composeRouteOf} from './compose-route.ts';
-import {type Executable, executableOf} from './executable.ts';
+import {
+  type Executable,
+  executableOf,
+  type ProgramSearch,
+} from './executable.ts';
 import type {EngineHost} from './engine-host.ts';
 import type {BoxCounter} from './pausable-timer.ts';
 import {QUERY_TIMEOUT_MILLISECONDS, queryDeadline} from './query-deadline.ts';
@@ -85,6 +89,8 @@ export interface PreflightDependencies {
   dockerPath(): unknown;
   /** The platform the Docker program runs on, which reads a relative value that has no folder to resolve against. */
   platform: string;
+  /** Where a bare program name is looked up on a Windows client; the editor's own `PATH` when absent. */
+  programSearch?: ProgramSearch;
   dialogs: EngineDialogPort;
   translate: Translate;
   /** Calls `callback` after `milliseconds`; the result stops the wait. */
@@ -265,6 +271,29 @@ async function checkedOrStarted(
   }
 }
 
+/** The arguments of the first check's two queries: the client version, then the structured version. */
+const CLIENT_VERSION_ARGUMENTS = ['--version'];
+const STRUCTURED_VERSION_ARGUMENTS = ['version', '--format', '{{json .}}'];
+
+/** Logs, at error level, that the daemon did not answer the last query of a first check that ended in an engine error. */
+function logEngineError(
+  dependencies: PreflightDependencies,
+  executable: Executable,
+  queries: readonly QueryResult[],
+): void {
+  const last = queries.at(-1);
+  if (last?.kind !== 'ran') {
+    return;
+  }
+  const asked =
+    queries.length === 1
+      ? CLIENT_VERSION_ARGUMENTS
+      : STRUCTURED_VERSION_ARGUMENTS;
+  dependencies.logger.error(
+    `the Docker daemon did not answer \`${executable.written} ${asked.join(' ')}\`: ${last.stderr.trim().split(/\r?\n/).join('; ')}`,
+  );
+}
+
 /** The first check's queries: the client version, then, if it ran, the structured version. */
 async function firstQueries(
   dependencies: PreflightDependencies,
@@ -278,7 +307,7 @@ async function firstQueries(
   const first = await query(
     dependencies,
     executable,
-    ['--version'],
+    CLIENT_VERSION_ARGUMENTS,
     cancellation,
     started,
   );
@@ -288,7 +317,7 @@ async function firstQueries(
         await query(
           dependencies,
           executable,
-          ['version', '--format', '{{json .}}'],
+          STRUCTURED_VERSION_ARGUMENTS,
           cancellation,
         ),
       ]
@@ -351,8 +380,16 @@ export async function firstCheckEnd(
     dependencies.dockerPath(),
     base,
     dependencies.platform,
+    undefined,
+    dependencies.programSearch,
   );
-  stamped(dependencies, 'executable');
+  if (executable.kind === 'notFound') {
+    dependencies.logger.warn(
+      executable.relative === true
+        ? `dev.containers.dockerPath is not an absolute path: "${executable.written}"`
+        : `${executable.written} was not found; PATH: ${dependencies.searchPath()}`,
+    );
+  }
   const {endpoint, inTime} = await endpointWithin(
     dependencies,
     base,
@@ -427,6 +464,9 @@ export async function firstCheckEnd(
   if (seen.outcome === 'passed') {
     return 'passed';
   }
+  if (seen.outcome === 'engineError') {
+    logEngineError(dependencies, executable, seen.queries);
+  }
   const {remote} = dependencies;
   const remoteName = remote?.remoteName();
   if (
@@ -480,6 +520,8 @@ export async function secondCheck(
     dependencies.dockerPath(),
     base,
     dependencies.platform,
+    undefined,
+    dependencies.programSearch,
   );
   if (executable.kind === 'notFound') {
     return secondCheckOutcomeOf(executable, {kind: 'failed', detail: ''});
@@ -509,6 +551,8 @@ export async function dockerResolves(
     dependencies.dockerPath(),
     undefined,
     dependencies.platform,
+    undefined,
+    dependencies.programSearch,
   );
   return (
     executable.kind === 'spawn' &&
@@ -529,6 +573,8 @@ async function resultOf(
     dependencies.dockerPath(),
     base,
     dependencies.platform,
+    undefined,
+    dependencies.programSearch,
   );
   return executable.kind === 'spawn'
     ? query(dependencies, executable, argv, cancellation, started)
@@ -651,6 +697,8 @@ export async function contextState(
     dependencies.dockerPath(),
     base,
     dependencies.platform,
+    undefined,
+    dependencies.programSearch,
   );
   if (executable.kind === 'spawn') {
     const result = await query(
@@ -742,6 +790,8 @@ export function composeRoute(
     dependencies.dockerPath(),
     base,
     dependencies.platform,
+    undefined,
+    dependencies.programSearch,
   );
   return composeRouteOf(
     {

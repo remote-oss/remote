@@ -87,6 +87,15 @@ export const FOLDER: DevContainerFolder = {
   },
 };
 
+/** A Windows client whose `PATH` is the one folder `C:\D`, which holds `docker.exe`: where a scene's bare `docker` is found. */
+const DOCKER_ON_PATH = {
+  environment: {PATH: 'C:\\D'},
+  lookup: {
+    windows: true,
+    isFile: (file: string) => file === 'C:\\D\\docker.exe',
+  },
+};
+
 /**
  * Makes the reads that name a container answer `failure`, while the read before the container starts keeps the
  * scene's answer: a connect that goes on past a failed read after the start.
@@ -1016,6 +1025,7 @@ export function sceneOf(
   const dependencies: ContainerConnectorDependencies = {
     noEngineProgram: noEngineProgramOf(FIXTURE_STORAGE),
     clientPlatform: options.clientPlatform ?? 'linux',
+    programSearch: DOCKER_ON_PATH,
     ...(options.wslHosts === undefined
       ? {}
       : {wslHosts: options.wslHosts(bridge)}),

@@ -305,6 +305,7 @@ function portsOf(
       runtime: '/editor',
       runtimeFolder: '/run',
       homeFolder: '/home/a',
+      serverDataFolderName: '.remote-oss-server',
       platform: 'linux',
       processEnvironment: {},
     },
