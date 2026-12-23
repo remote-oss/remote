@@ -6,7 +6,6 @@ import {
   devContainerFolder,
   devContainersOf,
   inWindow,
-  openWindowNames,
   reopenInContainer,
   settingDefaultIn,
   settingIn,
@@ -28,7 +27,6 @@ import {
   notificationLinks,
   notifications,
   paletteRun,
-  paletteRunRow,
   pressEscape,
   primaryButtonOf,
   quickPickOf,
@@ -49,10 +47,15 @@ import {coreButtons, skipUntilEngineFakes} from '../windows/platform-forms.ts';
 import {installBrowser, openedUrls} from '../windows/web-ui-support.ts';
 import {NOTICE_START, showsNotice} from './resolve-support.ts';
 import {type DockerStandIn, standInDocker} from '../windows/docker-stand-in.ts';
+import {
+  ENGINE_DIALOG,
+  ENGINE_ERROR,
+  engineDialogOf,
+  reopenFromPalette,
+} from './engine-dialog-support.ts';
 
 const STARTING = 'Starting Docker (show log)';
 const READING = 'Reading Dev Container Configuration (show log)';
-const ENGINE_ERROR = 'Docker returned an error.';
 
 /** The detail of the dialog a reloaded window shows when its resolve-time check fails (S144). */
 const RESOLVE_DETAIL =
@@ -72,27 +75,6 @@ const RECOVERY_ROWS = [
 /** The page the quick pick's Open Documentation opens: the project's own documentation, as the recovery presenter has it. */
 const DOCUMENTATION =
   'https://github.com/remote-oss/remote/blob/main/docs/remote-containers/README.md#when-the-dev-container-cant-be-set-up';
-
-/** What `engineDialogOf` reads for F-0202's dialog: its texts and buttons, and a window that is the one it was, with no dialog left. */
-const ENGINE_DIALOG = {
-  message: ENGINE_ERROR,
-  details: 'Make sure the Docker daemon is running.',
-  buttons: coreButtons(['Cancel', 'Show Log']),
-  primary: 'Show Log',
-  sameRemote: true,
-  sameTitle: true,
-  sameWindows: true,
-  dialogAfter: undefined,
-};
-
-/** Runs the palette's row Dev Containers: Reopen in Container, which the fuzzy match lists after the rows that rebuild. */
-function reopenFromPalette(name: string): Promise<void> {
-  return paletteRunRow(
-    name,
-    'Dev Containers: Reopen in Container',
-    'Dev Containers: Reopen in Container',
-  );
-}
 
 /** Waits for the notification that starts with `message` to show in window `name`. */
 async function toastShown(name: string, message: string): Promise<void> {
@@ -556,48 +538,6 @@ describe('Docker availability rows (card containers-200, part B)', function () {
       await removeContainers(folder);
     }
   });
-
-  /** The dialog a trigger shows with the daemon down: its message, details and buttons, then what Cancel or Escape leaves. */
-  async function engineDialogOf(
-    name: string,
-    trigger: () => Promise<unknown>,
-    close: 'Cancel' | 'Escape',
-  ) {
-    const remoteBefore = (await windowState(name)).remoteName;
-    const titleBefore = await windowTitle(name);
-    const windowsBefore = openWindowNames().join();
-    const running = trigger();
-    running.catch(() => undefined);
-    let dialog = await waitForDialog(name);
-    if (dialog.buttons.includes('Got It')) {
-      const warning = dialog.message;
-      await answerDialog(name, 'Got It');
-      await waitFor(
-        'the attach warning to close',
-        async () => (await dialogOf(name))?.message !== warning,
-        30_000,
-      );
-      dialog = await waitForDialog(name);
-    }
-    const primary = await primaryButtonOf(name);
-    if (close === 'Cancel') {
-      await answerDialog(name, 'Cancel');
-    } else {
-      await pressEscape(name);
-    }
-    await running.catch(() => undefined);
-    await new Promise(resolve => setTimeout(resolve, 3000));
-    return {
-      message: dialog.message,
-      details: dialog.details,
-      buttons: [...dialog.buttons],
-      primary,
-      sameRemote: (await windowState(name)).remoteName === remoteBefore,
-      sameTitle: (await windowTitle(name)) === titleBefore,
-      sameWindows: openWindowNames().join() === windowsBefore,
-      dialogAfter: await dialogOf(name),
-    };
-  }
 
   it('F-0202 AC-1, AC-5 (c5524-notice-reopen): Reopen in Container on the folder notification with the daemon unreachable shows the dialog of Docker’s error with Cancel and Show Log, and Cancel closes it and leaves the window local and unchanged', async function () {
     skipUntilEngineFakes(this);
