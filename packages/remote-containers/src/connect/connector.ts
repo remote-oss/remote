@@ -2918,11 +2918,6 @@ export function containerConnectorOf(
           logger,
           cancellation,
         });
-        if (tail.attached === true && relays.gitConfig.gitMissing === true) {
-          logger.info(
-            "the container has no git: the host's Git configuration is not copied and no credential helper is set",
-          );
-        }
       } catch (error) {
         logger.warn(`the Git configuration was not copied: ${String(error)}`);
       }
