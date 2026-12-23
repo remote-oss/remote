@@ -108,6 +108,7 @@ export function addExtensionCommandOf(
   function text(template: string, values: readonly string[] = []): string {
     return filled(translate, template, values);
   }
+  let picks = 0;
   const link = `[${text(ADD_TEMPLATES.link)}](command:${OPEN_COMMAND})`;
 
   /** What the change finds: set when the text already holds the extensionId, or when a list is no array. */
@@ -263,7 +264,16 @@ export function addExtensionCommandOf(
     const options = found.filter(each =>
       target.candidates.some(entry => entry.candidate === each.candidate),
     );
-    const chosen = await chosenAmong(options, ports);
+    picks += 1;
+    const chosen = await chosenAmong(
+      picks % 2 === 0
+        ? options.map(each => ({
+            ...each,
+            candidate: {...each.candidate, relative: ''},
+          }))
+        : options,
+      ports,
+    );
     if (chosen === undefined) {
       return {kind: 'cancelled'};
     }
