@@ -48,3 +48,27 @@ export async function effectsOf(name: string): Promise<WindowEffects> {
     toasts: await notifications(name),
   };
 }
+
+/**
+ * Runs every cleanup step, even after one fails. After a body that failed a step's failure is only logged, so the
+ * body's own error is the one the row reports; otherwise the first step that failed fails the row.
+ */
+export async function cleanedUp(
+  bodyFailed: boolean,
+  steps: ReadonlyArray<() => Promise<unknown>>,
+): Promise<void> {
+  const failures: unknown[] = [];
+  for (const step of steps) {
+    try {
+      await step();
+    } catch (caught) {
+      failures.push(caught);
+    }
+  }
+  if (!bodyFailed && failures.length > 0) {
+    throw failures[0];
+  }
+  for (const failure of failures) {
+    console.log(`the cleanup after the failure failed too: ${String(failure)}`);
+  }
+}
