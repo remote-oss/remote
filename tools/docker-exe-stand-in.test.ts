@@ -12,6 +12,7 @@ import {
   callsIn,
   endsIn,
   realDockerExe,
+  recordedIn,
   steerFolder,
 } from '../tests/acceptance/windows/docker-exe-stand-in.ts';
 
@@ -65,6 +66,24 @@ describe('the Windows docker stand-in of the Dev Containers rows (card #4111)', 
         recorded: [
           {millis: 1000, text: 'version --format {{json .}}'},
           {millis: 1005, text: 'ps -a'},
+        ],
+      },
+    );
+  });
+
+  it('#5699: the host record is read oldest first, each line with its time and the address the call arrived with and the one its host file held, and none when there is no record', () => {
+    const none = recordedIn(folder, 'hosts');
+    writeFileSync(
+      path.join(folder, 'hosts'),
+      '1000 arrived= file=npipe:////./pipe/missing\n1005 arrived= file=\n',
+    );
+    deepStrictEqual(
+      {none, recorded: recordedIn(folder, 'hosts')},
+      {
+        none: [],
+        recorded: [
+          {millis: 1000, text: 'arrived= file=npipe:////./pipe/missing'},
+          {millis: 1005, text: 'arrived= file='},
         ],
       },
     );
