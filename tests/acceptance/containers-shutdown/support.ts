@@ -291,6 +291,22 @@ export async function helperDetails(
   return `${listing}; ${remaining.length === 0 ? `gone after ${String(stayed)} s more` : `still there ${String(stayed)} s more`}`;
 }
 
+/**
+ * The command line of `processId`, read from `/proc`; none for a process that ended since it was listed, and any other
+ * failure of the read thrown with the path.
+ */
+function commandLineOf(processId: string): string | undefined {
+  const file = `/proc/${processId}/cmdline`;
+  try {
+    return readFileSync(file, 'utf8');
+  } catch (caught) {
+    if ((caught as NodeJS.ErrnoException).code === 'ENOENT') {
+      return undefined;
+    }
+    throw new Error(`could not read ${file}`, {cause: caught});
+  }
+}
+
 /** The parent process id of `processId`, read from `/proc`; 0 for none. */
 function parentOf(processId: string): string {
   try {
@@ -331,8 +347,8 @@ export async function editorMainProcess(userData: string): Promise<string[]> {
     `--user-data-dir=${userData}`,
   ]);
   return processIds.filter(processId => {
-    const command = readFileSync(`/proc/${processId}/cmdline`, 'utf8');
-    return !command.includes('--type=');
+    const command = commandLineOf(processId);
+    return command !== undefined && !command.includes('--type=');
   });
 }
 
