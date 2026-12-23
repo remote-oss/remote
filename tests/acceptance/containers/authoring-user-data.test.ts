@@ -551,9 +551,8 @@ const COPY_ROW = 'Copy existing configuration to workspace';
 const FOLDER_NOTICE_START =
   'Folder contains a Dev Container configuration file.';
 
-/** The question about a file the workspace already holds. */
-const OVERWRITE =
-  "File '.devcontainer/devcontainer.json' already exists, overwrite?";
+/** The question about a file the workspace already holds: the file is named as the platform of the window writes a path. */
+const OVERWRITE = `File '${path.join('.devcontainer', 'devcontainer.json')}' already exists, overwrite?`;
 
 /** The question about the stored file after the copy. */
 const DELETE_QUESTION = 'Delete the configuration from the user data folder?';
