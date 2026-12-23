@@ -222,6 +222,7 @@ import {
 } from './engine/effective-engine.ts';
 import {configWatchOf} from './config-watch/config-watch.ts';
 import {engineBaseOf, executableOf, fileOf} from './engine/executable.ts';
+import {PODMAN_PROGRAM} from './engine/offer-podman.ts';
 import {
   type FirstCheckHost,
   firstCheckHostOf,
@@ -1930,6 +1931,20 @@ export async function activate(
         clock: Date.now,
         logger,
         searchPath: () => process.env.PATH ?? '',
+        dockerHost: () => engineEnvironment(engineSources()).DOCKER_HOST,
+        podmanOffer: {
+          global: context.globalState,
+          show: (message, buttons) =>
+            vscode.window.showInformationMessage(message, ...buttons),
+          setPodman: () =>
+            vscode.workspace
+              .getConfiguration()
+              .update(
+                settings.dockerPath.id,
+                PODMAN_PROGRAM,
+                vscode.ConfigurationTarget.Global,
+              ),
+        },
         remote: {
           remoteName: () => vscode.env.remoteName,
           showError: async (message, detail, buttons) =>

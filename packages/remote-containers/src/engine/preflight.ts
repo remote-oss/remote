@@ -31,13 +31,20 @@ import {
 } from './check-and-start.ts';
 import {type ComposeRoute, composeRouteOf} from './compose-route.ts';
 import {
+  DEFAULT_PROGRAM,
   type Executable,
   executableOf,
   type ProgramSearch,
 } from './executable.ts';
+import {
+  PODMAN_PROGRAM,
+  podmanOffer,
+  type PodmanOfferPorts,
+} from './offer-podman.ts';
 import type {EngineHost} from './engine-host.ts';
 import type {BoxCounter} from './pausable-timer.ts';
 import {QUERY_TIMEOUT_MILLISECONDS, queryDeadline} from './query-deadline.ts';
+import {type EngineProvider, providerInUse} from './providers.ts';
 import {
   type DaemonFigures,
   daemonFiguresOf,
@@ -118,6 +125,10 @@ export interface PreflightDependencies {
   ): Promise<string | undefined>;
   /** Starts Docker Desktop when the second check finds the daemon down; a host without it has none. */
   desktop?: DesktopPorts;
+  /** The `DOCKER_HOST` of the engine environment, which names the provider in use when no program does. */
+  dockerHost?(): string | undefined;
+  /** What the offer of Podman needs of the editor; a host without it never offers (F-0202 6.4 step 4). */
+  podmanOffer?: Pick<PodmanOfferPorts, 'global' | 'show' | 'setPodman'>;
   /** The window that triggered the check, when it can have a remote: its engine error is the already-remote dialog. */
   remote?: RemoteWindowPorts;
 }
@@ -234,16 +245,42 @@ async function shown(
   );
 }
 
+/** The provider in use (F-0202 6.4 step 1), read from the setting, the Docker CLI's context and endpoint, and the machine. */
+async function providerOf(
+  dependencies: PreflightDependencies,
+  desktop: DesktopPorts,
+  base: string | undefined,
+  cancellation: AbortSignal,
+): Promise<EngineProvider> {
+  return providerInUse({
+    dockerPath: dependencies.dockerPath(),
+    context: await currentContext(dependencies, base, cancellation),
+    endpoint: await dependencies.endpoint?.(base, cancellation),
+    dockerHost: dependencies.dockerHost?.(),
+    platform: dependencies.platform,
+    desktopInstalled: await desktop.installed(),
+  });
+}
+
 /** Runs `check` once, or, on a host that can start Docker Desktop, as the check of the check-and-start step. */
 async function checkedOrStarted(
-  desktop: DesktopPorts | undefined,
+  dependencies: PreflightDependencies,
+  base: string | undefined,
   check: (signal: AbortSignal) => Promise<CheckResult>,
   cancellation: AbortSignal,
 ): Promise<void> {
+  const {desktop} = dependencies;
   if (desktop === undefined) {
     await check(cancellation);
   } else {
-    await checkAndStart({...desktop, check}, cancellation);
+    await checkAndStart(
+      {
+        ...desktop,
+        check,
+        provider: signal => providerOf(dependencies, desktop, base, signal),
+      },
+      cancellation,
+    );
   }
 }
 
@@ -403,7 +440,7 @@ export async function firstCheckEnd(
       : {passed: false, errorText: last?.kind === 'ran' ? last.stderr : ''};
   }
   if (inTime || cancellation.aborted) {
-    await checkedOrStarted(dependencies.desktop, check, cancellation);
+    await checkedOrStarted(dependencies, base, check, cancellation);
   } else {
     dependencies.logger.warn(
       `the Docker context lookup did not finish in ${String(QUERY_TIMEOUT_MILLISECONDS / 1000)} s`,
@@ -457,6 +494,14 @@ export async function firstCheckEnd(
       dependencies.logger.info(line);
     }
   }
+  if (
+    seen.outcome === 'notFound' &&
+    executable.written === DEFAULT_PROGRAM &&
+    remoteName === undefined &&
+    (await podmanOffered(dependencies, cancellation)) === 'usePodman'
+  ) {
+    return firstCheckEnd(dependencies, base, cancellation, started);
+  }
   const dialog = dialogOf(
     seen.outcome,
     executable.written,
@@ -464,6 +509,59 @@ export async function firstCheckEnd(
     place,
   );
   return afterDialog(await shown(dependencies, dialog));
+}
+
+/** The offers of Podman in flight, by the ports they are made through: a check that runs beside another waits for its answer. */
+const OFFERS = new WeakMap<object, Promise<'usePodman' | 'declined'>>();
+
+/** The answer to the offer of Podman, which is one message however many checks find Docker missing at once; none for a host with no offer. */
+async function podmanOffered(
+  dependencies: PreflightDependencies,
+  cancellation: AbortSignal,
+): Promise<'usePodman' | 'declined'> {
+  const ports = dependencies.podmanOffer;
+  if (ports === undefined) {
+    return 'declined';
+  }
+  const known = OFFERS.get(ports);
+  if (known !== undefined) {
+    return known;
+  }
+  const offer = podmanOffer(
+    {...ports, translate: dependencies.translate, logger: dependencies.logger},
+    () => podmanRuns(dependencies, cancellation),
+  ).finally(() => {
+    OFFERS.delete(ports);
+  });
+  OFFERS.set(ports, offer);
+  return offer;
+}
+
+/** Whether `podman` starts on this machine, which its `--version` tells; a Podman that is not there is no news. */
+async function podmanRuns(
+  dependencies: PreflightDependencies,
+  cancellation: AbortSignal,
+): Promise<boolean> {
+  const podman = executableOf(
+    PODMAN_PROGRAM,
+    undefined,
+    dependencies.platform,
+    PODMAN_PROGRAM,
+    dependencies.programSearch,
+  );
+  if (podman.kind !== 'spawn') {
+    return false;
+  }
+  const deadline = queryDeadline(
+    (milliseconds, callback) => dependencies.setTimer(milliseconds, callback),
+    cancellation,
+    dependencies.boxes,
+  );
+  const outcome = await dependencies
+    .engineFor(podman.file)
+    .run(['--version'], {kind: 'none'}, {cancellation: deadline.signal});
+  deadline.stop();
+  return outcome.kind === 'ran' && !deadline.timedOut() && outcome.status === 0;
 }
 
 /**
@@ -494,7 +592,7 @@ export async function secondCheck(
       ? {passed: true}
       : {passed: false, errorText: result.kind === 'ran' ? result.stderr : ''};
   }
-  await checkedOrStarted(dependencies.desktop, check, cancellation);
+  await checkedOrStarted(dependencies, base, check, cancellation);
   return latest;
 }
 

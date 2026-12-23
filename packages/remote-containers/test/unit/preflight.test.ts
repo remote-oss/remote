@@ -731,6 +731,7 @@ describe('the second check', () => {
     };
     const scene = sceneOf(answers);
     const started: string[] = [];
+    scene.dependencies.platform = 'darwin';
     scene.dependencies.desktop = {
       data: {
         application: 'C:/Docker.exe',
@@ -827,6 +828,7 @@ describe('the first check, when Docker Desktop is started (card containers-200)'
     };
     const scene = sceneOf(answers);
     const waits: number[] = [];
+    scene.dependencies.platform = 'darwin';
     scene.dependencies.desktop = desktopOf(() => {
       answers[STRUCTURED.join(' ')] = finished(0, GOOD_REPLY);
     }, waits);
@@ -844,6 +846,7 @@ describe('the first check, when Docker Desktop is started (card containers-200)'
     const scene = sceneOf({...PASSING, [STRUCTURED.join(' ')]: DOWN});
     const waits: number[] = [];
     let starts = 0;
+    scene.dependencies.platform = 'darwin';
     scene.dependencies.desktop = desktopOf(
       () => {
         starts += 1;
@@ -865,6 +868,7 @@ describe('the first check, when Docker Desktop is started (card containers-200)'
   it('F-0202 AC-44: a Docker Desktop that already runs is not started again', async () => {
     const scene = sceneOf({...PASSING, [STRUCTURED.join(' ')]: DOWN});
     let starts = 0;
+    scene.dependencies.platform = 'darwin';
     scene.dependencies.desktop = desktopOf(
       () => {
         starts += 1;
@@ -880,6 +884,7 @@ describe('the first check, when Docker Desktop is started (card containers-200)'
     const scene = sceneOf({...PASSING, [STRUCTURED.join(' ')]: DOWN});
     const controller = new AbortController();
     const desktop = desktopOf(() => undefined, []);
+    scene.dependencies.platform = 'darwin';
     scene.dependencies.desktop = {
       ...desktop,
       wait: () => {
@@ -2069,6 +2074,243 @@ describe('the dialog of a Docker program that is not there, by where the window 
         ],
         [],
       ],
+    );
+  });
+});
+
+describe('the engine provider in use and the offer of Podman (card #5622, F-0202 6.4)', () => {
+  const DOWN = finished(
+    1,
+    '',
+    'failed to connect to the docker API at npipe:////./pipe/docker_engine',
+  );
+  const MISSING: Record<string, Answer> = {
+    '--version': {kind: 'failed', detail: 'spawn docker ENOENT'},
+  };
+  const OFFER =
+    "Docker isn't available, but Podman is installed. Use Podman for dev containers? This sets `dev.containers.dockerPath` to `podman` in your user settings.";
+  const BUTTONS = ['Use Podman', 'Not Now', "Don't Ask Again"];
+
+  /** A macOS scene with Docker Desktop installed and the daemon down, whose dockerPath is `dockerPath`. */
+  function desktopSceneOf(
+    dockerPath: string,
+    extra: Record<string, Answer> = {},
+  ): {scene: Scene; starts: string[]} {
+    const scene = sceneOf(
+      {...PASSING, [STRUCTURED.join(' ')]: DOWN, ...extra},
+      {values: [dockerPath]},
+    );
+    const starts: string[] = [];
+    scene.dependencies.platform = 'darwin';
+    scene.dependencies.desktop = desktopOf(() => {
+      starts.push('start');
+    }, []);
+    return {scene, starts};
+  }
+
+  it('F-0202 AC-64 (c5622-podman-in-use): with Podman or Rancher Desktop in use a failed check starts no Docker Desktop, though it is installed, and shows the check’s own dialog', async () => {
+    const seen: unknown[] = [];
+    for (const [dockerPath, extra] of [
+      ['podman', {}],
+      ['docker', {'context show': finished(0, 'rancher-desktop\n')}],
+    ] as const) {
+      const {scene, starts} = desktopSceneOf(dockerPath, extra);
+      await firstCheck(scene.dependencies, undefined, NEVER_ABORTED);
+      seen.push([starts, scene.dialogs]);
+    }
+    deepStrictEqual(seen, [
+      [[], [ERROR_DIALOG]],
+      [[], [ERROR_DIALOG]],
+    ]);
+  });
+
+  it('F-0202 AC-64, BR-14: the provider in use reads DOCKER_HOST and the endpoint of the current context, and Docker Desktop is started when none names another provider', async () => {
+    const seen: unknown[] = [];
+    for (const [dockerHost, endpoint] of [
+      [undefined, 'unix:///Users/u/.rd/docker.sock'],
+      ['unix:///Users/u/.rd/docker.sock', undefined],
+      [undefined, 'unix:///var/run/docker.sock'],
+    ] as const) {
+      const {scene, starts} = desktopSceneOf('docker');
+      scene.dependencies.dockerHost = () => dockerHost;
+      scene.dependencies.endpoint = () => Promise.resolve(endpoint);
+      await firstCheck(scene.dependencies, undefined, NEVER_ABORTED);
+      seen.push(starts);
+    }
+    deepStrictEqual(seen, [[], [], ['start']]);
+  });
+
+  /** A Linux scene whose `docker` is not there and whose `podman` answers `podmanAnswers`; the offer's buttons are answered as `offered` says. */
+  function offerSceneOf(
+    offered: Array<string | undefined>,
+    podmanAnswers: Record<string, EngineRunOutcome> = {
+      ...PASSING,
+      '--version': finished(0, 'podman version 4.9.3'),
+    },
+  ) {
+    const scene = sceneOf(MISSING, {values: ['docker']});
+    const shown: Array<[string, readonly string[]]> = [];
+    const flags = new Map<string, unknown>();
+    const writes: string[] = [];
+    let written: unknown;
+    const docker = scene.dependencies.engineFor('docker');
+    const podman: EngineHost = {
+      run: argv =>
+        Promise.resolve(
+          podmanAnswers[argv.join(' ')] ?? finished(1, '', 'unscripted'),
+        ),
+      spawn: () => Promise.resolve({kind: 'failed', detail: 'not used'}),
+    };
+    scene.dependencies.engineFor = file =>
+      file === 'podman' ? podman : docker;
+    scene.dependencies.dockerPath = () => written;
+    scene.dependencies.podmanOffer = {
+      global: {
+        get: key => flags.get(key),
+        update: (key, value) => {
+          flags.set(key, value);
+          return Promise.resolve();
+        },
+      },
+      show: (message, buttons) => {
+        shown.push([message, buttons]);
+        return Promise.resolve(offered.shift());
+      },
+      setPodman: () => {
+        written = 'podman';
+        writes.push('podman');
+        return Promise.resolve();
+      },
+    };
+    return {scene, shown, flags, writes};
+  }
+
+  /** The dialogs of the same scene with no offer at all: what a missing Docker shows today. */
+  async function dialogsWithNoOffer(): Promise<unknown[]> {
+    const scene = sceneOf(MISSING, {values: ['docker']});
+    await firstCheck(scene.dependencies, undefined, NEVER_ABORTED);
+    return scene.dialogs;
+  }
+
+  it('F-0202 AC-68: with no Docker CLI and a Podman that starts, the message of 3.4a shows with its three buttons instead of the missing-Docker dialog, and "Use Podman" sets the setting once, logs it, and the check goes on with Podman', async () => {
+    const {scene, shown, writes} = offerSceneOf(['Use Podman']);
+    const result = await firstCheck(
+      scene.dependencies,
+      undefined,
+      NEVER_ABORTED,
+    );
+    deepStrictEqual(
+      [
+        result,
+        shown,
+        writes,
+        scene.dialogs,
+        scene.lines.filter(line => line.includes('was set to podman')),
+      ],
+      [
+        'proceed',
+        [[OFFER, BUTTONS]],
+        ['podman'],
+        [],
+        [
+          'info: dev.containers.dockerPath was set to podman in the user settings',
+        ],
+      ],
+    );
+  });
+
+  it('F-0202 AC-68: "Not Now" and a dismissed message store nothing and show the missing-Docker dialog as today', async () => {
+    const expected = await dialogsWithNoOffer();
+    const seen: unknown[] = [];
+    for (const answer of ['Not Now', undefined]) {
+      const {scene, flags, writes} = offerSceneOf([answer]);
+      await firstCheck(scene.dependencies, undefined, NEVER_ABORTED);
+      seen.push([scene.dialogs, [...flags.keys()], writes]);
+    }
+    deepStrictEqual(seen, [
+      [expected, [], []],
+      [expected, [], []],
+    ]);
+  });
+
+  it('F-0202 AC-68: "Don’t Ask Again" sets the flag and shows the missing-Docker dialog, and with the flag set the message is never shown', async () => {
+    const expected = await dialogsWithNoOffer();
+    const {scene, shown, flags, writes} = offerSceneOf(["Don't Ask Again"]);
+    await firstCheck(scene.dependencies, undefined, NEVER_ABORTED);
+    const first = [scene.dialogs.splice(0), shown.length];
+    await firstCheck(scene.dependencies, undefined, NEVER_ABORTED);
+    deepStrictEqual(
+      [first, scene.dialogs, shown.length, [...flags], writes],
+      [
+        [expected, 1],
+        expected,
+        1,
+        [['remote-containers.providers.dontAsk.offerPodman', true]],
+        [],
+      ],
+    );
+  });
+
+  it('F-0202 AC-68: checks that find Docker missing at once share one message, and each goes on with Podman when it is used', async () => {
+    const {scene, shown, writes} = offerSceneOf([]);
+    const answer: {use?: (button: string) => void} = {};
+    scene.dependencies.podmanOffer = {
+      ...(scene.dependencies.podmanOffer as NonNullable<
+        PreflightDependencies['podmanOffer']
+      >),
+      show: (message, buttons) => {
+        shown.push([message, buttons]);
+        return new Promise(resolve => {
+          answer.use = resolve;
+        });
+      },
+    };
+    const both = Promise.all([
+      firstCheck(scene.dependencies, undefined, NEVER_ABORTED),
+      firstCheck(scene.dependencies, undefined, NEVER_ABORTED),
+    ]);
+    while (answer.use === undefined) {
+      await new Promise(resolve => setTimeout(resolve, 1));
+    }
+    answer.use('Use Podman');
+    deepStrictEqual(
+      [await both, shown.length, writes],
+      [['proceed', 'proceed'], 1, ['podman']],
+    );
+  });
+
+  it('F-0202 AC-68: no message is offered for a Podman that does not start, a remote window, a dockerPath that names a program, or a host with no offer, and the missing-Docker dialog shows as today', async () => {
+    const expected = await dialogsWithNoOffer();
+    const seen: unknown[] = [];
+    const stopped = offerSceneOf(['Use Podman'], {
+      '--version': finished(127, '', 'not found'),
+    });
+    const remote = offerSceneOf(['Use Podman']);
+    remote.scene.dependencies.remote = {
+      remoteName: () => 'ssh-remote',
+      showError: () => Promise.resolve(undefined),
+      closeRemote: () => Promise.resolve(),
+      openRecent: () => Promise.resolve(),
+      pick: () => Promise.resolve(undefined),
+    };
+    const named = offerSceneOf(['Use Podman']);
+    named.scene.dependencies.dockerPath = () => 'dk';
+    const bare = sceneOf(MISSING, {values: ['docker']});
+    for (const each of [stopped, remote, named]) {
+      await firstCheck(each.scene.dependencies, undefined, NEVER_ABORTED);
+      seen.push([each.shown, each.writes]);
+    }
+    await firstCheck(bare.dependencies, undefined, NEVER_ABORTED);
+    seen.push([[], []]);
+    deepStrictEqual(seen, [
+      [[], []],
+      [[], []],
+      [[], []],
+      [[], []],
+    ]);
+    deepStrictEqual(
+      [stopped.scene.dialogs, bare.dialogs],
+      [expected, expected],
     );
   });
 });
