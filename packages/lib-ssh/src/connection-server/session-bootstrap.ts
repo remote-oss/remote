@@ -143,9 +143,70 @@ export function sessionStartFor(
 }
 
 /**
+ * The lines that give a bash which read no startup files the read of an interactive login shell, once. The session's
+ * login shell reads them before the line that hands it over, whichever shell it is, and they do nothing unless it is a
+ * login bash with no `i` in `$-`. A bash built
+ * without `NON_INTERACTIVE_LOGIN_SHELLS` (upstream's, Alpine's package) starts such a login shell and reads nothing;
+ * Debian's and Ubuntu's read them. The build is a property of the binary, so a throwaway bash of the same binary answers
+ * it once: it starts as a login shell with an empty folder for its home that holds a `.bash_profile` printing one
+ * marker, and stdin from `/dev/null`. The answer is kept in `<serverDataFolderName>/bash-login-reads` of the host's
+ * home, a line `<bash path> <bash version>=<reads|none>` for each bash, and a write that fails is ignored. For `none`
+ * the shell sources `/etc/profile` and the first readable of `~/.bash_profile`, `~/.bash_login` and `~/.profile`
+ * with the session's own stdin, as the real read of Debian's bash does: a file that
+ * replaces the shell (`exec zsh`) goes on reading the hand-over, one that ends it ends the session, and one that reads a
+ * line takes the hand-over, so the connect waits out its timeout.
+ */
+export function bashLoginLead(serverDataFolderName: string): string {
+  return `${[
+    'if [ -n "${BASH_VERSION:-}" ] && shopt -q login_shell 2>/dev/null; then',
+    '  case $- in',
+    '  *i*) ;;',
+    '  *)',
+    `    LAYER1_MEMO="$HOME"/${posixQuote(serverDataFolderName)}/bash-login-reads`,
+    '    LAYER1_KEY="$BASH $BASH_VERSION"',
+    '    LAYER1_ANSWER=',
+    '    if [ -r "$LAYER1_MEMO" ]; then',
+    '      while IFS= read -r LAYER1_LINE; do',
+    '        case $LAYER1_LINE in',
+    '        "$LAYER1_KEY="*) LAYER1_ANSWER=${LAYER1_LINE#"$LAYER1_KEY="} ;;',
+    '        esac',
+    '      done <"$LAYER1_MEMO"',
+    '    fi',
+    '    if [ -z "$LAYER1_ANSWER" ]; then',
+    '      LAYER1_PROBE=$(mktemp -d 2>/dev/null)',
+    '      if [ -n "$LAYER1_PROBE" ]; then',
+    '        printf \'echo layer1-probe\\n\' >"$LAYER1_PROBE/.bash_profile"',
+    '        LAYER1_ANSWER=none',
+    '        case $(HOME="$LAYER1_PROBE" "$BASH" -c \'exec -a -bash "$BASH"\' </dev/null 2>/dev/null) in',
+    '        *layer1-probe*) LAYER1_ANSWER=reads ;;',
+    '        esac',
+    '        rm -rf "$LAYER1_PROBE"',
+    '        mkdir -p "${LAYER1_MEMO%/*}" 2>/dev/null &&',
+    '          printf \'%s=%s\\n\' "$LAYER1_KEY" "$LAYER1_ANSWER" >>"$LAYER1_MEMO" 2>/dev/null',
+    '      fi',
+    '    fi',
+    '    if [ "$LAYER1_ANSWER" = none ]; then',
+    '      if [ -r /etc/profile ]; then . /etc/profile; fi',
+    '      for LAYER1_FILE in "$HOME/.bash_profile" "$HOME/.bash_login" "$HOME/.profile"; do',
+    '        if [ -r "$LAYER1_FILE" ]; then',
+    '          . "$LAYER1_FILE"',
+    '          break',
+    '        fi',
+    '      done',
+    '    fi',
+    '    unset LAYER1_MEMO LAYER1_KEY LAYER1_ANSWER LAYER1_LINE LAYER1_PROBE LAYER1_FILE',
+    '    ;;',
+    '  esac',
+    'fi',
+  ].join('\n')}\n`;
+}
+
+/**
  * The start of a session whose shell is the user's login shell already: the ready line and the hand-over, with no
  * second run of the user's startup files. The `sh` it starts is a child of that shell, which has read them, so it
- * inherits what they exported; nothing here bounds the shell's own startup, which the client's wait does.
+ * inherits what they exported; nothing here bounds the shell's own startup, which the client's wait does. A bash that was
+ * built not to read them as a non-interactive login shell (Alpine's) has read none: `bashLoginLead` gives it the one
+ * read it missed, in the lines the login shell itself reads before the hand-over.
  */
 export function loginShellStart(): {remoteProgram: string; prelude: string} {
   const prelude = `${HAND_OVER_LINES.join('\n')}\n`;
@@ -187,19 +248,21 @@ export type SessionOpening =
   | {kind: 'known'; prelude: string; interpreter: Interpreter}
   | {
       kind: 'detect';
-      posix: {program: string; prelude: string};
+      posix: {program: string; prelude: string; lead: string};
       windows: {line: string};
     };
 
 /**
  * The remote program and the opening of the connection's session: a known platform's start as `connectionStart` gives
  * it; with the platform unknown, no remote program and the opening that detects it, whether or not the host's
- * RemoteCommand is in effect, since either way a shell reads the session's input.
+ * RemoteCommand is in effect, since either way a shell reads the session's input. `serverDataFolderName` is the
+ * product's folder of the host's home, where the login shell's answer about its bash is kept.
  */
 export function sessionOpeningFor(
   settings: ConnectWaitSettings,
   remoteCommandInEffect: boolean,
   platform: PlatformHint,
+  serverDataFolderName: string,
 ): {remoteProgram: string | undefined; opening: SessionOpening} {
   if (platform !== 'unknown') {
     const start = connectionStart(
@@ -226,7 +289,11 @@ export function sessionOpeningFor(
     remoteProgram: undefined,
     opening: {
       kind: 'detect',
-      posix: {program: posix.remoteProgram, prelude: posix.prelude},
+      posix: {
+        program: posix.remoteProgram,
+        prelude: posix.prelude,
+        lead: remoteCommandInEffect ? '' : bashLoginLead(serverDataFolderName),
+      },
       windows: {line: `${powershellSessionStart().remoteProgram}\n`},
     },
   };
