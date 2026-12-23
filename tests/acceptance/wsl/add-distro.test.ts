@@ -176,6 +176,26 @@ async function installTerminals(
   };
 }
 
+/**
+ * The reading {@link installTerminals} gives once it shows `count` WSL terminals with the last one active, or the last
+ * reading after 15 s: the tab and the focus follow the extension's record of the terminal by a moment.
+ */
+async function settledTerminals(
+  name: string,
+  count: number,
+): Promise<{count: number; active: boolean}> {
+  const deadline = Date.now() + 15_000;
+  let reading = await installTerminals(name);
+  while (
+    (reading.count !== count || !reading.active) &&
+    Date.now() < deadline
+  ) {
+    await new Promise(resolve => setTimeout(resolve, 500));
+    reading = await installTerminals(name);
+  }
+  return reading;
+}
+
 /** The names and sizes of the files under the extension's global-storage folder. */
 function storageListing(): string[] {
   const folder = path.join(
@@ -275,7 +295,7 @@ describe('Add a Distro in a Windows window with WSL (card #5666, F-6102)', funct
         );
         results.push({
           recorded: recordedSince(mark),
-          terminals: await installTerminals(name),
+          terminals: await settledTerminals(name, round + 1),
         });
       }
       const created = [
