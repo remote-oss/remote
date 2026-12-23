@@ -1,9 +1,11 @@
 /**
  * @fileoverview launch-logs: keeps the files of an acceptance run's folder that say what each window did, for the
  * platform workflow's runs (#5035): each window's agent events (`<label>/agent/<window>.events.jsonl`), the main log
- * of each start of an editor (`main.log` below its logs folder), and each launch's console output, its rows' results
- * among it (`<label>.console.txt`, #5806), and nothing else of the folder. The console output is kept for a job whose
- * own log never reaches GitHub.
+ * of each start of an editor (`main.log` below its logs folder), each launch's console output, its rows' results
+ * among it (`<label>.console.txt`, #5806), and each window's Remote - SSH output channel, ssh's own lines among it
+ * (`<n>-Remote - SSH.log` below the window's `output_logging_<time>` folder, #5817), and nothing else of the folder.
+ * The console output is kept for a job whose own log never reaches GitHub. The channel holds no secret: the extension
+ * masks the connection token and every answer to a prompt in it, as it does for a log a user shares.
  *
  * With LOGS_FOLDER_VARIABLE set, a run copies them before it removes its folder (tools/acceptance.ts). A run that its
  * job's time limit ends removes nothing, and this program copies them from the folders it left:
@@ -48,12 +50,22 @@ export function uploadableName(file: string): string {
 /** The end of the name of a launch's console output in its run folder. */
 const CONSOLE_SUFFIX = '.console.txt';
 
-/** Whether a file of a run folder is kept: a window's agent events, an editor's main log or a launch's console output. */
+/**
+ * The name of the file the editor writes a window's Remote - SSH output channel to: the channel's place among the
+ * window's channels, then its name ([oss] src/vs/workbench/api/common/extHostOutput.ts).
+ */
+const SSH_CHANNEL_FILE = /^\d+-Remote - SSH\.log$/u;
+
+/**
+ * Whether a file of a run folder is kept: a window's agent events, an editor's main log, a launch's console output or
+ * a window's Remote - SSH output channel.
+ */
 function keptFile(name: string): boolean {
   return (
     name === 'main.log' ||
     name.endsWith('.events.jsonl') ||
-    name.endsWith(CONSOLE_SUFFIX)
+    name.endsWith(CONSOLE_SUFFIX) ||
+    SSH_CHANNEL_FILE.test(name)
   );
 }
 
