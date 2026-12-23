@@ -4,6 +4,7 @@ import {docker} from '../windows/attach-support.ts';
 import {
   closeWindow,
   devContainerFolder,
+  devContainersOf,
   windowState,
 } from '../windows/harness.ts';
 import {answerDialog, pressEscape, waitForDialog} from '../windows/renderer.ts';
@@ -165,15 +166,7 @@ describe('Host requirements with Docker Desktop (card #5551, F-0206)', function 
       const {running} = await requirementsDialogOf(first);
       await answerDialog(first, 'Continue');
       const error = await waitForDialog(first, 300_000);
-      const [created = ''] = (
-        await docker(
-          'ps',
-          '-a',
-          '-q',
-          '--filter',
-          `label=devcontainer.local_folder=${detected}`,
-        )
-      ).split('\n');
+      const [created = ''] = await devContainersOf(detected);
       const [status = '', requests = ''] = (
         await inspected(
           created,
