@@ -6,24 +6,39 @@ import path from 'node:path';
 import {promisify} from 'node:util';
 import {
   closeWindow,
+  connectedToContainer,
   containersLog,
   devContainerFolder,
   devContainersOf,
   inWindow,
+  runScopedName,
+  startInWindow,
   variable,
   waitFor,
+  windowNames,
   windowState,
 } from '../windows/harness.ts';
 import {
   answerDialog,
+  chooseQuickPickRow,
+  detailedQuickPickRows,
   dialogOf,
   notificationCentre,
   pressEscape,
+  rowMenuAction,
   type ShownDialog,
   waitForDialog,
+  waitForQuickPick,
 } from '../windows/renderer.ts';
 import {openFolderWindow, removeContainers} from '../windows/folder-windows.ts';
 import {cliReadsImageWithoutPull} from '../windows/platform-forms.ts';
+import {
+  docker,
+  pickedContainerReporting,
+  removeGroup,
+  started,
+} from '../windows/attach-support.ts';
+import {stateOf, VIEW, viewed} from '../windows/dev-containers-view.ts';
 import {recoveryButtons} from '../windows/dialog-reading.ts';
 
 const execFileAsync = promisify(execFile);
@@ -55,6 +70,37 @@ async function waitForContainer(name: string, folder: string): Promise<void> {
   );
 }
 
+/**
+ * The message of the first dialog that one of the windows `names` shows before `done` settles, which it answers with
+ * Escape and does not wait further for; none when `done` settles first, and then a failure of `done` is thrown.
+ */
+async function dialogBefore(
+  names: readonly string[],
+  done: Promise<unknown>,
+): Promise<string[]> {
+  const progress = {settled: false};
+  done.then(
+    () => {
+      progress.settled = true;
+    },
+    () => {
+      progress.settled = true;
+    },
+  );
+  while (!progress.settled) {
+    for (const name of names) {
+      const shown = await dialogOf(name).catch(() => undefined);
+      if (shown !== undefined) {
+        await pressEscape(name);
+        return [shown.message];
+      }
+    }
+    await new Promise(resolve => setTimeout(resolve, 500));
+  }
+  await done;
+  return [];
+}
+
 /** What a reopen of a folder with `requirements` shows: the dialogs seen while it connects, the host-requirements notices, its log lines that name the requirements, and its containers. */
 async function quietReopen(
   label: string,
@@ -69,29 +115,7 @@ async function quietReopen(
     const name = await openFolderWindow(folder);
     const running = inWindow(name, 'remote-containers.reopenInContainer');
     running.catch(() => undefined);
-    const dialogs: string[] = [];
-    const progress = {settled: false};
-    const connecting = waitForContainer(name, folder);
-    connecting.then(
-      () => {
-        progress.settled = true;
-      },
-      () => {
-        progress.settled = true;
-      },
-    );
-    while (!progress.settled && dialogs.length === 0) {
-      const shown = await dialogOf(name);
-      if (shown !== undefined) {
-        dialogs.push(shown.message);
-        await pressEscape(name);
-      } else {
-        await new Promise(resolve => setTimeout(resolve, 500));
-      }
-    }
-    if (dialogs.length === 0) {
-      await connecting;
-    }
+    const dialogs = await dialogBefore([name], waitForContainer(name, folder));
     await running.catch(() => undefined);
     const notices = (await notificationCentre(name)).filter(text =>
       text.includes('host requirements'),
@@ -105,6 +129,65 @@ async function quietReopen(
   } finally {
     await removeContainers(folder);
   }
+}
+
+/** A folder whose requirements the daemon cannot meet, opened once in its container with Continue; gives the connected window. */
+async function connectedAnyway(folder: string): Promise<string> {
+  const name = await openFolderWindow(folder);
+  const {running} = await dialogOfReopen(name);
+  await answerDialog(name, 'Continue');
+  await running;
+  await waitForContainer(name, folder);
+  return name;
+}
+
+/** The host-requirements notices of window `name`. */
+async function requirementNotices(name: string): Promise<string[]> {
+  return (await notificationCentre(name)).filter(text =>
+    text.includes('host requirements'),
+  );
+}
+
+/** Runs `command` in the connected window `name` of `folder` and gives the dialogs seen until the window is connected to a new container, and whether the container is a new one. */
+async function rebuiltBy(
+  name: string,
+  folder: string,
+  command: string,
+): Promise<[string[], boolean]> {
+  const [before = ''] = await devContainersOf(folder);
+  await startInWindow(name, command);
+  const dialogs = await dialogBefore(
+    [name],
+    waitFor(
+      `a new container of ${folder}`,
+      async () => {
+        const containerIds = await devContainersOf(folder);
+        return containerIds.length === 1 && containerIds[0] !== before;
+      },
+      300_000,
+    ).then(() => connectedToContainer(name, 300_000)),
+  );
+  const [after = ''] = await devContainersOf(folder);
+  return [dialogs, after !== before];
+}
+
+/** What the window that opened the container of `folder` shows: the dialogs seen until it is connected, its host-requirements notices and the container's state. */
+async function connectedWindowOf(
+  names: readonly string[],
+  window: string,
+  containerId: string,
+): Promise<[string[], string[], string]> {
+  await waitFor(
+    `window ${window}`,
+    () => Promise.resolve(windowNames().includes(window)),
+    120_000,
+  );
+  const dialogs = await dialogBefore(names, connectedToContainer(window));
+  return [
+    dialogs,
+    await requirementNotices(window),
+    await stateOf(containerId),
+  ];
 }
 
 /** The limits a container's host configuration holds, as the engine reports them. */
