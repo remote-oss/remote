@@ -44,6 +44,7 @@ import {
   podmanOffer,
   type PodmanOfferPorts,
 } from './offer-podman.ts';
+import type {PodmanPorts} from './podman-machine.ts';
 import type {RancherOfferPorts} from './offer-rancher.ts';
 import type {RancherPorts} from './rancher.ts';
 import {rancherFlow} from './rancher-flow.ts';
@@ -142,6 +143,8 @@ export interface PreflightDependencies {
   podmanOffer?: Pick<PodmanOfferPorts, 'global' | 'show' | 'setPodman'>;
   /** Rancher Desktop on this host: found, read and started through `rdctl`; a host without it neither starts nor offers it. */
   rancher?: RancherPorts;
+  /** The Podman machine of a Podman program, on a host whose Podman has one: none for any other host. */
+  podmanMachine?(program: string): PodmanPorts | undefined;
   /** What the offers of Rancher Desktop need of the editor; a host without it never offers. */
   rancherOffer?: Pick<
     RancherOfferPorts,
@@ -293,6 +296,7 @@ async function checkedOrStarted(
   check: (signal: AbortSignal) => Promise<CheckResult>,
   cancellation: AbortSignal,
   accepted?: EngineProvider,
+  podman?: PodmanPorts,
 ): Promise<CheckAndStartOutcome | undefined> {
   const {desktop, rancher} = dependencies;
   if (desktop === undefined) {
@@ -308,9 +312,20 @@ async function checkedOrStarted(
           ? providerOf(dependencies, desktop, base, signal)
           : Promise.resolve(accepted),
       ...(rancher === undefined ? {} : {rancher}),
+      ...(podman === undefined ? {} : {podman}),
     },
     cancellation,
   );
+}
+
+/** The Podman machine of the program the check runs, when the host has one. */
+function machineOf(
+  dependencies: PreflightDependencies,
+  executable: Executable,
+): PodmanPorts | undefined {
+  return executable.kind === 'spawn'
+    ? dependencies.podmanMachine?.(executable.file)
+    : undefined;
 }
 
 /** The arguments of the first check's two queries: the client version, then the structured version. */
@@ -487,6 +502,7 @@ async function endOfFirstCheck(
       check,
       cancellation,
       accepted,
+      machineOf(dependencies, executable),
     );
   } else {
     dependencies.logger.warn(
@@ -758,7 +774,14 @@ export async function secondCheck(
       ? {passed: true}
       : {passed: false, errorText: result.kind === 'ran' ? result.stderr : ''};
   }
-  await checkedOrStarted(dependencies, base, check, cancellation);
+  await checkedOrStarted(
+    dependencies,
+    base,
+    check,
+    cancellation,
+    undefined,
+    machineOf(dependencies, executable),
+  );
   return latest;
 }
 

@@ -13,6 +13,7 @@ import {
   shouldStartDesktop,
 } from './docker-desktop.ts';
 import type {EngineProvider} from './providers.ts';
+import type {PodmanPorts} from './podman-machine.ts';
 import type {RancherPorts} from './rancher.ts';
 import type {Starter, Timing} from './start-ports.ts';
 
@@ -39,6 +40,8 @@ export interface CheckAndStartPorts extends DesktopPorts {
   provider(cancellation: AbortSignal): Promise<EngineProvider>;
   /** Rancher Desktop, on a host that has it. */
   rancher?: RancherPorts;
+  /** The Podman machine of the program the check ran, on a host whose Podman has one. */
+  podman?: PodmanPorts;
 }
 
 /** How the step ended: the check passed, its last failure stands with the provider in use when it was read, or the step was cancelled. */
@@ -109,7 +112,7 @@ export async function checkAndStart(
   if (first.passed) {
     return {kind: 'ok'};
   }
-  const {data, rancher} = ports;
+  const {data, rancher, podman} = ports;
   if (data === undefined) {
     return {kind: 'failed', errorText: first.errorText};
   }
@@ -122,6 +125,18 @@ export async function checkAndStart(
   ) {
     return startRancher(
       rancher,
+      signal => ports.check(signal),
+      first.errorText,
+      cancellation,
+    );
+  }
+  if (
+    provider === 'podman' &&
+    podman !== undefined &&
+    (await podman.stopped(cancellation))
+  ) {
+    return startAndRecheck(
+      podman,
       signal => ports.check(signal),
       first.errorText,
       cancellation,

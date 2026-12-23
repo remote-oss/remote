@@ -225,6 +225,7 @@ import {configWatchOf} from './config-watch/config-watch.ts';
 import {engineBaseOf, executableOf, fileOf} from './engine/executable.ts';
 import {PODMAN_PROGRAM} from './engine/offer-podman.ts';
 import {RANCHER_ENGINE_DOCUMENTATION} from './engine/offer-rancher.ts';
+import {podmanPortsOf} from './engine/podman-machine-host.ts';
 import {rancherPortsOf} from './engine/rancher-host.ts';
 import {
   type FirstCheckHost,
@@ -1957,6 +1958,7 @@ export async function activate(
                 vscode.ConfigurationTarget.Global,
               ),
         },
+        podmanMachine: program => podmanPortsOf(process.platform, program),
         ...(rancher === undefined
           ? {}
           : {

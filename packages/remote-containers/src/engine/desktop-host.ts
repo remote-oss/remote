@@ -97,3 +97,21 @@ export function startDetached(
     });
   });
 }
+
+/** Runs `program` with `parameters` to its end, with no shell and no window; its standard output when it exits with 0, and none otherwise. */
+export function runCaptured(
+  program: string,
+  parameters: readonly string[],
+  cancellation: AbortSignal,
+): Promise<string | undefined> {
+  return new Promise(resolve => {
+    execFile(
+      program,
+      [...parameters],
+      {windowsHide: true, signal: cancellation, timeout: 15_000},
+      (error, stdout) => {
+        resolve(error === null ? stdout : undefined);
+      },
+    );
+  });
+}
