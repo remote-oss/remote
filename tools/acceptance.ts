@@ -189,6 +189,7 @@ import {
   resolveBinary,
   sortedEntries,
 } from './repository.ts';
+import {scriptTextOf} from './script-file.ts';
 
 /** How many times the run folder's removal tries again on a Windows lock, and the wait between two tries. */
 const RUN_FOLDER_REMOVE_RETRIES = 10;
@@ -2293,7 +2294,7 @@ export async function runAcceptance(
       writeFileSync(
         launchFiles(runFolder, failureLabel(failure.label ?? failure.alias))
           .script,
-        JSON.stringify({entries: failure.script}),
+        scriptTextOf(failure.script),
       );
     }
     for (const suite of editor === 'vscodium' ? HOST_CASE_SUITES : []) {
@@ -2301,7 +2302,7 @@ export async function runAcceptance(
         // A connected case leaves the script unused, which is no failure; a failed one is answered from it.
         writeFileSync(
           launchFiles(runFolder, hostCaseLabel(suite, hostCase)).script,
-          JSON.stringify({entries: hostCase.script ?? DIALOG_SCRIPT}),
+          scriptTextOf(hostCase.script ?? DIALOG_SCRIPT),
         );
       }
     }
@@ -2309,7 +2310,7 @@ export async function runAcceptance(
       // A connected case leaves the script unused, which is no failure; a failed one is answered from it.
       writeFileSync(
         launchFiles(runFolder, client.label).script,
-        JSON.stringify({entries: client.script ?? []}),
+        scriptTextOf(client.script ?? []),
       );
     }
     const launches = chosen;

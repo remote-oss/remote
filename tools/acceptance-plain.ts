@@ -38,6 +38,7 @@ import {productFileOf} from './acceptance-cli-editor.ts';
 import {REPOSITORY_ROOT, resolveBinary} from './repository.ts';
 import {windowNameOf} from '../tests/acceptance/window-agent/src/window-name.ts';
 import {windowFileKey} from './window-file-key.ts';
+import {startScript} from './script-file.ts';
 import type {HostHistory} from '../packages/lib-companion/src/payloads.ts';
 
 /** The extensions under test that use proposed API, enabled for them on the command line. */
@@ -1283,6 +1284,9 @@ export async function runPlainLaunch(
   // A port file an earlier attempt left would name a port nobody listens on, and its outcome would be that attempt's.
   rmSync(debuggingPortFile(session.runFolder, launch), {force: true});
   rmSync(outcomeFileOf(session.runFolder, launch.label), {force: true});
+  // The launch's script holds the client's defaults from the start, so a question no row has scripted yet is answered
+  // as the harness decides (athena's ruling on #5197); a script the run wrote before, a failing connect's, is kept.
+  startScript(files.script);
   const relaunchFolder = relaunchFolderOf(session.runFolder, launch.label);
   // A request an earlier attempt left would restart the editor for a row that is gone, so it counts as answered. The
   // folder itself is the row's to make and is not touched here: the run folder may be a path the harness cannot write.
