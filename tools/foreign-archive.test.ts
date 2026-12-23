@@ -3,8 +3,8 @@ import {
   ELF_MACHINE_OFFSET,
   nodeEntryOf,
   otherMachine,
-  topFolderOf,
   withElfMachine,
+  withEntryElfMachine,
 } from '../tests/acceptance/windows/foreign-archive.ts';
 
 /** The start of a little-endian x86-64 ELF file: the magic, class, data, version, padding and the machine. */
@@ -17,6 +17,45 @@ function elfHeader(machine: number[]): Buffer {
   header[ELF_MACHINE_OFFSET] = machine[0] ?? 0;
   header[ELF_MACHINE_OFFSET + 1] = machine[1] ?? 0;
   return header;
+}
+
+/** One tar entry: a ustar header of `name` (with `prefix` in its prefix field), `content` padded to whole blocks. */
+function tarEntry(
+  name: string,
+  content: Buffer,
+  options: {type?: string; mode?: string; prefix?: string} = {},
+): Buffer {
+  const header = Buffer.alloc(512);
+  header.write(name, 0, 'latin1');
+  header.write(options.mode ?? '0000644', 100, 'latin1');
+  header.write(
+    `${content.length.toString(8).padStart(11, '0')}\0`,
+    124,
+    'latin1',
+  );
+  header.write(options.type ?? '0', 156, 'latin1');
+  header.write('ustar\0', 257, 'latin1');
+  header.write(options.prefix ?? '', 345, 'latin1');
+  header.fill(0x20, 148, 156);
+  const checksum = header.reduce((total, byte) => total + byte, 0);
+  header.write(`${checksum.toString(8).padStart(6, '0')}\0 `, 148, 'latin1');
+  const padding = Buffer.alloc((512 - (content.length % 512)) % 512);
+  return Buffer.concat([header, content, padding]);
+}
+
+/** The pax records that hold `text` as one record: its length in decimal, a space, the text and a newline. */
+function paxRecords(text: string): Buffer {
+  const body = ` ${text}\n`;
+  let length = body.length + 1;
+  while (String(length).length + body.length !== length) {
+    length = String(length).length + body.length;
+  }
+  return Buffer.from(`${String(length)}${body}`);
+}
+
+/** A tar stream of `entries` and its two zero blocks. */
+function tarOf(entries: Buffer[]): Buffer {
+  return Buffer.concat([...entries, Buffer.alloc(1024)]);
 }
 
 /** The message of the failure `action` ends with, or `none`. */
@@ -97,15 +136,92 @@ describe('the server archive of another architecture (card #2948, F-2406 AC-13)'
     );
   });
 
-  it('#2948: an archive whose entries all sit in one top folder says which, and one with entries at its root says none', () => {
+  it('#5563: the archive’s own stream gets the other machine in the node file and no other byte changes (x86-64 and AArch64 differ in the first byte of the machine field), so every mode stays', () => {
+    const stream = tarOf([
+      tarEntry('./top/', Buffer.alloc(0), {type: '5', mode: '0000755'}),
+      tarEntry('./top/node', elfHeader([0x3e, 0x00]), {mode: '0000755'}),
+      tarEntry('./top/launcher', Buffer.from('#!/bin/sh\n'), {mode: '0000755'}),
+    ]);
+    const patched = withEntryElfMachine(
+      stream,
+      './top/node',
+      otherMachine('x64'),
+    );
+    const changed = [...patched].flatMap((byte, index) =>
+      byte === stream[index] ? [] : [index],
+    );
+    deepStrictEqual(
+      [changed, patched.length],
+      [[1024 + ELF_MACHINE_OFFSET], stream.length],
+    );
+  });
+
+  it('#5563: the node file is found by its name with or without a leading ./, in the prefix field, after a GNU long name and after a pax path, and a global header is skipped', () => {
+    const longName = `top/${'deep/'.repeat(30)}node`;
+    function foundIn(entries: Buffer[], entry: string): number {
+      const stream = tarOf(entries);
+      const patched = withEntryElfMachine(stream, entry, otherMachine('x64'));
+      return [...patched].findIndex((byte, index) => byte !== stream[index]);
+    }
+    const binary = elfHeader([0x3e, 0x00]);
     deepStrictEqual(
       [
-        topFolderOf(['./', './vscode-server/', './vscode-server/node']),
-        topFolderOf(['vscode-server/node', 'vscode-server/bin/x']),
-        topFolderOf(['node', 'bin/server.sh']),
-        topFolderOf(['a/x', 'b/y']),
+        foundIn([tarEntry('top/node', binary)], './top/node'),
+        foundIn([tarEntry('node', binary, {prefix: 'top'})], 'top/node'),
+        foundIn(
+          [
+            tarEntry('././@LongLink', Buffer.from(`${longName}\0`), {
+              type: 'L',
+            }),
+            tarEntry('truncated', binary),
+          ],
+          longName,
+        ),
+        foundIn(
+          [
+            tarEntry('pax', paxRecords(`path=${longName}`), {type: 'x'}),
+            tarEntry('truncated', binary),
+          ],
+          longName,
+        ),
+        foundIn(
+          [
+            tarEntry('global', paxRecords('comment=x'), {type: 'g'}),
+            tarEntry('top/node', binary),
+          ],
+          'top/node',
+        ),
       ],
-      ['vscode-server', 'vscode-server', undefined, undefined],
+      [512 + 18, 512 + 18, 1024 + 512 + 18, 1024 + 512 + 18, 1024 + 512 + 18],
+    );
+  });
+
+  it('#5563, negative: an archive without the file, with the name only on a directory, or whose file is no ELF is refused, naming why', () => {
+    const binary = elfHeader([0x3e, 0x00]);
+    function refused(entries: Buffer[], entry: string): string {
+      return failureOf(() =>
+        withEntryElfMachine(tarOf(entries), entry, otherMachine('x64')),
+      );
+    }
+    deepStrictEqual(
+      [
+        refused([tarEntry('top/other', binary)], 'top/node'),
+        refused(
+          [tarEntry('top/node', Buffer.alloc(0), {type: '5'})],
+          'top/node',
+        ),
+        refused(
+          [tarEntry('top/node', Buffer.from('#!/bin/sh\n'.repeat(8)))],
+          'top/node',
+        ),
+        refused([], 'top/node'),
+      ],
+      [
+        'the archive holds no file top/node',
+        'the archive holds no file top/node',
+        'the file does not start with an ELF header',
+        'the archive holds no file top/node',
+      ],
     );
   });
 });
