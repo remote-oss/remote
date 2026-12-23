@@ -103,7 +103,7 @@ Q2 is closed (remote-wsl#45), and the answer is the reading this brief gave.
   `openRemote` reloads on the same target too. No second window opens and no dialog of ours appears.
 - **"Connect to WSL"** in a WSL window runs `pickDistro` instead of opening the default distro (AC-25). The window stays
   connected until a pick: `cancelled` changes nothing, and `picked` is AC-24's call. The test is
-  `vscode.env.remoteName === 'wsl'`, whichever entry point runs the command.
+  `vscode.env.remoteName === 'wsl'`, whichever entry point runs the command [inferred: 6.5 step 4 observed the palette only].
 - **"Connect to WSL in New Window"** in a WSL window keeps 6.3 (the default distro in one new window): 6.5 names no
   other behaviour for it.
 
@@ -119,7 +119,7 @@ F-6701's card's work. This brief fixes only that the picker, its order and its t
 |---|---|---|
 | 1, 2, 12, 22 | the palette and remote-menu reads, `wsl-win` | 22 sets the key with `setContext` |
 | 3, 4, 13, 16 | the picker's reads, `wsl-win`, over fixture distros registered by `wsl --import` under names that differ in case and in WSL's order, with a default that's not first by name | 16 from a connected WSL window |
-| 5 | as 3, with `tools/acceptance-wsl.ts`'s WSL 1 fixture (`acceptance-r-wsl1`) | |
+| 5 | as 3, with `tools/acceptance-wsl.ts`'s WSL 1 fixture (`acceptance-<run>-wsl1`, `runDistros(runId).wsl1`) | |
 | 6 | a fixture registered under the name `docker-desktop` with `wsl --import` | the picker reads names only, so an imported stand-in is the case |
 | 7 | open, `wsl --unregister` a fixture outside VS Code, open again | |
 | 8, 9, 10, 11, 14 | the connect reads, `wsl-win`, after #5454 | 14 with the fixture stopped by `wsl --terminate` |
