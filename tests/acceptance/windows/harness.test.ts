@@ -245,11 +245,13 @@ describe('withoutStamp (card #5713)', () => {
         '2026-12-23T10:48:58.405Z [info] Setting current directory to /root',
         'Setting ~/dotfiles/install.sh as executable',
         '2026-12-23T10:48:58.406Z [warn] [remote] a bracket ] inside',
+        '[10:00:01.250] Resolving ssh-remote+harness, attempt 1',
       ].map(withoutStamp),
       [
         'Setting current directory to /root',
         'Setting ~/dotfiles/install.sh as executable',
         '[remote] a bracket ] inside',
+        'Resolving ssh-remote+harness, attempt 1',
       ],
     );
   });
