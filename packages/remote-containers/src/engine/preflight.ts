@@ -524,7 +524,12 @@ async function endOfFirstCheck(
   let ended: CheckAndStartOutcome | undefined;
   if (inTime || cancellation.aborted) {
     ended = await checkedOrStarted(
-      dependencies,
+      {
+        ...dependencies,
+        ...(dependencies.endpoint === undefined
+          ? {}
+          : {endpoint: () => Promise.resolve(endpoint)}),
+      },
       base,
       check,
       cancellation,
