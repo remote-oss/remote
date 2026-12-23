@@ -103,6 +103,17 @@ function runCommand(window: string): Promise<void> {
   return inWindow(window, COMMAND, {identifier: {id: EXTENSION}});
 }
 
+/** Waits until window `name` shows no quick pick, so that a later read is of the pick that opens next and not of this one. */
+async function pickClosed(name: string): Promise<void> {
+  for (let attempt = 0; attempt < 50; attempt += 1) {
+    if ((await quickPickRows(name)).length === 0) {
+      return;
+    }
+    await new Promise(resolve => setTimeout(resolve, 200));
+  }
+  throw new Error(`the quick pick of window ${name} did not close`);
+}
+
 /** What a row sees of the window after the command has ended. */
 interface Aftermath {
   notices: string[];
@@ -437,6 +448,7 @@ describe('Add to devcontainer.json on a single folder (card #5831, F-0809 part 1
           ),
         );
         await acceptQuickPick(window);
+        await pickClosed(window);
         await notificationsSettled(window);
       }
       deepStrictEqual([shown[0]?.length, shown[1]], [2, shown[0]]);
