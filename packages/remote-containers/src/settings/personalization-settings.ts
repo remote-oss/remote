@@ -78,7 +78,7 @@ function dotfilesOf(
   const repository =
     textOf(machineValueOf(machine, settings.repository)) ??
     textOf(local.dotfilesRepository);
-  if (repository === undefined || repository.trim() === '') {
+  if (repository === undefined || repository === '') {
     return undefined;
   }
   const installCommand =
