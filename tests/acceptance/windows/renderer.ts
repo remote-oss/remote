@@ -865,6 +865,22 @@ export async function paneExpanded(
   );
 }
 
+/** The drawn height in pixels of the body of the pane titled `viewName` in window `name`; none when no pane has that title. */
+export async function paneBodyHeight(
+  name: string,
+  viewName: string,
+): Promise<number | undefined> {
+  return (
+    (await evaluate<number | null>(
+      name,
+      `(() => {
+        const pane = ${paneExpression(viewName)};
+        return pane?.querySelector('.pane-body')?.clientHeight ?? null;
+      })()`,
+    )) ?? undefined
+  );
+}
+
 /** Clicks the header of the pane titled `viewName` in window `name`, which collapses or expands it as a user's click does. */
 export async function togglePane(
   name: string,
@@ -4272,10 +4288,14 @@ export async function toastProgressIndeterminate(
   );
 }
 
-/** The labels of the buttons of window `name`'s notification whose message starts with `messageStart`, from the centre. */
-export async function notificationButtons(
+/**
+ * What `read` (the text of a function of the notification element `item`, giving an array of strings) gives for the
+ * notification of window `name` whose message starts with `messageStart`, from the centre, which this opens.
+ */
+async function readFromCentreItem(
   name: string,
   messageStart: string,
+  read: string,
 ): Promise<string[]> {
   return settled(
     () => `the notification "${messageStart}" in window ${name}`,
@@ -4289,9 +4309,36 @@ export async function notificationButtons(
     return null;
   }
   const item = [...centre.querySelectorAll('.notification-list-item')].find(each => (each.querySelector('.notification-list-item-message')?.textContent ?? '').startsWith(${JSON.stringify(messageStart)}));
-  return item === undefined ? null : [...item.querySelectorAll('.monaco-button')].map(each => each.textContent ?? '');
+  return item === undefined ? null : (${read})(item);
 })()`,
       )) ?? undefined,
+  );
+}
+
+/** The labels of the buttons of window `name`'s notification whose message starts with `messageStart`, from the centre. */
+export async function notificationButtons(
+  name: string,
+  messageStart: string,
+): Promise<string[]> {
+  return readFromCentreItem(
+    name,
+    messageStart,
+    `item => [...item.querySelectorAll('.monaco-button')].map(each => each.textContent ?? '')`,
+  );
+}
+
+/**
+ * The source lines of the notification of window `name` whose message starts with `messageStart`, from the centre: none
+ * for a notification with no source, whose source element core draws empty.
+ */
+export async function notificationSources(
+  name: string,
+  messageStart: string,
+): Promise<string[]> {
+  return readFromCentreItem(
+    name,
+    messageStart,
+    `item => [...item.querySelectorAll('.notification-list-item-source')].map(each => each.textContent ?? '').filter(text => text !== '')`,
   );
 }
 

@@ -155,6 +155,11 @@ export interface RunnerLaunch extends LaunchCommon {
 export interface PlainLaunch extends LaunchCommon {
   kind: 'plain';
   suite: string;
+  /**
+   * The launch's user-data folder as a path below the run's folder, when it is not `user-data-<label>`: for a launch
+   * whose rows read a path under its home folder, which the user-data folder must then be in.
+   */
+  userDataFolder?: string;
   /** The editor the launch starts: VS Code at the floor of ADR-0007 instead of the run's VSCodium. */
   client?: 'vscode';
   /**
@@ -554,7 +559,6 @@ const CONTAINERS_A_FILES: readonly string[] = [
   'authoring-reuse.test.ts',
   'authoring-sweep.test.ts',
   'authoring-templates.test.ts',
-  'authoring-user-data.test.ts',
   'authoring-where.test.ts',
   'authoring.test.ts',
   'cache-volume.test.ts',
@@ -578,6 +582,7 @@ const CONTAINERS_A_FILES: readonly string[] = [
   'connect-reading.test.ts',
   'containers-log.test.ts',
   'created-container.test.ts',
+  'creation-options.test.ts',
   'details.test.ts',
   'dev-port.test.ts',
   'dev-volumes.test.ts',
@@ -614,6 +619,15 @@ const CONTAINERS_A_FILES: readonly string[] = [
   'rebuild-config.test.ts',
   'rebuild-images.test.ts',
   'rebuild-virtual.test.ts',
+];
+
+/**
+ * The containers suite's test files whose rows read the user's home folder as the product writes it (`~`): they run in
+ * a launch whose home folder is the run's folder, which holds the run's user data, so that a path of the user data
+ * folder is under the home folder on every client.
+ */
+const CONTAINERS_HOME_FILES: readonly string[] = [
+  'authoring-user-data.test.ts',
 ];
 
 /** The second part of the containers suite's test files: the rest, from recent-entry on. */
@@ -2070,12 +2084,29 @@ export function launchesOf(root: string): Launch[] {
       },
     },
     // The containers suite runs in two parts of about an hour each, on two runners: the files from the start of the
-    // alphabet to rebuild-virtual, and the rest (the backstop's times of 2026-11-01).
-    ...[CONTAINERS_A_FILES, CONTAINERS_B_FILES].map((files, index): Launch => ({
+    // alphabet to rebuild-virtual, and the rest (the backstop's times of 2026-11-01); a third launch holds the files
+    // that read the home folder, with a folder of the run as the home folder (USERPROFILE is Windows's) and its user-data
+    // folder inside it.
+    ...(
+      [
+        ['a', CONTAINERS_A_FILES, {}],
+        ['b', CONTAINERS_B_FILES, {}],
+        [
+          'home',
+          CONTAINERS_HOME_FILES,
+          {
+            HOME: `${RUN_FOLDER_TOKEN}/containers-home`,
+            USERPROFILE: `${RUN_FOLDER_TOKEN}/containers-home`,
+            DOCKER_CONFIG: hostDockerConfig(),
+          },
+        ],
+      ] as const
+    ).map(([part, files, home]): Launch => ({
       ...CONTAINERS_LAUNCH,
-      label: `containers-${index === 0 ? 'a' : 'b'}`,
+      label: `containers-${part}`,
       suite: 'containers',
       files,
+      ...(part === 'home' ? {userDataFolder: 'containers-home/user-data'} : {}),
       partOf: 'containers',
       registry: true,
       templates: true,
@@ -2083,6 +2114,7 @@ export function launchesOf(root: string): Launch[] {
       // A recording xdg-open first on the editor's PATH, so that a row can tell whether a link was opened.
       environment: {
         PATH: `${RUN_FOLDER_TOKEN}/browser-bin${PATH_SEPARATOR_TOKEN}${RUN_PATH_TOKEN}`,
+        ...home,
       },
       // The other Dev Containers, installed and disabled: the package works beside it and warns of nothing.
       standIns: ['ms-vscode-remote.remote-containers'],

@@ -20,6 +20,7 @@ import {
   iconReaches,
   idOf,
   made,
+  rowsOfOpenedView,
   rowsWhen,
   viewed,
 } from '../windows/dev-containers-view.ts';
@@ -31,6 +32,7 @@ import {
   rowContextMenu,
   rowDetails,
   rowMenuAction,
+  rowTooltip,
   terminalText,
   titleAction,
   rowTooltipAfterRebuild,
@@ -157,6 +159,9 @@ async function recordOf(label: string): Promise<{
     menu: await cleaned(label),
   };
 }
+
+/** The tooltip of an exited row a few seconds after it stopped. */
+const EXITED_TOOLTIP = /^.+ \(.+\) Exited \d+ seconds? ago$/u;
 
 describe('Show Details, Inspect and Show Container Log from a row (card containers-104)', function () {
   this.timeout(600_000);
@@ -511,6 +516,73 @@ describe('Show Details, Inspect and Show Container Log from a row (card containe
       );
     } finally {
       await docker('rm', '--force', container).catch(() => undefined);
+    }
+  });
+
+  it('F-0901 AC-40 (c3660-elapsed): an exited row’s tooltip stays the same with no event and no Refresh, and after Refresh shows the current elapsed time', async () => {
+    const reference = 'c3660-elapsed:latest';
+    let container: string | undefined = undefined;
+    try {
+      await docker('tag', variable('HARNESS_DEVCONTAINER_IMAGE'), reference);
+      container = await docker(
+        'run',
+        '-d',
+        ...runLabelArguments(),
+        reference,
+        'sleep',
+        '600',
+      );
+      await docker('stop', '-t', '0', container);
+      const label = await docker(
+        'inspect',
+        '-f',
+        '{{.Config.Image}}',
+        container,
+      );
+      const name = (
+        await docker('inspect', '-f', '{{.Name}}', container)
+      ).replace(/^\//u, '');
+      await rowsOfOpenedView(
+        'local',
+        rows => rows.some(each => each.label === label),
+        120_000,
+        true,
+      );
+      let first = '';
+      await waitFor(
+        'the exited row’s tooltip',
+        async () => {
+          first = await rowTooltip('local', VIEW, label);
+          return EXITED_TOOLTIP.test(first);
+        },
+        30_000,
+      );
+      await new Promise(resolve => setTimeout(resolve, 65_000));
+      const unchanged = await rowTooltip('local', VIEW, label);
+      await inWindow('local', 'remote-containers.explorerTargetsRefresh');
+      await waitFor(
+        'the tooltip to change after Refresh',
+        async () => (await rowTooltip('local', VIEW, label)) !== first,
+        10_000,
+      );
+      const refreshed = await rowTooltip('local', VIEW, label);
+      deepStrictEqual(
+        {
+          first: EXITED_TOOLTIP.test(first),
+          unchanged,
+          refreshed,
+        },
+        {
+          first: true,
+          unchanged: first,
+          refreshed: `${label} (${name}) Exited 1 minute ago`,
+        },
+      );
+    } finally {
+      if (container !== undefined) {
+        await docker('rm', '--force', container).catch(() => undefined);
+      }
+      await docker('rmi', reference).catch(() => undefined);
     }
   });
 

@@ -685,7 +685,12 @@ const LAUNCH_ORDER = [
   'trust-terminal-drawn',
   'web-ui',
   'web-ui-trust',
-  ...['containers-a', 'containers-b', 'containers-standdown'],
+  ...[
+    'containers-a',
+    'containers-b',
+    'containers-home',
+    'containers-standdown',
+  ],
   'containers-no-proposals',
   ...[
     'containers-trust',
@@ -1968,6 +1973,7 @@ describe('acceptance', () => {
           ...[
             'containers-a',
             'containers-b',
+            'containers-home',
             'containers-standdown',
             'containers-no-proposals',
             'containers-trust',
@@ -6312,7 +6318,7 @@ describe('acceptance', () => {
             'genuine-accept-a',
             'genuine-accept-b',
           ],
-          ['containers-a', 'containers-b'],
+          ['containers-a', 'containers-b', 'containers-home'],
         ],
       );
     });
@@ -6331,12 +6337,12 @@ describe('acceptance', () => {
             label.startsWith('containers-'),
           ).length,
           labels(['@containers', '!containers']).some(label =>
-            ['containers-a', 'containers-b'].includes(label),
+            ['containers-a', 'containers-b', 'containers-home'].includes(label),
           ),
           labels(['containers-b']),
         ],
         [
-          ['containers-a', 'containers-b'],
+          ['containers-a', 'containers-b', 'containers-home'],
           ['containers-a', 'containers-b'],
           launches.filter(
             launch =>

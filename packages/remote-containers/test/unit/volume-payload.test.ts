@@ -7,7 +7,7 @@ import {
   UNIQUE_VOLUME,
   volumePayloadOf,
   volumeTargetOf,
-  windowExplores,
+  windowOnVolume,
 } from '../../src/volumes/volume-payload.ts';
 
 /** The JSON text a payload holds. */
@@ -209,7 +209,7 @@ describe('the volume payload (card containers-151)', () => {
     });
   });
 
-  it('F-0705 AC-28 (card #3988): only a dev-container authority whose payload is an explored volume explores', () => {
+  it('F-0705 AC-28 (c5452-on-volume): only a dev-container authority whose payload is a volume, cloned or explored, is a window on a volume', () => {
     function authorityOf(
       family: 'dev-container' | 'attached-container',
       payload: string,
@@ -222,24 +222,24 @@ describe('the volume payload (card containers-151)', () => {
     }
     deepStrictEqual(
       [
-        windowExplores(
+        windowOnVolume(
           authorityOf(
             'dev-container',
             volumePayloadOf({...CLONE, inspectVolume: true}),
           ),
         ),
-        windowExplores(authorityOf('dev-container', volumePayloadOf(CLONE))),
-        windowExplores(
+        windowOnVolume(authorityOf('dev-container', volumePayloadOf(CLONE))),
+        windowOnVolume(
           authorityOf(
             'attached-container',
             volumePayloadOf({...CLONE, inspectVolume: true}),
           ),
         ),
-        windowExplores(authorityOf('dev-container', '7b7d')),
-        windowExplores('not an authority'),
-        windowExplores(undefined),
+        windowOnVolume(authorityOf('dev-container', '7b7d')),
+        windowOnVolume('not an authority'),
+        windowOnVolume(undefined),
       ],
-      [true, false, false, false, false, false],
+      [true, true, false, false, false, false],
     );
   });
 });
