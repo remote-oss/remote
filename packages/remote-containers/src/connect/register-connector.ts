@@ -295,7 +295,6 @@ export async function registerContainerResolver(
       allowsTrust: true,
       titleOf: phase => phaseTitleOf(phase, translate),
       startTitle: () => startTitleOf(translate),
-      presentAfterProgressShown: true,
       progressDelayMilliseconds: PROGRESS_DELAY_MILLISECONDS,
       openingBeatMilliseconds: OPENING_BEAT_MILLISECONDS,
       canonical: {
