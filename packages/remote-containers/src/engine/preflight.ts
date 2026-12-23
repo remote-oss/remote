@@ -241,6 +241,29 @@ async function checkedOrStarted(
   }
 }
 
+/** The arguments of the first check's two queries: the client version, then the structured version. */
+const CLIENT_VERSION_ARGUMENTS = ['--version'];
+const STRUCTURED_VERSION_ARGUMENTS = ['version', '--format', '{{json .}}'];
+
+/** Logs, at error level, that the daemon did not answer the last query of a first check that ended in an engine error. */
+function logEngineError(
+  dependencies: PreflightDependencies,
+  executable: Executable,
+  queries: readonly QueryResult[],
+): void {
+  const last = queries.at(-1);
+  if (last?.kind !== 'ran') {
+    return;
+  }
+  const asked =
+    queries.length === 1
+      ? CLIENT_VERSION_ARGUMENTS
+      : STRUCTURED_VERSION_ARGUMENTS;
+  dependencies.logger.error(
+    `the Docker daemon did not answer \`${executable.written} ${asked.join(' ')}\`: ${last.stderr.trim().split(/\r?\n/).join('; ')}`,
+  );
+}
+
 /** The first check's queries: the client version, then, if it ran, the structured version. */
 async function firstQueries(
   dependencies: PreflightDependencies,
@@ -254,7 +277,7 @@ async function firstQueries(
   const first = await query(
     dependencies,
     executable,
-    ['--version'],
+    CLIENT_VERSION_ARGUMENTS,
     cancellation,
     started,
   );
@@ -264,7 +287,7 @@ async function firstQueries(
         await query(
           dependencies,
           executable,
-          ['version', '--format', '{{json .}}'],
+          STRUCTURED_VERSION_ARGUMENTS,
           cancellation,
         ),
       ]
@@ -385,6 +408,9 @@ export async function firstCheckEnd(
   }
   if (seen.outcome === 'passed') {
     return 'passed';
+  }
+  if (seen.outcome === 'engineError') {
+    logEngineError(dependencies, executable, seen.queries);
   }
   const {remote} = dependencies;
   const remoteName = remote?.remoteName();

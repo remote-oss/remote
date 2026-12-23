@@ -378,6 +378,65 @@ describe('the first check', () => {
     deepStrictEqual(scene.dialogs, [ERROR_DIALOG]);
   });
 
+  it('F-0202 AC-4: an engine error of the client version query logs one error line with the query and the line breaks of the answer as "; "', async () => {
+    const scene = sceneOf({
+      '--version': finished(1, '', 'Cannot connect\nIs the daemon running?\n'),
+    });
+    await firstCheck(scene.dependencies, undefined, NEVER_ABORTED);
+    deepStrictEqual(
+      scene.lines.filter(line => line.startsWith('error: ')),
+      [
+        'error: the Docker daemon did not answer `docker --version`: Cannot connect; Is the daemon running?',
+      ],
+    );
+  });
+
+  it('F-0202 AC-4: an engine error of the structured version query logs the line with that query’s arguments', async () => {
+    const scene = sceneOf({
+      '--version': finished(0),
+      [STRUCTURED.join(' ')]: finished(1, '', 'failed to connect'),
+    });
+    await firstCheck(scene.dependencies, undefined, NEVER_ABORTED);
+    deepStrictEqual(
+      scene.lines.filter(line => line.startsWith('error: ')),
+      [
+        'error: the Docker daemon did not answer `docker version --format {{json .}}`: failed to connect',
+      ],
+    );
+  });
+
+  it('F-0202 AC-4: a passing check logs no error line', async () => {
+    const scene = sceneOf(PASSING);
+    await firstCheck(scene.dependencies, undefined, NEVER_ABORTED);
+    deepStrictEqual(
+      scene.lines.filter(line => line.startsWith('error: ')),
+      [],
+    );
+  });
+
+  it('F-0202 AC-4: a program that is not there logs no error line of its own', async () => {
+    const scene = sceneOf(
+      {'--version': {kind: 'failed', detail: 'spawn no-such-docker ENOENT'}},
+      {values: ['no-such-docker']},
+    );
+    await firstCheck(scene.dependencies, undefined, NEVER_ABORTED);
+    deepStrictEqual(
+      scene.lines.filter(line => line.startsWith('error: ')),
+      [],
+    );
+  });
+
+  it('F-0202 AC-4: a program that cannot be started for another reason than its absence is an engine error with no daemon answer to log', async () => {
+    const scene = sceneOf({
+      '--version': {kind: 'failed', detail: 'spawn docker EACCES'},
+    });
+    await firstCheck(scene.dependencies, undefined, NEVER_ABORTED);
+    deepStrictEqual(
+      [scene.dialogs, scene.lines.filter(line => line.startsWith('error: '))],
+      [[ERROR_DIALOG], []],
+    );
+  });
+
   it('F-0408 AC-7: a check whose signal was aborted stops with no dialog, whatever the killed queries printed', async () => {
     const scene = sceneOf({
       '--version': finished(0),
