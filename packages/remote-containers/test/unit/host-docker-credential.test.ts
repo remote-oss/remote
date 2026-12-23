@@ -1,13 +1,8 @@
 import {deepStrictEqual} from 'node:assert';
-import {
-  chmodSync,
-  mkdirSync,
-  mkdtempSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
+import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
+import {localChannel} from 'lib-host';
 import {describeHostScriptRuns} from '../../../../tools/platform-scope.ts';
 import {
   readHostDockerConfiguration,
@@ -55,13 +50,22 @@ describe('the host’s Docker credential helpers and configuration (F-1005 BR-13
 
   describeHostScriptRuns('run as the host runs them', () => {
     /** A helper program named `docker-credential-<name>` that prints its argument, its input and exits `status`. */
-    function helper(name: string, status: number): void {
-      const file = path.join(folder, `docker-credential-${name}`);
-      writeFileSync(
-        file,
-        `#!/bin/sh\nprintf '%s:' "$1"\nIFS= read -r line\nprintf '%s' "$line"\nexit ${String(status)}\n`,
+    async function helper(name: string, status: number): Promise<void> {
+      await localChannel({identity: 'here', platform: 'linux'}).runScript(
+        {
+          script: 'cat > "$HELPER_FILE" && chmod 755 "$HELPER_FILE"',
+          interpreter: 'posixShell',
+          environment: {
+            HELPER_FILE: path.join(folder, `docker-credential-${name}`),
+          },
+          input: {
+            kind: 'text',
+            text: `#!/bin/sh\nprintf '%s:' "$1"\nIFS= read -r line\nprintf '%s' "$line"\nexit ${String(status)}\n`,
+          },
+          cancellation: NEVER,
+        },
+        () => undefined,
       );
-      chmodSync(file, 0o755);
     }
 
     /** Runs the helper `name` with the folder on its `PATH`. */
@@ -73,7 +77,7 @@ describe('the host’s Docker credential helpers and configuration (F-1005 BR-13
     }
 
     it('F-1005 AC-18: a helper on the PATH runs with the subcommand as its argument and the request on its standard input, and its output and status come back', async () => {
-      helper('fixture', 0);
+      await helper('fixture', 0);
       deepStrictEqual(await run('fixture', 'list'), {
         status: 0,
         stdout: 'list:r.example',
@@ -82,7 +86,7 @@ describe('the host’s Docker credential helpers and configuration (F-1005 BR-13
     });
 
     it('F-1005 AC-18: a helper that exits with a status other than 0 comes back with that status and its output', async () => {
-      helper('failing', 1);
+      await helper('failing', 1);
       deepStrictEqual(await run('failing'), {
         status: 1,
         stdout: 'get:r.example',
@@ -91,7 +95,7 @@ describe('the host’s Docker credential helpers and configuration (F-1005 BR-13
     });
 
     it('F-1005 BR-13: a helper that is interrupted before it ends comes back with no status, and is not taken for a helper that is missing', async () => {
-      helper('fixture', 0);
+      await helper('fixture', 0);
       const interrupted = await runHostDockerHelper(
         {name: 'fixture', operation: 'get', input: 'r'},
         AbortSignal.abort(),
@@ -105,7 +109,7 @@ describe('the host’s Docker credential helpers and configuration (F-1005 BR-13
     });
 
     it('F-1005 AC-44: a name that is not a plain helper name is never run, even where a program of that name exists', async () => {
-      helper('fixture', 0);
+      await helper('fixture', 0);
       mkdirSync(path.join(folder, 'sub'));
       const names = [
         '',
