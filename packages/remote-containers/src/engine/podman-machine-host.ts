@@ -5,7 +5,7 @@
  */
 
 import {runCaptured, startDetached, SYSTEM_TIMING} from './desktop-host.ts';
-import {desktopDataOf} from './docker-desktop.ts';
+import {desktopDataOf, PODMAN_MACHINE_RECHECKS} from './docker-desktop.ts';
 import {
   PODMAN_MACHINE_LIST,
   PODMAN_MACHINE_START,
@@ -45,7 +45,7 @@ export function podmanPortsOver(
     return text === undefined ? undefined : podmanMachineStateOf(text);
   }
   return {
-    schedule: data,
+    schedule: {...data, rechecks: PODMAN_MACHINE_RECHECKS},
     stopped: async cancellation => (await stateOf(cancellation)) === 'stopped',
     running: async () =>
       (await stateOf(new AbortController().signal)) === 'running',

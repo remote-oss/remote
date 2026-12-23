@@ -1,4 +1,5 @@
 import {deepStrictEqual} from 'node:assert';
+import {desktopDataOf} from '../../src/engine/docker-desktop.ts';
 import {
   type PodmanHost,
   podmanPortsOf,
@@ -48,6 +49,22 @@ describe('the Podman machine on a host (card #5640, F-0202 6.4 step 2)', () => {
     ]);
   });
 
+  it('F-0202 AC-72: the Podman machine on macOS and on Windows is re-checked six times when it already runs and for five minutes when the check starts it, while Docker Desktop on macOS keeps six after its own start', () => {
+    const bounds = ['darwin', 'win32'].map(
+      platform =>
+        podmanPortsOver(hostOf(platform, STOPPED).host, 'podman')?.schedule
+          .rechecks,
+    );
+    const machine = {
+      running: {kind: 'count', limit: 6},
+      started: {kind: 'time', limit: 300_000},
+    };
+    deepStrictEqual(
+      [bounds, desktopDataOf('darwin')?.rechecks.started],
+      [[machine, machine], {kind: 'count', limit: 6}],
+    );
+  });
+
   it('F-0202 AC-72: a machine that runs is not stopped and is running, and a list that fails is neither', async () => {
     const running = podmanPortsOver(hostOf('darwin', RUNNING).host, 'podman');
     const failing = podmanPortsOver(hostOf('darwin', undefined).host, 'podman');
@@ -82,21 +99,6 @@ describe('the Podman machine on a host (card #5640, F-0202 6.4 step 2)', () => {
         podmanPortsOf('linux', 'podman') === undefined,
       ],
       [false, false, true],
-    );
-  });
-
-  it('F-0202 AC-72, 6.2: the re-checks are those of Docker Desktop on the same platform', () => {
-    deepStrictEqual(
-      [
-        podmanPortsOver(hostOf('darwin', STOPPED).host, 'podman')?.schedule
-          .rechecks.started,
-        podmanPortsOver(hostOf('win32', STOPPED).host, 'podman')?.schedule
-          .rechecks.started,
-      ],
-      [
-        {kind: 'count', limit: 6},
-        {kind: 'time', limit: 300_000},
-      ],
     );
   });
 });
