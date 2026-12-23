@@ -1,6 +1,5 @@
 /**
- * @fileoverview What the Docker credential step does with the container's `~/.docker/config.json` (F-1005 BR-3, BR-4,
- * BR-12): from the file's text and the connection's fresh value it plans no write (a foreign `credsStore`), a write of
+ * @fileoverview What the Docker credential step does with the container's `~/.docker/config.json`: from the file's text and the connection's fresh value it plans no write (a foreign `credsStore`), a write of
  * the new text, or no write with a helper all the same (JSON that is not an object). Nothing here reads or writes a file.
  */
 
@@ -43,7 +42,7 @@ function replaced(
 function credsStoreSpan(text: string): {offset: number; length: number} {
   let span = {offset: 0, length: 0};
   visit(text, {
-    onLiteralValue: (_value, offset, length, _line, _column, path) => {
+    onLiteralValue: (literal, offset, length, line, column, path) => {
       const location = path();
       if (location.length === 1 && location[0] === 'credsStore') {
         span = {offset, length};

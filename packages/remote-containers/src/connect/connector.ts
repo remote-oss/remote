@@ -2740,7 +2740,7 @@ export function containerConnectorOf(
   }
 
   /**
-   * Whether this connection registers a Docker credential helper (F-1005 BR-1): the setting is not `false`, the host's
+   * Whether this connection registers a Docker credential helper: the setting is not `false`, the host's
    * Docker configuration has a usable credential source, and the remote user's `PATH` holds a `docker`. A check that
    * can't be made is logged and counts as no.
    */

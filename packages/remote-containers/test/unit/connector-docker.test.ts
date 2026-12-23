@@ -1,5 +1,5 @@
 import {deepStrictEqual} from 'node:assert';
-import {inputOf, PAYLOAD, type Scene, sceneOf} from './connector.fixture.ts';
+import {connected, type Scene, sceneOf} from './connector.fixture.ts';
 
 const HELPER =
   '/usr/local/bin/docker-credential-dev-containers-3526aaa4-84e7-483c-9907-b150715f1e47';
@@ -16,14 +16,6 @@ function dockerScene(): Scene {
   };
   scene.hostDockerConfiguration = '{"credsStore": "desktop"}';
   return scene;
-}
-
-async function connected(scene: Scene) {
-  const result = await scene.connector.connect(inputOf(PAYLOAD));
-  if (!('connectionToken' in result)) {
-    throw new Error(`the connect failed: ${JSON.stringify(result)}`);
-  }
-  return result;
 }
 
 /** The lines the connector logged at `level`, as their messages. */

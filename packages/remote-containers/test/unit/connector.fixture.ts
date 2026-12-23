@@ -828,10 +828,13 @@ export function sceneOf(
         process.exit(0);
         return;
       }
-      if (script.includes('echo present')) {
+      if (
+        script.includes('echo file:present') &&
+        script.includes('.docker/config.json')
+      ) {
         if (scene.dockerConfigFile !== undefined) {
           process.print(
-            `present\n${Buffer.from(scene.dockerConfigFile, 'utf8').toString('base64')}\n`,
+            `file:present\n${Buffer.from(scene.dockerConfigFile, 'utf8').toString('base64')}\n`,
           );
         }
         process.exit(scene.dockerReadStatus);
@@ -1461,4 +1464,13 @@ export async function preparedAroundRegister(
   answer.give();
   await connecting;
   return [before, scene.prepared.length];
+}
+
+/** Connects the scene's connector with the standard input and returns the connection that came. */
+export async function connected(scene: Scene) {
+  const result = await scene.connector.connect(inputOf(PAYLOAD));
+  if (!('connectionToken' in result)) {
+    throw new Error(`the connect failed: ${JSON.stringify(result)}`);
+  }
+  return result;
 }

@@ -58,6 +58,14 @@ function ranBy(channel: RecordingChannel) {
 
 const EXIT_0: ScriptEnding = {kind: 'exit', status: 0};
 
+/** Runs the step with the scripted channels and the fixed value. */
+function stepOf(user: RecordingChannel, root: RecordingChannel) {
+  return setDockerCredentials(
+    {userChannel: user, rootChannel: root, value: VALUE, ...FILES},
+    NEVER,
+  );
+}
+
 describe('the Docker credential helper of a connection (F-1005, card #5712)', () => {
   it('F-1005 AC-4 and AC-5: the container has a docker when the remote user’s shell finds one by `command -v`, whatever it does, and has none when it does not', async () => {
     const found = endingChannel(EXIT_0);
@@ -110,10 +118,7 @@ describe('the Docker credential helper of a connection (F-1005, card #5712)', ()
       {ending: EXIT_0},
     ]);
     const root = scripted([{ending: EXIT_0}]);
-    const outcome = await setDockerCredentials(
-      {userChannel: user, rootChannel: root, value: VALUE, ...FILES},
-      NEVER,
-    );
+    const outcome = await stepOf(user, root);
     const [helper] = ranBy(root);
     const written = ranBy(user)[2];
     deepStrictEqual(
@@ -151,7 +156,7 @@ describe('the Docker credential helper of a connection (F-1005, card #5712)', ()
       {lines: ['/home/vscode'], ending: EXIT_0},
       {
         lines: [
-          'present',
+          'file:present',
           Buffer.from('{"credsStore":"existing-fake"}').toString('base64'),
         ],
         ending: EXIT_0,
@@ -159,14 +164,7 @@ describe('the Docker credential helper of a connection (F-1005, card #5712)', ()
     ]);
     const root = scripted([]);
     deepStrictEqual(
-      [
-        await setDockerCredentials(
-          {userChannel: user, rootChannel: root, value: VALUE, ...FILES},
-          NEVER,
-        ),
-        ranBy(root).length,
-        ranBy(user).length,
-      ],
+      [await stepOf(user, root), ranBy(root).length, ranBy(user).length],
       [{kind: 'done', value: {kind: 'kept'}}, 0, 2],
     );
   });
@@ -175,20 +173,13 @@ describe('the Docker credential helper of a connection (F-1005, card #5712)', ()
     const user = scripted([
       {lines: ['/home/vscode'], ending: EXIT_0},
       {
-        lines: ['present', Buffer.from('[]').toString('base64')],
+        lines: ['file:present', Buffer.from('[]').toString('base64')],
         ending: EXIT_0,
       },
     ]);
     const root = scripted([{ending: EXIT_0}]);
     deepStrictEqual(
-      [
-        await setDockerCredentials(
-          {userChannel: user, rootChannel: root, value: VALUE, ...FILES},
-          NEVER,
-        ),
-        ranBy(root).length,
-        ranBy(user).length,
-      ],
+      [await stepOf(user, root), ranBy(root).length, ranBy(user).length],
       [
         {
           kind: 'done',
@@ -216,13 +207,7 @@ describe('the Docker credential helper of a connection (F-1005, card #5712)', ()
       },
     ]);
     deepStrictEqual(
-      [
-        await setDockerCredentials(
-          {userChannel: user, rootChannel: root, value: VALUE, ...FILES},
-          NEVER,
-        ),
-        ranBy(user).length,
-      ],
+      [await stepOf(user, root), ranBy(user).length],
       [
         {
           kind: 'failed',
@@ -242,13 +227,7 @@ describe('the Docker credential helper of a connection (F-1005, card #5712)', ()
     ]);
     const root = scripted([{ending: EXIT_0}]);
     deepStrictEqual(
-      [
-        await setDockerCredentials(
-          {userChannel: user, rootChannel: root, value: VALUE, ...FILES},
-          NEVER,
-        ),
-        ranBy(root).length,
-      ],
+      [await stepOf(user, root), ranBy(root).length],
       [
         {
           kind: 'failed',
@@ -340,7 +319,7 @@ describe('the Docker credential helper of a connection (F-1005, card #5712)', ()
       failure: {kind: 'channelClosed', detail: 'gone'},
     };
     const home = {lines: ['/home/vscode'], ending: EXIT_0};
-    const present = {lines: ['present', ''], ending: EXIT_0};
+    const present = {lines: ['file:present', ''], ending: EXIT_0};
     const cases = [
       {user: [{ending: gone}], root: []},
       {user: [home, {ending: gone}], root: []},
@@ -365,7 +344,13 @@ describe('the Docker credential helper of a connection (F-1005, card #5712)', ()
     }
     deepStrictEqual(results, [
       [{kind: 'failed', detail: 'gone'}, 0],
-      [{kind: 'failed', detail: 'gone'}, 0],
+      [
+        {
+          kind: 'failed',
+          detail: 'the Docker configuration was not read: gone',
+        },
+        0,
+      ],
       [{kind: 'failed', detail: 'gone'}, 1],
       [{kind: 'failed', detail: 'gone'}, 1],
     ]);
@@ -374,7 +359,7 @@ describe('the Docker credential helper of a connection (F-1005, card #5712)', ()
   it('F-1005 BR-12: a configuration file that is there and empty is read as 0 bytes, which an absent file is not', async () => {
     const user = scripted([
       {lines: ['/home/vscode'], ending: EXIT_0},
-      {lines: ['present'], ending: EXIT_0},
+      {lines: ['file:present'], ending: EXIT_0},
       {ending: EXIT_0},
     ]);
     await setDockerCredentials(
@@ -419,12 +404,42 @@ describe('the Docker credential helper of a connection (F-1005, card #5712)', ()
       [
         {
           kind: 'failed',
-          detail: 'the Docker configuration was not read: exit 2',
+          detail:
+            'the Docker configuration was not read: settings file not read (exit 2)',
         },
         {
           kind: 'failed',
           detail: 'the Docker credential helper was not made (exit 1)',
         },
+      ],
+    );
+  });
+
+  it('F-1005 7.E4: a reading that finds a marker where the file is, which only a marker given to the reading can, is a failed step before anything is made', async () => {
+    const root = scripted([]);
+    deepStrictEqual(
+      [
+        await setDockerCredentials(
+          {
+            userChannel: scripted([
+              {lines: ['/home/vscode'], ending: EXIT_0},
+              {lines: ['marker:present'], ending: EXIT_0},
+            ]),
+            rootChannel: root,
+            value: VALUE,
+            ...FILES,
+          },
+          NEVER,
+        ),
+        ranBy(root).length,
+      ],
+      [
+        {
+          kind: 'failed',
+          detail:
+            'the Docker configuration was not read: the reading found a marker, not the file',
+        },
+        0,
       ],
     );
   });

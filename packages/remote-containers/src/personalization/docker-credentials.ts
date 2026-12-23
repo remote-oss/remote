@@ -1,16 +1,17 @@
 /**
- * @fileoverview The Docker credential helper of one connection, in the container (F-1005): the program Docker's CLI finds
+ * @fileoverview The Docker credential helper of one connection, in the container: the program Docker's CLI finds
  * by its name, `/usr/local/bin/docker-credential-<value>`, which root owns, and the remote user's
  * `~/.docker/config.json` naming it as `credsStore`. The helper is made before the file is written, and a helper that
- * can't be made leaves the file alone (BR-19); a file that can't be written leaves the helper (7.E6).
+ * can't be made leaves the file alone; a file that can't be written leaves the helper.
  */
 
 import {type HostChannel, posixQuote} from 'lib-host';
 import {runScriptLines} from '../exec/script-lines.ts';
+import {readMarkedFile} from '../settings/machine-settings.ts';
 import {planConfigurationFile} from './docker-config-file.ts';
 
 /** The folder of the helpers, which the Docker CLI finds on the `PATH` by their names. */
-export const DOCKER_HELPER_FOLDER = '/usr/local/bin';
+const DOCKER_HELPER_FOLDER = '/usr/local/bin';
 
 /** The helper's text: the server's `node` on the client, with the subcommand Docker's CLI passes. */
 export function dockerHelperText(request: {
@@ -67,50 +68,6 @@ async function homeOf(
         kind: 'failed',
         detail: `the remote user's home folder was not read (exit ${String(ended.status)})`,
       };
-}
-
-/** The line the reading prints before the base64 of a file that is there, so an absent file and an empty one differ. */
-const PRESENT = 'present';
-
-/** The status of a reading that found something other than a file where the file belongs. */
-const NOT_A_FILE = 3;
-
-/** The text of the configuration file, nothing when it is absent; a reading that failed says why. */
-async function readConfiguration(
-  channel: HostChannel,
-  file: string,
-  cancellation: AbortSignal,
-): Promise<DockerStep<string | undefined>> {
-  const ended = await runScriptLines(channel, {
-    script: [
-      `if [ -f ${posixQuote(file)} ]; then echo ${PRESENT}; base64 < ${posixQuote(file)}`,
-      `elif [ -e ${posixQuote(file)} ]; then exit ${String(NOT_A_FILE)}; fi`,
-    ].join('\n'),
-    interpreter: 'posixShell',
-    environment: {},
-    input: {kind: 'text', text: ''},
-    cancellation,
-  });
-  if (ended.kind === 'failed') {
-    return ended;
-  }
-  if (ended.status !== 0) {
-    return {
-      kind: 'failed',
-      detail: `the Docker configuration was not read: ${
-        ended.status === NOT_A_FILE
-          ? `${file} is not a file`
-          : `exit ${String(ended.status)}`
-      }`,
-    };
-  }
-  return {
-    kind: 'done',
-    value:
-      ended.lines[0] === PRESENT
-        ? Buffer.from(ended.lines.slice(1).join(''), 'base64').toString('utf8')
-        : undefined,
-  };
 }
 
 /** Makes the helper as root: written beside its name and moved into place, so a helper is never half there. */
@@ -177,11 +134,22 @@ export async function setDockerCredentials(
     return home;
   }
   const file = `${home.value}/.docker/config.json`;
-  const read = await readConfiguration(request.userChannel, file, cancellation);
-  if (read.kind === 'failed') {
-    return read;
+  const read = await readMarkedFile(
+    request.userChannel,
+    file,
+    undefined,
+    cancellation,
+  );
+  if (read.kind !== 'read') {
+    return {
+      kind: 'failed',
+      detail: `the Docker configuration was not read: ${read.kind === 'failed' ? read.detail : 'the reading found a marker, not the file'}`,
+    };
   }
-  const plan = planConfigurationFile(read.value, request.value);
+  const plan = planConfigurationFile(
+    read.present ? read.text : undefined,
+    request.value,
+  );
   if (plan.kind === 'keep') {
     return {kind: 'done', value: {kind: 'kept'}};
   }
