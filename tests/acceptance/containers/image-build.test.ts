@@ -1089,12 +1089,18 @@ describe('F-0412 the image and Dockerfile paths (card containers-52)', function 
         const name = await openFolderWindow(folder);
         // F-0412 AC-31: the dialog within 2 s of the connect start (the command, for this trusted folder), whether or not
         // S087 was shown first, with S087 gone at the dialog.
-        await reopenStarted(name);
         const started = Date.now();
+        await reopenStarted(name);
         const shown = await waitForDialogReading(name, DIALOG_MILLISECONDS);
         const elapsed = Date.now() - started;
         const centre = await notificationCentre(name);
         const lines = containersLogSince(mark);
+        // PROOF ONLY (card #5808): the readings of the connect from the command, written to the log; removed before the last head.
+        if (folderName === 'c52-missing-context') {
+          console.log(
+            `i31 readings: elapsed ${String(elapsed)} ms from ${new Date(started).toISOString()}; ${JSON.stringify(containersLogStampedSince(mark))}`,
+          );
+        }
         readings.push(
           `${folderName}: the dialog showed after ${String(elapsed)} ms, from ${new Date(started).toISOString()}; log lines with an error or the context folder: ${JSON.stringify(lines.filter(line => line.includes('ERROR') || line.includes('no-such-folder')))}${folderName === 'c52-missing-context' ? `; the stamped log of its connect: ${JSON.stringify(containersLogStampedSince(mark))}` : ''}`,
         );
