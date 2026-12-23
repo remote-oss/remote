@@ -323,11 +323,14 @@ import {hostGitConfigOf} from './personalization/host-git-config.ts';
 import {readHostKnownHosts} from './personalization/known-hosts-copy.ts';
 import {agentRelayKind, hostAgentPath} from './relays/agent-relay.ts';
 import {connectToDisplay} from './relays/net-host-end.ts';
-import {gpgRelayKind} from './relays/gpg-relay.ts';
+import {gpgRelayKind, type GpgRelayDependencies} from './relays/gpg-relay.ts';
 import {
   hostAgentExtraSocket,
   type HostGnupgPorts,
-  hostKeyringFiles,
+  exportHostKeys,
+  hostGnupg,
+  hostKeyboxdSocket,
+  launchHostKeyboxd,
 } from './relays/host-gpg.ts';
 import {mountWaylandSocketOf, waylandMountOf} from './relays/wayland.ts';
 import {credentialRelayKind} from './relays/credential-relay.ts';
@@ -1164,6 +1167,26 @@ function userSetting(entry: SettingEntry): unknown {
 /** What the host's GnuPG reading needs of this machine: the user's home folder and the editor's own environment. */
 function hostGnupgPorts(): HostGnupgPorts {
   return {host: {home: os.homedir(), environment: process.env}};
+}
+
+/** What a relay to one of the host's GnuPG sockets needs of this machine; the socket's path and the user's notice are the kind's. */
+function gnupgRelayDependencies(
+  logger: Logger,
+  hostSocketPath: GpgRelayDependencies['hostSocketPath'],
+  unreachable: GpgRelayDependencies['unreachable'],
+): GpgRelayDependencies {
+  return {
+    logger,
+    platform: process.platform,
+    processId: process.pid,
+    hostSocketPath,
+    readSocketFile: file => readFile(file),
+    connectUnix: (file, cancellation) =>
+      connectToDisplay({kind: 'unix', path: file}, cancellation),
+    connectTcp: (port, cancellation) =>
+      connectToDisplay({kind: 'tcp', host: '127.0.0.1', port}, cancellation),
+    unreachable,
+  };
 }
 
 /** The sources of the effective engine, read from the editor as they are now. */
@@ -5034,21 +5057,11 @@ export async function activate(
       randomUuid: () => randomUUID(),
       gpgRelayKind: socketPath =>
         gpgRelayKind(
-          {
-            logger: served.logger,
-            platform: process.platform,
-            processId: process.pid,
-            hostSocketPath: cancellation =>
+          gnupgRelayDependencies(
+            served.logger,
+            cancellation =>
               hostAgentExtraSocket(hostGnupgPorts(), cancellation),
-            readSocketFile: file => readFile(file),
-            connectUnix: (file, cancellation) =>
-              connectToDisplay({kind: 'unix', path: file}, cancellation),
-            connectTcp: (port, cancellation) =>
-              connectToDisplay(
-                {kind: 'tcp', host: '127.0.0.1', port},
-                cancellation,
-              ),
-            unreachable: file => {
+            file => {
               void vscode.window.showInformationMessage(
                 displayText('S097', translate, [
                   displayText('gpgAgent', translate),
@@ -5058,11 +5071,25 @@ export async function activate(
                 displayText('S122', translate),
               );
             },
-          },
+          ),
           socketPath,
         ),
-      hostKeyring: cancellation =>
-        hostKeyringFiles(hostGnupgPorts(), cancellation),
+      keyboxdRelayKind: socketPath =>
+        gpgRelayKind(
+          {
+            ...gnupgRelayDependencies(
+              served.logger,
+              cancellation => hostKeyboxdSocket(hostGnupgPorts(), cancellation),
+              () => undefined,
+            ),
+            launchHost: cancellation =>
+              launchHostKeyboxd(hostGnupgPorts(), cancellation),
+          },
+          socketPath,
+          'keyboxd',
+        ),
+      hostKeyring: cancellation => hostGnupg(hostGnupgPorts(), cancellation),
+      hostKeys: cancellation => exportHostKeys(hostGnupgPorts(), cancellation),
       hostDockerConfiguration: () => readHostDockerConfiguration(dockerHome()),
       hostGitConfig: () =>
         hostGitConfigOf({

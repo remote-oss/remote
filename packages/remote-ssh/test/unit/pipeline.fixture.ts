@@ -25,7 +25,12 @@ import type {CliBridgeLoss} from '../../src/cli/cli-bridge.ts';
 import type {DownloadProgressPort} from '../../src/cli/server-download-progress.ts';
 import type {AgentLinkPlan} from '../../src/environment/agent-link.ts';
 import type {ForwardingPlans} from '../../src/environment/forwarding.ts';
-import type {ConnectionNotice, SessionCheck, SharedRecord} from 'lib-ssh';
+import type {
+  ConnectionNotice,
+  LoginTarget,
+  SessionCheck,
+  SharedRecord,
+} from 'lib-ssh';
 import type {ConnectOptions, PhaseEvent} from '../../src/pipeline/connect.ts';
 import type {PromptEditor} from '../../src/surfaces/prompt-surface.ts';
 import type {
@@ -37,6 +42,13 @@ import type {
   DelegatedArchive,
   TunnelOpening,
 } from '../../src/pipeline/steps.ts';
+
+/** The target of a run that connects to it directly. */
+export const DIRECT_TARGET: LoginTarget = {
+  hostName: 'example.com',
+  port: '22',
+  proxied: false,
+};
 
 /** A first connect of window 1 to the plain host `dev`. */
 export const INPUT: ConnectInput = {

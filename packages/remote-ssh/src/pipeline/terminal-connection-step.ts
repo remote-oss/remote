@@ -25,7 +25,7 @@ import {
   connectionStart,
   interpreterOfPlatform,
   sessionStartFor,
-  setupMarkerOf,
+  targetAuthenticated,
   type SshRequest,
   type TerminalEnd,
   TerminalSessionRunner,
@@ -125,8 +125,9 @@ export function openTerminalConnectionStep(
       return {kind: 'failed', failure: {kind: 'cancelled'}};
     }
     const revealed = dependencies.revealLoginTerminals();
+    const request = dependencies.installRequest(input, terms, socksPort);
     const terminal = dependencies.terminals.open(
-      buildInvocation(dependencies.installRequest(input, terms, socksPort)),
+      buildInvocation(request),
       dependencies.terminalName(),
       revealed,
     );
@@ -310,7 +311,7 @@ export function openTerminalConnectionStep(
         if (
           !authenticated &&
           !finished &&
-          setupMarkerOf(line) === 'authenticated'
+          targetAuthenticated(line, request.effective)
         ) {
           startSession();
         }
@@ -341,7 +342,7 @@ export function openTerminalConnectionStep(
             }
           }
         }
-        if (sshPhase && setupMarkerOf(line) === 'authenticated') {
+        if (sshPhase && targetAuthenticated(line, request.effective)) {
           sshPhase = false;
           commandPhase = 'open';
         }

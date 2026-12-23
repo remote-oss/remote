@@ -10,10 +10,15 @@ import {pathToFileURL} from 'node:url';
 import {engineEnvironment} from '../../../tools/acceptance-engine.ts';
 import {drive} from './display.ts';
 import {isUriAddress} from './platform-forms.ts';
-import {rememberPage} from './renderer.ts';
+import {
+  chooseQuickPickItem,
+  rememberPage,
+  waitForQuickPick,
+} from './renderer.ts';
 import {promisify} from 'node:util';
 import {
   closeWindow,
+  connectedToContainer,
   devContainerFolder,
   devContainersOf,
   inWindow,
@@ -137,6 +142,18 @@ function windowTable(candidates: readonly string[]): string {
 /** Opens a local window on `folder` and waits for its agent; the window is named after the folder, with a number when another live window has that name. */
 export function openFolderWindow(folder: string): Promise<string> {
   return openLocalWindow(folder, path.basename(folder));
+}
+
+/** Runs Reopen in Container in window `name`, picks the configuration the picker lists as `configuration`, and resolves once the window is connected to its container. */
+export async function reopenedThroughPick(
+  name: string,
+  configuration: string,
+): Promise<void> {
+  const running = inWindow(name, 'remote-containers.reopenInContainer');
+  await waitForQuickPick(name, 60_000);
+  await chooseQuickPickItem(name, configuration);
+  await running.catch(() => undefined);
+  await connectedToContainer(name, 300_000);
 }
 
 /**
