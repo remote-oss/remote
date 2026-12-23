@@ -51,6 +51,8 @@ function realProcess(
       stdio: ['pipe', 'ignore', 'ignore'],
     },
   );
+  // A child that exits before the write ends leaves a broken pipe, which the exit status already reports.
+  child.stdin.on('error', () => undefined);
   return {
     stdin: {
       write: data => {
