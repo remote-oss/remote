@@ -12,6 +12,7 @@ import {promisify} from 'node:util';
 import {
   closeWindow,
   connectedToContainer,
+  containersLog,
   devContainerFolder,
   reopenInContainer,
   variable,
@@ -110,10 +111,33 @@ describe('A stopped Podman machine on a macOS or Windows client (card #5640)', f
     await machineStopped().catch(() => undefined);
   });
 
+  /** What the machine and its programs were at this moment, for the failure of a row to carry. */
+  async function machineFacts(): Promise<string> {
+    const listing = await podman('machine', 'list', '--format', 'json').catch(
+      (caught: unknown) => `no listing: ${String(caught)}`,
+    );
+    const processes =
+      process.platform === 'win32'
+        ? await run('tasklist').then(
+            done => done.stdout,
+            () => 'no process list',
+          )
+        : await run('ps', ['-axo', 'pid,etime,command']).then(
+            done =>
+              done.stdout
+                .split('\n')
+                .filter(line => /podman|vfkit|gvproxy/u.test(line))
+                .join('\n'),
+            () => 'no process list',
+          );
+    return `machine list: ${listing}\nprocesses of Podman: ${processes}`;
+  }
+
   /** The row, whichever platform it runs on: the machine is stopped, Reopen in Container starts it and the window connects. */
   async function startedWithoutAQuestion(label: string): Promise<void> {
     const folder = devContainerFolder(label, {name: 'C5640 Machine'});
     const stoppedBefore = !(await machineRuns());
+    const factsBefore = await machineFacts();
     const name = await openFolderWindow(folder);
     try {
       const opening = reopenInContainer(name, CONNECT_MILLISECONDS);
@@ -136,6 +160,11 @@ describe('A stopped Podman machine on a macOS or Windows client (card #5640)', f
           running: true,
           dialog: undefined,
         },
+      );
+    } catch (caught) {
+      throw new Error(
+        `${caught instanceof Error ? caught.message : String(caught)}\nbefore the reopen: ${factsBefore}\nat the failure: ${await machineFacts()}\nthe last lines of the containers log: ${JSON.stringify(containersLog().slice(-40))}`,
+        {cause: caught},
       );
     } finally {
       await closeWindow(name).catch(() => undefined);
