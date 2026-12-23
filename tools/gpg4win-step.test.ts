@@ -5,12 +5,16 @@
  */
 
 import {deepStrictEqual} from 'node:assert';
-import {spawnSync} from 'node:child_process';
-import {existsSync, mkdtempSync, readFileSync, rmSync} from 'node:fs';
+import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {parse as parseYaml} from 'yaml';
-import {stepScript, workflowText} from './workflow-steps.ts';
+import {
+  runPowerShellStepScript,
+  stepScript,
+  workflowText,
+  type StepEnd,
+} from './workflow-steps.ts';
 
 /** The step's name in platform.yml. */
 const STEP_NAME = 'Gpg4win, for the containers-agent launch';
@@ -35,12 +39,10 @@ interface FakeRunner {
   installsIn: 'ProgramFiles' | 'ProgramFiles(x86)' | '';
 }
 
-/** How the step ended, what it printed, the calls it made, in order, and the folders it put on PATH. */
-interface StepEnd {
-  status: number | null;
-  lines: string[];
-  calls: string[];
+/** How the step ended, the folders it put on PATH, and the two GnuPG bin folders it looks in. */
+interface InstallEnd extends StepEnd {
   paths: string[];
+  folders: string[];
 }
 
 /**
@@ -49,7 +51,6 @@ interface StepEnd {
  * code, and gpgconf prints its version or the extra socket.
  */
 const STAND_INS = [
-  "$ErrorActionPreference = 'stop'",
   'function Write-Call([string]$Text) { Add-Content -LiteralPath $env:PROBE_CALLS -Value $Text }',
   'function Invoke-WebRequest {',
   '  [CmdletBinding()] param([Parameter(Position = 0)][string]$Uri, [string]$OutFile)',
@@ -77,58 +78,36 @@ const STAND_INS = [
   '}',
 ].join('\n');
 
-/** The non-empty lines of `file`, or none when the step never wrote it. */
-function linesOf(file: string): string[] {
-  return existsSync(file)
-    ? readFileSync(file, 'utf8')
-        .split(/\r?\n/u)
-        .filter(line => line !== '')
-    : [];
-}
-
 /** Runs the step over the stand-ins, on `runner`, with its Program Files folders under a folder of its own. */
-function runStep(runner: FakeRunner): StepEnd & {folders: string[]} {
+function runStep(runner: FakeRunner): InstallEnd {
   const folder = mkdtempSync(path.join(tmpdir(), 'gpg4win-step-'));
-  const callsFile = path.join(folder, 'calls.txt');
   const pathFile = path.join(folder, 'path.txt');
   const programFolders = {
     ProgramFiles: path.join(folder, 'programs'),
     'ProgramFiles(x86)': path.join(folder, 'programs86'),
   };
+  writeFileSync(pathFile, '');
   try {
-    const ended = spawnSync(
-      'pwsh',
-      [
-        '-NoLogo',
-        '-NoProfile',
-        '-NonInteractive',
-        '-Command',
-        `${STAND_INS}\n${stepScript(PLATFORM_WORKFLOW, STEP_NAME)}`,
-      ],
+    const ended = runPowerShellStepScript(
+      STAND_INS,
+      stepScript(PLATFORM_WORKFLOW, STEP_NAME),
       {
-        encoding: 'utf8',
-        env: {
-          ...process.env,
-          GPG4WIN_URL: DOWNLOAD,
-          GPG4WIN_SHA256: PINNED_SHA256,
-          RUNNER_TEMP: folder,
-          GITHUB_PATH: pathFile,
-          ...programFolders,
-          PROBE_HASH: runner.hash,
-          PROBE_EXIT: String(runner.exitCode),
-          PROBE_INSTALLS_IN: runner.installsIn
-            ? programFolders[runner.installsIn]
-            : '',
-          PROBE_SOCKET: EXTRA_SOCKET,
-          PROBE_CALLS: callsFile,
-        },
+        GPG4WIN_URL: DOWNLOAD,
+        GPG4WIN_SHA256: PINNED_SHA256,
+        RUNNER_TEMP: folder,
+        GITHUB_PATH: pathFile,
+        ...programFolders,
+        PROBE_HASH: runner.hash,
+        PROBE_EXIT: String(runner.exitCode),
+        PROBE_INSTALLS_IN: runner.installsIn
+          ? programFolders[runner.installsIn]
+          : '',
+        PROBE_SOCKET: EXTRA_SOCKET,
       },
     );
     return {
-      status: ended.status,
-      lines: ended.stdout.split(/\r?\n/u).filter(line => line !== ''),
-      calls: linesOf(callsFile),
-      paths: linesOf(pathFile),
+      ...ended,
+      paths: readFileSync(pathFile, 'utf8').split('\n').filter(Boolean),
       folders: Object.values(programFolders).map(programFiles =>
         path.join(programFiles, 'GnuPG', 'bin'),
       ),
