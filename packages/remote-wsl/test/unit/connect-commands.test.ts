@@ -88,7 +88,8 @@ function sceneOf(
       scene.addDistros += 1;
       return options.addFailure === undefined
         ? Promise.resolve()
-        : Promise.reject(options.addFailure);
+        : // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors -- a store that fails with what the test chose, a string too
+          Promise.reject(options.addFailure);
     },
     texts: TEXTS,
     logger: createLogger(

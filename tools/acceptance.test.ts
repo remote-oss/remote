@@ -1943,6 +1943,7 @@ describe('acceptance', () => {
             'wsl-linux',
             'wsl-linux-web',
             'wsl',
+            'wsl-trust',
             'wsl-absent',
             'wsl-nodistro',
           ].map(wslOnly),
