@@ -90,7 +90,7 @@ describe('Variable substitution with executeInWSL, the distro’s own engine (ca
         },
         {
           home: await homeInDistro(),
-          profile: '',
+          profile: 'mutated',
           folder: mountPathOf(label),
           label,
           id: true,
