@@ -74,6 +74,9 @@ async function silentServer(): Promise<{port: number; close: () => void}> {
   const sockets = new Set<Socket>();
   const server = createServer(socket => {
     sockets.add(socket);
+    // A Windows client's ssh resets the connection when it ends, and a reset that nothing listens for is an uncaught
+    // error that mocha gives to whichever row is running (#5617).
+    socket.on('error', () => undefined);
     socket.on('close', () => {
       sockets.delete(socket);
     });
