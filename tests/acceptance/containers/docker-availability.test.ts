@@ -1,4 +1,6 @@
 import {deepStrictEqual} from 'node:assert';
+import path from 'node:path';
+import {pathToFileURL} from 'node:url';
 import {
   closeWindow,
   devContainerFolder,
@@ -13,6 +15,7 @@ import {
 } from '../windows/harness.ts';
 import {
   answerDialog,
+  allQuickPickRows,
   answerNotification,
   chooseQuickPickRow,
   dialogHasMessageLine,
@@ -28,6 +31,7 @@ import {
   paletteRunRow,
   pressEscape,
   primaryButtonOf,
+  quickPickOf,
   quickPickRows,
   statusItem,
   statusItemIcons,
@@ -719,6 +723,97 @@ describe('Docker availability rows (card containers-200, part B)', function () {
     } finally {
       docker.steer({});
       await closeWindow(name);
+    }
+  });
+
+  /** The window and folder of a reloaded dev container whose recovery quick pick has had Open Recent... chosen on it. */
+  async function openedRecent(label: string) {
+    const {folder, name} = await downOnReload(label);
+    await answerDialog(name, 'More Actions...');
+    await recoveryPick(name);
+    await chooseQuickPickRow(name, 'Open Recent...');
+    return {folder, name};
+  }
+
+  /** Waits until window `name` shows a quick pick that is no longer the recovery one, and returns it: core's recently opened picker. */
+  async function recentPick(name: string) {
+    let found: Awaited<ReturnType<typeof quickPickOf>>;
+    await waitFor(
+      `the recently opened picker to replace the recovery pick in window ${name}`,
+      async () => {
+        found = await quickPickOf(name);
+        return (
+          found !== undefined && found.placeholder !== RECOVERY_PLACEHOLDER
+        );
+      },
+      60_000,
+    );
+    return found;
+  }
+
+  it('F-0202 AC-19 (c5621-open-recent): Open Recent... on the recovery quick pick replaces it with core’s recently opened picker, which lists the folder with and without [Dev Container], and Escape there leaves the window disconnected without bringing the recovery pick back', async function () {
+    skipUntilEngineFakes(this);
+    const {folder, name} = await openedRecent('c5621-recent');
+    try {
+      const pick = await recentPick(name);
+      const rows = await allQuickPickRows(name);
+      await pressEscape(name);
+      await new Promise(resolve => setTimeout(resolve, 3000));
+      deepStrictEqual(
+        {
+          replaced: pick?.placeholder !== RECOVERY_PLACEHOLDER,
+          container: rows.some(entry =>
+            entry.label.startsWith(`${path.basename(folder)} [Dev Container`),
+          ),
+          local: rows.some(entry => entry.label === path.basename(folder)),
+          afterEscape: await quickPickOf(name),
+          indicator: (await indicatorOf(name)).startsWith(
+            'Disconnected from Dev Container',
+          ),
+        },
+        {
+          replaced: true,
+          container: true,
+          local: true,
+          afterEscape: undefined,
+          indicator: true,
+        },
+      );
+    } finally {
+      docker.steer({});
+      await closeWindow(name).catch(() => undefined);
+      await removeContainers(folder);
+    }
+  });
+
+  it('F-0202 AC-41 (c5621-open-recent-local): choosing the plain local folder in the recently opened picker reopens the same window on the local folder and shows the folder notification', async function () {
+    skipUntilEngineFakes(this);
+    const {folder, name} = await openedRecent('c5621-recent-local');
+    try {
+      await recentPick(name);
+      await chooseQuickPickRow(name, path.basename(folder));
+      await waitFor(
+        `window ${name} to be local on ${folder}`,
+        async () => {
+          const state = await windowState(name);
+          return state.remoteName === null && state.folders.length > 0;
+        },
+        120_000,
+      );
+      const state = await windowState(name);
+      deepStrictEqual(
+        {
+          remoteName: state.remoteName,
+          folder: pathToFileURL(folder).toString() === state.folders[0],
+          windows: openWindowNames().filter(each => each === name).length,
+          notice: await showsNotice(name, 60_000),
+        },
+        {remoteName: null, folder: true, windows: 1, notice: true},
+      );
+    } finally {
+      docker.steer({});
+      await closeWindow(name).catch(() => undefined);
+      await removeContainers(folder);
     }
   });
 });
