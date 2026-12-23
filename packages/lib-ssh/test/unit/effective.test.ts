@@ -23,6 +23,7 @@ describe('parseEffectiveOptions (the options of the ssh -G output)', () => {
         remoteCommand: 'echo "hi there"',
         localForwards: ['8080 [127.0.0.1]:80', '8081 [127.0.0.1]:81'],
         clearAllForwardings: false,
+        proxied: false,
       },
     });
   });
@@ -35,6 +36,7 @@ describe('parseEffectiveOptions (the options of the ssh -G output)', () => {
         port: '22',
         localForwards: [],
         clearAllForwardings: false,
+        proxied: false,
       },
     });
   });
@@ -50,6 +52,7 @@ describe('parseEffectiveOptions (the options of the ssh -G output)', () => {
           connectTimeout: '0',
           localForwards: [],
           clearAllForwardings: false,
+          proxied: false,
         },
       },
     );
@@ -65,6 +68,7 @@ describe('parseEffectiveOptions (the options of the ssh -G output)', () => {
           port: '22',
           localForwards: [],
           clearAllForwardings: false,
+          proxied: false,
         },
       },
     );
@@ -80,6 +84,7 @@ describe('parseEffectiveOptions (the options of the ssh -G output)', () => {
           port: '22',
           localForwards: [],
           clearAllForwardings: false,
+          proxied: false,
         },
       },
     );
@@ -93,6 +98,7 @@ describe('parseEffectiveOptions (the options of the ssh -G output)', () => {
         port: '22',
         localForwards: [],
         clearAllForwardings: false,
+        proxied: false,
       },
     });
   });
@@ -110,6 +116,7 @@ describe('parseEffectiveOptions (the options of the ssh -G output)', () => {
           remoteCommand: "sh -c 'a  b'",
           localForwards: [],
           clearAllForwardings: false,
+          proxied: false,
         },
       },
     );
@@ -134,6 +141,7 @@ describe('parseEffectiveOptions (the options of the ssh -G output)', () => {
             '3 [127.0.0.1]:4',
           ],
           clearAllForwardings: false,
+          proxied: false,
         },
       },
     );
@@ -149,6 +157,7 @@ describe('parseEffectiveOptions (the options of the ssh -G output)', () => {
           port: '22',
           localForwards: [],
           clearAllForwardings: false,
+          proxied: false,
         },
       },
     );
@@ -166,6 +175,7 @@ describe('parseEffectiveOptions (the options of the ssh -G output)', () => {
           port: '22',
           localForwards: [],
           clearAllForwardings: false,
+          proxied: false,
         },
       },
     );
@@ -181,6 +191,7 @@ describe('parseEffectiveOptions (the options of the ssh -G output)', () => {
           port: '22',
           localForwards: [],
           clearAllForwardings: false,
+          proxied: false,
         },
       },
     );
@@ -194,6 +205,7 @@ describe('parseEffectiveOptions (the options of the ssh -G output)', () => {
         port: '22',
         localForwards: [],
         clearAllForwardings: false,
+        proxied: false,
       },
     });
   });
@@ -226,6 +238,7 @@ describe('clearAllForwardings (F-2104.BR-11)', () => {
           port: '22',
           localForwards: [],
           clearAllForwardings: true,
+          proxied: false,
         },
       },
     );
@@ -243,6 +256,7 @@ describe('clearAllForwardings (F-2104.BR-11)', () => {
           port: '22',
           localForwards: [],
           clearAllForwardings: false,
+          proxied: false,
         },
       },
     );
@@ -256,6 +270,7 @@ describe('clearAllForwardings (F-2104.BR-11)', () => {
         port: '22',
         localForwards: [],
         clearAllForwardings: false,
+        proxied: false,
       },
     });
   });
@@ -272,8 +287,34 @@ describe('clearAllForwardings (F-2104.BR-11)', () => {
           port: '22',
           localForwards: [],
           clearAllForwardings: true,
+          proxied: false,
         },
       },
     );
+  });
+});
+
+describe('proxied (F-2310 AC-5)', () => {
+  function proxiedOf(lines: string): boolean | undefined {
+    const parsed = parseEffectiveOptions(
+      `hostname h\nuser u\nport 22\n${lines}`,
+    );
+    return 'options' in parsed ? parsed.options.proxied : undefined;
+  }
+
+  it('#5803: a proxyjump value is proxied', () => {
+    deepStrictEqual(proxiedOf('proxyjump jump@bastion:2222'), true);
+  });
+
+  it('#5803: a proxycommand value is proxied', () => {
+    deepStrictEqual(proxiedOf('proxycommand nc %h %p'), true);
+  });
+
+  it('#5803: proxyjump none and proxycommand none are not proxied', () => {
+    deepStrictEqual(proxiedOf('proxyjump none\nproxycommand none'), false);
+  });
+
+  it('#5803: no proxy keyword at all is not proxied', () => {
+    deepStrictEqual(proxiedOf(''), false);
   });
 });

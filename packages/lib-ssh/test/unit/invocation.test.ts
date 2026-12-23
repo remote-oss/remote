@@ -44,6 +44,7 @@ function baseOptions(changes: Partial<EffectiveOptions>): EffectiveOptions {
     port: '22',
     localForwards: [],
     clearAllForwardings: false,
+    proxied: false,
   };
   if (changes.port !== undefined) {
     options.port = changes.port;

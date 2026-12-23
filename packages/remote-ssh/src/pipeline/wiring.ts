@@ -235,7 +235,11 @@ export interface WiringPorts {
   /** The tunnel step's dependencies, apart from the window's environment, which the host's options give. */
   tunnel: Omit<
     TunnelStepDependencies,
-    'environment' | 'connectWait' | 'tunnelInvocation' | 'tunnelInput'
+    | 'environment'
+    | 'connectWait'
+    | 'tunnelInvocation'
+    | 'tunnelTarget'
+    | 'tunnelInput'
   >;
   cliPath: CliWiring;
   /** The client install lock's files, folder and clock, apart from the log. */
@@ -502,6 +506,18 @@ export function stepsOf(
         purpose: 'tunnel',
         forwards: [forward],
       });
+    },
+    tunnelTarget: () => {
+      if (held.opening === undefined) {
+        throw new Error('the tunnel was asked for before the connection');
+      }
+      return runBaseOf(
+        held.opening.input,
+        held.opening.terms,
+        state,
+        connectionSettings(),
+        ports.requestEnvironment,
+      ).effective;
     },
     tunnelInput: () =>
       tunnelStart(held.opening?.terms.remoteCommandInEffect ?? false).input,
