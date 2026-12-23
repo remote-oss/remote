@@ -7,21 +7,17 @@
 import {deepStrictEqual} from 'node:assert';
 import {spawnSync} from 'node:child_process';
 import {
-  closeSync,
   cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
-  openSync,
   readdirSync,
   readFileSync,
-  readSync,
   rmSync,
   writeFileSync,
-  writeSync,
 } from 'node:fs';
-import {tmpdir} from 'node:os';
 import path from 'node:path';
+import {gunzipSync, gzipSync} from 'node:zlib';
 import {
   appendScript,
   closeWindow,
@@ -54,11 +50,9 @@ import {
   withBootstrapFolderAside,
 } from '../windows/bootstrap-support.ts';
 import {
-  ELF_MACHINE_OFFSET,
   nodeEntryOf,
   otherMachine,
-  topFolderOf,
-  withElfMachine,
+  withEntryElfMachine,
 } from '../windows/foreign-archive.ts';
 import {
   closeAllButLocal,
@@ -254,40 +248,29 @@ function tarOutput(...commandWords: string[]): string {
 }
 
 /**
- * Places the run's server archive unpacked and packed again, the way the foreign archive is made, and when `foreign` is set
+ * Places the run's server archive read and written again, the way the foreign archive is made, and when `foreign` is set
  * turns it into one for the other architecture: the file `node` has the machine of its ELF header changed, so that the
  * archive unpacks on the host and its server cannot start there. Without it, the repack is the control: the same archive,
- * packed the same way, whose server starts.
+ * read and written the same way, whose server starts. The archive's tar stream is changed in memory and compressed again,
+ * not unpacked and packed with the client's `tar`: a client whose file system keeps no POSIX modes (Windows) would pack the
+ * launcher and `node` without their execute bits, and the host's install would refuse the archive for that, not for the ELF.
  */
 async function placeRepackedServerArchive(foreign: boolean): Promise<void> {
   await placeServerArchive();
+  const stream = gunzipSync(readFileSync(BOOTSTRAP_FILE));
   const listing = tarOutput('-tzf', BOOTSTRAP_FILE).split('\n');
-  const nodeEntry = nodeEntryOf(listing).replace(/^\.\//u, '');
-  const topFolder = topFolderOf(listing);
-  const folder = mkdtempSync(path.join(tmpdir(), 'c2948-foreign-'));
-  try {
-    tarOutput('-xzpf', BOOTSTRAP_FILE, '-C', folder);
-    if (foreign) {
-      const descriptor = openSync(path.join(folder, nodeEntry), 'r+');
-      try {
-        const header = Buffer.alloc(ELF_MACHINE_OFFSET + 2);
-        readSync(descriptor, header, 0, header.length, 0);
-        const patched = withElfMachine(header, otherMachine(process.arch));
-        writeSync(
-          descriptor,
-          patched,
-          ELF_MACHINE_OFFSET,
-          2,
-          ELF_MACHINE_OFFSET,
-        );
-      } finally {
-        closeSync(descriptor);
-      }
-    }
-    tarOutput('-czf', BOOTSTRAP_FILE, '-C', folder, topFolder ?? '.');
-  } finally {
-    rmSync(folder, {recursive: true, force: true});
-  }
+  writeFileSync(
+    BOOTSTRAP_FILE,
+    gzipSync(
+      foreign
+        ? withEntryElfMachine(
+            stream,
+            nodeEntryOf(listing),
+            otherMachine(process.arch),
+          )
+        : stream,
+    ),
+  );
 }
 
 describe('the manual local bootstrap: the switch, the warning and the missing archive (card #2946, F-2406)', function () {

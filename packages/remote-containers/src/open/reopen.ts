@@ -6,7 +6,7 @@
 
 import {externalSourcesApply} from '../config/external-sources.ts';
 import path from 'node:path';
-import {type Executable, executableOf} from '../engine/executable.ts';
+import {executableOf, fileOf} from '../engine/executable.ts';
 import {openPathAllowed} from './open-gate.ts';
 import {chooseOrAuthor} from './author-first.ts';
 import type {RebuildOptions} from './rebuild-intent.ts';
@@ -162,12 +162,11 @@ export function reopenHandlersOf(
       logger.error(`${title} failed: ${refusal}`);
       throw new Error(refusal);
     }
-    // With the folder as base, the setting always names a program.
     const executable = executableOf(
       active.settings.dockerPath(),
       folder,
       active.platform,
-    ) as Extract<Executable, {kind: 'spawn'}>;
+    );
     const {choice, progress} = await chooseOrAuthor(
       active,
       async (base, dialogs, cancellation) => {
@@ -181,7 +180,7 @@ export function reopenHandlersOf(
       {
         title,
         folder,
-        dockerPath: executable.file,
+        dockerPath: fileOf(executable),
         external: externalSourcesApply(window.folders().length),
         hostRequirements: {
           stage: 'merged',
@@ -203,7 +202,7 @@ export function reopenHandlersOf(
         ...(target.workspaceFile === undefined
           ? {}
           : {workspaceFile: target.workspaceFile}),
-        dockerFile: executable.file,
+        dockerFile: fileOf(executable),
         chosen: choice,
         progress,
         ...(rebuild === undefined
