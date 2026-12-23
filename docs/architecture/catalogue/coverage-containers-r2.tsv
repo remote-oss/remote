@@ -657,7 +657,7 @@ F-0406.AC-18	acceptance
 F-0406.AC-19	todo	
 F-0406.AC-20	acceptance	
 F-0406.AC-22	acceptance	
-F-0406.AC-23	open	(c5452-volume-row-menu), (c5452-volume-reopen-s009), (c5514-volume-indicator): the no-folder window's palette and indicator are read by c5514-nofolder-listed-part; its view row's menu waits for the folderless window to list the container
+F-0406.AC-23	todo	
 F-0406.AC-24	acceptance	
 F-0406.AC-25	todo	
 F-0406.AC-26	acceptance	
