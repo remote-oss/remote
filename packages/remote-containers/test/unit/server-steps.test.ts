@@ -1997,6 +1997,61 @@ describe('the server steps write the machine settings once (card containers-73, 
     );
   });
 
+  /** The answers to a restoring whose pending record holds `record`, over a settings file that lacks it. */
+  function restoringOf(record: unknown): ScriptAnswer[] {
+    function text(value: unknown): string[] {
+      return [Buffer.from(JSON.stringify(value)).toString('base64')];
+    }
+    return [
+      answer(isSettingsRead, ['marker:present']),
+      answer(
+        script =>
+          script.includes("base64 < '") &&
+          script.includes('.requireLocalPortPending'),
+        record === undefined ? [] : text(record),
+      ),
+      answer(
+        script =>
+          script.includes("base64 < '") &&
+          script.includes('Machine/settings.json'),
+        text({}),
+      ),
+      answer(script => script.includes('.part'), []),
+      answer(script => script.includes('rm -f'), []),
+    ];
+  }
+
+  it('F-1101 AC-7: a restoring that writes the entries logs the port keys that hold requireLocalPort, and the restoring that writes nothing logs nothing', async () => {
+    const late = {
+      'remote.portsAttributes': {
+        '3000': {requireLocalPort: true},
+        '4000': {label: 'Other'},
+      },
+      'remote.otherPortsAttributes': {requireLocalPort: true},
+    };
+    async function logged(record: unknown): Promise<string[]> {
+      const {result, seen} = await runSteps(
+        channelOf({extra: restoringOf(record)}),
+        {lateMachineSettings: late},
+      );
+      await (result.kind === 'started'
+        ? result.requireLocalPort?.restore(NEVER)
+        : undefined);
+      return seen.sink.lines
+        .map(line => line.message)
+        .filter(message => message.startsWith('port attributes:'));
+    }
+    deepStrictEqual(
+      [await logged(late), await logged(undefined)],
+      [
+        [
+          'port attributes: requireLocalPort restored for 3000, otherPortsAttributes',
+        ],
+        [],
+      ],
+    );
+  });
+
   it('F-1101 AC-7: a clearing or restoring step that fails is logged and does not reject', async () => {
     const channel = channelOf({
       extra: [

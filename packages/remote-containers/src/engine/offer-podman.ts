@@ -5,8 +5,7 @@
  */
 
 import type {Logger} from 'lib-log';
-import type {Translate} from '../surfaces/engine-dialogs.ts';
-import type {IntentMemento} from '../state/timed-store.ts';
+import {accepted, type OfferPorts, type OfferTexts} from './provider-offer.ts';
 
 /** The global-state flag that remembers "Don't Ask Again" for this message. */
 export const OFFER_PODMAN_FLAG =
@@ -15,27 +14,17 @@ export const OFFER_PODMAN_FLAG =
 /** The program the setting is set to. */
 export const PODMAN_PROGRAM = 'podman';
 
-/** The English templates of the message and its buttons. */
-const OFFER_TEMPLATES = {
+/** The English templates of the message and the button that accepts. */
+const PODMAN_OFFER_TEMPLATES: OfferTexts = {
   message:
     "Docker isn't available, but Podman is installed. Use Podman for dev containers? This sets `dev.containers.dockerPath` to `podman` in your user settings.",
-  useButton: 'Use Podman',
-  notNow: 'Not Now',
-  dontAsk: "Don't Ask Again",
-} as const;
+  accept: 'Use Podman',
+};
 
 /** What the offer needs of the editor. */
-export interface PodmanOfferPorts {
-  /** The profile's global state. */
-  global: IntentMemento;
-  /** Shows the information message with its buttons; the chosen one, or none for a dismissal. */
-  show(
-    message: string,
-    buttons: readonly string[],
-  ): PromiseLike<string | undefined>;
+export interface PodmanOfferPorts extends OfferPorts {
   /** Sets `dev.containers.dockerPath` to `podman` in the user's settings, and in no other scope. */
   setPodman(): PromiseLike<void>;
-  translate: Translate;
   logger: Logger;
 }
 
@@ -48,20 +37,14 @@ export async function podmanOffer(
   ports: PodmanOfferPorts,
   podmanRuns: () => Promise<boolean>,
 ): Promise<'usePodman' | 'declined'> {
-  if (ports.global.get(OFFER_PODMAN_FLAG) === true || !(await podmanRuns())) {
-    return 'declined';
-  }
-  const useButton = ports.translate(OFFER_TEMPLATES.useButton);
-  const dontAsk = ports.translate(OFFER_TEMPLATES.dontAsk);
-  const answer = await ports.show(ports.translate(OFFER_TEMPLATES.message), [
-    useButton,
-    ports.translate(OFFER_TEMPLATES.notNow),
-    dontAsk,
-  ]);
-  if (answer === dontAsk) {
-    await ports.global.update(OFFER_PODMAN_FLAG, true);
-  }
-  if (answer !== useButton) {
+  if (
+    !(await accepted(
+      ports,
+      OFFER_PODMAN_FLAG,
+      PODMAN_OFFER_TEMPLATES,
+      podmanRuns,
+    ))
+  ) {
     return 'declined';
   }
   try {
