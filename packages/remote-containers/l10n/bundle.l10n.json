@@ -397,5 +397,7 @@
   "Select Dev Container Configuration": "Select Dev Container Configuration",
   "Docker isn't available, but Podman is installed. Use Podman for dev containers? This sets `dev.containers.dockerPath` to `podman` in your user settings.": "Docker isn't available, but Podman is installed. Use Podman for dev containers? This sets `dev.containers.dockerPath` to `podman` in your user settings.",
   "Use Podman": "Use Podman",
-  "Don't Ask Again": "Don't Ask Again"
+  "Don't Ask Again": "Don't Ask Again",
+  "Docker isn't running. Docker Desktop is installed. Start it for dev containers? It becomes Docker's current context.": "Docker isn't running. Docker Desktop is installed. Start it for dev containers? It becomes Docker's current context.",
+  "Start Docker Desktop": "Start Docker Desktop"
 }
