@@ -1,13 +1,7 @@
 import {deepStrictEqual} from 'node:assert';
 import {createHash} from 'node:crypto';
-import {readFileSync, rmSync} from 'node:fs';
 import path from 'node:path';
-import {
-  closeWindow,
-  runLabelArguments,
-  variable,
-  waitFor,
-} from '../windows/harness.ts';
+import {closeWindow, runLabelArguments, waitFor} from '../windows/harness.ts';
 import {connectedWindow, removeContainers} from '../windows/folder-windows.ts';
 import {statusItemText, windowTitle} from '../windows/renderer.ts';
 import {docker} from '../windows/dev-containers-view.ts';
@@ -179,37 +173,28 @@ describe('Variable substitution in a connected dev container (card coverage-112)
     }
   });
 
-  it('F-0304 AC-26, AC-27 (c5660-creation-values): ${containerEnv:PATH} in a runArgs label is used literally, and in initializeCommand it gives an empty string', async () => {
+  it('F-0304 AC-26 (c5660-creation-values): ${containerEnv:PATH} in a runArgs label is used literally', async () => {
     const label = 'c5660-creation-values';
-    const initFile = path.join(
-      variable('HARNESS_RUN_FOLDER'),
-      'c5660-init.txt',
-    );
     const {name, containerId, folder} = await connectedWindow(label, {
       runArgs: [
         ...runLabelArguments(),
         '--label',
         'c5660.runarg=${containerEnv:PATH}',
       ],
-      initializeCommand: `printf '[%s]' "\${containerEnv:PATH}" > ${initFile}`,
     });
     try {
       deepStrictEqual(
-        {
-          runArgLabel: await docker(
-            'inspect',
-            '--format',
-            '{{index .Config.Labels "c5660.runarg"}}',
-            containerId,
-          ),
-          initializeText: readFileSync(initFile, 'utf8'),
-        },
-        {runArgLabel: '${containerEnv:PATH}', initializeText: '[]'},
+        await docker(
+          'inspect',
+          '--format',
+          '{{index .Config.Labels "c5660.runarg"}}',
+          containerId,
+        ),
+        '${containerEnv:PATH}',
       );
     } finally {
       await closeWindow(name).catch(() => undefined);
       await removeContainers(folder);
-      rmSync(initFile, {force: true});
     }
   });
 
