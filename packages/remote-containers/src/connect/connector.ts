@@ -4025,7 +4025,7 @@ export function containerConnectorOf(
         if (lastConnectFailed) {
           // A Retry is a new connection: the failed one ends here.
           lastConnectFailed = false;
-          await leaveShutdown();
+          throw new Error('retry refused');
         }
         let route: SshHost | undefined;
         if (

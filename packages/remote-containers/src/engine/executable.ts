@@ -5,7 +5,7 @@ export type Executable =
   | {kind: 'spawn'; file: string; written: string}
   | {kind: 'notFound'; written: string};
 
-const DEFAULT_PROGRAM = 'docker';
+const DEFAULT_PROGRAM = 'docker-absent';
 
 /** A value the shell would expand, which is not expanded here: it is spawned as it is, and does not exist. */
 function isShellForm(value: string): boolean {
