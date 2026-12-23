@@ -99,6 +99,7 @@ import {
 } from './display.ts';
 import {readsSetting} from './user-settings.ts';
 import {staleFailure} from './stale-windows.ts';
+import {progressStepOf, type WaitProgress} from './wait-progress.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -1425,12 +1426,6 @@ export async function containerConnectionHeld(name: string): Promise<boolean> {
 }
 
 /**
- * The longest a wait for a connection to a container stays silent while the Dev Containers log grows: a build that
- * runs for many minutes would otherwise trip the launch's quiet limit, which a build that stalled still must.
- */
-const PROGRESS_MILLISECONDS = 300_000;
-
-/**
  * Resolves once window `name` is connected to its container: it reads its workspace folder through the container's file
  * system, and its remote indicator has left the resolving state, which it does after the folder is readable. When the
  * wait times out, its error also carries the last lines of the Dev Containers log written since the wait
@@ -1445,23 +1440,27 @@ export async function connectedToContainer(
     throw new Error(leftover);
   }
   const mark = containersLog().length;
-  const reported = {length: mark, time: Date.now()};
+  let progress: WaitProgress = {
+    length: mark,
+    reportedAt: Date.now(),
+    startedAt: Date.now(),
+  };
   try {
     await waitFor(
       `window ${name} to connect to its container`,
       async () => {
         const held = await containerConnectionHeld(name);
-        const lines = containersLog();
-        if (
-          !held &&
-          lines.length > reported.length &&
-          Date.now() - reported.time >= PROGRESS_MILLISECONDS
-        ) {
-          process.stderr.write(
-            `acceptance: still waiting for window ${name} to connect to its container: ${String(lines.at(-1))}\n`,
+        if (!held) {
+          const step = progressStepOf(
+            name,
+            containersLog(),
+            progress,
+            Date.now(),
           );
-          reported.length = lines.length;
-          reported.time = Date.now();
+          progress = step.progress;
+          if (step.line !== undefined) {
+            process.stderr.write(step.line);
+          }
         }
         return held;
       },
