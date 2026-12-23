@@ -1730,11 +1730,17 @@ export function launchesOf(root: string): Launch[] {
       suite: 'ssh-containers-exec',
       cliSource: true as const,
       namedOnly: true,
+      // The editor's own GnuPG home is the run's, empty: a connect copies no keyring of the machine's user.
+      environment: {
+        ...SSH_ENGINE_LAUNCH.environment,
+        GNUPGHOME: `${RUN_FOLDER_TOKEN}/gnupg`,
+      },
       files: [
         'attach.test.ts',
         'clean-up.test.ts',
         'clone.test.ts',
         'explore-volume.test.ts',
+        'gpg-ssh.test.ts',
         'host-requirements-ssh.test.ts',
         'host-shutdown.test.ts',
         'missing-docker.test.ts',
@@ -2344,6 +2350,16 @@ export function launchesOf(root: string): Launch[] {
         'gpg-agent.test.ts',
       ],
       environment: {GNUPGHOME: `${RUN_FOLDER_TOKEN}/gnupg`},
+    },
+    // The same rows with the run's GnuPG home in keyboxd mode, which is a home of its own.
+    {
+      ...CONTAINERS_LAUNCH,
+      label: 'containers-agent-keyboxd',
+      suite: 'containers-agent',
+      files: ['gpg-keyboxd.test.ts'],
+      environment: {GNUPGHOME: `${RUN_FOLDER_TOKEN}/gnupg-keyboxd`},
+      // The launch's label would put the editor's socket past the length the editor warns at.
+      userDataFolder: 'user-data-kbxd',
     },
     {
       ...CONTAINERS_LAUNCH,

@@ -17,8 +17,11 @@ import {type HostChannel, localChannel} from 'lib-host';
 import {createLogger} from 'lib-log';
 import {MemorySink} from 'lib-log/testing/memory-sink';
 import {
+  containerGnupgOf,
   copyKeyring,
   gpgTargetOf,
+  importKeys,
+  KEYBOXD_COMMON_CONF,
   type KeyringFile,
 } from '../../src/personalization/gpg-agent.ts';
 import {describeHostScriptRuns} from '../../../../tools/platform-scope.ts';
@@ -142,6 +145,71 @@ describe('the container’s end of GPG agent forwarding (F-1004, brief-personali
           ],
         ],
       );
+    });
+  });
+
+  describe('the import and the reading of the container’s home through a channel that fails', () => {
+    const broken = {
+      runScript: () => Promise.reject(new Error('the channel broke')),
+    } as unknown as HostChannel;
+    /** A channel whose script fails to run with `detail`. */
+    function failed(detail: string): HostChannel {
+      return endingChannel(
+        {kind: 'fail', failure: {kind: 'channelClosed', detail}},
+        [],
+      );
+    }
+
+    /** The log of an import of some keys through `channel`, as `level: message` lines. */
+    async function importLog(channel: HostChannel): Promise<string[]> {
+      const sink = new MemorySink();
+      await importKeys({
+        channel,
+        home: '/home/node/.gnupg',
+        keys: 'HOST KEYS',
+        logger: createLogger(sink, {minimumLevel: () => 'info'}),
+        cancellation: NEVER,
+      });
+      return sink.lines.map(line => `${line.level}: ${line.message}`);
+    }
+
+    it('F-1004 AC-20: an import is one log line, an info when it ended with 0, a warning with its status when not, one with the channel’s detail when it failed and one with the error when the channel broke, and none holds key data', async () => {
+      deepStrictEqual(
+        [
+          await importLog(endingChannel({kind: 'exit', status: 0}, [])),
+          await importLog(endingChannel({kind: 'exit', status: 2}, [])),
+          await importLog(failed('the exec broke')),
+          await importLog(broken),
+        ],
+        [
+          ["info: the host's public keys were imported into the container"],
+          [
+            "warn: the host's public keys were not imported: the import ended with status 2",
+          ],
+          ["warn: the host's public keys were not imported: the exec broke"],
+          [
+            "warn: the host's public keys were not imported: Error: the channel broke",
+          ],
+        ],
+      );
+    });
+
+    it('F-1004 AC-20: a reading of the container’s home that fails, breaks or ends with a status is neither keyboxd mode nor a store', async () => {
+      const readings = [];
+      for (const channel of [
+        endingChannel({kind: 'exit', status: 1}, ['store', 'conf use-keyboxd']),
+        failed('the exec broke'),
+        broken,
+      ]) {
+        readings.push(
+          await containerGnupgOf(channel, '/home/node/.gnupg', NEVER),
+        );
+      }
+      deepStrictEqual(readings, [
+        {keyboxd: false, store: false},
+        {keyboxd: false, store: false},
+        {keyboxd: false, store: false},
+      ]);
     });
   });
 
@@ -280,6 +348,86 @@ describe('the container’s end of GPG agent forwarding (F-1004, brief-personali
           },
           {kind: 'absent'},
           {kind: 'absent'},
+        ]);
+      });
+
+      it('F-1004 BR-4a, AC-18: the container’s gpgconf is asked for the keyboxd socket too, and a socket it prints that is not an absolute path, or none, leaves the target without one', async () => {
+        const results = [];
+        for (const keyboxd of [
+          'echo /run/user/1000/gnupg/S.keyboxd',
+          'echo relative/S.keyboxd',
+          'exit 1',
+        ]) {
+          rmSync(path.join(folder, 'bin'), {recursive: true, force: true});
+          programs(
+            ['gpg', 'gpgconf', 'gpg-agent'],
+            `#!/bin/sh\ncase "$2" in\nagent-socket) echo /run/user/1000/gnupg/S.gpg-agent;;\nhomedir) echo ${home};;\nkeyboxd-socket) ${keyboxd};;\nesac\n`,
+          );
+          results.push(await gpgTargetOf(channel(), NEVER));
+        }
+        const socket = '/run/user/1000/gnupg/S.gpg-agent';
+        deepStrictEqual(results, [
+          {
+            kind: 'found',
+            target: {
+              socket,
+              home,
+              keyboxdSocket: '/run/user/1000/gnupg/S.keyboxd',
+            },
+          },
+          {kind: 'found', target: {socket, home}},
+          {kind: 'found', target: {socket, home}},
+        ]);
+      });
+
+      it('F-1004 AC-18, AC-20, AC-22: the keyboxd configuration is use-keyboxd and a line break, mode 0644, written as a file the container lacks and never over one it has, a link included', async () => {
+        const log = await copy([KEYBOXD_COMMON_CONF]);
+        const written = path.join(home, 'common.conf');
+        const fresh = [
+          readFileSync(written, 'utf8'),
+          (statSync(written).mode & 0o777).toString(8),
+          (statSync(home).mode & 0o777).toString(8),
+        ];
+        writeFileSync(written, 'keyboxd-program-path /x\n');
+        const again = await copy([KEYBOXD_COMMON_CONF]);
+        rmSync(written);
+        symlinkSync(path.join(folder, 'nowhere'), written);
+        const linked = await copy([KEYBOXD_COMMON_CONF]);
+        deepStrictEqual(
+          [log, fresh, again, linked, existsSync(path.join(folder, 'nowhere'))],
+          [
+            ['common.conf was copied into the container'],
+            ['use-keyboxd\n', '644', '700'],
+            [],
+            [],
+            false,
+          ],
+        );
+      });
+
+      it('F-1004 AC-20: the container’s home reading is keyboxd mode when a line of its common.conf reads use-keyboxd, whatever the lines around it, and the store when public-keys.d has pubring.db, and a home with neither, or no home, reads as neither', async () => {
+        const results = [];
+        for (const files of [
+          {},
+          {'common.conf': '# use-keyboxd\n'},
+          {'common.conf': 'x\n  use-keyboxd  \ny\n'},
+          {'common.conf': 'use-keyboxd\n', 'public-keys.d/pubring.db': 'db'},
+        ] as Array<Record<string, string>>) {
+          rmSync(home, {recursive: true, force: true});
+          mkdirSync(path.join(home, 'public-keys.d'), {recursive: true});
+          for (const [name, text] of Object.entries(files)) {
+            writeFileSync(path.join(home, name), text);
+          }
+          results.push(await containerGnupgOf(channel(), home, NEVER));
+        }
+        rmSync(home, {recursive: true, force: true});
+        results.push(await containerGnupgOf(channel(), home, NEVER));
+        deepStrictEqual(results, [
+          {keyboxd: false, store: false},
+          {keyboxd: false, store: false},
+          {keyboxd: true, store: false},
+          {keyboxd: true, store: true},
+          {keyboxd: false, store: false},
         ]);
       });
     },
