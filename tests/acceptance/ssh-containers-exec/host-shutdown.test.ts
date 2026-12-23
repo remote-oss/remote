@@ -9,6 +9,8 @@
  */
 
 import {deepStrictEqual} from 'node:assert';
+import {execFile} from 'node:child_process';
+import {promisify} from 'node:util';
 import {
   putRunEnvironmentBack,
   type RunnerSshHost,
@@ -28,6 +30,8 @@ import {
   waitFor,
 } from '../windows/harness.ts';
 import {hostLines} from './host-clone.ts';
+
+const execFileAsync = promisify(execFile);
 
 const SERVER_TEMPLATE = 'remote.SSH.serverDownloadUrlTemplate';
 const STOPPED_MILLISECONDS = 30_000;
@@ -93,6 +97,55 @@ function statesOf(target: Target, name: string): Promise<string[]> {
     `label=devcontainer.local_folder=${target.folderOf(name)}`,
     '--format',
     '{{.State}}',
+  );
+}
+
+/** What a request for `url` answers, or why it did not: any answer shows that something listens there. */
+async function answerOf(url: string): Promise<string> {
+  try {
+    const response = await fetch(url, {signal: AbortSignal.timeout(5000)});
+    return `answered ${String(response.status)}`;
+  } catch (error) {
+    const cause = error instanceof Error ? error.cause : undefined;
+    return `no answer: ${String(error)}${cause === undefined ? '' : ` (${JSON.stringify(cause)})`}`;
+  }
+}
+
+/**
+ * The base of the download host that the runner's own sshd session reaches: the loopback address the harness gives, or
+ * the Docker gateway at its port. When neither answers, the error names what each one said and what listens on the
+ * machine, which is what the card needs to say why.
+ */
+async function reachableDownloadBase(): Promise<string> {
+  const local = variable('HARNESS_DOWNLOADS_LOCAL');
+  const port = new URL(local).port;
+  const gateway = (
+    await execFileAsync('docker', [
+      'network',
+      'inspect',
+      'bridge',
+      '--format',
+      '{{(index .IPAM.Config 0).Gateway}}',
+    ]).catch(() => ({stdout: ''}))
+  ).stdout.trim();
+  const candidates = [
+    local,
+    ...(gateway === '' ? [] : [`http://${gateway}:${port}`]),
+  ];
+  const answers: string[] = [];
+  for (const candidate of candidates) {
+    const answer = await answerOf(`${candidate}/ok/linux-x64/probe`);
+    if (answer.startsWith('answered')) {
+      return candidate;
+    }
+    answers.push(`${candidate}: ${answer}`);
+  }
+  const listening = await execFileAsync('ss', ['-ltn']).then(
+    result => result.stdout,
+    () => 'ss is not available',
+  );
+  throw new Error(
+    `the runner reaches no download host: ${answers.join('; ')}; listening:\n${listening}`,
   );
 }
 
@@ -179,10 +232,10 @@ describe('The shutdown helper on an SSH host that is the machine of the run (car
     putRunEnvironmentBack();
     writeSshOnlyFolder();
     host = await runnerSshHost();
-    // The runner reaches the download host by its loopback address, where the container hosts use its name.
+    // The runner reaches the download host by an address, where the container hosts use its name.
     await setUserSetting(
       SERVER_TEMPLATE,
-      `${variable('HARNESS_DOWNLOADS_LOCAL')}/ok/` + '${os}-${arch}/${commit}',
+      `${await reachableDownloadBase()}/ok/` + '${os}-${arch}/${commit}',
     );
   });
 
