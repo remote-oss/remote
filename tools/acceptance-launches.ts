@@ -571,6 +571,7 @@ const CONTAINERS_A_FILES: readonly string[] = [
   'compose-images.test.ts',
   'compose-lifecycle.test.ts',
   'compose-names.test.ts',
+  'compose-override.test.ts',
   'compose-start.test.ts',
   'compose-view.test.ts',
   'compose-volume.test.ts',

@@ -71,6 +71,7 @@
       "compose-dialog-actions.test.ts": 3,
       "compose-empty-lists.test.ts": 1,
       "compose-engine.test.ts": 1.4,
+      "compose-override.test.ts": 1.5,
       "compose-foreign.test.ts": 0.7,
       "compose-images.test.ts": 2,
       "compose-lifecycle.test.ts": 8,
