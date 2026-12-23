@@ -70,6 +70,11 @@ export interface ReloadRequest {
   rebuild?: {options: RebuildOptions; intents: RebuildHandoffs};
 }
 
+/** The text of a failure, whether or not it is an `Error`. */
+function reasonOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
 /** The payload of `configFile` of `folder`, with the engine the window is pinned to. */
 function folderPayloadOf(
   ports: Pick<ReloadPorts, 'window'>,
@@ -126,9 +131,7 @@ export async function reloadIntoContainer(
     try {
       await storeRebuildIntent(rebuild.intents, payload, rebuild.options);
     } catch (error) {
-      logger.warn(
-        `the rebuild intent could not be stored: ${error instanceof Error ? error.message : String(error)}`,
-      );
+      logger.warn(`the rebuild intent could not be stored: ${reasonOf(error)}`);
       return false;
     }
   }
@@ -137,7 +140,7 @@ export async function reloadIntoContainer(
       await leaveNoRecentEntry(request.noRecentEntry.handoffs, payload);
     } catch (error) {
       logger.warn(
-        `the hand-off of an open with no recent entry could not be stored: ${error instanceof Error ? error.message : String(error)}`,
+        `the hand-off of an open with no recent entry could not be stored: ${reasonOf(error)}`,
       );
     }
   }
