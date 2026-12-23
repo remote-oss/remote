@@ -2283,7 +2283,11 @@ export function launchesOf(root: string): Launch[] {
       ...CONTAINERS_LAUNCH,
       label: 'containers-volume-trust',
       suite: 'containers-volume',
-      files: ['explore-volume.test.ts', 'try-sample.test.ts'],
+      files: [
+        'clone-restricted.test.ts',
+        'explore-volume.test.ts',
+        'try-sample.test.ts',
+      ],
       workspaceTrust: true,
       settings: {
         ...CONTAINERS_LAUNCH.settings,
