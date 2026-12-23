@@ -8,6 +8,7 @@ import {
   terminalNames,
   variable,
   waitFor,
+  windowState,
   windowEvents,
   wslTerminalText,
   inWindow,
@@ -118,14 +119,23 @@ describe('the WSL log in a connected WSL window (card #5655, F-6002)', function 
     }
   });
 
-  it('F-6002 AC-3 (c5655-indicator-group): the remote indicator menu of a connected WSL window lists Connect to WSL, Connect to WSL using Distro... and Show Log, in this order', async () => {
+  it('F-6002 AC-3 (c5655-indicator-group): the remote indicator menu of a connected WSL window without a folder lists Connect to WSL, Connect to WSL using Distro... and Show Log, next to each other and in this order', async () => {
     const {name} = await connectedWindow('c5655-group');
     try {
-      const menu = await indicatorMenu(name);
+      // The criterion's window has no folder, so no Reopen Folder in Windows item stands between the three.
+      await inWindow(name, 'workbench.action.closeFolder');
+      await waitFor(
+        `window ${name} to be a WSL window without a folder`,
+        async () => {
+          const state = await windowState(name);
+          return state.remoteName === 'wsl' && state.folders.length === 0;
+        },
+        CONNECT_MILLISECONDS,
+      );
+      const menu = (await indicatorMenu(name)).map(label => label.trim());
+      const first = menu.indexOf(INDICATOR_GROUP[0] ?? '');
       deepStrictEqual(
-        menu
-          .map(label => label.trim())
-          .filter(label => INDICATOR_GROUP.includes(label)),
+        first < 0 ? [] : menu.slice(first, first + INDICATOR_GROUP.length),
         INDICATOR_GROUP,
         JSON.stringify(menu),
       );
