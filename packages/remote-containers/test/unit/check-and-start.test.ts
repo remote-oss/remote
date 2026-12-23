@@ -168,12 +168,6 @@ function stillDown(): Setup['results'] {
   ];
 }
 
-/** How the step ends over `setup`, and what the ports were asked, in order. */
-async function endedOf(setup: Setup) {
-  const {ports, calls, signal} = portsOf(setup);
-  return [await checkAndStart(ports, signal), calls];
-}
-
 describe('check and start (card containers-200, §2)', () => {
   it('F-0202 AC-24, BR-13: a passing check ends the step at once', async () => {
     const {ports, calls, signal} = portsOf({results: [{passed: true}]});
@@ -285,7 +279,7 @@ describe('check and start (card containers-200, §2)', () => {
 
   it('F-0202 AC-44, BR-13: an application already running is not started again and uses the running bound', async () => {
     deepStrictEqual(
-      await endedOf({
+      await stepRan({
         data: dataOf({kind: 'count', limit: 1}, {kind: 'count', limit: 5}),
         running: true,
         results: stillDown(),
@@ -344,7 +338,7 @@ describe('check and start (card containers-200, §2)', () => {
 
   it('F-0202 AC-65: a Rancher Desktop that already runs is not started again and its re-checks run out with the last failure', async () => {
     deepStrictEqual(
-      await endedOf({
+      await stepRan({
         data: dataOf({kind: 'count', limit: 2}, {kind: 'count', limit: 3}),
         provider: 'rancher',
         rancher: {mode: 'moby', running: true},
