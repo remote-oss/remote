@@ -2,6 +2,7 @@ import {deepStrictEqual} from 'node:assert';
 import type {Failed, FailureReason} from 'lib-authority';
 import type {DevContainerFolder} from '../../src/authority/payload.ts';
 import {
+  CONTAINERS_DEBIAN_EIGHT,
   failureDialogOf,
   quickPickOf,
 } from '../../src/surfaces/failure-dialog.ts';
@@ -238,6 +239,52 @@ describe('the failure dialog (card containers-11)', () => {
         identity,
       ).buttons,
       [{label: 'Learn More', action: 'learnMore'}, EDIT, MORE],
+    );
+  });
+
+  it('F-0412 AC-12: the obsolete Debian failure has S343 as its detail and the buttons Retry (passed first, the primary) then Edit, Learn More with our address and More Actions; without a target there is no Edit', () => {
+    const obsolete = failed('buildFailed', {id: 'S343'});
+    deepStrictEqual(
+      [
+        failureDialogOf(obsolete, TARGET, identity),
+        failureDialogOf(obsolete, undefined, identity).buttons,
+      ],
+      [
+        {
+          message: '',
+          detail: FAILURE_TEMPLATES.S343,
+          buttons: [
+            RETRY,
+            EDIT,
+            {
+              label: 'Learn More',
+              action: 'learnMore',
+              address: CONTAINERS_DEBIAN_EIGHT,
+            },
+            MORE,
+          ],
+        },
+        [
+          RETRY,
+          {
+            label: 'Learn More',
+            action: 'learnMore',
+            address: CONTAINERS_DEBIAN_EIGHT,
+          },
+          MORE,
+        ],
+      ],
+    );
+  });
+
+  it('F-0412 AC-25: a build failure with the generic reason shows the generic dialog, S343 or not', () => {
+    deepStrictEqual(
+      failureDialogOf(failed('buildFailed', {id: 'S034'}), TARGET, identity),
+      {
+        message: '',
+        detail: FAILURE_TEMPLATES.S034,
+        buttons: [RETRY, EDIT, MORE],
+      },
     );
   });
 

@@ -1,5 +1,11 @@
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
+import {
+  clientProcessCommand,
+  clientProcessesOf,
+  commandOutput,
+  type HostProcess,
+} from './process-table.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -47,4 +53,41 @@ export async function hostProcessIdsHolding(
   platform: string = process.platform,
 ): Promise<number[]> {
   return processIdsHolding(await listing(platform), needle, process.pid);
+}
+
+/**
+ * This machine's processes with their parents and command lines, one list on every platform (clientProcessCommand):
+ * `selection` picks the processes of `ps` where there is one, and Windows lists them all. A read that fails throws,
+ * naming the command, and never reads as no process.
+ */
+export function clientProcesses(
+  selection?: readonly string[],
+  platform: NodeJS.Platform = process.platform,
+): HostProcess[] {
+  const command = clientProcessCommand(platform, selection);
+  return clientProcessesOf(commandOutput(command), command, platform);
+}
+
+/**
+ * The ids of the processes of `table`, other than `except`, whose command line holds each of `fragments` in their order,
+ * compared as paths are (in either slash form and case): `pgrep -f` on Windows, which has none, for a pattern of a path
+ * and what follows it.
+ */
+export function idsHoldingInOrder(
+  table: readonly HostProcess[],
+  fragments: readonly string[],
+  except: number,
+): number[] {
+  return table
+    .filter(each => {
+      const line = comparable(each.commandLine);
+      let from = 0;
+      return fragments.every(fragment => {
+        const found = line.indexOf(comparable(fragment), from);
+        from = found + fragment.length;
+        return found >= 0;
+      });
+    })
+    .map(each => Number(each.processId))
+    .filter(processId => processId !== except);
 }

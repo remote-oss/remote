@@ -81,7 +81,7 @@ F-0906	72	remote-containers	feature	spec:reviewed	E09	Remote Explorer integratio
 F-1001	54	remote-containers	feature	spec:reviewed	E10	Git configuration copy	C	containers.gitconfig-copier	lib-identifiers	42	5	True	0	2	0	0			git;docker exec	devcontainers-cli	19
 F-1002	77	remote-containers	feature	spec:reviewed	E10	Git credential forwarding	C	containers.git-credential-relay	lib-forwarding	39	4	True	0	2	0	0			git;git credential (host helper);docker exec	devcontainers-cli	18
 F-1003	79	remote-containers	feature	spec:reviewed	E10	SSH agent forwarding	C	containers.ssh-agent-relay	lib-forwarding	29	4	True	0	0	0	0			ssh-agent (host);socket relay	openssh	19
-F-1004	101	remote-containers	feature	spec:reviewed	E10	GPG agent forwarding	C	containers.gpg-agent-relay	lib-forwarding	31	8	True	0	1	0	0			gpg;gpgconf;gpg-agent	openssh	12
+F-1004	101	remote-containers	feature	spec:reviewed	E10	GPG agent forwarding	C	containers.gpg-agent-relay	lib-forwarding	33	8	True	0	1	0	0			gpg;gpgconf;gpg-agent	openssh	12
 F-1005	109	remote-containers	feature	spec:reviewed	E10	Docker credential helper in the container	C	containers.docker-credential-relay	lib-forwarding	46	8	True	0	1	0	0			docker (container CLI);host docker credential helper	devcontainers-cli	19
 F-1006	116	remote-containers	feature	spec:reviewed	E10	GitHub CLI authentication in the container	C	containers.gh-login	none	29	4	True	0	1	0	0			gh (host);gh (container);login shell on host	editor-cli	11
 F-1007	102	remote-containers	feature	spec:reviewed	E10	Dotfiles	C	containers.dotfiles-installer	none	40	10	True	0	4	0	0			git clone;install script	devcontainers-cli	11

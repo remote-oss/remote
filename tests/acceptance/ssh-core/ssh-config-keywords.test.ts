@@ -11,7 +11,7 @@ import path from 'node:path';
 import {
   appendScript,
   connectedWithin,
-  hostPort,
+  hostKeyLines,
   inWindow,
   reloadWindow,
   waitFor,
@@ -160,15 +160,7 @@ describe('ssh_config keywords passed through to ssh (card #2593)', function () {
   });
 
   it('F-2109 AC-5 (c2593-revoked): RevokedHostKeys listing the server key shows the failure dialog and no ssh message', async () => {
-    const keys = execFileSync(
-      'ssh-keyscan',
-      ['-p', String(hostPort()), '127.0.0.1'],
-      {
-        encoding: 'utf8',
-      },
-    )
-      .split('\n')
-      .filter(line => line !== '' && !line.startsWith('#'))
+    const keys = (await hostKeyLines())
       .map(line => line.split(' ').slice(1).join(' '))
       .join('\n');
     const revoked = path.join(
@@ -527,17 +519,7 @@ describe('ssh_config keywords passed through to ssh (card #2593)', function () {
     const known = path.join(variable('HARNESS_RUN_FOLDER'), `${alias}.known`);
     const keys = path.join(variable('HARNESS_RUN_FOLDER'), `${alias}.keys`);
     writeFileSync(known, '');
-    writeFileSync(
-      keys,
-      execFileSync(
-        'ssh-keyscan',
-        ['-t', 'ed25519', '-p', String(hostPort()), '127.0.0.1'],
-        {
-          encoding: 'utf8',
-          stdio: ['ignore', 'pipe', 'ignore'],
-        },
-      ),
-    );
+    writeFileSync(keys, `${(await hostKeyLines('ed25519')).join('\n')}\n`);
     const result = await connectWith(
       alias,
       [
@@ -558,17 +540,7 @@ describe('ssh_config keywords passed through to ssh (card #2593)', function () {
   it('F-2109 AC-8 (c2593-other-key-type): a keyword that makes ssh select a host key type the known-hosts file lacks shows the dialog about the changed host key', async () => {
     const alias = 'c2593-keytype';
     const known = path.join(variable('HARNESS_RUN_FOLDER'), `${alias}.known`);
-    writeFileSync(
-      known,
-      execFileSync(
-        'ssh-keyscan',
-        ['-t', 'ed25519', '-p', String(hostPort()), '127.0.0.1'],
-        {
-          encoding: 'utf8',
-          stdio: ['ignore', 'pipe', 'ignore'],
-        },
-      ),
-    );
+    writeFileSync(known, `${(await hostKeyLines('ed25519')).join('\n')}\n`);
     const result = await connectWith(
       alias,
       ['HostKeyAlgorithms ecdsa-sha2-nistp256', `UserKnownHostsFile ${known}`],

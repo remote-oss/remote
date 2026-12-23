@@ -74,6 +74,8 @@ async function registered(
     updateRejection?: unknown;
     /** The URI of the folder the window opened. */
     workspace?: string;
+    /** Whether the open that led to the connect asked for no Open Recent entry. */
+    noRecentEntry?: boolean;
   } = {},
 ) {
   const warned: string[] = [];
@@ -96,6 +98,8 @@ async function registered(
   const suffixesAtConnect: string[][] = [];
   const disposed: string[] = [];
   const recentAdded: string[] = [];
+  /** The payloads the connect asked the hand-off of an open with no entry for. */
+  const handoffAsked: string[] = [];
   /** What the recovery window was asked to do, in order. */
   const recoveryCalls: string[] = [];
   const commands = new Map<string, () => unknown>();
@@ -205,6 +209,10 @@ async function registered(
           return Promise.resolve();
         },
       },
+      noRecentEntry: payload => {
+        handoffAsked.push(payload);
+        return options.noRecentEntry === true;
+      },
       recentLabel: {
         homeFolder: () => '/home/al',
         windowEntry: () => ({
@@ -309,6 +317,7 @@ async function registered(
     memento,
     stored,
     recentAdded,
+    handoffAsked,
     recoveryCalls,
     identify: (next: typeof identity) => {
       identity = next;
@@ -1187,6 +1196,23 @@ describe('the registration of the container connector (card containers-08)', () 
     await settledResolve(seen, 1, FOLDER_AUTHORITY);
     await settledResolve(seen, 2, FOLDER_AUTHORITY);
     deepStrictEqual(seen.recentAdded, ['/w [Dev Container]']);
+  });
+
+  it('F-0109 AC-31 (card #5718): a connect whose open asked for no entry stores none, asks for the hand-off once and by the authority’s own text, and a connect that is asked nothing stores its entry', async () => {
+    const asked = await registered({
+      identity: {name: 'Proj', context: undefined},
+      noRecentEntry: true,
+    });
+    await settledResolve(asked, 1, FOLDER_AUTHORITY);
+    await settledResolve(asked, 2, FOLDER_AUTHORITY);
+    const plain = await registered({
+      identity: {name: 'Proj', context: undefined},
+    });
+    await settledResolve(plain, 1, FOLDER_AUTHORITY);
+    deepStrictEqual(
+      [asked.recentAdded, asked.handoffAsked.length, plain.recentAdded],
+      [[], 1, ['/w [Dev Container]']],
+    );
   });
 
   it('F-0501 AC-1: an authority that names no folder stores no Open Recent entry', async () => {
