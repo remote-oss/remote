@@ -23,13 +23,16 @@ import {
   dialogOf,
   notificationButtons,
   notificationCentre,
+  pageText,
   paletteRows,
+  rowDetails,
   rowMenuAction,
   statusItem,
   vscodeWindowId,
   windowTitle,
   withoutAdministratorMark,
 } from '../windows/renderer.ts';
+import {indicatorMenu} from '../windows/authoring-support.ts';
 import {rowsWhen, VIEW} from '../windows/dev-containers-view.ts';
 import {
   closeOtherWindows,
@@ -443,6 +446,56 @@ describe('Reopen Folder Locally from a dev container window (card coverage-103, 
         JSON.stringify([closed, menuClosed]),
       );
       await closeWindow(empty).catch(() => undefined);
+    } finally {
+      await closeWindow(connected.window).catch(() => undefined);
+      await removeContainersOf(connected.folder);
+    }
+  });
+
+  it('F-0406 AC-23 (c5514-nofolder-listed-part): in a window with no folder open, attached to the container, Reopen Folder Locally stays listed in the palette and the remote indicator menu; its row in the Dev Containers view is not read', async () => {
+    const connected = await connectedWindow('c5514-nofolder');
+    try {
+      const folderless = await nextEmptyWindow(() =>
+        inWindow(connected.window, 'workbench.action.closeFolder'),
+      );
+      function listed(labels: readonly string[], entry: string): string[] {
+        return labels.filter(each => each === entry);
+      }
+      let read: string[][] = [];
+      try {
+        await waitFor(
+          'the window to be attached to the container and list Reopen Folder Locally',
+          async () => {
+            if (
+              (await windowState(folderless)).remoteName !== 'dev-container'
+            ) {
+              return false;
+            }
+            read = [
+              listed(
+                await paletteRows(folderless, 'Reopen Folder'),
+                'Dev Containers: Reopen Folder Locally',
+              ),
+              listed(await indicatorMenu(folderless), 'Reopen Folder Locally'),
+            ];
+            return read.every(entry => entry.length > 0);
+          },
+          120_000,
+        );
+      } catch (caught) {
+        await inWindow(folderless, 'workbench.view.remote').catch(
+          () => undefined,
+        );
+        throw new Error(
+          `${caught instanceof Error ? caught.message : String(caught)}; the lists read ${JSON.stringify(read)}; the window is ${JSON.stringify((await windowState(folderless)).remoteName)}, its page reads ${JSON.stringify((await pageText(folderless)).slice(0, 1500))}, and the local window's rows are ${JSON.stringify(((await rowDetails('local', VIEW).catch(() => undefined)) ?? []).map(each => each.label))}`,
+          {cause: caught},
+        );
+      }
+      deepStrictEqual(read, [
+        ['Dev Containers: Reopen Folder Locally'],
+        ['Reopen Folder Locally'],
+      ]);
+      await closeWindow(folderless).catch(() => undefined);
     } finally {
       await closeWindow(connected.window).catch(() => undefined);
       await removeContainersOf(connected.folder);

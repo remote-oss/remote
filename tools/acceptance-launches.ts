@@ -1710,6 +1710,7 @@ export function launchesOf(root: string): Launch[] {
         'missing-docker.test.ts',
         'recovery.test.ts',
         'tag-hash.test.ts',
+        'volume-clone.test.ts',
       ],
     },
     // The SSH clone row asserts a profile that has never given the clone warning, which only a launch of its own starts

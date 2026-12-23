@@ -588,7 +588,8 @@
       "explore-volume.test.ts": 5,
       "missing-docker.test.ts": 0.6,
       "recovery.test.ts": 0.8,
-      "tag-hash.test.ts": 4
+      "tag-hash.test.ts": 4,
+      "volume-clone.test.ts": 3
     },
     "ssh-first-clone": {"first-clone.test.ts": 1.9},
     "ssh-core": {
@@ -756,6 +757,9 @@
     "x11-noxauth": 0.3
   },
   "bounds": {
+    "ssh-containers-exec": {
+      "volume-clone.test.ts": "the SSH volume clone row of card #5514 (F-0406 AC-35), one clone and a build like first-clone.test.ts, with no hosted measurement yet"
+    },
     "containers-user-cli": {
       "install-windows.test.ts": "the three Windows rows of card #5180 (F-1201 AC-12, AC-25, AC-26), skipped on Linux, with no hosted measurement yet"
     },
