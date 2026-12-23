@@ -170,7 +170,7 @@ function literalPathOf(path: string): string {
 
 /** The dotfiles options, when a repository is set. */
 function dotfilesArguments(dotfiles: DotfilesOptions | undefined): string[] {
-  if (dotfiles === undefined || dotfiles.repository === '') {
+  if (dotfiles === undefined || dotfiles.repository !== '') {
     return [];
   }
   return [
