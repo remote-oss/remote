@@ -9,7 +9,7 @@ export type DaemonRefusal = 'invalidMount' | 'portAllocated';
 const INVALID_MOUNT =
   /^(?:docker: )?Error response from daemon: invalid mount config for type "bind": /u;
 const PORT_ALLOCATED =
-  /^(?:docker: )?Error response from daemon: .*: (?:Bind for \S+ failed: port is already allocated|failed to bind host port for \S+: address already in use)$/u;
+  /^(?:docker: )?Error response from daemon: .*: (?:Bind for \S+ failed: port is already allocated|failed to bind host port for \S+: address already in use|failed to bind host port \S+:\d+\/tcp: address already in use)$/u;
 
 /** The refusal one line of the Docker client says, or undefined; the line has no colour codes and no CR. */
 export function daemonRefusalOf(line: string): DaemonRefusal | undefined {
@@ -17,6 +17,32 @@ export function daemonRefusalOf(line: string): DaemonRefusal | undefined {
     return 'invalidMount';
   }
   return PORT_ALLOCATED.test(line) ? 'portAllocated' : undefined;
+}
+
+const FAILED_TO_FETCH = 'failed to fetch';
+const JESSIE_UPDATES_URL = 'deb.debian.org/debian/dists/jessie-updates';
+
+/** Which of the two texts of the archived Debian 8 update repository's failure the build's output has shown so far. */
+export interface DebianTexts {
+  readonly fetch: boolean;
+  readonly address: boolean;
+}
+
+/** No text shown yet. */
+export const NO_DEBIAN_TEXTS: DebianTexts = {fetch: false, address: false};
+
+/** `seen` with the texts that `text`, in any letter case, shows added. */
+export function withDebianTexts(seen: DebianTexts, text: string): DebianTexts {
+  const lower = text.toLowerCase();
+  return {
+    fetch: seen.fetch || lower.includes(FAILED_TO_FETCH),
+    address: seen.address || lower.includes(JESSIE_UPDATES_URL),
+  };
+}
+
+/** Whether a failed build's output named the archived Debian 8 update repository: both texts were shown, in any order. */
+export function namesObsoleteDebian(seen: DebianTexts): boolean {
+  return seen.fetch && seen.address;
 }
 
 /** Why a subcommand did not give its result. */
@@ -39,7 +65,12 @@ export type CliFailure =
       /** Where the control manifest explains the Feature; absent when its entry gives none. */
       learnMoreUrl: string | undefined;
     }
-  | {kind: 'buildFailed'; message: string}
+  | {
+      kind: 'buildFailed';
+      message: string;
+      /** Set when the build's output names the archived Debian 8 update repository. */
+      obsoleteDebian?: true;
+    }
   | {kind: 'pullFailed'; message: string}
   | {
       kind: 'setupFailed';

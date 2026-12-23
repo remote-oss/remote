@@ -36,6 +36,7 @@ const OUTER: DecodedTarget = {
 const CLIENT = {
   cliFolder: '/ext/dist/devcontainers-cli',
   preload: '/ext/dist/cli-preload.js',
+  programs: {},
   hashes: {'devcontainer.js': 'a'.repeat(64)},
 };
 
@@ -161,6 +162,9 @@ function composed(
       version: '1.0.0',
       newToken: () => 'token',
       installSetting: () => options.setting,
+      leases: new WeakMap(),
+      acquireHelper: () => Promise.reject(new Error('no helper in these rows')),
+      newNonce: () => 'nonce',
       logger: createLogger(sink, {minimumLevel: () => 'debug'}),
     },
     server,

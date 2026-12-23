@@ -30,6 +30,12 @@ import type {BuildContext} from '../volumes/bootstrap-start.ts';
 import type {ContextSources} from '../volumes/build-context.ts';
 import {hostFolderMade, hostStorageFolder} from './host-folder.ts';
 import {readDockerFile} from '../personalization/docker-credentials.ts';
+import {hostHelperPlaceOf, hostLeaseAcquirer} from '../shutdown/host-lease.ts';
+import {
+  createWindowLease,
+  type ShutdownMessenger,
+} from '../shutdown/window-lease.ts';
+import type {acquire} from 'lib-helper';
 import type {ExploreDefinitionPorts} from '../volumes/explore-definition.ts';
 import {definedEntries, type EngineHost} from '../engine/engine-host.ts';
 import {execServerEngineHost} from '../engine/exec-server-engine-host.ts';
@@ -48,6 +54,12 @@ export interface SshConnectPorts {
   newToken: () => string;
   /** The value of `remote.SSH.serverInstallPath`, as the user set it. */
   installSetting(): unknown;
+  /** The window's lease on each SSH host's shutdown helper, kept for as long as the host's exec server is. */
+  leases: WeakMap<object, ShutdownMessenger>;
+  /** lib-helper's acquire, which the lease on a host's helper is made with. */
+  acquireHelper: typeof acquire;
+  /** A fresh, unguessable nonce for each helper the window starts. */
+  newNonce: () => string;
   logger: Logger;
 }
 
@@ -76,6 +88,8 @@ export interface SshHost {
   exploreStorage(): Promise<ExploreDefinitionPorts>;
   /** A build context for our bootstrap image written on the host from this machine's `sources`, removed by `dispose`. */
   buildContext(sources: ContextSources): Promise<BuildContext>;
+  /** The shutdown helper of the host, which stops the host's containers once the window's connection to it ends. */
+  shutdown: ShutdownMessenger;
 }
 
 /** The configuration of a clone in a volume: its text, and the override the CLI reads in place of the file. */
@@ -245,8 +259,39 @@ export async function sshHostOf(
     return {folder, dispose: () => server.fs.rm(folder)};
   }
 
+  /** The window's lease on the host's helper, made once for the host's exec server, with the helper's programs placed first. */
+  function shutdownMessenger(): ShutdownMessenger {
+    const kept = ports.leases.get(server);
+    if (kept !== undefined) {
+      return kept;
+    }
+    const made = createWindowLease({
+      acquire: async () => {
+        const found = await placed(NEVER);
+        return found === undefined
+          ? {
+              kind: 'failed',
+              failure:
+                'the helper programs could not be placed on the SSH host',
+            }
+          : hostLeaseAcquirer({
+              server,
+              place: hostHelperPlaceOf(found),
+              acquire: ports.acquireHelper,
+              newNonce: ports.newNonce,
+              logger,
+            })();
+      },
+      helperLog: `remote-oss-shutdown-helper.log in the socket folder of ${alias}`,
+      logger,
+    });
+    ports.leases.set(server, made);
+    return made;
+  }
+
   return {
     alias,
+    shutdown: shutdownMessenger(),
     engineFor: dockerPath => execServerEngineHost(server, dockerPath),
     cliPorts: execServerCliPorts(server),
     dockerConfiguration: cancellation => readDockerFile(channel, cancellation),

@@ -36,6 +36,8 @@ export interface LoggerOptions {
   clock?: () => number;
   /** The named secrets of the session, redacted from every message. */
   secrets?: () => readonly string[];
+  /** Texts that stay readable where the run rule would mark them, such as the names of a package's own settings; each counts only as a whole word, and a named secret that equals one is still redacted. */
+  readable?: () => readonly string[];
 }
 
 /**
@@ -56,7 +58,11 @@ export function createLogger(
       const line: LogLine = {
         level,
         scope,
-        message: redact(message, options.secrets ? options.secrets() : []),
+        message: redact(
+          message,
+          options.secrets ? options.secrets() : [],
+          options.readable ? options.readable() : [],
+        ),
         time: options.clock ? options.clock() : 0,
       };
       if (sink !== undefined) {

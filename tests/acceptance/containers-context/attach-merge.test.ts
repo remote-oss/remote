@@ -377,8 +377,19 @@ describe('The merge of an attach file with the image label and the user (card #3
       await rememberPage(restarted);
     }
     await settled(restarted);
-    await new Promise(resolve => setTimeout(resolve, 5000));
-    const afterStart = await markersOf(FIRST);
+    // The window has its remote name while its connect still runs, and the connect's `Resolving Remote` line may be the
+    // not-running dialog's window's: the lifecycle of the restart runs when the connect ends, a minute and more later on
+    // the macOS client (#5702). The post-start marker is the last of the four the lifecycle writes, so once it changes
+    // every marker that the restart changes has changed.
+    let afterStart: string[] = [];
+    await waitFor(
+      'the post-start marker to change after Start Container',
+      async () => {
+        afterStart = await markersOf(FIRST);
+        return afterStart.some((line, index) => line !== attached[index]);
+      },
+      240_000,
+    );
     const changed = afterStart
       .filter((line, index) => line !== attached[index])
       .map(line => line.split(' ')[0]);

@@ -23,15 +23,19 @@ import {
   acceptQuickPick,
   answerDialog,
   dialogOf,
+  editorGroups,
   editorTabs,
   notifications,
   INDICATOR_MILLISECONDS,
   problemsOf,
   quickPickOf,
+  quickPickRows,
   statusItem,
   statusItemText,
   typeInQuickPick,
+  waitForDialog,
   waitForDialogReading,
+  waitForQuickPick,
   windowTitle,
   withoutAdministratorMark,
 } from '../windows/renderer.ts';
@@ -39,12 +43,14 @@ import {recoveryDialog, type DialogReading} from '../windows/dialog-reading.ts';
 import {
   cliReadsImageWithoutPull,
   containerLabel,
+  coreButtons,
   engineSuffix,
   labelNote,
   userIdSyncs,
 } from '../windows/platform-forms.ts';
 import {openFolderWindow, removeContainers} from '../windows/folder-windows.ts';
 import {pullsSince} from './resolve-support.ts';
+import {installBrowser, openedUrls} from '../windows/web-ui-support.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -232,6 +238,69 @@ const INSTRUCTIONS = [
 /** The base image of the run, for Dockerfiles. */
 function base(): string {
   return variable('HARNESS_DEVCONTAINER_IMAGE');
+}
+
+/** The string of the editor's table that the obsolete Debian dialog shows (F-0412 7.E5). */
+const S343 =
+  'The base image references the obsolete Debian 8 update repository.';
+
+/** The address of the archived update repository's index, as a failing `apt-get update` prints it. */
+const JESSIE_URL =
+  'http://deb.debian.org/debian/dists/jessie-updates/InRelease';
+
+/** The page Learn More opens on the obsolete Debian dialog. */
+const DEBIAN_EIGHT_PAGE =
+  'https://github.com/remote-oss/remote/blob/main/docs/remote-containers/README.md#the-base-image-uses-debian-8';
+
+/** The dialog F-0412 7.E5 shows for the obsolete Debian base image, as the rows read it. */
+function obsoleteDebianDialog(): DialogReading {
+  return {
+    message: '',
+    details: S343,
+    buttons: coreButtons([
+      'Learn More',
+      'Edit devcontainer.json Locally',
+      'More Actions...',
+      'Retry',
+    ]),
+    primary: 'Retry',
+    kind: 'error',
+  };
+}
+
+/** A configuration folder whose Dockerfile has one step that prints `lines`, one a line, and ends with `status`. */
+function printingFolder(
+  label: string,
+  lines: readonly string[],
+  status: number,
+): string {
+  const folder = devContainerFolder(label, {
+    name: label,
+    image: undefined,
+    build: {dockerfile: 'Dockerfile'},
+  });
+  writeDockerfile(
+    folder,
+    `FROM ${base()}\nRUN printf '%s\\n' ${lines.map(line => `'${line}'`).join(' ')} && exit ${String(status)}\n`,
+  );
+  return folder;
+}
+
+/** Opens `folder`, starts Reopen in Container and gives the window and the dialog its failed build shows. */
+async function failedBuild(
+  folder: string,
+): Promise<{name: string; shown: DialogReading | undefined}> {
+  const name = await openFolderWindow(folder);
+  await reopenStarted(name);
+  return {name, shown: await waitForDialogReading(name, DIALOG_MILLISECONDS)};
+}
+
+/** The command lines of the processes whose arguments name the build of the folder `label`. */
+async function buildProcesses(label: string): Promise<string[]> {
+  const {stdout} = await execFileAsync('ps', ['-eo', 'args']);
+  return stdout
+    .split('\n')
+    .filter(line => line.includes(`vsc-${label}`) && line.includes('docker'));
 }
 
 describe('F-0412 the image and Dockerfile paths (card containers-52)', function () {
@@ -441,7 +510,7 @@ describe('F-0412 the image and Dockerfile paths (card containers-52)', function 
     );
   });
 
-  it('F-0412 AC-8 (i8): the old top-level dockerFile and context form opened in a trusted folder shows no schema warning, where the image and build pair beside it shows two', async () => {
+  it('F-0412 AC-8, AC-44 (i8): the old top-level dockerFile and context form opened in a trusted folder shows no schema warning, where the image and build pair beside it shows two, and the Problems view lists the two messages', async () => {
     const folders = [
       [
         'c58-schema-legacy',
@@ -451,6 +520,7 @@ describe('F-0412 the image and Dockerfile paths (card containers-52)', function 
     ] as const;
     const problems: string[] = [];
     const messages: string[] = [];
+    const texts: string[][] = [];
     for (const [folderName, configuration] of folders) {
       const folder = devContainerFolder(folderName, {
         name: folderName,
@@ -481,8 +551,10 @@ describe('F-0412 the image and Dockerfile paths (card containers-52)', function 
         // The language service validates a moment after the editor opens the file.
         await new Promise(resolve => setTimeout(resolve, 8000));
         problems.push((await statusItem(name, 'status.problems')).text);
+        const listed = await problemsOf(name);
+        texts.push(listed.map(problem => problem.message).sort());
         messages.push(
-          ...(await problemsOf(name)).map(
+          ...listed.map(
             problem =>
               `${folderName}: ${problem.severity} ${problem.file} ${problem.message}`,
           ),
@@ -491,7 +563,20 @@ describe('F-0412 the image and Dockerfile paths (card containers-52)', function 
         await closeWindow(name);
       }
     }
-    deepStrictEqual(problems, ['0  0', '0  2'], messages.join('\n'));
+    deepStrictEqual(
+      [problems, texts],
+      [
+        ['0  0', '0  2'],
+        [
+          [],
+          [
+            'Matches multiple schemas when only one must validate.',
+            'Property image is not allowed.',
+          ],
+        ],
+      ],
+      messages.join('\n'),
+    );
   });
 
   it('F-0412 AC-5 (i5): a target stage is built with its dependencies only, and a stage it does not depend on never runs, in the nested form and in the top-level dockerFile form', async () => {
@@ -1120,6 +1205,299 @@ describe('F-0412 the image and Dockerfile paths (card containers-52)', function 
         },
       );
       await closeWindow(name);
+    } finally {
+      await cleanUp(folder);
+    }
+  });
+
+  it('F-0412 AC-12, AC-28 (c5768-jessie): a failing build step that prints the warning about jessie-updates and exits 1 shows the obsolete Debian dialog with its buttons, and Learn More opens our page and puts the window in More Actions’ state', async () => {
+    installBrowser();
+    const folder = printingFolder(
+      'c5768-jessie',
+      [`W: Failed to fetch ${JESSIE_URL}`],
+      1,
+    );
+    try {
+      const {name, shown} = await failedBuild(folder);
+      await answerDialog(name, 'Learn More');
+      await waitForDialog(name, 30_000);
+      await answerDialog(name, 'Open');
+      await waitFor(
+        'the page to be opened',
+        () => openedUrls().length > 0,
+        30_000,
+      );
+      const pick = await waitForQuickPick(name, 30_000);
+      const state = {
+        opened: openedUrls(),
+        placeholder: pick.placeholder,
+        indicator: (await statusItem(name, 'status.host')).text,
+      };
+      await closeWindow(name);
+      deepStrictEqual(
+        {shown, state},
+        {
+          shown: obsoleteDebianDialog(),
+          state: {
+            opened: [DEBIAN_EIGHT_PAGE],
+            placeholder: 'Pick an action to help resolve the problem.',
+            indicator: 'Disconnected from Dev Container',
+          },
+        },
+      );
+    } finally {
+      await cleanUp(folder);
+    }
+  });
+
+  it('F-0412 AC-24 (c5768-jessie-split): the phrase and the address on different lines, in either order, and in upper case, each show the obsolete Debian dialog', async () => {
+    const variants: Record<string, string[]> = {
+      phraseFirst: ['Failed to fetch', JESSIE_URL],
+      urlFirst: [JESSIE_URL, 'other output', 'Failed to fetch'],
+      upper: [`FAILED TO FETCH ${JESSIE_URL.toUpperCase()}`],
+    };
+    const shown: Record<string, unknown> = {};
+    for (const [variant, lines] of Object.entries(variants)) {
+      const folder = printingFolder(`c5768-split-${variant}`, lines, 1);
+      try {
+        const failed = await failedBuild(folder);
+        await closeWindow(failed.name);
+        shown[variant] = failed.shown;
+      } finally {
+        await cleanUp(folder);
+      }
+    }
+    deepStrictEqual(
+      shown,
+      Object.fromEntries(
+        Object.keys(variants).map(variant => [variant, obsoleteDebianDialog()]),
+      ),
+    );
+  });
+
+  it('F-0412 AC-25 (c5768-jessie-mirror): the phrase with the address on another host, with suite jessie, the address without the phrase and apt’s 404 about a missing Release file each show the generic dialog, not the obsolete Debian one', async () => {
+    const variants: Record<string, string[]> = {
+      mirror: [
+        'W: Failed to fetch http://mirror.example.invalid/x/dists/jessie-updates/InRelease',
+      ],
+      suite: [
+        'W: Failed to fetch http://deb.debian.org/debian/dists/jessie/InRelease',
+      ],
+      bare: [JESSIE_URL],
+      missing: [
+        "E: The repository 'http://deb.debian.org/debian jessie-updates Release' does not have a Release file.",
+      ],
+    };
+    const shown: Record<string, unknown> = {};
+    for (const [variant, lines] of Object.entries(variants)) {
+      const folder = printingFolder(`c5768-mirror-${variant}`, lines, 1);
+      try {
+        const failed = await failedBuild(folder);
+        await closeWindow(failed.name);
+        shown[variant] = failed.shown;
+      } finally {
+        await cleanUp(folder);
+      }
+    }
+    deepStrictEqual(
+      shown,
+      Object.fromEntries(
+        Object.keys(variants).map(variant => [variant, recoveryDialog(S034)]),
+      ),
+    );
+  });
+
+  it('F-0412 AC-26 (c5768-jessie-ok): the warning printed by a step that exits 0 shows no dialog and the window connects', async () => {
+    const folder = printingFolder(
+      'c5768-jessie-ok',
+      [`W: Failed to fetch ${JESSIE_URL}`],
+      0,
+    );
+    try {
+      const name = await openFolderWindow(folder);
+      await reopenInContainer(name);
+      const state = await windowState(name);
+      const dialog = await dialogOf(name);
+      await closeWindow(name);
+      deepStrictEqual(
+        {remoteName: state.remoteName, dialog},
+        {remoteName: 'dev-container', dialog: undefined},
+      );
+    } finally {
+      await cleanUp(folder);
+    }
+  });
+
+  it('F-0412 AC-27 (c5768-jessie-more): More Actions on the obsolete Debian dialog titles the window, reads Disconnected from Dev Container, and lists the four actions with Reload Window focused', async () => {
+    const folder = printingFolder(
+      'c5768-jessie-more',
+      [`W: Failed to fetch ${JESSIE_URL}`],
+      1,
+    );
+    try {
+      const {name} = await failedBuild(folder);
+      await answerDialog(name, 'More Actions...');
+      const pick = await waitForQuickPick(name, 30_000);
+      const seen = {
+        placeholder: pick.placeholder,
+        rows: (await quickPickRows(name)).map(entry => [
+          entry.label,
+          entry.focused,
+        ]),
+        title: await windowTitle(name),
+        indicator: (await statusItem(name, 'status.host')).text,
+      };
+      await closeWindow(name);
+      deepStrictEqual(seen, {
+        placeholder: 'Pick an action to help resolve the problem.',
+        rows: [
+          ['Reload Window', true],
+          ['Edit devcontainer.json Locally', false],
+          ['Open Recent...', false],
+          ['Open Documentation', false],
+        ],
+        title: '[c5768-jessie-more [Dev Container]]',
+        indicator: 'Disconnected from Dev Container',
+      });
+    } finally {
+      await cleanUp(folder);
+    }
+  });
+
+  it('F-0412 AC-29 (c5768-jessie-retry): Retry with nothing changed leaves the window as it was, shows the obsolete Debian dialog again, and the log holds a second failed build', async () => {
+    const folder = printingFolder(
+      'c5768-jessie-retry',
+      [`W: Failed to fetch ${JESSIE_URL}`],
+      1,
+    );
+    try {
+      const {name, shown} = await failedBuild(folder);
+      const remoteBefore = (await windowState(name)).remoteName;
+      const mark = containersLog().length;
+      await answerDialog(name, 'Retry');
+      const again = await waitForDialogReading(name, DIALOG_MILLISECONDS);
+      const lines = containersLogSince(mark);
+      const state = await windowState(name);
+      await closeWindow(name);
+      deepStrictEqual(
+        {
+          shown,
+          again,
+          remoteName: state.remoteName,
+          failedBuilds: lines.filter(line => line.includes('failed to solve'))
+            .length,
+        },
+        {
+          shown: obsoleteDebianDialog(),
+          again: obsoleteDebianDialog(),
+          remoteName: remoteBefore,
+          failedBuilds: 1,
+        },
+      );
+    } finally {
+      await cleanUp(folder);
+    }
+  });
+
+  it('F-0412 AC-30 (c5768-jessie-edit): Edit devcontainer.json Locally on the obsolete Debian dialog leaves the window local with devcontainer.json in the first editor group and the attempt’s log in the second', async () => {
+    const folder = printingFolder(
+      'c5768-jessie-edit',
+      [`W: Failed to fetch ${JESSIE_URL}`],
+      1,
+    );
+    try {
+      const {name} = await failedBuild(folder);
+      await answerDialog(name, 'Edit devcontainer.json Locally');
+      const configuration = path.join(
+        folder,
+        '.devcontainer',
+        'devcontainer.json',
+      );
+      await waitFor(
+        'the configuration to be the active editor',
+        async () =>
+          (await activeEditorOf(name).catch(() => null)) === configuration,
+        60_000,
+      );
+      await waitFor(
+        'the attempt’s log in a second group',
+        async () => (await editorGroups(name)).length === 2,
+        60_000,
+      );
+      const state = await windowState(name);
+      const [first = [], second = []] = await editorGroups(name);
+      await closeWindow(name);
+      deepStrictEqual(
+        {
+          remoteName: state.remoteName,
+          first: first.map(entry => entry.label),
+          second: second.map(entry =>
+            entry.label.startsWith('dev-containers-attempt-'),
+          ),
+        },
+        {remoteName: null, first: ['devcontainer'], second: [true]},
+      );
+    } finally {
+      await cleanUp(folder);
+    }
+  });
+
+  it('F-0412 AC-20 (c5768-debian-8): a debian:8 Dockerfile with no steps builds and starts, and the requirements dialog shows, not the obsolete Debian one', async () => {
+    const folder = devContainerFolder('c5768-debian-8', {
+      name: 'c5768-debian-8',
+      image: undefined,
+      build: {dockerfile: 'Dockerfile'},
+    });
+    writeDockerfile(folder, 'FROM debian:8\n');
+    try {
+      const {name, shown} = await failedBuild(folder);
+      await closeWindow(name);
+      deepStrictEqual(
+        [shown?.message, shown?.details === S343],
+        [
+          'The container does not meet all the requirements of the VS Code Server.',
+          false,
+        ],
+      );
+    } finally {
+      await cleanUp(folder);
+    }
+  });
+
+  it('F-0412 AC-23 (c5768-close-build): closing the only window during a long build step ends the build’s processes within 2 s and leaves no container or image of the folder, and the log ends at a progress line', async () => {
+    const folder = printingFolder('c5768-close-build', [], 0);
+    writeDockerfile(folder, `FROM ${base()}\nRUN sleep 120\n`);
+    try {
+      const mark = containersLog().length;
+      const name = await openFolderWindow(folder);
+      await reopenStarted(name);
+      await waitFor(
+        'the sleep step to be running',
+        () =>
+          containersLogSince(mark).some(line => line.includes('RUN sleep 120')),
+        DIALOG_MILLISECONDS,
+      );
+      const before = Date.now();
+      await closeWindow(name);
+      await waitFor(
+        'the build’s processes to be gone',
+        async () => (await buildProcesses('c5768-close-build')).length === 0,
+        2000,
+      ).catch(() => undefined);
+      const gone = (await buildProcesses('c5768-close-build')).length === 0;
+      const seconds = (Date.now() - before) / 1000;
+      const lines = containersLogSince(mark).filter(line => line !== '');
+      const last = lines.at(-1) ?? '';
+      deepStrictEqual(
+        {
+          gone,
+          containers: await devContainersOf(folder),
+          images: await repositoriesStarting('vsc-c5768-close-build-'),
+          progress: /^#\d+ /.test(last),
+        },
+        {gone: true, containers: [], images: [], progress: true},
+        `closing took ${String(seconds)} s; the log ends at: ${last}`,
+      );
     } finally {
       await cleanUp(folder);
     }

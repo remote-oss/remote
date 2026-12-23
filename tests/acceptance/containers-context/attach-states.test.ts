@@ -1,15 +1,17 @@
 import {deepStrictEqual} from 'node:assert';
 import {
+  ATTACH_FAILED,
   attachedWindow,
+  attachFailure,
+  closedSince,
   docker,
-  openedPickerListing,
+  pickedAfter,
   removeGroup,
   started,
   transportConnected,
 } from '../windows/attach-support.ts';
 import {
   closeWindow,
-  isOpen,
   readUserSettings,
   restoreUserSettings,
   userSettings,
@@ -21,7 +23,6 @@ import {DEAD, engineSettingsAre} from '../windows/engine-fixture.ts';
 import {coreButtons, engineSuffix} from '../windows/platform-forms.ts';
 import {
   answerDialog,
-  chooseQuickPickRow,
   closePageAt,
   dialogOf,
   pageAddresses,
@@ -31,30 +32,6 @@ import {
   waitForDialog,
   waitForDialogElsewhere,
 } from '../windows/renderer.ts';
-
-/** Picks the row `label` after `change` has altered the container behind it. */
-async function pickedAfter(
-  label: string,
-  change: () => Promise<unknown>,
-): Promise<void> {
-  await openedPickerListing(label);
-  await change();
-  await chooseQuickPickRow('local', label);
-}
-
-/**
- * Closes the windows that opened since `before` and are open, as far as their agents name them. A window whose
- * agent has already reported its one deactivation — the product's attach-failure cleanup stops the extension host
- * of F-0601 AC-13's window while its page stays (card #4442's measurement) — is left alone: `closeWindow` on it
- * waits its full minute for a second deactivation that never comes.
- */
-async function closedSince(before: readonly string[]): Promise<void> {
-  for (const name of windowNames().filter(
-    each => !before.includes(each) && isOpen(each),
-  )) {
-    await closeWindow(name).catch(() => undefined);
-  }
-}
 
 describe('Attached containers that changed after the pick (card containers-163, #2030)', function () {
   this.timeout(600_000);
@@ -217,6 +194,32 @@ describe('Attached containers that changed after the pick (card containers-163, 
     } finally {
       await closedSince(before);
       await removeGroup('read-only');
+    }
+  });
+
+  /** Whether the path `file` exists in container `name`, asked without a shell, which the container may not have. */
+  function existsIn(name: string, file: string): Promise<boolean> {
+    return docker('exec', name, 'ls', file).then(
+      () => true,
+      () => false,
+    );
+  }
+
+  it('F-0601 AC-66 (c5838-no-shell): a running alpine container whose /bin/sh was removed gives the attach error dialog, and neither /var/devcontainer nor /etc/environment exists in it afterwards', async () => {
+    const name = 'c5838-no-shell';
+    await started(name, 'no-shell', 'alpine:latest');
+    try {
+      await docker('exec', name, 'rm', '/bin/sh');
+      deepStrictEqual(
+        [
+          await attachFailure(name),
+          await existsIn(name, '/var/devcontainer'),
+          await existsIn(name, '/etc/environment'),
+        ],
+        [ATTACH_FAILED, false, false],
+      );
+    } finally {
+      await removeGroup('no-shell');
     }
   });
 });

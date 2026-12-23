@@ -76,6 +76,18 @@ async function discard(name: string): Promise<void> {
   await closing;
 }
 
+/**
+ * Skips the row on a Windows client, which never uses the shared local connection server: the extension reads
+ * `remote.SSH.useLocalServer` as false there, so a row about the default mode would meet the terminal mode instead,
+ * where the kill reaches the window's connection before core's save question. That is Windows limitation #3943: the
+ * skip goes when it lifts.
+ */
+function skipWhereNoLocalServer(context: Mocha.Context): void {
+  if (process.platform === 'win32') {
+    context.skip();
+  }
+}
+
 describe('Kill Current VS Code Server with unsaved work (card coverage-100)', function () {
   this.timeout(600_000);
 
@@ -85,6 +97,7 @@ describe('Kill Current VS Code Server with unsaved work (card coverage-100)', fu
     // Read before anything that can fail: after() also runs when this hook fails, and with nothing read it would
     // remove the launch's settings file, its remote.SSH.configFile with it, for every later file of the launch.
     settingsBefore = readUserSettings();
+    await closeAllButLocal();
     await rememberPage('local');
     // The launch draws core's dialogs natively, which the renderer cannot read.
     await userSettings({'window.dialogStyle': 'custom'});
@@ -126,7 +139,8 @@ describe('Kill Current VS Code Server with unsaved work (card coverage-100)', fu
     return {server};
   }
 
-  it('F-2411 AC-29 (c100-kill-cancel): the notice and core’s save question show together while the window stays an SSH window; Cancel keeps the window, the unsaved text and the server', async () => {
+  it('F-2411 AC-29 (c100-kill-cancel): the notice and core’s save question show together while the window stays an SSH window; Cancel keeps the window, the unsaved text and the server', async function () {
+    skipWhereNoLocalServer(this);
     const {server} = await withUnsaved('k29a');
     try {
       const dialog = await waitForDialog('k29a', 60_000);
@@ -168,7 +182,8 @@ describe('Kill Current VS Code Server with unsaved work (card coverage-100)', fu
     }
   });
 
-  it('F-2411 AC-29 (c100-kill-dont-save): Don’t Save turns the window into an empty local window, and the server keeps running', async () => {
+  it('F-2411 AC-29 (c100-kill-dont-save): Don’t Save turns the window into an empty local window, and the server keeps running', async function () {
+    skipWhereNoLocalServer(this);
     const {server} = await withUnsaved('k29b');
     await waitForDialog('k29b', 60_000);
     const local = await nextEmptyWindow(() =>
@@ -182,7 +197,8 @@ describe('Kill Current VS Code Server with unsaved work (card coverage-100)', fu
     await closeWindow(local);
   });
 
-  it('F-2411 AC-29 (c100-kill-save): Save writes the file on the host and then turns the window local, and the server keeps running', async () => {
+  it('F-2411 AC-29 (c100-kill-save): Save writes the file on the host and then turns the window local, and the server keeps running', async function () {
+    skipWhereNoLocalServer(this);
     const {server} = await withUnsaved('k29c');
     await waitForDialog('k29c', 60_000);
     await answerDialog('k29c', 'Save');

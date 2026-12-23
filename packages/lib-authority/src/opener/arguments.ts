@@ -14,7 +14,11 @@ export type OpenCommand =
   | {
       command: 'vscode.openFolder';
       uri: {scheme: 'vscode-remote'; authority: string; path: string};
-      options: {forceNewWindow: boolean; forceReuseWindow: boolean};
+      options: {
+        forceNewWindow: boolean;
+        forceReuseWindow: boolean;
+        noRecentEntry?: true;
+      };
     }
   | {
       command: 'vscode.newWindow';
@@ -39,6 +43,7 @@ export function openRemoteCommand(
   path: string | undefined,
   pathKind: PathKind,
   target: OpenTarget,
+  noRecentEntry = false,
 ): OpenCommand {
   const forceNewWindow = target === 'new';
   if (path === undefined) {
@@ -50,7 +55,11 @@ export function openRemoteCommand(
   return {
     command: 'vscode.openFolder',
     uri: {scheme: 'vscode-remote', authority, path},
-    options: {forceNewWindow, forceReuseWindow: !forceNewWindow},
+    options: {
+      forceNewWindow,
+      forceReuseWindow: !forceNewWindow,
+      ...(noRecentEntry ? {noRecentEntry: true as const} : {}),
+    },
   };
 }
 

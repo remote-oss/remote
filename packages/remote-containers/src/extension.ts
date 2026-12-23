@@ -323,6 +323,12 @@ import {hostGitConfigOf} from './personalization/host-git-config.ts';
 import {readHostKnownHosts} from './personalization/known-hosts-copy.ts';
 import {agentRelayKind, hostAgentPath} from './relays/agent-relay.ts';
 import {connectToDisplay} from './relays/net-host-end.ts';
+import {gpgRelayKind} from './relays/gpg-relay.ts';
+import {
+  hostAgentExtraSocket,
+  type HostGnupgPorts,
+  hostKeyringFiles,
+} from './relays/host-gpg.ts';
 import {mountWaylandSocketOf, waylandMountOf} from './relays/wayland.ts';
 import {credentialRelayKind} from './relays/credential-relay.ts';
 import {answerDockerCredential} from './relays/docker-credential-relay.ts';
@@ -476,6 +482,11 @@ import {
 } from './volumes/recovery-notice.ts';
 import type {RecoveryWindowPorts} from './volumes/recovery-window.ts';
 import {openFolderInContainer} from './open/open-folder.ts';
+import {
+  isNoRecentValue,
+  NO_RECENT_ENTRIES_KEY,
+  takeNoRecentEntry,
+} from './open/no-recent-entry.ts';
 import {
   inspectArguments,
   listedContainersOf,
@@ -1150,6 +1161,11 @@ function userSetting(entry: SettingEntry): unknown {
   );
 }
 
+/** What the host's GnuPG reading needs of this machine: the user's home folder and the editor's own environment. */
+function hostGnupgPorts(): HostGnupgPorts {
+  return {host: {home: os.homedir(), environment: process.env}};
+}
+
 /** The sources of the effective engine, read from the editor as they are now. */
 function engineSources(): EngineSources {
   const configuration = vscode.workspace.getConfiguration();
@@ -1392,6 +1408,17 @@ export async function activate(
       now: Date.now,
     }),
     hostId: randomUUID(),
+  };
+  const noRecentHandoffs = {
+    ...handoffKindOf({
+      storageFolder: context.globalStorageUri.fsPath,
+      name: 'no-recent-entry',
+      earlier: context.globalState,
+      earlierKey: NO_RECENT_ENTRIES_KEY,
+      isValue: isNoRecentValue,
+      now: Date.now,
+    }),
+    hostId: rebuildHandoffs.hostId,
   };
   const attachPickHandoffs = handoffKindOf({
     storageFolder: context.globalStorageUri.fsPath,
@@ -3472,6 +3499,18 @@ export async function activate(
             ? undefined
             : {scheme: picked.scheme, fsPath: picked.fsPath};
         },
+        noRecentHandoffs,
+        kindOf: async fsPath => {
+          try {
+            const {type} = await vscode.workspace.fs.stat(
+              vscode.Uri.file(fsPath),
+            );
+            return type & vscode.FileType.Directory ? 'folder' : 'file';
+          } catch {
+            return undefined;
+          }
+        },
+        pick: reshownPickOf(vscode.window),
       });
       const openWorkspace = openWorkspaceInContainer({
         ...reopenPorts,
@@ -3518,6 +3557,7 @@ export async function activate(
                 vscode.workspace.workspaceFile?.path,
               ),
         folderOpen: () => (vscode.workspace.workspaceFolders ?? []).length > 0,
+        attached: () => vscode.env.remoteName === 'attached-container',
         onVolume: () => windowOnVolume(vscode.env.remoteAuthority),
         onSSHVolume: () => volumeOnSSHOf(vscode.env.remoteAuthority),
         opener: reopenPorts.opener,
@@ -3618,6 +3658,9 @@ export async function activate(
             configSurfaces.dialogs.showError(message, detail, items),
           revealLog: () => {
             configSurfaces.dialogs.revealLog();
+          },
+          inform: text => {
+            void vscode.window.showInformationMessage(text);
           },
         },
         addFiles: () =>
@@ -4519,6 +4562,9 @@ export async function activate(
           vscode.workspace
             .getConfiguration('remote.SSH')
             .get('serverInstallPath'),
+        leases: new WeakMap(),
+        acquireHelper: acquire,
+        newNonce: () => randomBytes(16).toString('hex'),
         logger,
       };
       return {
@@ -4986,6 +5032,37 @@ export async function activate(
       hostKnownHosts: () => readHostKnownHosts(os.homedir()),
       randomName: () => randomBytes(8).toString('hex'),
       randomUuid: () => randomUUID(),
+      gpgRelayKind: socketPath =>
+        gpgRelayKind(
+          {
+            logger: served.logger,
+            platform: process.platform,
+            processId: process.pid,
+            hostSocketPath: cancellation =>
+              hostAgentExtraSocket(hostGnupgPorts(), cancellation),
+            readSocketFile: file => readFile(file),
+            connectUnix: (file, cancellation) =>
+              connectToDisplay({kind: 'unix', path: file}, cancellation),
+            connectTcp: (port, cancellation) =>
+              connectToDisplay(
+                {kind: 'tcp', host: '127.0.0.1', port},
+                cancellation,
+              ),
+            unreachable: file => {
+              void vscode.window.showInformationMessage(
+                displayText('S097', translate, [
+                  displayText('gpgAgent', translate),
+                  displayText('localHost', translate),
+                  file,
+                ]),
+                displayText('S122', translate),
+              );
+            },
+          },
+          socketPath,
+        ),
+      hostKeyring: cancellation =>
+        hostKeyringFiles(hostGnupgPorts(), cancellation),
       hostDockerConfiguration: () => readHostDockerConfiguration(dockerHome()),
       hostGitConfig: () =>
         hostGitConfigOf({
@@ -5122,6 +5199,8 @@ export async function activate(
       },
       commands: host,
       recentLabel: recentLabelPortsOf(vscode, () => os.homedir()),
+      noRecentEntry: (payload: string) =>
+        takeNoRecentEntry(noRecentHandoffs, payload),
       knownNames: context.globalState,
       recovery: recoveryWindow,
       presenter: recoveryPortsOf(vscode, {
