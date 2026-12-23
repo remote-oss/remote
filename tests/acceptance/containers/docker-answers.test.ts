@@ -160,7 +160,7 @@ describe('the answers of the Docker CLI to the fresh-open check (card #5607)', f
     }
   });
 
-  it('F-0202 AC-62 (c5607-podman-part): a dockerPath that names a failing podman shows the dialog of Docker’s error with the host’s Docker daemon running', async function () {
+  it('F-0202 AC-62 (c5607-podman-daemon): a dockerPath that names a failing podman shows the dialog of Docker’s error with the host’s Docker daemon running', async function () {
     skipUntilEngineFakes(this);
     const podmanFolder = path.join(
       variable('HARNESS_RUN_FOLDER'),
