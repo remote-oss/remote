@@ -283,6 +283,35 @@ describe('D5 ownOrJoin and rejoin (brief-wsl-connect §4)', () => {
     );
   });
 
+  it('con6-other-server: a helper that relays to another server port, as one a distro restart left behind, is stopped and replaced, and the replacement is logged', async () => {
+    const world = new World();
+    const proxy = world.proxy();
+    ready(await world.run(proxy.ownOrJoin(request())));
+    const second = ready(
+      await world.run(proxy.ownOrJoin(request({serverPort: SERVER_PORT + 1}))),
+    );
+    deepStrictEqual(
+      [world.spawned.length, second.port, world.logged],
+      [
+        2,
+        FIRST_PORT + 1,
+        ['the proxy of this distro relays to another server: it is replaced'],
+      ],
+    );
+  });
+
+  it('con6-other-server: a helper of the same server port but another server process is replaced the same way', async () => {
+    const world = new World();
+    const proxy = world.proxy();
+    ready(await world.run(proxy.ownOrJoin(request())));
+    const second = ready(
+      await world.run(
+        proxy.ownOrJoin(request({serverProcessId: SERVER_PROCESS_ID + 1})),
+      ),
+    );
+    deepStrictEqual([world.spawned.length, second.port], [2, FIRST_PORT + 1]);
+  });
+
   it('con5-takeover: a helper that does not answer /version is replaced the same way', async () => {
     const world = new World();
     const proxy = world.proxy();

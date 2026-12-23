@@ -296,7 +296,10 @@ function relayEnd(outcome: ExecExited | RunFailed): string {
     : outcome.failure.kind;
 }
 
-/** The answer to one lease request: the token comes in once, and goes out with the port to every lease. */
+/**
+ * The answer to one lease request: the token comes in once, and goes out to every lease with the port, the commit and
+ * the server the helper relays to, by which a joining window tells whether the helper is for the server it found.
+ */
 function answerLease(
   state: HelperState,
   options: ProxyHelperOptions,
@@ -312,7 +315,13 @@ function answerLease(
     return {};
   }
   if (request.kind === 'info') {
-    return {port, token: state.token ?? '', commit: options.commit};
+    return {
+      port,
+      token: state.token ?? '',
+      commit: options.commit,
+      serverPort: options.serverPort,
+      serverProcessId: options.serverProcessId,
+    };
   }
   throw new Error('unknown request');
 }

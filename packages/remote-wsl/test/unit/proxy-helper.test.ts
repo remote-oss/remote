@@ -378,12 +378,27 @@ describe('D5h the proxy helper (brief-wsl-connect §4)', () => {
         ]).includes(TOKEN),
       ],
       [
-        {kind: 'reply', body: {port: HELPER_PORT, token: '', commit: COMMIT}},
+        {
+          kind: 'reply',
+          body: {
+            port: HELPER_PORT,
+            token: '',
+            commit: COMMIT,
+            serverPort: SERVER_PORT,
+            serverProcessId: SERVER_PROCESS_ID,
+          },
+        },
         {kind: 'reply', body: {}},
         {kind: 'reply', body: {}},
         {
           kind: 'reply',
-          body: {port: HELPER_PORT, token: TOKEN, commit: COMMIT},
+          body: {
+            port: HELPER_PORT,
+            token: TOKEN,
+            commit: COMMIT,
+            serverPort: SERVER_PORT,
+            serverProcessId: SERVER_PROCESS_ID,
+          },
         },
         false,
       ],
