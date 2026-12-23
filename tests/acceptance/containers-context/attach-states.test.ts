@@ -1,6 +1,8 @@
 import {deepStrictEqual} from 'node:assert';
 import {
+  ATTACH_FAILED,
   attachedWindow,
+  attachFailure,
   closedSince,
   docker,
   pickedAfter,
@@ -192,6 +194,32 @@ describe('Attached containers that changed after the pick (card containers-163, 
     } finally {
       await closedSince(before);
       await removeGroup('read-only');
+    }
+  });
+
+  /** Whether the path `file` exists in container `name`, asked without a shell, which the container may not have. */
+  function existsIn(name: string, file: string): Promise<boolean> {
+    return docker('exec', name, 'ls', file).then(
+      () => true,
+      () => false,
+    );
+  }
+
+  it('F-0601 AC-66 (c5838-no-shell): a running alpine container whose /bin/sh was removed gives the attach error dialog, and neither /var/devcontainer nor /etc/environment exists in it afterwards', async () => {
+    const name = 'c5838-no-shell';
+    await started(name, 'no-shell', 'alpine:latest');
+    try {
+      await docker('exec', name, 'rm', '/bin/sh');
+      deepStrictEqual(
+        [
+          await attachFailure(name),
+          await existsIn(name, '/var/devcontainer'),
+          await existsIn(name, '/etc/environment'),
+        ],
+        [ATTACH_FAILED, false, false],
+      );
+    } finally {
+      await removeGroup('no-shell');
     }
   });
 });
