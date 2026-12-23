@@ -39,7 +39,7 @@ export function uploadableName(file: string): string {
 
 /** Whether a file of a run folder is kept: a window's agent events or an editor's main log. */
 function keptFile(name: string): boolean {
-  return name === 'main.log' || name.endsWith('.events.jsonl');
+  return name.endsWith('.log') || name.endsWith('.events.jsonl');
 }
 
 /**

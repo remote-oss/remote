@@ -712,6 +712,14 @@ jobs:
         env:
           LAUNCHES: ${{ matrix.part.launches }}
           REMOTE_OSS_OUTCOMES_FOLDER: ${{ runner.temp }}/outcomes
+          REMOTE_OSS_LOGS_FOLDER: ${{ runner.temp }}/launch-logs
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: launch-logs-${{ github.job }}-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/launch-logs
+          retention-days: 7
+          if-no-files-found: ignore
       # the free space the part left on /, beside the space it started with (tools/free-disk)
       - if: always()
         run: tools/free-disk --left
@@ -842,6 +850,14 @@ jobs:
         env:
           LAUNCHES: ${{ matrix.part.launches }}
           REMOTE_OSS_OUTCOMES_FOLDER: ${{ runner.temp }}/outcomes
+          REMOTE_OSS_LOGS_FOLDER: ${{ runner.temp }}/launch-logs
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: launch-logs-${{ github.job }}-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/launch-logs
+          retention-days: 7
+          if-no-files-found: ignore
       # the free space the part left on /, beside the space it started with (tools/free-disk)
       - if: always()
         run: tools/free-disk --left
