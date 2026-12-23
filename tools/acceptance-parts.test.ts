@@ -11,6 +11,7 @@ import {hostlessRun} from './acceptance-hostless.ts';
 import {type Launch, launchesOf} from './acceptance-launches.ts';
 import {
   driftOf,
+  fileMinutesOf,
   heldTogether,
   hostlessGroupProblem,
   limitOf,
@@ -83,6 +84,22 @@ function staleEntriesOf(
 describe('acceptance-parts (card tooling-159)', () => {
   it('tooling-159: the time limit is twice the minutes and ten more, at least thirty', () => {
     deepStrictEqual([0, 9, 10, 14.2, 49.2].map(limitOf), [30, 30, 30, 39, 109]);
+  });
+
+  it("#5903: a test file's minutes are the table's for a launch it measures by file, and none for a launch it measures whole or not at all", () => {
+    const minutesOf = fileMinutesOf({
+      targetMinutes: 15,
+      minutes: {byFile: {'a.test.ts': 4}, whole: 9},
+    });
+    deepStrictEqual(
+      [
+        minutesOf('byFile', 'a.test.ts'),
+        minutesOf('byFile', 'b.test.ts'),
+        minutesOf('whole', 'a.test.ts'),
+        minutesOf('absent', 'a.test.ts'),
+      ],
+      [4, undefined, undefined, undefined],
+    );
   });
 
   it('tooling-159: a launch over the target runs as its files in their order, cut at the target; the entries are cut into parts in the table order, group by group, and genuine is left out', () => {
