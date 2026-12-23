@@ -8,7 +8,7 @@ import type {VolumeFacts} from '../connect/recent-label.ts';
 import {type EngineStepPorts, stepOf} from './engine-step.ts';
 
 /** The engine's arguments that list the entries of the explored volume, hidden ones too, in `container`. */
-export function exploredContentArguments(container: string): string[] {
+function exploredContentArguments(container: string): string[] {
   return ['exec', container, 'ls', '-A', '/volume'];
 }
 
