@@ -168,6 +168,7 @@
       "label.test.ts": 0.3,
       "lifecycle-substitution.test.ts": 0.2,
       "substitution.test.ts": 0.2,
+      "substitution-setups.test.ts": 6,
       "no-name-errors.test.ts": 3.5,
       "relay-host.test.ts": 0.2
     },

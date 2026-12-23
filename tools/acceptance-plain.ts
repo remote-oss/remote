@@ -38,6 +38,7 @@ import {productFileOf} from './acceptance-cli-editor.ts';
 import {REPOSITORY_ROOT, resolveBinary} from './repository.ts';
 import {windowNameOf} from '../tests/acceptance/window-agent/src/window-name.ts';
 import {windowFileKey} from './window-file-key.ts';
+import {startScript} from './script-file.ts';
 import type {HostHistory} from '../packages/lib-companion/src/payloads.ts';
 
 /** The extensions under test that use proposed API, enabled for them on the command line. */
@@ -254,7 +255,8 @@ export function debuggingPortFile(runFolder: string, launch: Launch): string {
 /**
  * The script, record and log files of a launch: the run's own, or a failing connect's. `containersLogFile` is the log
  * of Dev Containers, for the launches that install it; `wslTerminalFile` holds what the WSL extension wrote to its
- * terminal, as written.
+ * terminal, as written; `wslInstallFile` holds what Add a Distro did outside the editor: the terminal it made, the
+ * install line it would have typed and the link it would have opened.
  */
 export function launchFiles(
   runFolder: string,
@@ -265,6 +267,7 @@ export function launchFiles(
   logFile: string;
   containersLogFile: string;
   wslTerminalFile: string;
+  wslInstallFile: string;
 } {
   return {
     script: path.join(runFolder, `${label}-script.json`),
@@ -272,6 +275,7 @@ export function launchFiles(
     logFile: path.join(runFolder, `${label}-log.txt`),
     containersLogFile: path.join(runFolder, `${label}-containers-log.txt`),
     wslTerminalFile: path.join(runFolder, `${label}-wsl-terminal.txt`),
+    wslInstallFile: path.join(runFolder, `${label}-wsl-install.txt`),
   };
 }
 
@@ -1248,6 +1252,7 @@ export async function runPlainLaunch(
     REMOTE_OSS_ACCEPTANCE_RECORD: files.record,
     REMOTE_OSS_ACCEPTANCE_LOG: files.logFile,
     REMOTE_OSS_ACCEPTANCE_WSL_TERMINAL: files.wslTerminalFile,
+    REMOTE_OSS_ACCEPTANCE_WSL_INSTALL: files.wslInstallFile,
     ...(needsDevContainerImage(launch)
       ? {REMOTE_OSS_ACCEPTANCE_CONTAINERS_LOG: files.containersLogFile}
       : {}),
@@ -1279,6 +1284,9 @@ export async function runPlainLaunch(
   // A port file an earlier attempt left would name a port nobody listens on, and its outcome would be that attempt's.
   rmSync(debuggingPortFile(session.runFolder, launch), {force: true});
   rmSync(outcomeFileOf(session.runFolder, launch.label), {force: true});
+  // The launch's script holds the client's defaults from the start, so a question no row has scripted yet is answered
+  // as the harness decides (athena's ruling on #5197); a script the run wrote before, a failing connect's, is kept.
+  startScript(files.script);
   const relaunchFolder = relaunchFolderOf(session.runFolder, launch.label);
   // A request an earlier attempt left would restart the editor for a row that is gone, so it counts as answered. The
   // folder itself is the row's to make and is not touched here: the run folder may be a path the harness cannot write.

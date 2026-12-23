@@ -1789,7 +1789,11 @@ export function launchesOf(root: string): Launch[] {
       ...RENDERER_LAUNCH,
       label: 'wsl-linux',
       suite: 'wsl',
-      files: ['activation.test.ts', 'show-log-local.test.ts'],
+      files: [
+        'activation.test.ts',
+        'show-log-local.test.ts',
+        'add-distro-local.test.ts',
+      ],
       withExtensions: ['remote-oss.remote-wsl'],
       settings: {...RENDERER_LAUNCH.settings, ...PALETTE_HISTORY_OFF},
     },
@@ -1809,6 +1813,7 @@ export function launchesOf(root: string): Launch[] {
       label: 'wsl',
       suite: 'wsl',
       files: [
+        'add-distro.test.ts',
         'channel-contract.test.ts',
         'detached-readout.test.ts',
         'distros.test.ts',

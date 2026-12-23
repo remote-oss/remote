@@ -13,14 +13,28 @@ import type {
 /** The mask under which the socket file is created: read and write for the user only, mode 0600. */
 const OWNER_ONLY_MASK = 0o177;
 
-/** A connection over `socket`: one JSON value per line; a broken or non-JSON stream ends it. */
-export function lineConnection(socket: Socket): EndpointConnection {
+/** What a line connection needs of the byte stream under it. */
+export interface LineTransport {
+  /** Calls `listener` with each piece of text that arrives, in order. */
+  onText(listener: (text: string) => void): void;
+  /** Calls `listener` once, when the stream has ended or broke, after its last text. */
+  onEnd(listener: () => void): void;
+  write(text: string): void;
+  /** Ends our side once what was written is flushed, and then drops the stream. */
+  end(): void;
+  /** Drops the stream at once. */
+  destroy(): void;
+}
+
+/** A connection over `transport`: one JSON value per line; a broken or non-JSON stream ends it. */
+export function lineConnectionOver(
+  transport: LineTransport,
+): EndpointConnection {
   const messageListeners: Array<(message: unknown) => void> = [];
   const closeListeners: Array<() => void> = [];
   let buffered = '';
   let closed = false;
-  socket.setEncoding('utf8');
-  socket.on('data', (chunk: string) => {
+  transport.onText(chunk => {
     buffered += chunk;
     const lastEnd = buffered.lastIndexOf('\n');
     if (lastEnd < 0) {
@@ -34,7 +48,7 @@ export function lineConnection(socket: Socket): EndpointConnection {
         message = JSON.parse(line);
       } catch {
         // A line that is not JSON breaks the protocol, so the connection ends.
-        socket.destroy();
+        transport.destroy();
         return;
       }
       for (const listener of messageListeners) {
@@ -42,21 +56,16 @@ export function lineConnection(socket: Socket): EndpointConnection {
       }
     }
   });
-  // A socket emits 'close' once, after its last 'data'.
-  function closeOnce(): void {
+  transport.onEnd(() => {
     closed = true;
     for (const listener of closeListeners) {
       listener();
     }
-  }
-  socket.on('close', closeOnce);
-  socket.on('error', () => {
-    socket.destroy();
   });
   return {
     send: message => {
       if (!closed) {
-        socket.write(`${JSON.stringify(message)}\n`);
+        transport.write(`${JSON.stringify(message)}\n`);
       }
     },
     onMessage: listener => {
@@ -65,14 +74,40 @@ export function lineConnection(socket: Socket): EndpointConnection {
     onClose: listener => {
       closeListeners.push(listener);
     },
+    close: () => {
+      transport.end();
+    },
+  };
+}
+
+/** A connection over `socket`: one JSON value per line; a broken or non-JSON stream ends it. */
+export function lineConnection(socket: Socket): EndpointConnection {
+  socket.setEncoding('utf8');
+  socket.on('error', () => {
+    socket.destroy();
+  });
+  return lineConnectionOver({
+    onText: listener => {
+      socket.on('data', listener);
+    },
+    // A socket emits 'close' once, after its last 'data'.
+    onEnd: listener => {
+      socket.on('close', listener);
+    },
+    write: text => {
+      socket.write(text);
+    },
     // Ends our side after what was sent is flushed, then destroys the socket, so that a peer which never ends its
     // own side cannot keep the connection, and with it the server, open.
-    close: () => {
+    end: () => {
       socket.end(() => {
         socket.destroy();
       });
     },
-  };
+    destroy: () => {
+      socket.destroy();
+    },
+  });
 }
 
 /**
