@@ -122,7 +122,7 @@
       "docker-down-surfaces.test.ts": 3,
       "host-gpu.test.ts": 1.1,
       "host-image-labels.test.ts": 0.7,
-      "host-requirements.test.ts": 0.2,
+      "host-requirements.test.ts": 7.7,
       "apple-command.test.ts": 0.2,
       "engine-dialogs.test.ts": 6.2,
       "help.test.ts": 4
