@@ -863,8 +863,12 @@ describe('Clone Repository in Container Volume (card containers-151)', function 
     return {stoppedAfter, last};
   }
 
-  it('F-0504 AC-7, AC-9 (c-5769-menu-clone, c-5769-recent-unique): in the window of a unique-volume clone whose remote core does not recognize, the Dev Containers group has the connected items, and File > Open Recent has the entry <repository> in a unique volume [Dev Container]', async () => {
-    const repository = await startServedRepository('c5769-menu', 'c5769-menu', {
+  /** Clones a served repository named `name` into a unique volume, gives `read` the connected window, and closes it. */
+  async function readInCloneWindow<Result>(
+    name: string,
+    read: () => Promise<Result>,
+  ): Promise<Result> {
+    const repository = await startServedRepository(name, name, {
       '.devcontainer/devcontainer.json': `${JSON.stringify({
         image: 'mcr.microsoft.com/devcontainers/javascript-node:22',
       })}\n`,
@@ -872,53 +876,65 @@ describe('Clone Repository in Container Volume (card containers-151)', function 
     try {
       await removeClone(repository.url);
       await startClone(repository.url);
-      await connectedToContainer('c5769-menu', 900_000);
-      const rows = await indicatorRows('c5769-menu');
-      const repositories = await callCommand(
-        'c5769-menu',
-        'git.api.getRepositories',
-      );
-      await startInWindow('c5769-menu', 'workbench.action.openRecent');
-      await waitForQuickPick('c5769-menu', 30_000);
-      await new Promise(resolve => setTimeout(resolve, 2000));
-      const recents = (await detailedQuickPickRows('c5769-menu')).map(
-        entry => entry.label,
-      );
-      await pressEscape('c5769-menu');
-      await closeWindow('c5769-menu');
-      // The Install section and the total are core's (remoteIndicator.ts:745-763, #5811); the Git item is core's Git
-      // extension's and does not show with a repository open in this window (#5811).
-      deepStrictEqual(
-        {
-          repositories: Array.isArray(repositories.value)
-            ? repositories.value.length >= 1
-            : repositories,
-          own: ownMenuPartOf(rows),
-          last: rows.at(-1)?.label,
-          recent: recents[0],
-        },
-        {
-          repositories: true,
-          own: {
-            group: [
-              'Open Container Configuration File',
-              'New Dev Container...',
-              'Attach to Running Container...',
-              'Configure Container Features...',
-              'Rebuild Container',
-              'Reopen Folder Locally',
-            ],
-            elsewhere: [],
-          },
-          last: 'Close Remote Connection',
-          recent: 'c5769-menu in a unique volume [Dev Container]',
-        },
-        JSON.stringify(rows),
-      );
+      await connectedToContainer(name, 900_000);
+      const result = await read();
+      await closeWindow(name);
+      return result;
     } finally {
       await removeClone(repository.url);
       await repository.stop();
     }
+  }
+
+  it('F-0504 AC-7 (c-5769-menu-clone): in the window of a unique-volume clone whose remote core does not recognize, the Dev Containers group has the connected items and Close Remote Connection is last', async () => {
+    const found = await readInCloneWindow('c5769-menu', async () => ({
+      rows: await indicatorRows('c5769-menu'),
+      repositories: await callCommand('c5769-menu', 'git.api.getRepositories'),
+    }));
+    // The Install section and the total are core's (remoteIndicator.ts:745-763, #5811); the Git item is core's Git
+    // extension's and does not show with a repository open in this window (#5811).
+    deepStrictEqual(
+      {
+        repositories: Array.isArray(found.repositories.value)
+          ? found.repositories.value.length >= 1
+          : found.repositories,
+        own: ownMenuPartOf(found.rows),
+        last: found.rows.at(-1)?.label,
+      },
+      {
+        repositories: true,
+        own: {
+          group: [
+            'Open Container Configuration File',
+            'New Dev Container...',
+            'Attach to Running Container...',
+            'Configure Container Features...',
+            'Rebuild Container',
+            'Reopen Folder Locally',
+          ],
+          elsewhere: [],
+        },
+        last: 'Close Remote Connection',
+      },
+      JSON.stringify(found.rows),
+    );
+  });
+
+  it('F-0504 AC-9 (c-5769-recent-unique): a unique-volume clone has the File > Open Recent entry <repository> in a unique volume [Dev Container]', async () => {
+    const recents = await readInCloneWindow('c5769-recent', async () => {
+      await startInWindow('c5769-recent', 'workbench.action.openRecent');
+      await waitForQuickPick('c5769-recent', 30_000);
+      await new Promise(resolve => setTimeout(resolve, 2000));
+      const labels = (await detailedQuickPickRows('c5769-recent')).map(
+        entry => entry.label,
+      );
+      await pressEscape('c5769-recent');
+      return labels;
+    });
+    deepStrictEqual(
+      recents[0],
+      'c5769-recent in a unique volume [Dev Container]',
+    );
   });
 
   it('F-0501 AC-12 (c4730-clone-close): closing the window of a volume clone stops its container, Exited (0) and not removed, 8 to 25 s later, and with shutdownAction none it stays running for 45 s; the folder flow is the rows of F-0417, and the profile-reset close of 7.E4 is the observer’s way of closing the window', async () => {
