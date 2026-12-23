@@ -172,6 +172,10 @@ export {
   unpackDetailOf,
 } from './transfer/transfer.ts';
 export {
+  type HashMemento,
+  keptArchiveHashesOf,
+} from './transfer/kept-archive-hashes.ts';
+export {
   type CliInstallOutcome,
   type CliPlacement,
   type CliServerSource,
