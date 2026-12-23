@@ -2869,7 +2869,7 @@ describeWindowsClientRuns(
       const lines = realOutputOf([head, body]);
       deepStrictEqual(
         factsOf(blockOf(lines.join('\n')), ['host.os', 'host.home']),
-        {'host.os': 'win32', 'host.home': homedir()},
+        {status: 'Ok', 'host.os': 'win32', 'host.home': homedir()},
       );
     });
 
