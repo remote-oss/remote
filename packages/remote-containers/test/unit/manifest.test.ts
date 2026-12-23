@@ -1285,7 +1285,7 @@ describe('the manifest', () => {
     );
   });
 
-  it('F-0601 BR-1, F-0906 AC-5: Attach to Running Container has its title and category, the one condition in the palette and in the remote indicator, in the actions group at place 2', () => {
+  it('F-0601 BR-1, F-0906 AC-5: Attach to Running Container has its title and category, the allow-list of remote names in the palette, the remote indicator’s own condition (the connect commands shown, not standing down) there, in the actions group at place 2', () => {
     const contributes = MANIFEST.contributes as {
       commands: Array<Record<string, unknown>>;
       menus: Record<string, Array<Record<string, unknown>>>;
@@ -1312,7 +1312,11 @@ describe('the manifest', () => {
         },
         'Attach to Running Container...',
         {command, when},
-        {command, group: 'remote_30_dev-container_2_actions@2', when},
+        {
+          command,
+          group: 'remote_30_dev-container_2_actions@2',
+          when: '!hideConnectCommands && !remote-containers:standingDown',
+        },
       ],
     );
   });
