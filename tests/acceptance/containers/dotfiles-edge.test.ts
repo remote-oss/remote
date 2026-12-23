@@ -49,7 +49,7 @@ describe('the edges of the dotfiles block (card #5713, F-1007)', function () {
     await served.stop();
   });
 
-  it('F-1007 AC-13 (c5713-workspace): dotfiles.repository set only in the folder’s settings leaves no line in the log and no marker', async () => {
+  it('F-1007 AC-13 (c5713-workspace-part): dotfiles.repository set only in the folder’s settings leaves no line in the log and no marker', async () => {
     const folder = devContainerFolder('c5713-workspace');
     mkdirSync(path.join(folder, '.vscode'), {recursive: true});
     writeFileSync(

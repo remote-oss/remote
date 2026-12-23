@@ -26,6 +26,7 @@ import {
   ORDER_FILE,
   REPOSITORIES,
   runIn,
+  stopContainer,
   setting,
 } from './dotfiles-support.ts';
 
@@ -63,28 +64,52 @@ describe('the dotfiles block of a fresh container (card #5713, F-1007)', functio
     return windows.connected(name, {image, name: 'Dotfiles', ...configuration});
   }
 
-  it('F-1007 AC-1, AC-2, AC-21, AC-29, AC-34 (c5713-block): a fresh container clones the repository into ~/dotfiles after postCreateCommand, runs its install script, and writes the marker; the second block reports the marker before postStartCommand, and a reload clones and installs nothing again', async () => {
-    const {window, containerId, log} = await connected('c5713-block', 'basic', {
+  it('F-1007 AC-1, AC-2, AC-21, AC-29, AC-34 (c5713-block): a fresh container clones the repository into ~/dotfiles after postCreateCommand, runs its install script, and writes the marker; the second block reports the marker before postStartCommand, and a reload, and a stopped container that is reopened, clone and install nothing again', async () => {
+    const configuration = {
       postCreateCommand: `echo postCreate >> ${ORDER_FILE}`,
       postStartCommand: `echo postStart >> ${ORDER_FILE}; echo c1007-poststart-output`,
       postAttachCommand: `echo postAttach >> ${ORDER_FILE}`,
-    });
+    };
+    const {window, containerId, log} = await connected(
+      'c5713-block',
+      'basic',
+      configuration,
+    );
+    const markerAt = log.findIndex(line =>
+      line.includes('dotfiles marker found'),
+    );
     const first = {
       order: await orderIn(containerId),
       cloned: mentions(log, "Cloning into '/root/dotfiles'"),
       directory: mentions(log, 'Setting current directory to /root/dotfiles'),
       output: mentions(log, 'c1007 install in /root/dotfiles as root'),
       markerFirst:
-        log.findIndex(line => line.includes('dotfiles marker found')) <
-        log.findIndex(line => line.includes('c1007-poststart-output')),
+        markerAt >= 0 &&
+        markerAt <
+          log.findIndex(line => line.includes('c1007-poststart-output')),
       marker: (await fileIn(containerId, `/root/${MARKER}`)) !== undefined,
       notices: await noticesOf(window),
     };
     const mark = logMark();
     await reloaded(window);
     const second = await endedSince(mark);
+    const afterReload = await orderIn(containerId);
+    await windows.closeNow(window);
+    await stopContainer(containerId);
+    const reopened = await connected('c5713-block', 'basic', configuration);
     deepStrictEqual(
-      [first, mentions(second, 'Cloning into'), await orderIn(containerId)],
+      [
+        first,
+        mentions(second, 'Cloning into'),
+        afterReload,
+        [
+          mentions(reopened.log, 'Cloning into'),
+          mentions(reopened.log, 'dotfiles marker found'),
+          (await orderIn(reopened.containerId)).filter(
+            step => step === 'install',
+          ),
+        ],
+      ],
       [
         {
           order: ['postCreate', 'install', 'postStart', 'postAttach'],
@@ -97,6 +122,7 @@ describe('the dotfiles block of a fresh container (card #5713, F-1007)', functio
         },
         false,
         ['postCreate', 'install', 'postStart', 'postAttach', 'postAttach'],
+        [false, true, ['install']],
       ],
     );
   });
@@ -186,8 +212,15 @@ describe('the dotfiles block of a fresh container (card #5713, F-1007)', functio
 
   it('F-1007 AC-10 (c5713-explicit): with dotfiles.installCommand set, that command runs and the discovered install.sh does not', async () => {
     await setting('dotfiles.installCommand', 'make-setup');
-    const {containerId} = await connected('c5713-explicit', 'explicit');
-    deepStrictEqual(await orderIn(containerId), ['make-setup']);
+    const {containerId, log} = await connected('c5713-explicit', 'explicit');
+    deepStrictEqual(
+      [
+        await orderIn(containerId),
+        mentions(log, 'Setting current directory to ~/dotfiles'),
+        mentions(log, 'Setting current directory to /root/dotfiles'),
+      ],
+      [['make-setup'], true, false],
+    );
   });
 
   it('F-1007 AC-12 (c5713-remote-env): a remoteEnv entry is in the install script’s environment, and wins over the same name in containerEnv', async () => {

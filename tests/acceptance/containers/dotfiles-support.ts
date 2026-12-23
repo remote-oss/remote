@@ -125,6 +125,11 @@ export async function fileIn(
   );
 }
 
+/** Stops the container `containerId`, as the daemon's `stop` does. */
+export async function stopContainer(containerId: string): Promise<void> {
+  await execFileAsync('docker', ['stop', containerId]);
+}
+
 /** What the shell `script` prints in the container as `user` (the image's own when none), empty when it fails. */
 export async function runIn(
   containerId: string,
