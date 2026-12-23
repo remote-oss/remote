@@ -488,7 +488,7 @@ F-0304.AC-29	todo
 F-0304.AC-30	todo	
 F-0304.AC-31	acceptance	
 F-0304.AC-32	core	core: the resolver hands the editor remoteEnv as the extension host's environment (F-0306 AC-27's row shows it in a terminal); the editor alone applies that environment to tasks, new terminals and debug sessions, whatever terminal.integrated.inheritEnv says
-F-0304.AC-33	todo	
+F-0304.AC-33	acceptance	
 F-0304.AC-34	acceptance	
 F-0304.AC-35	acceptance	
 F-0304.AC-36	open	(c5647-setup-bare), (c5647-setup-escape)
@@ -501,14 +501,14 @@ F-0304.AC-42	todo
 F-0304.AC-43	todo	
 F-0304.AC-44	acceptance	
 F-0304.AC-45	acceptance	
-F-0304.AC-46	todo	
+F-0304.AC-46	acceptance	
 F-0304.AC-47	acceptance	
 F-0304.AC-48	acceptance	
 F-0304.AC-49	acceptance	
 F-0304.AC-50	acceptance	
 F-0304.AC-51	acceptance	
 F-0304.AC-52	acceptance	
-F-0304.AC-53	todo	
+F-0304.AC-53	acceptance	
 F-0304.AC-54	todo	
 F-0304.AC-55	todo	
 F-0304.AC-56	todo	
