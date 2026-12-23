@@ -21,6 +21,7 @@ import {
   fileIn,
   imageWith,
   logMark,
+  loggedSince,
   MARKER,
   mentions,
   NO_NOTICES,
@@ -94,10 +95,11 @@ describe('the edges of the dotfiles block (card #5713, F-1007)', function () {
   it('F-1007 AC-15 (c5713-no-command): an install command that names no file connects silently, keeps the clone, and the log conveys that it could not be located and a non-zero exit code', async () => {
     await setting('dotfiles.repository', served.urlOf('explicit'));
     await setting('dotfiles.installCommand', 'nothere');
-    const {window, containerId, log} = await windows.connected(
-      'c5713-no-command',
-      {image},
-    );
+    const mark = logMark();
+    const {window, containerId} = await windows.connected('c5713-no-command', {
+      image,
+    });
+    const log = await loggedSince(mark, 'Exit code 126');
     deepStrictEqual(
       [
         mentions(log, 'Could not locate nothere'),

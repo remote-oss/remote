@@ -190,6 +190,19 @@ export async function endedSince(mark: number): Promise<string[]> {
   return containersLogSince(mark);
 }
 
+/** Waits until a line of the log since `mark` holds `text`, and gives the log since. */
+export async function loggedSince(
+  mark: number,
+  text: string,
+): Promise<string[]> {
+  await waitFor(
+    `the log to say ${text}`,
+    () => mentions(containersLogSince(mark), text),
+    60_000,
+  );
+  return containersLogSince(mark);
+}
+
 /** The count of the lines of the Dev Containers log, to mark where a row's connection begins. */
 export function logMark(): number {
   return containersLog().length;
