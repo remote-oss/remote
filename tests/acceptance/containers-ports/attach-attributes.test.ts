@@ -66,20 +66,30 @@ function windowStartOf(window: string): number {
   return started;
 }
 
-/** When the last restore of `requireLocalPort` was logged, or nothing when none was. */
-function restoredAt(): number | undefined {
-  const line = containersLogStampedSince(0)
+/** When the last restore of `requireLocalPort` after `since` was logged, or nothing when there was none: the log is the launch's, which holds the earlier windows' lines. */
+function restoredAt(since: number): number | undefined {
+  const times = containersLogStampedSince(0)
     .filter(each => each.includes(RESTORED_LINE))
-    .at(-1);
-  return line === undefined ? undefined : Date.parse(line.slice(0, 24));
+    .map(each => Date.parse(each.slice(0, 24)))
+    .filter(time => time >= since);
+  return times.at(-1);
 }
 
-/** When the last connect logged that it had resolved the remote, which is when its window is connected. */
-function connectedAt(): number | undefined {
-  const line = containersLogStampedSince(0)
+/** When the last connect after `since` logged that it had resolved the remote, which is when its window is connected. */
+function connectedAt(since: number): number | undefined {
+  const times = containersLogStampedSince(0)
     .filter(each => /\] Resolving Remote: \d+ ms$/.test(each))
-    .at(-1);
-  return line === undefined ? undefined : Date.parse(line.slice(0, 24));
+    .map(each => Date.parse(each.slice(0, 24)))
+    .filter(time => time >= since);
+  return times.at(-1);
+}
+
+/** `time` counted from `start`, or nothing when there is no time. */
+function afterwards(
+  time: number | undefined,
+  start: number,
+): number | undefined {
+  return time === undefined ? undefined : time - start;
 }
 
 /** When window `window` first reads `requireLocalPort` for the other ports, with what it read last: no time when it never did in 30 s. */
@@ -212,8 +222,6 @@ describe('the port attributes of an attach file act as the configuration’s (ca
           // Core shows this dialog at most once in 10 s, counted from when the window's tunnel model began, so a forward
           // made in the first seconds of the window gets the fallback port and no dialog.
           const began = windowStartOf(window);
-          const restored = restoredAt();
-          const connected = connectedAt();
           const own = await otherPortsValueIn(window);
           await new Promise(resolve =>
             setTimeout(
@@ -222,6 +230,8 @@ describe('the port attributes of an attach file act as the configuration’s (ca
             ),
           );
           const forwarded = Date.now();
+          const connected = connectedAt(began);
+          const restoredByForward = restoredAt(began);
           await forwardByHand(window, port);
           const dialog = await waitForDialog(window, 30_000).catch(
             () => undefined,
@@ -268,8 +278,11 @@ describe('the port attributes of an attach file act as the configuration’s (ca
                 {
                   connected:
                     connected === undefined ? undefined : connected - began,
-                  restored:
-                    restored === undefined ? undefined : restored - began,
+                  restoredByForward:
+                    restoredByForward === undefined
+                      ? undefined
+                      : restoredByForward - began,
+                  restoredByNow: afterwards(restoredAt(began), began),
                   windowValue:
                     own.time === undefined ? undefined : own.time - began,
                   windowValueRead: own.value,
