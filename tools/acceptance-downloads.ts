@@ -1447,6 +1447,37 @@ export function updateServicePinCommand(
         `cat ${next} > ${hostsFile} && rm ${next}`;
 }
 
+/** The hosts line that gives the download host's own name the loopback, where the download host also listens. */
+export const DOWNLOADS_LOOPBACK_LINE = '127.0.0.1 downloads';
+
+/**
+ * The command, for `sh` as root, that adds `DOWNLOADS_LOOPBACK_LINE` to `hostsFile` (`pinned`) or takes it out again.
+ * The file may be a bind mount, so it is appended to and rewritten in place, never replaced. Pinning twice adds the
+ * line once.
+ */
+export function downloadsNamePinCommand(
+  pinned: boolean,
+  hostsFile = '/etc/hosts',
+): string {
+  const next = `${hostsFile}.next`;
+  return pinned
+    ? `grep -qx '${DOWNLOADS_LOOPBACK_LINE}' ${hostsFile} || echo '${DOWNLOADS_LOOPBACK_LINE}' >> ${hostsFile}`
+    : `{ grep -vx '${DOWNLOADS_LOOPBACK_LINE}' ${hostsFile} > ${next}; cat ${next} > ${hostsFile}; rm ${next}; }`;
+}
+
+/** Runs `body`; when it fails, runs `undo` first and then rethrows the failure, so a change made before it is never left. */
+export async function undoneOnFailure<Result>(
+  undo: () => Promise<void>,
+  body: () => Promise<Result>,
+): Promise<Result> {
+  try {
+    return await body();
+  } catch (error) {
+    await undo();
+    throw error;
+  }
+}
+
 /** The address of Docker's bridge gateway, where `host-gateway` points. */
 export function bridgeGateway(command: CommandRunner): string {
   return checked(command, 'docker', [

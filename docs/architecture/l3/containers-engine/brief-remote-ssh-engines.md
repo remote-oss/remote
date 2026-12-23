@@ -127,9 +127,10 @@ Packages type it with a structural type of ours carrying only the members used, 
   - F-0903 AC-21: no Wayland bind, since the host's socket isn't the client's.
 - **Attach** (`brief-attach.md` §11): F-0601 AC-25 and AC-69 (c). The picker lists the host's containers through the exec
   server, with the " @ <host>" suffix.
-- **Personalization** (`brief-personalization.md` §6): the relays' host side stays on the **client** (F-1003 6.5: the
-  local agent). Only the relay host's `docker exec -i` goes through the exec server. F-1002 asks the SSH host's Git
-  configuration first (BR-14).
+- **Personalization** (`brief-personalization.md` §6, §3a): the `ssh-agent` relay's host side stays on the **client**
+  (F-1003 6.5: the local agent). `gpg` and `keyboxd` reach the SSH host's GnuPG through the exec server's `spawn`,
+  `fs_read` and `fs_connect` (F-1004 6.7). The relay host's `docker exec -i` goes through the exec server. F-1002 asks
+  the SSH host's Git configuration first (BR-14).
 - **The r1 lines** of part A's §5 table (F-0201, F-0401, F-0403, F-0405, F-0408, F-0410, F-0411, F-0412, F-0415, F-0416,
   F-0417, F-0419, F-0501, F-0504, F-0801, F-1101) follow from §1 to §3. Their rows run in an SSH window on the lab's
   host with Docker.
