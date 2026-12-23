@@ -31,9 +31,11 @@ import {
 /** The steps in the order the connection runs them, each with the log line that shows it. */
 const STEPS: ReadonlyArray<readonly [string, string]> = [
   ['known_hosts', 'the host known_hosts file was copied into the container'],
+  ['known_hosts', "the container's known_hosts file was kept"],
   ['block', "Cloning into '/root/dotfiles'"],
   ['block', 'dotfiles marker found'],
   ['gitconfig', 'the Git configuration was copied'],
+  ['gitconfig', "the container's Git configuration was kept"],
   ['helper', 'the global Git credential helper is set'],
 ];
 
@@ -103,19 +105,10 @@ describe('the dotfiles block among the personalization steps (card #5713, F-1007
     await reloadingCommand(fresh.window, 'remote-containers.rebuildContainer');
     await connectedToContainer(fresh.window);
     readings.push(stepsIn(await endedSince(mark)));
-    const [created = [], reconnected = [], rebuilt = []] = readings;
-    // The copies write nothing on a reconnect and so log nothing: its block and helper stand in the same order.
     deepStrictEqual(
-      [
-        created,
-        ORDER.filter(step => reconnected.includes(step)).join() ===
-          reconnected.join() &&
-          reconnected.includes('block') &&
-          reconnected.includes('helper'),
-        rebuilt,
-      ],
-      [ORDER, true, ORDER],
-      `the steps of the three connections, in the order of their lines: ${JSON.stringify(readings)}`,
+      readings,
+      [ORDER, ORDER, ORDER],
+      `the steps of the fresh create, the reconnect and the rebuild, in the order of their lines: ${JSON.stringify(readings)}`,
     );
   });
 });
