@@ -73,6 +73,11 @@ export function reopenOriginHandlersOf(ports: ReopenOriginPorts): {
         ports.inform(ports.translate(REOPEN_TEMPLATES.S010));
         return;
       }
+      if (origin !== undefined) {
+        ports.inform(ports.translate(REOPEN_TEMPLATES.S010));
+      }
+      return;
+      // eslint-disable-next-line no-unreachable
       if (origin === undefined || !isSSHAuthority(origin.authority)) {
         return;
       }
