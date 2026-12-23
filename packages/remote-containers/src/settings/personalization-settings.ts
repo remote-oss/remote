@@ -89,7 +89,7 @@ function dotfilesOf(
     textOf(local.dotfilesTargetPath);
   return {
     repository,
-    ...(installCommand === undefined || installCommand === ''
+    ...(installCommand === undefined
       ? {}
       : {installCommand}),
     ...(targetPath === undefined || targetPath === '' ? {} : {targetPath}),
