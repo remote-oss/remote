@@ -5,27 +5,21 @@
 
 import {deepStrictEqual} from 'node:assert';
 import {execFile} from 'node:child_process';
-import {mkdtemp, rm, writeFile} from 'node:fs/promises';
-import {tmpdir} from 'node:os';
-import path from 'node:path';
 import {promisify} from 'node:util';
-import {
-  closeWindow,
-  devContainerFolder,
-  inWindow,
-  variable,
-} from '../windows/harness.ts';
+import {closeWindow, devContainerFolder, inWindow} from '../windows/harness.ts';
 import {answerDialog, dialogOf, notifications} from '../windows/renderer.ts';
 import {openFolderWindow, removeContainers} from '../windows/folder-windows.ts';
 import {cliReadsImageWithoutPull} from '../windows/platform-forms.ts';
 
 const execFileAsync = promisify(execFile);
 
+const REFERENCE = 'alpine:3.22';
+
 const MESSAGE =
   'Not all host requirements in devcontainer.json are met by the Docker daemon.';
 
-/** Whether the run's daemon lists a pull of `reference` between `since` and now, in seconds since the epoch. */
-async function pulled(reference: string, since: number): Promise<boolean> {
+/** Whether the run's daemon lists a pull between `since`, in seconds since the epoch, and now. */
+async function pulled(since: number): Promise<boolean> {
   const {stdout} = await execFileAsync('docker', [
     'events',
     '--since',
@@ -39,7 +33,7 @@ async function pulled(reference: string, since: number): Promise<boolean> {
     '--format',
     '{{.Actor.ID}}',
   ]);
-  return stdout.split('\n').includes(reference);
+  return stdout.trim() !== '';
 }
 
 /** Whether the run's daemon holds the image `reference` locally. */
@@ -63,18 +57,12 @@ describe('Host requirements of an image the registry can describe (card #5568, F
     if (!cliReadsImageWithoutPull()) {
       this.skip();
     }
-    const reference = `${variable('HARNESS_REGISTRY').replace('127.0.0.1', 'localhost')}/c5568-before-pull:${String(Date.now())}`;
-    const context = await mkdtemp(path.join(tmpdir(), 'c5568-'));
-    await writeFile(
-      path.join(context, 'Dockerfile'),
-      `FROM ${variable('HARNESS_DEVCONTAINER_IMAGE')}\n`,
+    await execFileAsync('docker', ['image', 'rm', REFERENCE]).catch(
+      () => undefined,
     );
-    await execFileAsync('docker', ['build', '--tag', reference, context]);
-    await execFileAsync('docker', ['push', reference]);
-    await execFileAsync('docker', ['image', 'rm', reference]);
     const folder = devContainerFolder('c5568-before-pull', {
       name: 'c5568-before-pull',
-      image: reference,
+      image: REFERENCE,
       hostRequirements: {cpus: 4096},
     });
     try {
@@ -97,8 +85,8 @@ describe('Host requirements of an image the registry can describe (card #5568, F
         await new Promise(resolve => setTimeout(resolve, 200));
         dialog = await dialogOf(name);
       }
-      const pulledAtDialog = await pulled(reference, since);
-      const localAtDialog = await local(reference);
+      const pulledAtDialog = await pulled(since);
+      const localAtDialog = await local(REFERENCE);
       await answerDialog(name, 'Cancel');
       await running;
       deepStrictEqual(
@@ -107,8 +95,8 @@ describe('Host requirements of an image the registry can describe (card #5568, F
           connecting: [...connecting],
           pulledAtDialog,
           localAtDialog,
-          pulledAfterCancel: await pulled(reference, since),
-          localAfterCancel: await local(reference),
+          pulledAfterCancel: await pulled(since),
+          localAfterCancel: await local(REFERENCE),
         },
         {
           message: MESSAGE,
@@ -122,13 +110,9 @@ describe('Host requirements of an image the registry can describe (card #5568, F
       await closeWindow(name);
     } finally {
       await removeContainers(folder);
-      await execFileAsync('docker', [
-        'image',
-        'rm',
-        '--force',
-        reference,
-      ]).catch(() => undefined);
-      await rm(context, {recursive: true, force: true});
+      await execFileAsync('docker', ['image', 'rm', REFERENCE]).catch(
+        () => undefined,
+      );
     }
   });
 });
