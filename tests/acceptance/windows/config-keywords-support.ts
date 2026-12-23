@@ -224,7 +224,12 @@ export async function connectWith<Result>(
       runningConnect === undefined ? readUserSettings() : runningConnect.saved,
   };
   runningConnect = connect;
-  await userSettings({'remote.SSH.configFile': file, ...options.settings});
+  await userSettings({
+    'remote.SSH.configFile': file,
+    'remote.SSH.useLocalServer': false,
+    'remote.SSH.remotePlatform': {[name]: 'linux'},
+    ...options.settings,
+  });
   const settingsBefore = readUserSettings();
   const mark = Date.now();
   const logMark = connectionLog().length;
