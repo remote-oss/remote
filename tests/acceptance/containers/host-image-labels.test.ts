@@ -158,21 +158,25 @@ describe('Host requirements in an image label (card #5548, F-0206)', function ()
       const lines = containersLog()
         .slice(mark)
         .filter(line => /gpu/i.test(line) && /optional/i.test(line));
-      const [containerId = ''] = await devContainersOf(folder);
-      const {stdout} = await execFileAsync('docker', [
-        'inspect',
-        '--format',
-        '{{json .HostConfig.DeviceRequests}}',
-        containerId,
-      ]);
+      const [containerId] = await devContainersOf(folder);
+      const requests =
+        containerId === undefined
+          ? 'no container'
+          : (JSON.parse(
+              (
+                await execFileAsync('docker', [
+                  'inspect',
+                  '--format',
+                  '{{json .HostConfig.DeviceRequests}}',
+                  containerId,
+                ])
+              ).stdout,
+            ) as unknown);
       const notices = (await notificationCentre(name)).filter(text =>
         text.includes('host requirements'),
       );
       await closeWindow(name);
-      deepStrictEqual(
-        [dialogs, lines, notices, JSON.parse(stdout) as unknown],
-        [[], [], [], null],
-      );
+      deepStrictEqual([dialogs, lines, notices, requests], [[], [], [], null]);
     } finally {
       await removeContainers(folder);
     }
