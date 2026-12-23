@@ -59,6 +59,9 @@ const SSH_TAIL_NONAME = 'c5812-ssh-noname';
 const SSH_MENU = 'c5812-ssh-menu';
 const CONTAINER_NAME = 'Reopen In Ssh';
 
+/** A configuration name short enough that core's 40-character cut of the indicator leaves the tail whole. */
+const SHORT_NAME = 'Ssh Tail';
+
 const REOPEN_NOTIFICATION =
   'Folder contains a Dev Container configuration file.';
 
@@ -379,9 +382,9 @@ describe('Reopen Folder in SSH from a container opened from a window on an SSH h
   });
 
   it('F-0504 AC-19 (c5812-ssh-tail): a container window opened from an SSH window shows "Dev Container: <name> @ <alias>" in the title, the indicator’s text, its aria-label and its hover', async () => {
-    const tail = `Dev Container: ${CONTAINER_NAME} @ ${engineHost().alias}`;
+    const tail = `Dev Container: ${SHORT_NAME} @ ${engineHost().alias}`;
     try {
-      deepStrictEqual(await identityOf(SSH_TAIL, {}, tail), {
+      deepStrictEqual(await identityOf(SSH_TAIL, {name: SHORT_NAME}, tail), {
         text: tail,
         ariaLabel: `remote  ${tail}`,
         hover: `Editing on ${tail}`,
