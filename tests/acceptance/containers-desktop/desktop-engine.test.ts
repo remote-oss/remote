@@ -15,7 +15,9 @@ import {
   startInWindow,
   variable,
   waitFor,
+  windowEvents,
   windowNames,
+  windowState,
 } from '../windows/harness.ts';
 import {recoveryButtons} from '../windows/dialog-reading.ts';
 import {dockerExeStandIn} from '../windows/docker-exe-stand-in.ts';
@@ -25,7 +27,7 @@ import {
   setUserSetting,
 } from '../windows/folder-windows.ts';
 import {rowsOfOpenedView, VIEW} from '../windows/dev-containers-view.ts';
-import {sampling} from '../windows/sampling.ts';
+import {sampled, sampling} from '../windows/sampling.ts';
 import {
   composeFolder,
   dockerRun,
@@ -36,6 +38,7 @@ import {
 import {
   answerDialog,
   answerDialogAt,
+  answerNotification,
   chooseQuickPickRow,
   dialogOf,
   notificationCentre,
@@ -43,6 +46,7 @@ import {
   quickPickRows,
   rememberPage,
   statusBarText,
+  toastFacts,
   waitForDialog,
   waitForDialogElsewhere,
   waitForQuickPick,
@@ -51,6 +55,10 @@ import {
 } from '../windows/renderer.ts';
 
 const DOCKER_PATH = 'dev.containers.dockerPath';
+const LAUNCHING = 'dev.containers.optimisticallyLaunchDocker';
+
+/** How many readings of the 40 seconds after a Cancel must have been taken, every 500 ms less each reading's own time, for the quiet to count. */
+const MINIMUM_READINGS = 20;
 const LOCAL = 'local';
 const ATTACH = 'remote-containers.attachToRunningContainer';
 const GROUP = 'c4111';
@@ -136,6 +144,93 @@ async function statesOf(project: string): Promise<string[]> {
   return text.split('\n').filter(line => line !== '');
 }
 
+/** How many times the agent of window `name` has reported that the window activated. */
+function activationsOf(name: string): number {
+  return windowEvents(name).filter(each => each.event === 'activated').length;
+}
+
+/**
+ * Runs AC-47's state: Docker Desktop running and the engine answering through a named pipe that does not exist, a
+ * Reopen in Container in a window on the folder `folderName`, watched until the dialog. It gives what was read and what
+ * AC-47 expects, so that a row with the same outcome, such as AC-49's, compares them after it has cleaned up. A
+ * `launching` is the value of `dev.containers.optimisticallyLaunchDocker` to set for the run, and none leaves it as it is.
+ */
+async function pipeMissingRun(
+  folderName: string,
+  launching?: boolean,
+): Promise<{actual: object; expected: object}> {
+  const standIn = dockerExeStandIn(
+    path.join(variable('HARNESS_RUN_FOLDER'), folderName),
+  );
+  await setUserSetting(DOCKER_PATH, standIn.program);
+  const folder = devContainerFolder(folderName, {name: folderName});
+  let name = '';
+  try {
+    if (launching !== undefined) {
+      await setUserSetting(LAUNCHING, launching);
+    }
+    name = await openFolderWindow(folder);
+    const processesBefore = desktopProcesses();
+    standIn.steer({host: MISSING_PIPE});
+    const begin = Date.now();
+    const watched = await watchedUntilDialog(name, () => {
+      inWindow(name, 'remote-containers.reopenInContainer').catch(
+        () => undefined,
+      );
+    });
+    const checks = standIn
+      .calls()
+      .filter(call => call.text.startsWith('version '))
+      .map(call => call.millis);
+    const gaps = checks
+      .slice(1)
+      .map((millis, index) => millis - (checks[index] ?? 0));
+    const starting = watched.toasts.find(sample =>
+      sample.messages.includes(STARTING),
+    );
+    return {
+      actual: {
+        desktopRunning: processesBefore > 0,
+        processes: [processesBefore, desktopProcesses()],
+        startingButtons: starting?.buttons[starting.messages.indexOf(STARTING)],
+        startingWithinFiveSeconds:
+          starting !== undefined && starting.takenAt - begin <= 5_000,
+        rechecks: checks.length - 1,
+        gapsAboutFiveSeconds: gaps.every(
+          millis => millis >= 4_000 && millis <= 7_500,
+        ),
+        dialogAfterFirstCheck:
+          watched.dialogAt - (checks[0] ?? 0) >= 28_000 &&
+          watched.dialogAt - (checks[0] ?? 0) <= 40_000,
+        dialog: watched.dialog,
+      },
+      expected: {
+        desktopRunning: true,
+        processes: [processesBefore, processesBefore],
+        startingButtons: ['Cancel'],
+        startingWithinFiveSeconds: true,
+        rechecks: 6,
+        gapsAboutFiveSeconds: true,
+        dialogAfterFirstCheck: true,
+        dialog: {
+          message: 'Docker returned an error.',
+          details: 'Make sure the Docker daemon is running.',
+          buttons: ['Show Log', 'Cancel'],
+        },
+      },
+    };
+  } finally {
+    await answerDialog(name, 'Cancel').catch(() => undefined);
+    await closeWindow(name).catch(() => undefined);
+    await setUserSetting(DOCKER_PATH, undefined);
+    if (launching !== undefined) {
+      await setUserSetting(LAUNCHING, undefined);
+    }
+    await removeContainers(folder).catch(() => undefined);
+    standIn.remove();
+  }
+}
+
 describe('Dev Containers on Docker Desktop for Windows: the engine and the program (card #4111, part A)', function () {
   this.timeout(600_000);
 
@@ -193,66 +288,105 @@ describe('Dev Containers on Docker Desktop for Windows: the engine and the progr
   });
 
   it('F-0202 AC-47 (c4111-pipe-missing): with Docker Desktop running and the engine answering through a named pipe that does not exist, Reopen in Container starts no Docker Desktop, shows Starting Docker with Cancel at about two seconds, re-checks six times about every five seconds, and gives way to the Docker error dialog at about thirty', async () => {
+    const {actual, expected} = await pipeMissingRun('c4111-pipe');
+    deepStrictEqual(actual, expected);
+  });
+
+  it('F-0202 AC-49 (c5696-pipe-missing-no-launch): with dev.containers.optimisticallyLaunchDocker off, the same state gives the same outcome: Starting Docker with Cancel, six re-checks about every five seconds, then the Docker error dialog', async () => {
+    const {actual, expected} = await pipeMissingRun('c5696-no-launch', false);
+    deepStrictEqual(actual, expected);
+  });
+
+  it('F-0202 AC-50 (c5696-pipe-missing-cancel): Cancel on Starting Docker takes the notification away at once, and nothing follows: no dialog, no connect, the window stays local, Docker Desktop keeps running, and the daemon reachable afterwards changes nothing', async () => {
     const standIn = dockerExeStandIn(
-      path.join(variable('HARNESS_RUN_FOLDER'), 'c4111-pipe'),
+      path.join(variable('HARNESS_RUN_FOLDER'), 'c5696-cancel'),
     );
     await setUserSetting(DOCKER_PATH, standIn.program);
-    const folder = devContainerFolder('c4111-pipe', {name: 'c4111-pipe'});
+    const folder = devContainerFolder('c5696-cancel', {name: 'c5696-cancel'});
     let name = '';
     try {
       name = await openFolderWindow(folder);
       const processesBefore = desktopProcesses();
+      const activationsBefore = activationsOf(name);
+      const stateBefore = await windowState(name);
       standIn.steer({host: MISSING_PIPE});
-      const begin = Date.now();
-      const watched = await watchedUntilDialog(name, () => {
-        inWindow(name, 'remote-containers.reopenInContainer').catch(
-          () => undefined,
-        );
-      });
-      const checks = standIn
-        .calls()
-        .filter(call => call.text.startsWith('version '))
-        .map(call => call.millis);
-      const gaps = checks
-        .slice(1)
-        .map((millis, index) => millis - (checks[index] ?? 0));
-      const starting = watched.toasts.find(sample =>
-        sample.messages.includes(STARTING),
+      inWindow(name, 'remote-containers.reopenInContainer').catch(
+        () => undefined,
       );
+      const startingShown = await waitFor(
+        'the Starting Docker notification',
+        async () =>
+          (await toastFacts(name)).some(toast => toast.message === STARTING),
+        10_000,
+      ).then(
+        () => true,
+        () => false,
+      );
+      const before = (await toastFacts(name))
+        .map(toast => toast.message)
+        .filter(message => message !== STARTING);
+      await answerNotification(name, 'Starting Docker', 'Cancel');
+      const cancelledAt = Date.now();
+      const afterCancel = sampled(() => toastFacts(name), 100);
+      await new Promise(resolve => setTimeout(resolve, 1_000));
+      const goneWithinASecond = (await afterCancel.stop()).some(toasts =>
+        toasts.every(toast => !toast.message.startsWith('Starting Docker')),
+      );
+      standIn.steer({});
+      const later = sampled(async () => {
+        const state = await windowState(name);
+        return {
+          dialog: await dialogOf(name),
+          toasts: (await toastFacts(name))
+            .map(toast => toast.message)
+            .filter(message => !before.includes(message)),
+          folders: state.folders,
+          remoteAuthority: state.remoteAuthority,
+        };
+      }, 500);
+      await new Promise(resolve => setTimeout(resolve, 40_000));
+      const readings = await later.stop();
+      const lateChecks = standIn
+        .calls()
+        .filter(
+          call =>
+            call.text.startsWith('version ') &&
+            call.millis > cancelledAt + 1_000,
+        ).length;
       deepStrictEqual(
         {
           desktopRunning: processesBefore > 0,
           processes: [processesBefore, desktopProcesses()],
-          startingButtons:
-            starting?.buttons[starting.messages.indexOf(STARTING)],
-          startingWithinFiveSeconds:
-            starting !== undefined && starting.takenAt - begin <= 5_000,
-          rechecks: checks.length - 1,
-          gapsAboutFiveSeconds: gaps.every(
-            millis => millis >= 4_000 && millis <= 7_500,
+          startingShown,
+          goneWithinASecond,
+          dialogsShown: readings.filter(each => each.dialog !== undefined)
+            .length,
+          readings: readings.length >= MINIMUM_READINGS,
+          newToasts: readings.flatMap(each => each.toasts),
+          stayedLocal: readings.every(
+            each =>
+              each.remoteAuthority === null &&
+              each.folders.join('|') === stateBefore.folders.join('|'),
           ),
-          dialogAfterFirstCheck:
-            watched.dialogAt - (checks[0] ?? 0) >= 28_000 &&
-            watched.dialogAt - (checks[0] ?? 0) <= 40_000,
-          dialog: watched.dialog,
+          newActivations: activationsOf(name) - activationsBefore,
+          atMostOneLateCheck: lateChecks <= 1,
+          containers: await devContainersOf(folder),
         },
         {
           desktopRunning: true,
           processes: [processesBefore, processesBefore],
-          startingButtons: ['Cancel'],
-          startingWithinFiveSeconds: true,
-          rechecks: 6,
-          gapsAboutFiveSeconds: true,
-          dialogAfterFirstCheck: true,
-          dialog: {
-            message: 'Docker returned an error.',
-            details: 'Make sure the Docker daemon is running.',
-            buttons: ['Show Log', 'Cancel'],
-          },
+          startingShown: true,
+          goneWithinASecond: true,
+          dialogsShown: 0,
+          readings: true,
+          newToasts: [],
+          stayedLocal: true,
+          newActivations: 0,
+          atMostOneLateCheck: true,
+          containers: [],
         },
       );
     } finally {
-      await answerDialog(name, 'Cancel').catch(() => undefined);
       await closeWindow(name).catch(() => undefined);
       await setUserSetting(DOCKER_PATH, undefined);
       await removeContainers(folder).catch(() => undefined);

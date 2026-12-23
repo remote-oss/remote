@@ -1,7 +1,9 @@
 /**
  * @fileoverview launch-logs: keeps the files of an acceptance run's folder that say what each window did, for the
- * platform workflow's runs (#5035): each window's agent events (`<label>/agent/<window>.events.jsonl`) and the main log
- * of each start of an editor (`main.log` below its logs folder), and nothing else of the folder.
+ * platform workflow's runs (#5035): each window's agent events (`<label>/agent/<window>.events.jsonl`), the main log
+ * of each start of an editor (`main.log` below its logs folder), and each launch's console output, its rows' results
+ * among it (`<label>.console.txt`, #5806), and nothing else of the folder. The console output is kept for a job whose
+ * own log never reaches GitHub.
  *
  * With LOGS_FOLDER_VARIABLE set, a run copies them before it removes its folder (tools/acceptance.ts). A run that its
  * job's time limit ends removes nothing, and this program copies them from the folders it left:
@@ -9,7 +11,13 @@
  *   node tools/launch-logs.ts <folder>    copies the files of each folder the job's run left into <folder>
  */
 
-import {copyFileSync, existsSync, mkdirSync, readdirSync} from 'node:fs';
+import {
+  appendFileSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+} from 'node:fs';
 import path from 'node:path';
 import {runFoldersOf} from './acceptance-helper-stop.ts';
 import {acceptanceRunId, runFolderBase} from './acceptance-run.ts';
@@ -37,9 +45,53 @@ export function uploadableName(file: string): string {
   );
 }
 
-/** Whether a file of a run folder is kept: a window's agent events or an editor's main log. */
+/** The end of the name of a launch's console output in its run folder. */
+const CONSOLE_SUFFIX = '.console.txt';
+
+/** Whether a file of a run folder is kept: a window's agent events, an editor's main log or a launch's console output. */
 function keptFile(name: string): boolean {
-  return name === 'main.log' || name.endsWith('.events.jsonl');
+  return (
+    name === 'main.log' ||
+    name.endsWith('.events.jsonl') ||
+    name.endsWith(CONSOLE_SUFFIX)
+  );
+}
+
+/** The file of `runFolder` that holds the console output of the launch `label`, every attempt of it in turn. */
+export function consoleFileOf(runFolder: string, label: string): string {
+  return path.join(runFolder, `${label}${CONSOLE_SUFFIX}`);
+}
+
+/**
+ * The echo of a launch's output as it arrives: each chunk goes to `write`, the job's log, and is appended to the
+ * launch's console file in `runFolder`. A run with no folder keeps no file. A chunk the file cannot take is said once
+ * through `report`, and the echo goes on writing to the job's log alone, so the launch's result stays its rows'.
+ */
+export function consoleEcho(
+  runFolder: string,
+  label: string,
+  write: (chunk: string) => void = chunk => {
+    process.stdout.write(chunk);
+  },
+  report: (line: string) => void = line => {
+    console.log(line);
+  },
+): (chunk: string) => void {
+  let file = runFolder === '' ? undefined : consoleFileOf(runFolder, label);
+  return chunk => {
+    write(chunk);
+    if (file === undefined) {
+      return;
+    }
+    try {
+      appendFileSync(file, chunk);
+    } catch (error) {
+      report(
+        `launch-logs: ${file} keeps no more of the launch's output: ${messageOf(error)}`,
+      );
+      file = undefined;
+    }
+  };
 }
 
 /**
