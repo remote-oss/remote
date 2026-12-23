@@ -71,6 +71,18 @@ function portsOf(setup: Setup) {
   return {ports, calls, signal: controller.signal};
 }
 
+/** What the step ends with and the calls it makes when the first check fails with `errorText` and `setup` leaves nothing to start. */
+async function keptFailure(
+  setup: Omit<Setup, 'results'>,
+  errorText: string,
+): Promise<[unknown, string[]]> {
+  const {ports, calls, signal} = portsOf({
+    ...setup,
+    results: [{passed: false, errorText}],
+  });
+  return [await checkAndStart(ports, signal), calls];
+}
+
 describe('check and start (card containers-200, §2)', () => {
   it('F-0202 AC-24, BR-13: a passing check ends the step at once', async () => {
     const {ports, calls, signal} = portsOf({results: [{passed: true}]});
@@ -79,14 +91,10 @@ describe('check and start (card containers-200, §2)', () => {
   });
 
   it('F-0202 AC-57, BR-12: a host without start data keeps the first failure', async () => {
-    const {ports, calls, signal} = portsOf({
-      results: [{passed: false, errorText: DOWN}],
-    });
-    const outcome = await checkAndStart(ports, signal);
-    deepStrictEqual(
-      [outcome, calls],
-      [{kind: 'failed', errorText: DOWN}, ['check']],
-    );
+    deepStrictEqual(await keptFailure({}, DOWN), [
+      {kind: 'failed', errorText: DOWN},
+      ['check'],
+    ]);
   });
 
   for (const [reason, installed, errorText] of [
@@ -94,14 +102,14 @@ describe('check and start (card containers-200, §2)', () => {
     ['an error that is not the daemon being down', true, 'denied'],
   ] as const) {
     it(`F-0202 AC-57, BR-12: ${reason} keeps the failure`, async () => {
-      const {ports, calls, signal} = portsOf({
-        data: dataOf({kind: 'count', limit: 2}, {kind: 'count', limit: 2}),
-        installed,
-        results: [{passed: false, errorText}],
-      });
-      const outcome = await checkAndStart(ports, signal);
       deepStrictEqual(
-        [outcome, calls],
+        await keptFailure(
+          {
+            data: dataOf({kind: 'count', limit: 2}, {kind: 'count', limit: 2}),
+            installed,
+          },
+          errorText,
+        ),
         [{kind: 'failed', errorText}, ['check']],
       );
     });
@@ -130,15 +138,15 @@ describe('check and start (card containers-200, §2)', () => {
     'none',
   ] as const) {
     it(`F-0202 AC-64 (c5622-podman-in-use), BR-14: with ${provider} in use, a daemon that is down starts nothing, though Docker Desktop is installed`, async () => {
-      const {ports, calls, signal} = portsOf({
-        data: dataOf({kind: 'count', limit: 2}, {kind: 'count', limit: 3}),
-        installed: true,
-        provider,
-        results: [{passed: false, errorText: DOWN}],
-      });
-      const outcome = await checkAndStart(ports, signal);
       deepStrictEqual(
-        [outcome, calls],
+        await keptFailure(
+          {
+            data: dataOf({kind: 'count', limit: 2}, {kind: 'count', limit: 3}),
+            installed: true,
+            provider,
+          },
+          DOWN,
+        ),
         [{kind: 'failed', errorText: DOWN}, ['check']],
       );
     });

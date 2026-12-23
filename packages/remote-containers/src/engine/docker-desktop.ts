@@ -91,8 +91,8 @@ export function daemonDownText(errorText: string): boolean {
 }
 
 /**
- * Whether a failed check starts Docker Desktop: the host has start data, Docker Desktop is the provider in use (F-0202
- * 6.4 BR-14: installed, and no other provider named first), and the error says the daemon is not up.
+ * Whether a failed check starts Docker Desktop: the host has start data, Docker Desktop is the provider in use (installed,
+ * and no other provider named first), and the error says the daemon is not up.
  */
 export function shouldStartDesktop(
   data: DesktopData | undefined,

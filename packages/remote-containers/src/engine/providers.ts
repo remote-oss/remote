@@ -1,5 +1,5 @@
 /**
- * @fileoverview Which engine provider is in use (F-0202 6.4 step 1, BR-14): decided from what the machine says before
+ * @fileoverview Which engine provider is in use: decided from what the machine says before
  * any start, the first match winning. Only the provider in use is ever started.
  */
 
@@ -30,7 +30,7 @@ const PODMAN_PROGRAM = 'podman';
 const RANCHER_CONTEXT = 'rancher-desktop';
 
 /** The folder Rancher Desktop keeps its socket in, on macOS and Linux, under the user's home (step 1 (b)). */
-const RANCHER_SOCKET_FOLDER = /\/\.rd\//;
+const RANCHER_SOCKET_FOLDER = '/.rd/';
 
 /** The pipe Rancher Desktop's context uses on Windows: it is Rancher's only when that context is the current one (step 1 (b)). */
 const WINDOWS_PIPE = 'npipe:////./pipe/docker_engine';
@@ -53,7 +53,7 @@ function pointsAtRancher(facts: ProviderFacts): boolean {
   return (
     context === RANCHER_CONTEXT ||
     [endpoint, dockerHost].some(
-      address => address !== undefined && RANCHER_SOCKET_FOLDER.test(address),
+      address => address?.includes(RANCHER_SOCKET_FOLDER) === true,
     ) ||
     (platform === 'win32' &&
       dockerHost === undefined &&
@@ -62,7 +62,7 @@ function pointsAtRancher(facts: ProviderFacts): boolean {
   );
 }
 
-/** The provider in use, step 1 of F-0202 6.4 in its order: Podman, Rancher Desktop, Docker Desktop for Linux, Docker Desktop. */
+/** The provider in use, the first match in this order: Podman, Rancher Desktop, Docker Desktop for Linux, Docker Desktop. */
 export function providerInUse(facts: ProviderFacts): EngineProvider {
   if (namesPodman(facts.dockerPath)) {
     return 'podman';

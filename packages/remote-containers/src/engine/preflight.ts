@@ -127,7 +127,7 @@ export interface PreflightDependencies {
   desktop?: DesktopPorts;
   /** The `DOCKER_HOST` of the engine environment, which names the provider in use when no program does. */
   dockerHost?(): string | undefined;
-  /** What the offer of Podman needs of the editor; a host without it never offers (F-0202 6.4 step 4). */
+  /** What the offer of Podman needs of the editor; a host without it never offers. */
   podmanOffer?: Pick<PodmanOfferPorts, 'global' | 'show' | 'setPodman'>;
   /** The window that triggered the check, when it can have a remote: its engine error is the already-remote dialog. */
   remote?: RemoteWindowPorts;
@@ -245,7 +245,7 @@ async function shown(
   );
 }
 
-/** The provider in use (F-0202 6.4 step 1), read from the setting, the Docker CLI's context and endpoint, and the machine. */
+/** The provider in use, read from the setting, the Docker CLI's context and endpoint, and the machine. */
 async function providerOf(
   dependencies: PreflightDependencies,
   desktop: DesktopPorts,

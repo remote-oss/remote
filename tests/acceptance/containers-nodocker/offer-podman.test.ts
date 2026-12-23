@@ -84,33 +84,35 @@ exit 1`,
       name: 'c5622-offer-podman',
     });
     const name = await openFolderWindow(folder);
-    const trigger = (): Promise<unknown> => {
+    function trigger(): Promise<unknown> {
       const running = inWindow(name, 'remote-containers.reopenInContainer');
       running.catch(() => undefined);
       return running;
-    };
-    const callsNow = (): string[] =>
-      existsSync(calls)
+    }
+    function callsNow(): string[] {
+      return existsSync(calls)
         ? readFileSync(calls, 'utf8')
             .split('\n')
             .filter(line => line !== '')
         : [];
+    }
     /** The notifications of the window that are the offer: the message is in the notification centre, which holds it as long as it is unanswered. */
-    const offers = async (): Promise<string[]> =>
-      (await notificationCentre(name)).filter(each =>
+    async function offers(): Promise<string[]> {
+      return (await notificationCentre(name)).filter(each =>
         each.startsWith(OFFER_START),
       );
+    }
     /** Waits for the offer and gives its text and buttons. */
-    const offerShown = async (): Promise<[string[], string[]]> => {
+    async function offerShown(): Promise<[string[], string[]]> {
       await waitFor(
         `the offer of Podman in ${name}`,
         async () => (await offers()).length > 0,
         60_000,
       );
       return [await offers(), await notificationButtons(name, OFFER_START)];
-    };
+    }
     /** Waits for the missing-Docker dialog and gives its buttons, then cancels it. */
-    const missingCancelled = async (running: Promise<unknown>) => {
+    async function missingCancelled(running: Promise<unknown>) {
       await waitFor(
         `the missing-Docker dialog of ${name}`,
         async () => (await dialogOf(name))?.message === MISSING,
@@ -120,7 +122,7 @@ exit 1`,
       await answerDialog(name, 'Cancel');
       await running.catch(() => undefined);
       return buttons;
-    };
+    }
     try {
       // Not Now: the message, then the missing-Docker dialog; nothing is stored, so the next trigger asks again.
       const first = trigger();

@@ -1,5 +1,5 @@
 /**
- * @fileoverview offerPodman (F-0202 6.4 step 4): with no Docker CLI and Podman installed, one information message offers
+ * @fileoverview offerPodman: with no Docker CLI and Podman installed, one information message offers
  * Podman instead of the missing-Docker dialog. "Use Podman" writes the setting in the user's settings only; "Not Now"
  * stores nothing; "Don't Ask Again" is remembered per user, and the message is then never shown.
  */
@@ -19,7 +19,7 @@ export const PODMAN_PROGRAM = 'podman';
 const OFFER_TEMPLATES = {
   message:
     "Docker isn't available, but Podman is installed. Use Podman for dev containers? This sets `dev.containers.dockerPath` to `podman` in your user settings.",
-  use: 'Use Podman',
+  useButton: 'Use Podman',
   notNow: 'Not Now',
   dontAsk: "Don't Ask Again",
 } as const;
@@ -51,17 +51,17 @@ export async function podmanOffer(
   if (ports.global.get(OFFER_PODMAN_FLAG) === true || !(await podmanRuns())) {
     return 'declined';
   }
-  const use = ports.translate(OFFER_TEMPLATES.use);
+  const useButton = ports.translate(OFFER_TEMPLATES.useButton);
   const dontAsk = ports.translate(OFFER_TEMPLATES.dontAsk);
   const answer = await ports.show(ports.translate(OFFER_TEMPLATES.message), [
-    use,
+    useButton,
     ports.translate(OFFER_TEMPLATES.notNow),
     dontAsk,
   ]);
   if (answer === dontAsk) {
     await ports.global.update(OFFER_PODMAN_FLAG, true);
   }
-  if (answer !== use) {
+  if (answer !== useButton) {
     return 'declined';
   }
   try {

@@ -2142,7 +2142,7 @@ describe('the engine provider in use and the offer of Podman (card #5622, F-0202
 
   /** A Linux scene whose `docker` is not there and whose `podman` answers `podmanAnswers`; the offer's buttons are answered as `offered` says. */
   function offerSceneOf(
-    offered: Array<string | undefined>,
+    offered: Array<string | undefined> | (() => Promise<string | undefined>),
     podmanAnswers: Record<string, EngineRunOutcome> = {
       ...PASSING,
       '--version': finished(0, 'podman version 4.9.3'),
@@ -2174,7 +2174,9 @@ describe('the engine provider in use and the offer of Podman (card #5622, F-0202
       },
       show: (message, buttons) => {
         shown.push([message, buttons]);
-        return Promise.resolve(offered.shift());
+        return Array.isArray(offered)
+          ? Promise.resolve(offered.shift())
+          : offered();
       },
       setPodman: () => {
         written = 'podman';
@@ -2252,30 +2254,63 @@ describe('the engine provider in use and the offer of Podman (card #5622, F-0202
   });
 
   it('F-0202 AC-68: checks that find Docker missing at once share one message, and each goes on with Podman when it is used', async () => {
-    const {scene, shown, writes} = offerSceneOf([]);
-    const answer: {use?: (button: string) => void} = {};
-    scene.dependencies.podmanOffer = {
-      ...(scene.dependencies.podmanOffer as NonNullable<
-        PreflightDependencies['podmanOffer']
-      >),
-      show: (message, buttons) => {
-        shown.push([message, buttons]);
-        return new Promise(resolve => {
-          answer.use = resolve;
-        });
-      },
-    };
+    const answer: {release?: (button: string) => void} = {};
+    const {scene, shown, writes} = offerSceneOf(
+      () =>
+        new Promise(resolve => {
+          answer.release = resolve;
+        }),
+    );
     const both = Promise.all([
       firstCheck(scene.dependencies, undefined, NEVER_ABORTED),
       firstCheck(scene.dependencies, undefined, NEVER_ABORTED),
     ]);
-    while (answer.use === undefined) {
+    while (shown.length === 0) {
       await new Promise(resolve => setTimeout(resolve, 1));
     }
-    answer.use('Use Podman');
+    answer.release?.('Use Podman');
     deepStrictEqual(
       [await both, shown.length, writes],
       [['proceed', 'proceed'], 1, ['podman']],
+    );
+  });
+
+  it('F-0202 AC-68: a Podman that does not answer in time, and a Windows client whose PATH holds no podman, are no offer', async () => {
+    const expected = await dialogsWithNoOffer();
+    const hanging = offerSceneOf(['Use Podman']);
+    const docker = hanging.scene.dependencies.engineFor('docker');
+    hanging.scene.dependencies.engineFor = file =>
+      file === 'podman'
+        ? {
+            run: (argv, input, options) =>
+              new Promise(resolve => {
+                options.cancellation.addEventListener('abort', () => {
+                  resolve(finished(undefined));
+                });
+              }),
+            spawn: () => Promise.resolve({kind: 'failed', detail: 'not used'}),
+          }
+        : docker;
+    const checking = firstCheck(
+      hanging.scene.dependencies,
+      undefined,
+      NEVER_ABORTED,
+    );
+    while (!hanging.scene.timers.some(timer => !timer.stopped)) {
+      await new Promise(resolve => setTimeout(resolve, 1));
+    }
+    hanging.scene.timers.find(timer => !timer.stopped)?.callback();
+    await checking;
+    const windows = offerSceneOf(['Use Podman']);
+    windows.scene.dependencies.platform = 'win32';
+    windows.scene.dependencies.programSearch = {
+      environment: {PATH: 'C:\\Empty'},
+      lookup: {windows: true, isFile: () => false},
+    };
+    await firstCheck(windows.scene.dependencies, undefined, NEVER_ABORTED);
+    deepStrictEqual(
+      [hanging.shown, hanging.scene.dialogs, windows.shown],
+      [[], expected, []],
     );
   });
 
@@ -2302,15 +2337,18 @@ describe('the engine provider in use and the offer of Podman (card #5622, F-0202
     }
     await firstCheck(bare.dependencies, undefined, NEVER_ABORTED);
     seen.push([[], []]);
-    deepStrictEqual(seen, [
-      [[], []],
-      [[], []],
-      [[], []],
-      [[], []],
-    ]);
     deepStrictEqual(
-      [stopped.scene.dialogs, bare.dialogs],
-      [expected, expected],
+      [seen, stopped.scene.dialogs, bare.dialogs],
+      [
+        [
+          [[], []],
+          [[], []],
+          [[], []],
+          [[], []],
+        ],
+        expected,
+        expected,
+      ],
     );
   });
 });
