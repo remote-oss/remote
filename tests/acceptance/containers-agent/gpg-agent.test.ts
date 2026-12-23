@@ -1,7 +1,7 @@
 /**
- * @fileoverview F-1004 AC-1, AC-2, AC-3, AC-7, AC-12, AC-15, AC-25 (first connect) and AC-30 (card #5719): with the
- * run's GnuPG agent reachable from the editor, a container that has GnuPG gets the agent's socket and the host's
- * keyring files, and one that has none gets nothing.
+ * @fileoverview F-1004 AC-1, AC-2, AC-3, AC-7, AC-12, AC-15, AC-25 (first connect and reconnect) and AC-30 (cards #5719
+ * and #5877): with the run's GnuPG agent reachable from the editor, a container that has GnuPG gets the agent's socket
+ * and the host's keyring files, and one that has none gets nothing.
  */
 
 import {deepStrictEqual} from 'node:assert';
@@ -376,5 +376,45 @@ describe('a dev container with the run’s GnuPG agent reachable (card #5719, F-
         'no-gpg\nnone',
       );
     });
+  });
+
+  it('F-1004 AC-25 (c5877-gpg-absent-reconnect): a container whose onCreateCommand installs gpg has no ~/.gnupg after its first connect, and the same container reconnected without a rebuild gets the agent’s socket and both keyring files', async () => {
+    const folder = gpgFolder('c5877-late-gnu', '', {
+      onCreateCommand: 'apk add --no-cache --upgrade gnupg',
+    });
+    const asked =
+      'socket=$(gpgconf --list-dirs agent-socket); test -S "$socket" && echo socket; ' +
+      'for file in pubring.kbx trustdb.gpg; do test -s "$HOME/.gnupg/$file" && echo "$file"; done';
+    let windowName = '';
+    try {
+      windowName = await reopened(folder);
+      const containerId = await containerOf(folder);
+      const first = await inContainer(
+        containerId,
+        'root',
+        'command -v gpg >/dev/null && echo has-gpg; test -e "$HOME/.gnupg" && echo made || echo none',
+      );
+      await closeWindow(windowName);
+      windowName = await reopened(folder);
+      const again = await containerOf(folder);
+      await waitFor(
+        'the socket and both keyring files',
+        async () =>
+          (await inContainer(containerId, 'root', asked)).split('\n').length ===
+          3,
+        180_000,
+      );
+      deepStrictEqual(
+        [
+          first,
+          again === containerId,
+          await inContainer(containerId, 'root', asked),
+        ],
+        ['has-gpg\nnone', true, 'socket\npubring.kbx\ntrustdb.gpg'],
+      );
+    } finally {
+      await closeWindow(windowName).catch(() => undefined);
+      await removeContainers(folder).catch(() => undefined);
+    }
   });
 });
