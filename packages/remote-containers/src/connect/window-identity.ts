@@ -40,7 +40,7 @@ export function workspaceSuffixOf(
   if (identity?.explored === true) {
     return translate(WINDOW_TEMPLATES.explored);
   }
-  const where = identity?.sshHost ?? identity?.context;
+  const where = identity?.sshHost;
   const context = where === undefined ? '' : ` @ ${where}`;
   const name = identity?.name;
   return name === undefined || name === ''
