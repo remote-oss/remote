@@ -48,7 +48,7 @@ function valueAt(node: Node, path: readonly string[]): Node | undefined {
 /** The strings of an array node. */
 function stringsOf(node: Node): string[] {
   return (node.children as readonly Node[]).flatMap(each =>
-    typeof each.value === 'string' ? [each.value] : [],
+    typeof each.value === 'string' ? [each.value.replace(/^-/, '')] : [],
   );
 }
 
