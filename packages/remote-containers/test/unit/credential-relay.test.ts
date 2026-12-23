@@ -5,6 +5,7 @@ import {
   type CredentialRelayDependencies,
   type CredentialRun,
   credentialRelayKind,
+  type DockerOperation,
   IPC_VARIABLE,
   MAX_REQUEST_BYTES,
 } from '../../src/relays/credential-relay.ts';
@@ -15,6 +16,7 @@ const NEVER = new AbortController().signal;
 /** A fake host: the requests it seen, and its logged lines; `answer` is what `git credential` gave. */
 function hostOf(answer: CredentialRun = {status: 0, stdout: '', stderr: ''}) {
   const seen: Array<[CredentialOperation, string]> = [];
+  const dockerSeen: Array<[DockerOperation, string]> = [];
   const lines: string[] = [];
   const dependencies: CredentialRelayDependencies = {
     logger: createLogger(
@@ -25,8 +27,12 @@ function hostOf(answer: CredentialRun = {status: 0, stdout: '', stderr: ''}) {
       seen.push([operation, input]);
       return Promise.resolve(answer);
     },
+    runDockerCredential: (operation, input) => {
+      dockerSeen.push([operation, input]);
+      return Promise.resolve(answer);
+    },
   };
-  return {seen, lines, kind: credentialRelayKind(dependencies)};
+  return {seen, dockerSeen, lines, kind: credentialRelayKind(dependencies)};
 }
 
 /** A stream's host end with what it sent back, and whether it closed. */
@@ -50,10 +56,25 @@ function settled(): Promise<void> {
   return new Promise(resolve => setImmediate(resolve));
 }
 
-/** The bytes of a request line. */
-function REQUEST(operation: string, input: string): Buffer {
-  return Buffer.from(`${JSON.stringify({operation, input})}
+/** The bytes of a request line; `tool` is left out of it when it is not given. */
+function REQUEST(operation: string, input: string, tool?: string): Buffer {
+  return Buffer.from(`${JSON.stringify({tool, operation, input})}
 `);
+}
+
+/** What each of `lines` got on its own stream, and how many runs the host made of them in all. */
+async function closedWithNoRun(
+  host: ReturnType<typeof hostOf>,
+  lines: readonly Buffer[],
+) {
+  const closed: Array<[string, number]> = [];
+  for (const line of lines) {
+    const stream = await opened(host.kind);
+    stream.end.write(line);
+    await settled();
+    closed.push([stream.answer(), stream.state.closed]);
+  }
+  return {closed, runs: host.seen.length + host.dockerSeen.length};
 }
 
 describe('the host end of the credential relay (card containers-181)', () => {
@@ -220,5 +241,106 @@ describe('the host end of the credential relay (card containers-181)', () => {
         {stdout: '', stderr: 'spawn git ENOENT'},
       ],
     );
+  });
+
+  it('F-1005 AC-18 (the tool of the ipc request): a request that names the tool docker-credential is answered by the Docker end with its subcommand and input, and not by Git', async () => {
+    const host = hostOf({status: 0, stdout: 'answer', stderr: ''});
+    const operations = ['get', 'store', 'erase', 'list'];
+    for (const operation of operations) {
+      const stream = await opened(host.kind);
+      stream.end.write(
+        REQUEST(operation, `in-${operation}`, 'docker-credential'),
+      );
+      await settled();
+    }
+    deepStrictEqual(
+      [host.dockerSeen, host.seen],
+      [operations.map(operation => [operation, `in-${operation}`]), []],
+    );
+  });
+
+  it('F-1005 AC-15 (the tool of the ipc request): a Docker answer carries the helper’s exit status next to its output, and a Git answer carries none', async () => {
+    const host = hostOf({
+      status: 1,
+      stdout: 'credentials not found',
+      stderr: '',
+    });
+    const dockerStream = await opened(host.kind);
+    dockerStream.end.write(
+      REQUEST('get', 'registry.example', 'docker-credential'),
+    );
+    const gitStream = await opened(host.kind);
+    gitStream.end.write(REQUEST('fill', 'host=h\n', 'git-credential'));
+    await settled();
+    deepStrictEqual(
+      [JSON.parse(dockerStream.answer()), JSON.parse(gitStream.answer())],
+      [
+        {stdout: 'credentials not found', stderr: '', status: 1},
+        {stdout: 'credentials not found', stderr: ''},
+      ],
+    );
+  });
+
+  it('F-1005 AC-15 (the tool of the ipc request): a Docker run that ended with no status is answered with status 1', async () => {
+    const host = hostOf({status: null, stdout: '', stderr: ''});
+    const stream = await opened(host.kind);
+    stream.end.write(REQUEST('get', 'registry.example', 'docker-credential'));
+    await settled();
+    deepStrictEqual(JSON.parse(stream.answer()), {
+      stdout: '',
+      stderr: '',
+      status: 1,
+    });
+  });
+
+  it('F-1005 AC-44 (the tool of the ipc request): a Docker request with a subcommand outside get, store, erase and list, or with a Git operation, is closed with no answer and no run', async () => {
+    const host = hostOf();
+    const lines = ['fill', 'version', 'GET', '', 'get ', '--help'].map(
+      operation => REQUEST(operation, 'x', 'docker-credential'),
+    );
+    deepStrictEqual(await closedWithNoRun(host, lines), {
+      closed: lines.map(() => ['', 1]),
+      runs: 0,
+    });
+  });
+
+  it('F-1005 AC-44 (the tool of the ipc request): a Git operation named by a request of the tool docker-credential, a tool that is unknown or not a string, and a Git subcommand under the tool git-credential, are closed with no run', async () => {
+    const host = hostOf();
+    const lines = [
+      REQUEST('get', 'x', 'git-credential'),
+      REQUEST('fill', 'x', 'ssh-agent'),
+      REQUEST('fill', 'x', 'constructor'),
+      REQUEST('fill', 'x', ''),
+      Buffer.from('{"tool":5,"operation":"fill","input":"x"}\n'),
+      Buffer.from('{"tool":null,"operation":"fill","input":"x"}\n'),
+    ];
+    deepStrictEqual(await closedWithNoRun(host, lines), {
+      closed: lines.map(() => ['', 1]),
+      runs: 0,
+    });
+  });
+
+  it('F-1005 AC-18 (the tool of the ipc request): a request with the tool git-credential is Git’s, as one with no tool is', async () => {
+    const host = hostOf();
+    const stream = await opened(host.kind);
+    stream.end.write(REQUEST('fill', 'host=h\n', 'git-credential'));
+    await settled();
+    deepStrictEqual([host.seen, host.dockerSeen], [[['fill', 'host=h\n']], []]);
+  });
+
+  it('F-1005 BR-10 (R-26): the log names a Docker request’s subcommand and status, and none of its input or answer', async () => {
+    const host = hostOf({
+      status: 0,
+      stdout: '{"Secret":"secret-value"}',
+      stderr: '',
+    });
+    const stream = await opened(host.kind);
+    stream.end.write(
+      REQUEST('get', 'secret-registry.example', 'docker-credential'),
+    );
+    await settled();
+    deepStrictEqual(host.lines, [
+      'a Docker credential request (get) ended with status 0',
+    ]);
   });
 });

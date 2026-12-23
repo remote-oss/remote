@@ -1125,15 +1125,19 @@ export function windowNameOrder(name: string): string {
 }
 
 /**
- * Reloads window `name` and resolves on its next `activated`. The reload command's own `failed` is ignored: the
- * extension host may end before it can answer.
+ * Reloads window `name` and resolves on its next `activated`, waiting up to `milliseconds` for it. The reload command's
+ * own `failed` is ignored: the extension host may end before it can answer.
  */
-export async function reloadWindow(name: string): Promise<void> {
+export async function reloadWindow(
+  name: string,
+  milliseconds = WAIT_MILLISECONDS,
+): Promise<void> {
   const before = countOf(name, 'activated');
   send(name, 'workbench.action.reloadWindow', []);
   await waitUntil(
     `window ${name} to activate again`,
     () => countOf(name, 'activated') > before,
+    milliseconds,
   );
 }
 

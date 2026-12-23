@@ -1204,6 +1204,12 @@
           "deprecationMessage": "%setting.DotfilesTargetPath.deprecationMessage%",
           "markdownDeprecationMessage": "%setting.DotfilesTargetPath.markdownDeprecationMessage%"
         },
+        "dev.containers.dockerCredentialHelper": {
+          "type": "boolean",
+          "default": true,
+          "scope": "machine",
+          "description": "%setting.DockerCredentialHelper.description%"
+        },
         "dev.containers.gitCredentialHelperConfigLocation": {
           "type": "string",
           "default": "global",
