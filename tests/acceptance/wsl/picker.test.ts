@@ -38,6 +38,7 @@ import {
   connectedEmpty,
   distros,
   importedFixture,
+  indicatorFor,
   indicatorOf,
   runPrefix,
   terminate,
@@ -269,7 +270,7 @@ describe('the distro picker and the connect commands (card #5656)', function () 
         {
           names: [false, count],
           window: ['wsl', []],
-          indicator: `WSL: ${ubuntu2}`,
+          indicator: indicatorFor(ubuntu2),
           dialog: undefined,
         },
       );

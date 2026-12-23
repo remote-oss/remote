@@ -78,6 +78,17 @@ export function importedFixture(name: string): () => void {
   };
 }
 
+/** The longest remote indicator label core draws whole; a longer one is cut there and ends in an ellipsis. */
+const INDICATOR_LABEL_LENGTH = 40;
+
+/** The remote indicator's text for `distro` as core draws it: `WSL: <distro>`, cut to its label length. */
+export function indicatorFor(distro: string): string {
+  const label = `WSL: ${distro}`;
+  return label.length <= INDICATOR_LABEL_LENGTH
+    ? label
+    : `${label.slice(0, INDICATOR_LABEL_LENGTH)}…`;
+}
+
 /** The remote indicator's text of window `name`, without its icon. */
 export async function indicatorOf(name: string): Promise<string> {
   return statusBarText(name, 'status.host').catch(() => '');
@@ -106,7 +117,7 @@ export async function connectedEmpty(
         );
         return (
           inDistro(distro, 'cat', file) === token &&
-          (await indicatorOf(name)).includes(distro)
+          (await indicatorOf(name)).includes(indicatorFor(distro))
         );
       } catch {
         return false;

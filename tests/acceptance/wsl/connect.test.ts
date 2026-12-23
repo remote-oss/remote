@@ -23,6 +23,7 @@ import {
 import {
   closedQuietly,
   distros,
+  indicatorFor,
   inDistro,
   running,
   terminate,
@@ -45,17 +46,6 @@ function folderIn(distro: string, label: string): string {
 }
 
 /** The progress title of a connect to `distro`. */
-/** The longest remote indicator label core draws whole; a longer one is cut there and ends in an ellipsis. */
-const INDICATOR_LABEL_LENGTH = 40;
-
-/** The remote indicator's text for `distro` as core draws it: `WSL: <distro>`, cut to its label length. */
-function indicatorFor(distro: string): string {
-  const label = `WSL: ${distro}`;
-  return label.length <= INDICATOR_LABEL_LENGTH
-    ? label
-    : `${label.slice(0, INDICATOR_LABEL_LENGTH)}…`;
-}
-
 function titleOf(distro: string): string {
   return `Starting VS Code in WSL (${distro})`;
 }
