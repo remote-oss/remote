@@ -50,6 +50,31 @@ function withoutReason(line: string): string {
   return line.replace(/: E[A-Z]+: .*$/u, '');
 }
 
+/** Runs `body` with the process's output and the console's lines kept from the job's log, and gives each. */
+function withProcessOutput(body: () => void): {
+  written: string[];
+  logged: string[];
+} {
+  const written: string[] = [];
+  const logged: string[] = [];
+  const previousWrite = process.stdout.write.bind(process.stdout);
+  const {log} = console;
+  process.stdout.write = (chunk: string | Uint8Array) => {
+    written.push(String(chunk));
+    return true;
+  };
+  console.log = (...parts: unknown[]) => {
+    logged.push(parts.map(String).join(' '));
+  };
+  try {
+    body();
+  } finally {
+    process.stdout.write = previousWrite;
+    console.log = log;
+  }
+  return {written, logged};
+}
+
 /** A window's Remote - SSH output channel in writeRun, by its path below the run folder. */
 const SSH_CHANNEL = path.join(
   'user-data-local',
@@ -266,6 +291,20 @@ describe('launch-logs (#5035)', () => {
     );
   });
 
+  it('prints on the console when no report is given', () => {
+    const runFolder = path.join(base, 'acceptance-1-1-windows-Ab12');
+    writeRun(runFolder);
+    deepStrictEqual(
+      withProcessOutput(() => {
+        reportRunLogs(runFolder, kept);
+      }),
+      {
+        written: [],
+        logged: [`launch-logs: kept 4 files of ${runFolder} in ${kept}`],
+      },
+    );
+  });
+
   it('prints why it kept nothing of a run folder it cannot read, and does not throw', () => {
     const runFolder = path.join(base, 'acceptance-1-1-windows-Ab12');
     writeFileSync(runFolder, 'not a folder');
@@ -397,6 +436,23 @@ describe("a launch's console output (#5806)", () => {
     deepStrictEqual(
       {written, reported, made: existsSync(consoleFileOf('', 'local'))},
       {written: ['  1 passing (1s)\n'], reported: [], made: false},
+    );
+  });
+
+  it("writes to the process's output and says a file it cannot append to on the console when no write or report is given", () => {
+    const blocked = path.join(runFolder, 'a file');
+    writeFileSync(blocked, '');
+    const output = withProcessOutput(() => {
+      consoleEcho(blocked, 'local')('  1 passing (1s)\n');
+    });
+    deepStrictEqual(
+      {written: output.written, logged: output.logged.map(withoutReason)},
+      {
+        written: ['  1 passing (1s)\n'],
+        logged: [
+          `launch-logs: ${consoleFileOf(blocked, 'local')} keeps no more of the launch's output`,
+        ],
+      },
     );
   });
 
