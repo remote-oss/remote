@@ -293,12 +293,7 @@ describe('Reopen Folder in SSH from a container opened from a window on an SSH h
   it("F-0406 AC-19 (c5614-ssh-unreachable-part): with the SSH host unreachable the command reloads the window into the SSH window shape, with no notice of ours and no dialog, and the window settles on core's Disconnected from SSH status", async () => {
     await containerWindow(UNREACHABLE, {});
     try {
-      await execFileAsync('docker', [
-        'stop',
-        '--time',
-        '1',
-        engineHost().engine.container,
-      ]);
+      await execFileAsync('docker', ['pause', engineHost().engine.container]);
       await reopenInSSH(UNREACHABLE);
       const status = await statusItemText(
         UNREACHABLE,
@@ -325,7 +320,7 @@ describe('Reopen Folder in SSH from a container opened from a window on an SSH h
       );
     } finally {
       await execFileAsync('docker', [
-        'start',
+        'unpause',
         engineHost().engine.container,
       ]).catch(() => undefined);
       await clearAway(UNREACHABLE);
