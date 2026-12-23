@@ -62,12 +62,17 @@ const PLACES: Readonly<
   root: {folder: '.', reference: 'docker-compose.yml', workspace: '.'},
 };
 
-/** The labels that make the run's clean-up find a service's container. */
-function runLabels(): string {
+/** The labels that make the run's clean-up find a container, each as `name=value`. */
+export function runLabelValues(): string[] {
   return [
     `remote-oss.acceptance.run=${variable('HARNESS_RUN_ID')}`,
     'remote-oss.acceptance.devcontainer=1',
-  ]
+  ];
+}
+
+/** The run's labels as the lines of a service's `labels:`. */
+function runLabels(): string {
+  return runLabelValues()
     .map(label => `      - "${label}"`)
     .join('\n');
 }
@@ -164,7 +169,7 @@ export function composeFolder(options: ComposeFolderOptions): string {
 }
 
 /** What `docker` printed for `parameters`, trimmed. */
-async function docker(...parameters: string[]): Promise<string> {
+export async function docker(...parameters: string[]): Promise<string> {
   const {stdout} = await execFileAsync('docker', parameters);
   return stdout.trim();
 }

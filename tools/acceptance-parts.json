@@ -69,6 +69,7 @@
       "cache-volume.test.ts": 7,
       "compose-checks.test.ts": 0.6,
       "compose-engine.test.ts": 1.4,
+      "compose-foreign.test.ts": 0.7,
       "compose-lifecycle.test.ts": 1.1,
       "compose-names.test.ts": 2.2,
       "compose-view.test.ts": 0.7,
