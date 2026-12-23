@@ -214,6 +214,9 @@ async function processesWith(fragment: string): Promise<string[]> {
   }
 }
 
+/** At once is before the shortest connect timeout the rows wait out (13 s), with room for a loaded runner's start. */
+const RESOLVE_BOUND = 10_000;
+
 describe('jump hosts and proxy commands (card #2601)', function () {
   this.timeout(300_000);
 
@@ -230,9 +233,13 @@ describe('jump hosts and proxy commands (card #2601)', function () {
       'fails',
       outcome => ({
         dialog: outcome.dialog,
-        quick: (outcome.failedAfter ?? Infinity) < 5000,
+        quick: (outcome.failedAfter ?? Infinity) < RESOLVE_BOUND,
         settings: outcome.settingsAfter === outcome.settingsBefore,
         config: readFileSync(file, 'utf8') === before,
+        ...(outcome.failedAfter !== undefined &&
+        outcome.failedAfter >= RESOLVE_BOUND
+          ? {failedAfter: outcome.failedAfter}
+          : {}),
       }),
       {file},
     );
@@ -1477,22 +1484,34 @@ describe('jump hosts and proxy commands (card #2601)', function () {
             outcome.failedAfter !== undefined &&
             outcome.failedAfter >= 13_000 &&
             outcome.failedAfter <= 25_000,
-          ...(process.platform === 'win32' ? {lines: sshTimeoutLines()} : {}),
+          ...(process.platform === 'win32'
+            ? {
+                banner: sshTimeoutLines().includes(
+                  'Connection timed out during banner exchange',
+                ),
+                others: [
+                  ...new Set(
+                    sshTimeoutLines().filter(
+                      line =>
+                        line !== 'Connection timed out during banner exchange',
+                    ),
+                  ),
+                ],
+              }
+            : {}),
         }),
         {file, script: null},
       );
       // A Windows client always runs terminal mode (#3943). ssh prints `Connection timed out during banner exchange`, the line
-      // F-2105 BR-10 names, and after it the proxied hop's `Connection to UNKNOWN port 65535 timed out`, which it does not:
-      // the dialog follows the first, so it has the reason.
+      // F-2105 BR-10 names, and the proxied hop's `Connection to UNKNOWN port 65535 timed out`, which it does not, once or
+      // more: the dialog follows the named line, so it has the reason.
       deepStrictEqual(result, {
         dialog: `Could not establish connection to "${alias}": The connection timed out.`,
         band: true,
         ...(process.platform === 'win32'
           ? {
-              lines: [
-                'Connection timed out during banner exchange',
-                'Connection to UNKNOWN port 65535 timed out',
-              ],
+              banner: true,
+              others: ['Connection to UNKNOWN port 65535 timed out'],
             }
           : {}),
       });
