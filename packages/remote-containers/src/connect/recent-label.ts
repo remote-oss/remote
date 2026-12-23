@@ -8,7 +8,37 @@
 import type {Logger} from 'lib-log';
 import type {DevContainerFolder} from '../authority/payload.ts';
 import type {Translate} from '../surfaces/engine-dialogs.ts';
+import {filled} from '../surfaces/filled.ts';
+import {
+  type DevContainerVolume,
+  UNIQUE_VOLUME,
+} from '../volumes/volume-payload.ts';
 import {workspaceSuffixOf} from './window-identity.ts';
+
+/** STR:S432: a clone's label that names the volume it created. */
+const CREATED_VOLUME_TEMPLATE = '{0} in {1} [Dev Container]';
+
+/** STR:S398: an explored volume's label that names the volume. */
+const EXPLORED_VOLUME_TEMPLATE = 'Volume {0} [Dev Container]';
+
+/** What a unique volume is called in STR:S432, which it has no name for. */
+const UNIQUE_VOLUME_WORDS = 'a unique volume';
+
+/** The folder an explored volume is always opened at, `/volume`, which names an empty one's label. */
+const EXPLORED_FOLDER = 'volume';
+
+/** What the connect found of the volume that its Open Recent label names. */
+export type VolumeFacts =
+  | {
+      kind: 'clone';
+      /** Whether this connect created the volume. */
+      created: boolean;
+    }
+  | {
+      kind: 'explore';
+      /** Whether the volume holds nothing; none when its content could not be read. */
+      empty: boolean | undefined;
+    };
 
 /** What the window's Open Recent entry is about. */
 export interface WindowEntry {
@@ -46,16 +76,55 @@ export function tildedPathOf(hostPath: string, homeFolder: string): string {
     : hostPath;
 }
 
-/**
- * Adds the window's Open Recent entry with its label unless the editor holds an entry for it that has one; `context` is
- * the Docker context the connection was made under, or undefined for the default one.
- */
-export async function storeRecentLabel(
+/** The label of a folder window: its tilded path, ` @ <context>` under a context, and the static suffix (STR:S428). */
+function folderLabelOf(
   ports: RecentLabelPorts,
   translate: Translate,
-  logger: Logger,
   target: DevContainerFolder,
   context: string | undefined,
+): string {
+  const suffix = workspaceSuffixOf(undefined, translate);
+  return `${tildedPathOf(target.hostPath, ports.homeFolder())}${context === undefined ? '' : ` @ ${context}`} [${suffix}]`;
+}
+
+/**
+ * The label of a volume window: a clone that created its volume names it (STR:S432, a unique volume as `a unique
+ * volume`), one into a volume that was there is plain (STR:S428); an explored volume that holds nothing is plain at
+ * `volume`, and any other, or one that could not be read, names the volume (STR:S398).
+ */
+export function volumeRecentLabel(
+  target: DevContainerVolume,
+  facts: VolumeFacts,
+  translate: Translate,
+): string {
+  const suffix = workspaceSuffixOf(undefined, translate);
+  if (facts.kind === 'explore') {
+    return facts.empty === true
+      ? `${EXPLORED_FOLDER} [${suffix}]`
+      : filled(translate, EXPLORED_VOLUME_TEMPLATE, [target.volumeName]);
+  }
+  if (target.volumeName === UNIQUE_VOLUME) {
+    return filled(translate, CREATED_VOLUME_TEMPLATE, [
+      target.folder,
+      translate(UNIQUE_VOLUME_WORDS),
+    ]);
+  }
+  return facts.created
+    ? filled(translate, CREATED_VOLUME_TEMPLATE, [
+        target.folder,
+        target.volumeName,
+      ])
+    : `${target.folder} [${suffix}]`;
+}
+
+/**
+ * Adds the window's Open Recent entry with the label `labelOf` gives unless the editor holds an entry for it that has
+ * one; a failure writes one line.
+ */
+async function storeLabel(
+  ports: RecentLabelPorts,
+  logger: Logger,
+  labelOf: () => string,
 ): Promise<void> {
   try {
     const entry = ports.windowEntry();
@@ -68,14 +137,39 @@ export async function storeRecentLabel(
     if (stored?.label !== undefined) {
       return;
     }
-    const suffix = workspaceSuffixOf(undefined, translate);
-    await ports.addEntry({
-      ...entry,
-      label: `${tildedPathOf(target.hostPath, ports.homeFolder())}${context === undefined ? '' : ` @ ${context}`} [${suffix}]`,
-    });
+    await ports.addEntry({...entry, label: labelOf()});
   } catch (caught: unknown) {
     logger.warn(
       `the Open Recent entry was not stored: ${caught instanceof Error ? caught.message : String(caught)}`,
     );
   }
+}
+
+/**
+ * Stores the folder window's Open Recent entry with its label unless the editor holds an entry for it that has one;
+ * `context` is the Docker context the connection was made under, or undefined for the default one.
+ */
+export function storeRecentLabel(
+  ports: RecentLabelPorts,
+  translate: Translate,
+  logger: Logger,
+  target: DevContainerFolder,
+  context: string | undefined,
+): Promise<void> {
+  return storeLabel(ports, logger, () =>
+    folderLabelOf(ports, translate, target, context),
+  );
+}
+
+/** {@link storeRecentLabel} for the window of a volume, with the label {@link volumeRecentLabel} gives. */
+export function storeVolumeRecentLabel(
+  ports: RecentLabelPorts,
+  translate: Translate,
+  logger: Logger,
+  target: DevContainerVolume,
+  facts: VolumeFacts,
+): Promise<void> {
+  return storeLabel(ports, logger, () =>
+    volumeRecentLabel(target, facts, translate),
+  );
 }

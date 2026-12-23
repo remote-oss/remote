@@ -921,7 +921,7 @@ F-0502.AC-12	acceptance
 F-0502.AC-13	acceptance	
 F-0502.AC-14	core	core: the title and indicator of a window with no authority are core's; the row proves Close Remote Connection leaves an empty local window and the container exits with code 0
 F-0502.AC-15	acceptance	
-F-0502.AC-16	todo	
+F-0502.AC-16	acceptance	
 F-0502.AC-17	todo	
 F-0502.AC-18	acceptance	
 F-0502.AC-19	acceptance	
@@ -1021,11 +1021,11 @@ F-0504.AC-15	acceptance
 F-0504.AC-16	todo	
 F-0504.AC-17	core	core: the status bar truncates the label and its aria-label
 F-0504.AC-18	todo	
-F-0504.AC-19	todo	
-F-0504.AC-20	todo	
+F-0504.AC-19	acceptance	
+F-0504.AC-20	open	(c5812-ssh-menu): core's Install section and the total, Editor limitation #5811
 F-0504.AC-21	todo	
 F-0504.AC-22	unit	
-F-0504.AC-23	todo	
+F-0504.AC-23	open	(c5825-pod-identity): core's Install section and the total, Editor limitation #5811
 F-0504.AC-24	todo	
 F-0504.AC-25	todo	
 F-0504.AC-26	todo	
