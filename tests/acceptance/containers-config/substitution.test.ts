@@ -1,11 +1,18 @@
 import {deepStrictEqual} from 'node:assert';
 import {createHash} from 'node:crypto';
+import {readFileSync, rmSync} from 'node:fs';
 import path from 'node:path';
-import {closeWindow} from '../windows/harness.ts';
+import {
+  closeWindow,
+  runLabelArguments,
+  variable,
+  waitFor,
+} from '../windows/harness.ts';
 import {connectedWindow, removeContainers} from '../windows/folder-windows.ts';
 import {statusItemText, windowTitle} from '../windows/renderer.ts';
 import {docker} from '../windows/dev-containers-view.ts';
-import {noWindowLeft} from './support.ts';
+import {machineSettingsOf} from '../windows/attach-support.ts';
+import {noWindowLeft, textOfFile} from './support.ts';
 
 /** The shortest time the indicator is given to follow a connect, in milliseconds. */
 const INDICATOR_MILLISECONDS = 30_000;
@@ -169,6 +176,103 @@ describe('Variable substitution in a connected dev container (card coverage-112)
           () => undefined,
         );
       }
+    }
+  });
+
+  it('F-0304 AC-26, AC-27 (c5660-creation-values): ${containerEnv:PATH} in a runArgs label is used literally, and in initializeCommand it gives an empty string', async () => {
+    const label = 'c5660-creation-values';
+    const initFile = path.join(
+      variable('HARNESS_RUN_FOLDER'),
+      'c5660-init.txt',
+    );
+    const {name, containerId, folder} = await connectedWindow(label, {
+      runArgs: [
+        ...runLabelArguments(),
+        '--label',
+        'c5660.runarg=${containerEnv:PATH}',
+      ],
+      initializeCommand: `printf '[%s]' "\${containerEnv:PATH}" > ${initFile}`,
+    });
+    try {
+      deepStrictEqual(
+        {
+          runArgLabel: await docker(
+            'inspect',
+            '--format',
+            '{{index .Config.Labels "c5660.runarg"}}',
+            containerId,
+          ),
+          initializeText: readFileSync(initFile, 'utf8'),
+        },
+        {runArgLabel: '${containerEnv:PATH}', initializeText: '[]'},
+      );
+    } finally {
+      await closeWindow(name).catch(() => undefined);
+      await removeContainers(folder);
+      rmSync(initFile, {force: true});
+    }
+  });
+
+  it('F-0304 AC-49, AC-50 (c5660-keys-depth): a remoteEnv key and a settings key with ${localEnv:USER} stay as written, strings resolve at any depth, and a number and a boolean stay unchanged', async () => {
+    const label = 'c5660-keys-depth';
+    const {HOME: home = '', USER: user = ''} = process.env;
+    if (user === '') {
+      throw new Error('USER is empty in the launch');
+    }
+    const {name, containerId, folder} = await connectedWindow(label, {
+      remoteEnv: {'${localEnv:USER}_KEY': 'k'},
+      postCreateCommand: 'env > /tmp/c5660-env',
+      customizations: {
+        vscode: {
+          settings: {
+            '${localEnv:USER}': 'kept',
+            'c5660.string': '${localEnv:HOME}',
+            'c5660.nested': {inner: '${localEnv:HOME}'},
+            'c5660.array': ['${localEnv:HOME}'],
+            'c5660.number': 7,
+            'c5660.flag': true,
+          },
+        },
+      },
+    });
+    try {
+      let settings: Record<string, unknown> | undefined;
+      await waitFor(
+        'the machine settings of the container',
+        async () => {
+          settings = await machineSettingsOf(containerId);
+          return settings !== undefined;
+        },
+        60_000,
+      );
+      const environment = await textOfFile(containerId, '/tmp/c5660-env');
+      deepStrictEqual(
+        {
+          literalKey: settings?.['${localEnv:USER}'],
+          substitutedKey: Object.keys(settings ?? {}).includes(user),
+          string: settings?.['c5660.string'],
+          nested: settings?.['c5660.nested'],
+          array: settings?.['c5660.array'],
+          number: settings?.['c5660.number'],
+          flag: settings?.['c5660.flag'],
+          envSubstitutedKey: environment
+            .split('\n')
+            .some(line => line.startsWith(`${user}_KEY=`)),
+        },
+        {
+          literalKey: 'kept',
+          substitutedKey: false,
+          string: home,
+          nested: {inner: home},
+          array: [home],
+          number: 7,
+          flag: true,
+          envSubstitutedKey: false,
+        },
+      );
+    } finally {
+      await closeWindow(name).catch(() => undefined);
+      await removeContainers(folder);
     }
   });
 });
