@@ -35,6 +35,7 @@ import {
   paletteRows,
   quickPickFacts,
   rowContextMenu,
+  statusItem,
   statusItemText,
   windowTitle,
   withoutAdministratorMark,
@@ -53,6 +54,9 @@ const NAME = 'c5613-reopen-ssh';
 const LISTINGS = 'c5614-ssh-listings';
 const UNREACHABLE = 'c5614-ssh-unreachable';
 const KEEP_RUNNING = 'c5614-ssh-keep-running';
+const SSH_TAIL = 'c5812-ssh-tail';
+const SSH_TAIL_NONAME = 'c5812-ssh-noname';
+const SSH_MENU = 'c5812-ssh-menu';
 const CONTAINER_NAME = 'Reopen In Ssh';
 
 const REOPEN_NOTIFICATION =
@@ -206,6 +210,26 @@ describe('Reopen Folder in SSH from a container opened from a window on an SSH h
     };
   }
 
+  /**
+   * Opens window `name` as a container window with `extra` in its configuration, and reads what it shows once its
+   * indicator says `tail`: the indicator's text, aria-label and hover, and the window's title.
+   */
+  async function identityOf(
+    name: string,
+    extra: Record<string, unknown>,
+    tail: string,
+  ) {
+    await containerWindow(name, extra);
+    const text = await statusItemText(name, 'status.host', tail, 60_000);
+    const indicator = await statusItem(name, 'status.host');
+    return {
+      text,
+      ariaLabel: indicator.ariaLabel,
+      hover: indicator.hover,
+      title: withoutAdministratorMark(await windowTitle(name)),
+    };
+  }
+
   it('F-0406 AC-4 (c5613-reopen-in-ssh): in a container window reached from an SSH window the palette and the remote indicator menu list Reopen Folder in SSH and not Reopen Folder Locally, and running it reloads the same window into the SSH window of the folder, with the reopen notification back and no trust dialog', async () => {
     await containerWindow(NAME, {});
     try {
@@ -351,6 +375,75 @@ describe('Reopen Folder in SSH from a container opened from a window on an SSH h
       );
     } finally {
       await clearAway(KEEP_RUNNING);
+    }
+  });
+
+  it('F-0504 AC-19 (c5812-ssh-tail): a container window opened from an SSH window shows "Dev Container: <name> @ <alias>" in the title, the indicator’s text, its aria-label and its hover', async () => {
+    const tail = `Dev Container: ${CONTAINER_NAME} @ ${engineHost().alias}`;
+    try {
+      deepStrictEqual(await identityOf(SSH_TAIL, {}, tail), {
+        text: tail,
+        ariaLabel: `remote  ${tail}`,
+        hover: `Editing on ${tail}`,
+        title: `[${SSH_TAIL} [${tail}]]`,
+      });
+    } finally {
+      await clearAway(SSH_TAIL);
+    }
+  });
+
+  it('F-0504 AC-19 (c5812-ssh-noname): with no name in the configuration the four read "Dev Container @ <alias>"', async () => {
+    const tail = `Dev Container @ ${engineHost().alias}`;
+    try {
+      deepStrictEqual(
+        await identityOf(SSH_TAIL_NONAME, {name: undefined}, tail),
+        {
+          text: tail,
+          ariaLabel: `remote  ${tail}`,
+          hover: `Editing on ${tail}`,
+          title: `[${SSH_TAIL_NONAME} [${tail}]]`,
+        },
+      );
+    } finally {
+      await clearAway(SSH_TAIL_NONAME);
+    }
+  });
+
+  // The Install section and the total are core's ([oss] src/vs/workbench/contrib/remote/browser/remoteIndicator.ts:745-763, Editor limitation #5811); the row reads our group.
+  it('F-0504 AC-20 (c5812-ssh-menu): the remote indicator menu of that window lists our group as a local-origin window does, with Reopen Folder in SSH in place of Reopen Folder Locally, and Close Remote Connection last', async () => {
+    await containerWindow(SSH_MENU, {});
+    try {
+      const every = await wholeIndicatorMenu(SSH_MENU);
+      const first = every.indexOf('Open Container Configuration File');
+      const last = every.indexOf('Reopen Folder in SSH');
+      try {
+        deepStrictEqual(
+          {
+            group: every.slice(first, last + 1),
+            locally: every.includes('Reopen Folder Locally'),
+            closing: every.at(-1),
+          },
+          {
+            group: [
+              'Open Container Configuration File',
+              'New Dev Container...',
+              'Attach to Running Container...',
+              'Configure Container Features...',
+              'Rebuild Container',
+              'Reopen Folder in SSH',
+            ],
+            locally: false,
+            closing: 'Close Remote Connection',
+          },
+        );
+      } catch (error) {
+        throw new Error(
+          `${String(error)}; every entry of the remote indicator's menu: ${JSON.stringify(every)}`,
+          {cause: error},
+        );
+      }
+    } finally {
+      await clearAway(SSH_MENU);
     }
   });
 });

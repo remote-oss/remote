@@ -1020,8 +1020,8 @@ F-0504.AC-15	acceptance
 F-0504.AC-16	todo	
 F-0504.AC-17	core	core: the status bar truncates the label and its aria-label
 F-0504.AC-18	todo	
-F-0504.AC-19	todo	
-F-0504.AC-20	todo	
+F-0504.AC-19	acceptance	
+F-0504.AC-20	open	(c5812-ssh-menu): core's Install section and the total, Editor limitation #5811
 F-0504.AC-21	todo	
 F-0504.AC-22	unit	
 F-0504.AC-23	todo	
