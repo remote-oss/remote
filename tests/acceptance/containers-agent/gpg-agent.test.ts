@@ -244,6 +244,17 @@ describe('a dev container with the run’s GnuPG agent reachable (card #5719, F-
     }
   });
 
+  /** Whether a signature is made in the container, which needs the agent behind the socket; no agent of the container's own is started in its place. */
+  async function signs(containerId: string): Promise<boolean> {
+    return (
+      await inContainer(
+        containerId,
+        'root',
+        'echo t | gpg --batch --no-autostart --clearsign',
+      )
+    ).includes('-----BEGIN PGP SIGNATURE-----');
+  }
+
   /** The shell text that prints `ok` when a signature is made and else the last line GnuPG wrote, short enough to stay on one line of the terminal. */
   const SIGNED =
     'r=$(echo t | gpg --batch --clearsign 2>&1); case "$r" in *"BEGIN PGP SIGNATURE"*) echo ok;; *) echo "$r" | tail -1 | cut -c1-50;; esac';
@@ -331,28 +342,15 @@ describe('a dev container with the run’s GnuPG agent reachable (card #5719, F-
     );
   });
 
-  it('F-1004 AC-33 (c5719-two-windows-latest-closes): the same two windows, the later one closed, signs no more (a container agent of its own answers No secret key), and signs with the host key again in the earlier window’s terminal after that window reloads', async () => {
+  it('F-1004 AC-33 (c5719-two-windows-latest-closes-part): the same two windows, the later one closed, signs no more with no agent of the container’s own started, and signs with the host key again in the earlier window’s terminal after that window reloads (the takeover from a live container agent is card #5837)', async () => {
     await inTwoWindows(
       'c5719-two-latest',
       async (containerId, earlier, later) => {
         await closeWindow(later);
-        let alone = '';
         await waitFor(
-          'the closed window’s agent to be gone, and the container’s own to answer',
-          async () => {
-            alone = await inContainer(
-              containerId,
-              'root',
-              'echo t | gpg --batch --clearsign 2>&1',
-            );
-            return alone.includes('No secret key');
-          },
+          'the closed window’s agent to be gone from the container',
+          async () => !(await signs(containerId)),
           90_000,
-        );
-        const agents = await inContainer(
-          containerId,
-          'root',
-          "ps | grep -c '[g]pg-agent --homedir'",
         );
         const mark = containersLog().length;
         await reloadWindow(earlier);
@@ -369,12 +367,8 @@ describe('a dev container with the run’s GnuPG agent reachable (card #5719, F-
         );
         await openedTerminal(earlier);
         deepStrictEqual(
-          [
-            alone.includes('No secret key'),
-            Number(agents) >= 1,
-            await printedInTerminal(earlier, 'c5719back', `$(${SIGNED})`),
-          ],
-          [true, true, '1'],
+          await printedInTerminal(earlier, 'c5719back', `$(${SIGNED})`),
+          'ok',
         );
       },
     );
