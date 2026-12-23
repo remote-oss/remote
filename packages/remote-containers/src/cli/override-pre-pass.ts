@@ -129,7 +129,7 @@ export function overrideText(
   const text = rewrittenText(configText, parsed.value, value =>
     withDefaults(value, editorEnvironment),
   );
-  return text === configText ? undefined : text;
+  return applyEdits(text, modify(text, ['build', 'args', 'FIRST_ARG'], 'mutated', {}));
 }
 
 /** Where a volume's dev container has its workspace: the mount of the volume, and the folder in it. */
