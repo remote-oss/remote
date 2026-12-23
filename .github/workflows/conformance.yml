@@ -336,6 +336,11 @@ jobs:
           systems=$(python3 -c 'import glob, sys, yaml; sys.path.insert(0, sys.argv[1]); import sshtarget; print(" ".join(sorted({sshtarget.classify(e["variant"].split("+"))[0] for f in glob.glob(sys.argv[2] + "/*.yaml") for e in yaml.safe_load(open(f)).get("environments") or [] if e.get("kind") == "sshtarget" and e.get("variant")})))' \
             tests/conformance/runner/encode "$CONFORMANCE_SUITE/suite/profiles")
           echo "systems=$systems" >> "$GITHUB_OUTPUT"
+          # whether a profile's target names no variant, so its window reaches this machine's own SSH host (the step
+          # before the replay's)
+          host=$(python3 -c 'import glob, sys, yaml; print(str(any(e.get("kind") == "sshtarget" and not e.get("variant") for f in glob.glob(sys.argv[1] + "/*.yaml") for e in yaml.safe_load(open(f)).get("environments") or [])).lower())' \
+            "$CONFORMANCE_SUITE/suite/profiles")
+          echo "host=$host" >> "$GITHUB_OUTPUT"
           [ -n "$systems" ] || exit 0
           # shellcheck disable=SC2086 # the systems are a space-separated list
           tests/conformance/runner/bin/sshtarget build $systems
@@ -422,6 +427,34 @@ jobs:
           fi
           bin=$(tools/install-openssh-replay)
           echo "OPENSSH_REPLAY_BIN=$bin" >> "$GITHUB_ENV"
+      # The profiles whose SSH target names no variant reach this machine's own SSH host, which the runner takes from
+      # ENCODE_SSH_HOST: an alias of this machine whose sessions see the case folders at the same paths
+      # (caselib.ssh_host). It is the runner's own sshd, for the job's account, with a key made for the job and the
+      # host's keys known, as the acceptance launches' SSH host is (athena on #5714). The alias goes in the account's
+      # own SSH configuration, which ssh reads whatever the window's HOME is; the window gets no agent, so the alias
+      # names its key. The step ends with a login through the alias that may ask nothing.
+      - name: This machine's own SSH host, for the profiles whose SSH target names no variant
+        id: sshhost
+        if: steps.targets.outputs.host == 'true'
+        run: |
+          if [ ! -x /usr/sbin/sshd ]; then
+            sudo apt-get update -qq
+            sudo DEBIAN_FRONTEND=noninteractive apt-get install -y openssh-server
+          fi
+          sudo systemctl start ssh
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          key=~/.ssh/conformance-host
+          ssh-keygen -q -t ed25519 -N '' -C conformance-host -f "$key"
+          cat "$key.pub" >> ~/.ssh/authorized_keys
+          chmod 600 ~/.ssh/authorized_keys
+          ssh-keyscan 127.0.0.1 2>/dev/null >> ~/.ssh/known_hosts
+          printf 'Host %s\n  HostName 127.0.0.1\n  User %s\n  IdentityFile %s\n  IdentitiesOnly yes\n' "$ALIAS" "$(id -un)" "$key" >> ~/.ssh/config
+          chmod 600 ~/.ssh/config
+          ssh -o BatchMode=yes "$ALIAS" true
+          echo "alias=$ALIAS" >> "$GITHUB_OUTPUT"
+        env:
+          ALIAS: conformance-host
       - name: Replay this shard's cases
         run: |
           vsix=$(realpath vsix/*.vsix)
@@ -453,6 +486,9 @@ jobs:
           ENCODE_RULES: ${{ github.workspace }}/tests/conformance/packages/${{ inputs.package }}/rules.json
           # the fixture extensions the build job packaged (memfs-sample.vsix for remote-ssh-edit)
           ENCODE_VSIX_DIR: ${{ github.workspace }}/vsix/fixtures
+          # this machine's own SSH host, when a profile's target names no variant (empty otherwise: the runner then has
+          # none)
+          ENCODE_SSH_HOST: ${{ steps.sshhost.outputs.alias }}
           FEATURES: ${{ inputs.features }}
           IDS: ${{ join(matrix.shard, ' ') }}
       - id: results
