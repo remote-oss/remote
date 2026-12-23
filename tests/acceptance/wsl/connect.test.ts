@@ -14,8 +14,10 @@ import {
   dialogOf,
   notificationProgress,
   statusBarText,
+  titlesSeen,
   toastFacts,
   toastsSeen,
+  watchTitles,
   watchToasts,
 } from '../windows/renderer.ts';
 import {
@@ -43,6 +45,17 @@ function folderIn(distro: string, label: string): string {
 }
 
 /** The progress title of a connect to `distro`. */
+/** The longest remote indicator label core draws whole; a longer one is cut there and ends in an ellipsis. */
+const INDICATOR_LABEL_LENGTH = 40;
+
+/** The remote indicator's text for `distro` as core draws it: `WSL: <distro>`, cut to its label length. */
+function indicatorFor(distro: string): string {
+  const label = `WSL: ${distro}`;
+  return label.length <= INDICATOR_LABEL_LENGTH
+    ? label
+    : `${label.slice(0, INDICATOR_LABEL_LENGTH)}…`;
+}
+
 function titleOf(distro: string): string {
   return `Starting VS Code in WSL (${distro})`;
 }
@@ -97,9 +110,18 @@ async function connectWatched(
   const authority = `wsl+${authorityName}`;
   const stages = new Set<string>();
   const gate = {done: false};
+  const misses: string[] = [];
   const sampler = (async () => {
     while (!gate.done) {
-      await watchToasts(label, titleOf(distro)).catch(() => undefined);
+      await Promise.all([watchToasts(label, ''), watchTitles(label)]).catch(
+        (caught: unknown) => {
+          if (misses.length === 0) {
+            misses.push(
+              caught instanceof Error ? caught.message : String(caught),
+            );
+          }
+        },
+      );
       const toast = await notificationProgress(label, titleOf(distro)).catch(
         () => undefined,
       );
@@ -126,6 +148,13 @@ async function connectWatched(
     for (const recorded of await toastsSeen(label).catch(() => [])) {
       stages.add(recorded.replace(/ \| ([^|]*)$/u, ' [$1]'));
     }
+    console.log(
+      `${label}: ${JSON.stringify({
+        stages: [...stages],
+        titles: await titlesSeen(label).catch(() => []),
+        firstMiss: misses[0] ?? null,
+      })}`,
+    );
     return {
       indicator,
       stages: [...stages],
@@ -178,7 +207,7 @@ describe('the WSL connect (card #5226)', function () {
       );
       deepStrictEqual(
         {
-          indicator: indicator.includes(ubuntu2),
+          indicator: indicator.includes(indicatorFor(ubuntu2)),
           running: running(ubuntu2),
           server: inDistro(
             ubuntu2,
@@ -254,7 +283,11 @@ describe('the WSL connect (card #5226)', function () {
         folder,
         label,
       );
-      deepStrictEqual(indicator.includes(ubuntu2), true, indicator);
+      deepStrictEqual(
+        indicator.includes(indicatorFor(ubuntu2)),
+        true,
+        indicator,
+      );
     } finally {
       await closedQuietly(label);
     }
@@ -272,7 +305,7 @@ describe('the WSL connect (card #5226)', function () {
         label,
       );
       deepStrictEqual(
-        indicator.includes(ubuntu1),
+        indicator.includes(indicatorFor(ubuntu1)),
         true,
         `${indicator}; ${stages.join('\n')}`,
       );
@@ -327,7 +360,7 @@ describe('the WSL connect (card #5226)', function () {
       ).catch(() => undefined);
       deepStrictEqual(
         {
-          indicator: indicator.includes(ubuntu2),
+          indicator: indicator.includes(indicatorFor(ubuntu2)),
           running: running(ubuntu2),
           read,
         },

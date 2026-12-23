@@ -156,12 +156,13 @@ describe('wsl.window-surfaces the distro label formatters (brief-wsl-commands §
     );
   });
 
-  it('F-6205 AC-21, BR-1, BR-2: icon syntax is escaped in both values, and a stray `$(` changes the suffix in nothing', () => {
+  it('F-6205 AC-21, BR-1, BR-2: icon syntax is escaped in both values, and a stray `$(` or one whose modifier is not letters changes the suffix in nothing', () => {
     deepStrictEqual(
       [
         suffixNameOf('x$(gear)y'),
         tooltipNameOf('x$(gear)y'),
         suffixNameOf('$(sync~spin)'),
+        suffixNameOf('$(gear~1)'),
         suffixNameOf('a$(b'),
         tooltipNameOf('a$(b'),
         suffixNameOf('ubuntu_test[1]'),
@@ -170,6 +171,7 @@ describe('wsl.window-surfaces the distro label formatters (brief-wsl-commands §
         'x\\$(gear)y',
         'x\\$\\(gear\\)y',
         '\\$(sync~spin)',
+        '$(gear~1)',
         'a$(b',
         'a$\\(b',
         'ubuntu_test[1]',
