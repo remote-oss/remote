@@ -237,7 +237,7 @@ export function recoveryPresenterOf(
       );
       if (button?.action === 'retry') {
         await keepPausedRetry();
-        return 'reload';
+        return 'handled';
       }
       if (button?.action === 'editLocally') {
         await editLocally(button.folder);
