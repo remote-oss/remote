@@ -1,4 +1,4 @@
-import {execFileSync} from 'node:child_process';
+import {clientSockets, socketsReadout} from './client-sockets.ts';
 import {connect, createServer, type Server} from 'node:net';
 import {
   acceptedPasswords,
@@ -24,30 +24,21 @@ export interface Listener {
 }
 
 /**
- * The listening TCP sockets of the runner held by `ssh` or by the editor, as `ss -ltnp` lists them. The editor is told by
- * the program name `codium…`, which is the VSCodium these rows run in.
+ * The listening TCP sockets of the runner held by `ssh` or by the editor, from the client's sockets on every platform
+ * (athena's ruling on #5197, Q5). The editor is told by the program name `codium…`, which is the VSCodium these rows
+ * run in, or `VSCodium` on Windows, which names a process by its executable.
  */
 export function listeners(): Listener[] {
-  return execFileSync('ss', ['-ltnp'])
-    .toString()
-    .split('\n')
-    .slice(1)
-    .flatMap((line): Listener[] => {
-      const columns = line.trim().split(/\s+/);
-      const local = columns[3] ?? '';
-      const program = /users:\(\("([^"]+)"/.exec(line)?.[1];
-      if (program === undefined || !/^(ssh|codium)/.test(program)) {
-        return [];
-      }
-      const colon = local.lastIndexOf(':');
-      return [
-        {
-          address: local.slice(0, colon).replace(/^\[|\]$/g, ''),
-          port: Number(local.slice(colon + 1)),
-          program: program.startsWith('ssh') ? 'ssh' : 'editor',
-        },
-      ];
-    });
+  return clientSockets().flatMap((socket): Listener[] => {
+    const program = /^ssh/iu.test(socket.program)
+      ? 'ssh'
+      : /^(?:vs)?codium/iu.test(socket.program)
+        ? 'editor'
+        : undefined;
+    return socket.state !== 'listen' || program === undefined
+      ? []
+      : [{address: socket.localAddress, port: socket.localPort, program}];
+  });
 }
 
 /** The listeners of `after` that `before` did not hold, by port. */
@@ -156,14 +147,10 @@ export interface HeldPorts {
 
 /** What this machine's sockets say of `port`, for the error of a port that cannot be held. */
 function socketsOf(port: number): string {
-  try {
-    return execFileSync('ss', ['-tanp'], {encoding: 'utf8'})
-      .split('\n')
-      .filter(line => line.includes(`:${String(port)} `))
-      .join(' | ');
-  } catch (caught) {
-    return `ss failed: ${String(caught)}`;
-  }
+  return socketsReadout(
+    socket => socket.localPort === port || socket.peerPort === port,
+    ' | ',
+  );
 }
 
 /** Holds each of `ports` on `address` with a listener that accepts connections; a port that cannot be held fails naming what holds it, and the ports held before it are let go. */

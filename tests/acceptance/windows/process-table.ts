@@ -4,6 +4,7 @@
  * what the rows ask of it. It imports nothing from the harness or the editor, so that the tools project can test it.
  */
 
+import {execFileSync} from 'node:child_process';
 import type {Command} from './process-control.ts';
 
 /** A process of the host's table. */
@@ -30,6 +31,21 @@ export function hostProcessTableCommand(): Command {
 /** The command as a line, for a failed read to name it. */
 export function lineOf(command: Command): string {
   return [command.program, ...command.programArguments].join(' ');
+}
+
+/** What `command` prints, read whole; a command that cannot start or that fails throws, naming it. */
+export function commandOutput(command: Command): string {
+  try {
+    return execFileSync(command.program, command.programArguments, {
+      encoding: 'utf8',
+      maxBuffer: 64 * 1024 * 1024,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+  } catch (caught) {
+    throw new Error(`\`${lineOf(command)}\` failed: ${String(caught)}`, {
+      cause: caught,
+    });
+  }
 }
 
 /** What an entry of the table's JSON must hold. */
@@ -79,6 +95,95 @@ export function parseProcessTable(
     commandLine: entry.CommandLine ?? '',
     created: entry.CreationDate ?? '',
   }));
+}
+
+/**
+ * The command that lists this machine's processes with their parents and command lines: the process table on Windows,
+ * elsewhere `ps` over the processes `selection` picks, every process unless a row picks its own (athena's ruling on
+ * #5197, Q5).
+ */
+export function clientProcessCommand(
+  platform: NodeJS.Platform,
+  selection: readonly string[] = ['-e'],
+): Command {
+  return platform === 'win32'
+    ? hostProcessTableCommand()
+    : {
+        program: 'ps',
+        programArguments: [...selection, '-o', 'pid=,ppid=,args='],
+      };
+}
+
+/**
+ * The processes of `output`, which `command` printed on `platform`: the table's JSON on Windows, which fails as
+ * parseProcessTable fails, and elsewhere the `pid ppid args` lines of `ps`, which give no start time.
+ */
+export function clientProcessesOf(
+  output: string,
+  command: Command,
+  platform: NodeJS.Platform,
+): HostProcess[] {
+  if (platform === 'win32') {
+    return parseProcessTable(output, command);
+  }
+  return output.split('\n').flatMap(line => {
+    const [, processId, parentId, commandLine] =
+      /^\s*(\d+)\s+(\d+) (.*)$/u.exec(line) ?? [];
+    return processId === undefined ||
+      parentId === undefined ||
+      commandLine === undefined
+      ? []
+      : [{processId, parentId, commandLine, created: ''}];
+  });
+}
+
+/**
+ * The arguments of the command line `commandLine`, split as Windows splits one: at spaces and tabs outside double
+ * quotes, which group a part and are dropped; backslashes are themselves except before a quote, where each pair is one
+ * backslash and one left over makes the quote a character of the argument.
+ */
+export function commandArgumentsOf(commandLine: string): string[] {
+  const found: string[] = [];
+  let current = '';
+  let started = false;
+  let quoted = false;
+  let backslashes = 0;
+  for (const character of commandLine) {
+    if (character === '\\') {
+      backslashes += 1;
+      started = true;
+    } else if (character === '"') {
+      current += '\\'.repeat(Math.floor(backslashes / 2));
+      if (backslashes % 2 === 1) {
+        current += '"';
+      } else {
+        quoted = !quoted;
+      }
+      backslashes = 0;
+      started = true;
+    } else {
+      current += '\\'.repeat(backslashes);
+      backslashes = 0;
+      if ((character === ' ' || character === '\t') && !quoted) {
+        if (started) {
+          found.push(current);
+        }
+        current = '';
+        started = false;
+      } else {
+        current += character;
+        started = true;
+      }
+    }
+  }
+  current += '\\'.repeat(backslashes);
+  return started ? [...found, current] : found;
+}
+
+/** Whether `argument`, the first argument of a command, runs `program`: its last path part in either slash form, with or without `.exe`, in any case. */
+export function runsProgram(argument: string, program: string): boolean {
+  const name = argument.split(/[\\/]/u).pop() ?? '';
+  return name.toLowerCase().replace(/\.exe$/u, '') === program;
 }
 
 /** `text` as a command line is compared: without quotes, in lower case, since Windows paths ignore case. */
