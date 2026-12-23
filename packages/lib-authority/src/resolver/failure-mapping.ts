@@ -29,7 +29,7 @@ export function mapFailure(failed: FailedLike): ResolverOutcome {
     return {kind: 'notAvailable', handled: false};
   }
   if (failed.userAlreadyNotified) {
-    return {kind: 'notAvailable', handled: true};
+    return {kind: 'notAvailable', handled: false};
   }
   return {kind: 'presenter'};
 }
