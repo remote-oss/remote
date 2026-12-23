@@ -467,8 +467,11 @@ describe('the first check', () => {
     );
   });
 
-  it('F-0201 AC-20, BR-14: a context lookup that never ends is cut at 60 000 ms and the check shows the engine error with no query run', async () => {
-    const scene = sceneOf({}, {endpointHangs: true});
+  it('F-0201 AC-20, BR-14: a context lookup that never ends is cut at 60 000 ms and the check shows the engine error with no query that reaches the endpoint run and no process left', async () => {
+    const scene = sceneOf(
+      {[VERSION.join(' ')]: 'never'},
+      {endpointHangs: true},
+    );
     const checking = firstCheck(scene.dependencies, undefined, NEVER_ABORTED);
     await Promise.resolve();
     scene.timers[0]?.callback();
@@ -480,7 +483,36 @@ describe('the first check', () => {
         scene.aborted,
         scene.dialogs,
       ],
-      ['stopped', 60_000, [], [true], [ERROR_DIALOG]],
+      ['stopped', 60_000, [VERSION], [true, true], [ERROR_DIALOG]],
+    );
+  });
+
+  it('F-0201 AC-20, F-0205 AC-12a (order): a client version that fails before a lookup returns a host that starts with a dash still shows the dash dialog, and a lookup cut after the client version failed still shows the engine error', async () => {
+    const missing = {[VERSION.join(' ')]: finished(127, '', 'not found')};
+    const late = sceneOf(missing, {choices: [undefined]});
+    late.dependencies.endpoint = () =>
+      new Promise(resolve => {
+        setTimeout(() => {
+          resolve('ssh://user@-badhost:22');
+        }, 20);
+      });
+    const dash = await firstCheck(late.dependencies, undefined, NEVER_ABORTED);
+    const lookupCut = sceneOf(missing, {endpointHangs: true});
+    const cutting = firstCheck(
+      lookupCut.dependencies,
+      undefined,
+      NEVER_ABORTED,
+    );
+    await Promise.resolve();
+    lookupCut.timers[0]?.callback();
+    deepStrictEqual(
+      [dash, late.dialogs, await cutting, lookupCut.dialogs],
+      [
+        'stopped',
+        [['Hostname must not start with a dash: -badhost', '', ['Show Log']]],
+        'stopped',
+        [ERROR_DIALOG],
+      ],
     );
   });
 
@@ -874,10 +906,10 @@ describe('the first check, when Docker Desktop is started (card containers-200)'
     deepStrictEqual(lines, [
       [
         'engine check: executable +10 ms',
-        'engine check: endpoint +20 ms',
-        'engine check: spawn --version +30 ms',
-        'engine check: spawned --version +40 ms',
-        'engine check: exited --version +50 ms',
+        'engine check: spawn --version +20 ms',
+        'engine check: spawned --version +30 ms',
+        'engine check: exited --version +40 ms',
+        'engine check: endpoint +50 ms',
         'engine check: spawn version --format {{json .}} +60 ms',
         'engine check: spawned version --format {{json .}} +70 ms',
         'engine check: exited version --format {{json .}} +80 ms',
@@ -886,10 +918,10 @@ describe('the first check, when Docker Desktop is started (card containers-200)'
       ],
       [
         'engine check: executable +10 ms',
-        'engine check: endpoint +20 ms',
-        'engine check: spawn --version +30 ms',
-        'engine check: spawned --version +40 ms',
-        'engine check: exited --version +50 ms',
+        'engine check: spawn --version +20 ms',
+        'engine check: spawned --version +30 ms',
+        'engine check: exited --version +40 ms',
+        'engine check: endpoint +50 ms',
         'engine check: spawn version --format {{json .}} +60 ms',
         'engine check: spawned version --format {{json .}} +70 ms',
         'engine check: exited version --format {{json .}} +80 ms',
@@ -901,6 +933,26 @@ describe('the first check, when Docker Desktop is started (card containers-200)'
         'engine check: dialog +140 ms',
       ],
     ]);
+  });
+
+  it('F-0202 AC-48 (one lookup): a check that fails on a host that can start Docker Desktop looks the endpoint up once, and the provider decision uses that answer: a tcp endpoint starts nothing', async () => {
+    const scene = sceneOf({...PASSING, [STRUCTURED.join(' ')]: DOWN});
+    const lookups: Array<string | undefined> = [];
+    let starts = 0;
+    scene.dependencies.platform = 'win32';
+    scene.dependencies.endpoint = () => {
+      lookups.push('looked up');
+      return Promise.resolve('tcp://127.0.0.1:1');
+    };
+    scene.dependencies.desktop = desktopOf(
+      () => {
+        starts += 1;
+      },
+      [],
+      {limit: 0},
+    );
+    await firstCheck(scene.dependencies, undefined, NEVER_ABORTED);
+    deepStrictEqual({lookups: lookups.length, starts}, {lookups: 1, starts: 0});
   });
 
   it('F-0202 AC-24: a daemon that stays down after the re-checks shows the check’s own dialog once', async () => {
@@ -1452,21 +1504,26 @@ describe('the key of the effective engine (card containers-142)', () => {
       'error during connect: stderr=user@box: Permission denied (publickey).',
     );
 
-    it('F-0205 AC-12a, 7.E4: a host that starts with a dash shows the dialog with the host and runs no query', async () => {
-      const scene = sceneOf(PASSING, {
-        endpoint: 'ssh://user@-badhost:22',
-        choices: [undefined],
-      });
+    it('F-0205 AC-12a, 7.E4: a host that starts with a dash shows the dialog with the host and runs no query that reaches the endpoint, and leaves no process', async () => {
+      const scene = sceneOf(
+        {...PASSING, [VERSION.join(' ')]: 'never'},
+        {
+          endpoint: 'ssh://user@-badhost:22',
+          choices: [undefined],
+        },
+      );
       deepStrictEqual(
         [
           await firstCheck(scene.dependencies, undefined, NEVER_ABORTED),
           scene.dialogs,
           scene.argvs,
+          scene.aborted,
         ],
         [
           'stopped',
           [['Hostname must not start with a dash: -badhost', '', ['Show Log']]],
-          [],
+          [VERSION],
+          [true],
         ],
       );
     });
@@ -2414,7 +2471,10 @@ describe('the engine provider in use and the offer of Podman (card #5622, F-0202
       undefined,
       NEVER_ABORTED,
     );
-    while (!hanging.scene.timers.some(timer => !timer.stopped)) {
+    while (
+      hanging.scene.timers.length < 2 ||
+      !hanging.scene.timers.some(timer => !timer.stopped)
+    ) {
       await new Promise(resolve => setTimeout(resolve, 1));
     }
     hanging.scene.timers.find(timer => !timer.stopped)?.callback();

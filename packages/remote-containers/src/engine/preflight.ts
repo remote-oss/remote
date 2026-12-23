@@ -369,23 +369,29 @@ function logEngineError(
   );
 }
 
-/** The first check's queries: the client version, then, if it ran, the structured version. */
+/**
+ * The first check's queries: the client version, then, if it ran, the structured version. `begun` is the client version
+ * query that already runs beside the endpoint lookup, which the first check takes in place of a query of its own.
+ */
 async function firstQueries(
   dependencies: PreflightDependencies,
   executable: Executable,
   cancellation: AbortSignal,
   started?: () => void,
+  begun?: Promise<QueryResult>,
 ): Promise<QueryResult[]> {
   if (executable.kind !== 'spawn') {
     return [];
   }
-  const first = await query(
-    dependencies,
-    executable,
-    CLIENT_VERSION_ARGUMENTS,
-    cancellation,
-    started,
-  );
+  const first =
+    (await begun) ??
+    (await query(
+      dependencies,
+      executable,
+      CLIENT_VERSION_ARGUMENTS,
+      cancellation,
+      started,
+    ));
   return succeeded(first)
     ? [
         first,
@@ -484,14 +490,26 @@ async function endOfFirstCheck(
     );
   }
   stamped(dependencies, 'executable');
-  const {endpoint, inTime} = await endpointWithin(
-    dependencies,
-    base,
-    cancellation,
-    started,
-  );
+  const beside = new AbortController();
+  const lookup = endpointWithin(dependencies, base, cancellation, started);
+  let begun =
+    executable.kind === 'spawn'
+      ? query(
+          dependencies,
+          executable,
+          CLIENT_VERSION_ARGUMENTS,
+          AbortSignal.any([cancellation, beside.signal]),
+          started,
+        )
+      : undefined;
+  const {endpoint, inTime} = await lookup;
   stamped(dependencies, 'endpoint');
   const dashHost = dashHostOf(endpoint);
+  if (dashHost !== undefined || !inTime) {
+    beside.abort();
+    await begun;
+    begun = undefined;
+  }
   if (dashHost !== undefined) {
     dependencies.logger.warn(
       `the Docker host over ssh starts with a dash: ${dashHost}`,
@@ -509,11 +527,14 @@ async function endOfFirstCheck(
     outcome: 'passed',
   };
   async function check(signal: AbortSignal): Promise<CheckResult> {
+    const running = begun;
+    begun = undefined;
     seen.queries = await firstQueries(
       dependencies,
       executable,
       signal,
       started,
+      running,
     );
     seen.outcome = firstCheckOutcomeOf(executable, seen.queries, viaSsh);
     const last = seen.queries.at(-1);
@@ -524,7 +545,12 @@ async function endOfFirstCheck(
   let ended: CheckAndStartOutcome | undefined;
   if (inTime || cancellation.aborted) {
     ended = await checkedOrStarted(
-      dependencies,
+      {
+        ...dependencies,
+        ...(dependencies.endpoint === undefined
+          ? {}
+          : {endpoint: () => Promise.resolve(endpoint)}),
+      },
       base,
       check,
       cancellation,
