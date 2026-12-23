@@ -7,7 +7,7 @@
   "label": "spec:reviewed",
   "title": "Lifecycle commands",
   "epic": "E04",
-  "acCount": 43,
+  "acCount": 44,
   "surfaces": {
    "commands": [],
    "settings": [],

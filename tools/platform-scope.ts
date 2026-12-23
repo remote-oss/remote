@@ -2,8 +2,11 @@
  * @fileoverview What a unit row may know of the client's platform, in one place (`tools/check-host-script-scope.ts`
  * checks every use). A suite whose rows execute a POSIX shell script, the host's scripts, a fake host's shell or the
  * harness's fake POSIX clients, runs on POSIX clients only, through `describeHostScriptRuns`. A suite over a harness or
- * tool path that a Windows client never reaches runs on POSIX clients only, through `describePosixClientPaths`. On a
- * Windows client each registers its suite as skipped, under its title and a suffix that names the reason. A row whose
+ * tool path that a Windows client never reaches runs on POSIX clients only, through `describePosixClientPaths`. A suite
+ * that plays a Windows host under pwsh on a POSIX client, with stand-ins for Windows' own programs and calls, runs on
+ * POSIX clients only, through `describePlayedWindowsHost`. On a Windows client each registers its suite as skipped,
+ * under its title and a suffix that names the reason; a suite that needs the real Windows host runs there alone,
+ * through `describeWindowsClientRuns`, and is skipped elsewhere under its own suffix. A row whose
  * expectation depends on the platform reads `KEEPS_MODES`, `HAS_PROCESS_GROUPS` or `HAS_CLI_PTY`, and a row whose
  * criterion is given a Linux client reads `IS_LINUX_CLIENT`.
  */
@@ -13,6 +16,13 @@ export const HOST_SCRIPT_SUFFIX = ' [host script: POSIX clients only, #4120]';
 
 /** What the title of a suite of POSIX client paths skipped on a Windows client ends with. */
 export const POSIX_CLIENT_PATH_SUFFIX = ' [POSIX client path, #4120]';
+
+/** What the title of a suite that plays a Windows host, skipped on a Windows client, ends with. */
+export const PLAYED_WINDOWS_HOST_SUFFIX =
+  ' [Windows host played on a POSIX client, #5763]';
+
+/** What the title of a suite that needs the real Windows host, skipped on any other client, ends with. */
+export const WINDOWS_CLIENT_SUFFIX = ' [Windows client only, #5763]';
 
 /** Whether the client's file system keeps POSIX modes; Windows expresses access as access lists instead. */
 export const KEEPS_MODES: boolean = process.platform !== 'win32';
@@ -68,4 +78,29 @@ export function describePosixClientPaths(
   platform: string = process.platform,
 ): void {
   describeOffWindows(title, body, POSIX_CLIENT_PATH_SUFFIX, platform);
+}
+
+/**
+ * Registers the suite `title`, whose rows play a Windows host under pwsh with stand-ins for Windows' own programs and
+ * calls, for POSIX clients only. `platform` is the client's.
+ */
+export function describePlayedWindowsHost(
+  title: string,
+  body: (this: Mocha.Suite) => void,
+  platform: string = process.platform,
+): void {
+  describeOffWindows(title, body, PLAYED_WINDOWS_HOST_SUFFIX, platform);
+}
+
+/** Registers the suite `title`, whose rows need the real Windows host, for Windows clients only. `platform` is the client's. */
+export function describeWindowsClientRuns(
+  title: string,
+  body: (this: Mocha.Suite) => void,
+  platform: string = process.platform,
+): void {
+  if (platform === 'win32') {
+    describe(title, body);
+  } else {
+    describe.skip(`${title}${WINDOWS_CLIENT_SUFFIX}`, body);
+  }
 }

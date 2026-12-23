@@ -45,7 +45,7 @@ function notesOn(
 function onlyFileOf(files: MemoryFiles): string {
   const [name, ...others] = files.names(FOLDER);
   deepStrictEqual(others, []);
-  return `${FOLDER}/${name ?? ''}`;
+  return path.join(FOLDER, name ?? '');
 }
 
 describe('the handoffs of one kind in one folder', () => {
@@ -139,7 +139,9 @@ describe('the handoffs of one kind in one folder', () => {
     const files = new MemoryFiles();
     await notesOn(files).leave('../../elsewhere', {text: 'one'});
     deepStrictEqual(
-      [...files.files.keys()].every(file => file.startsWith(`${FOLDER}/`)),
+      [...files.files.keys()].every(file =>
+        file.startsWith(`${path.normalize(FOLDER)}${path.sep}`),
+      ),
       true,
     );
   });
@@ -221,10 +223,13 @@ describe('the handoffs of one kind in one folder', () => {
   it('a claim or an unrenamed write a day old is removed by the next leave, and nothing younger or of another name is', async () => {
     const files = new MemoryFiles();
     for (const name of ['old.claim-0f0f', 'old.json.tmp-0f0f', 'notes.txt']) {
-      files.files.set(`${FOLDER}/${name}`, {text: 'x', modified: files.clock});
+      files.files.set(path.join(FOLDER, name), {
+        text: 'x',
+        modified: files.clock,
+      });
     }
     files.clock += ONE_DAY - 1;
-    files.files.set(`${FOLDER}/young.claim-0f0f`, {
+    files.files.set(path.join(FOLDER, 'young.claim-0f0f'), {
       text: 'x',
       modified: files.clock,
     });
