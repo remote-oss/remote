@@ -26,6 +26,7 @@ import {
   paletteRun,
   paletteRunRow,
   pressEscape,
+  primaryButtonOf,
   waitForDialog,
   windowTitle,
 } from '../windows/renderer.ts';
@@ -48,6 +49,7 @@ const ENGINE_DIALOG = {
   message: ENGINE_ERROR,
   details: 'Make sure the Docker daemon is running.',
   buttons: coreButtons(['Cancel', 'Show Log']),
+  primary: 'Show Log',
   sameRemote: true,
   sameTitle: true,
   sameWindows: true,
@@ -370,6 +372,7 @@ describe('Docker availability rows (card containers-200, part B)', function () {
       );
       dialog = await waitForDialog(name);
     }
+    const primary = await primaryButtonOf(name);
     if (close === 'Cancel') {
       await answerDialog(name, 'Cancel');
     } else {
@@ -381,6 +384,7 @@ describe('Docker availability rows (card containers-200, part B)', function () {
       message: dialog.message,
       details: dialog.details,
       buttons: [...dialog.buttons],
+      primary,
       sameRemote: (await windowState(name)).remoteName === remoteBefore,
       sameTitle: (await windowTitle(name)) === titleBefore,
       sameWindows: openWindowNames().join() === windowsBefore,
@@ -454,6 +458,43 @@ describe('Docker availability rows (card containers-200, part B)', function () {
     try {
       async function trigger(): Promise<void> {
         await reopenFromPalette(name);
+      }
+      const first = await engineDialogOf(name, trigger, 'Cancel');
+      const callsFirst = docker.versionCalls();
+      const second = await engineDialogOf(name, trigger, 'Cancel');
+      deepStrictEqual(
+        {
+          first,
+          second,
+          checkedFirst: callsFirst > 0,
+          checkedAgain: docker.versionCalls() > callsFirst,
+        },
+        {
+          first: ENGINE_DIALOG,
+          second: ENGINE_DIALOG,
+          checkedFirst: true,
+          checkedAgain: true,
+        },
+      );
+    } finally {
+      docker.steer({});
+      await closeWindow(name);
+    }
+  });
+
+  it('F-0202 AC-6 (c5524-attach-again): after the dialog was dismissed, Attach to Running Container... shows it again and its check ran again, as the stand-in’s count of version queries grew', async function () {
+    skipUntilEngineFakes(this);
+    docker.steer({down: ''});
+    const folder = devContainerFolder('c5524-attach-again', {
+      name: 'C5524 Attach Again',
+    });
+    const name = await openFolderWindow(folder);
+    try {
+      async function trigger(): Promise<void> {
+        await paletteRun(
+          name,
+          'Dev Containers: Attach to Running Container...',
+        );
       }
       const first = await engineDialogOf(name, trigger, 'Cancel');
       const callsFirst = docker.versionCalls();
