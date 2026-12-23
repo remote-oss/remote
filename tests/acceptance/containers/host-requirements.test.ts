@@ -505,4 +505,155 @@ describe('Host requirements rows (card containers-202, F-0206)', function () {
       },
     );
   });
+
+  it('F-0206 AC-15 (c5526-rebuild): Rebuild Container and Rebuild Container Without Cache in a connected window whose requirements are unmet rebuild the container and ask nothing', async () => {
+    const folder = devContainerFolder('c5526-rebuild', {
+      name: 'c5526-rebuild',
+      hostRequirements: {cpus: 4096},
+    });
+    try {
+      const name = await connectedAnyway(folder);
+      const [first, second] = [
+        await rebuiltBy(name, folder, 'remote-containers.rebuildContainer'),
+        await rebuiltBy(
+          name,
+          folder,
+          'remote-containers.rebuildContainerNoCache',
+        ),
+      ];
+      await closeWindow(name);
+      deepStrictEqual(
+        [first[0], first[1], second[0], second[1]],
+        [[], true, [], true],
+      );
+    } finally {
+      await removeContainers(folder);
+    }
+  });
+
+  it('F-0206 AC-32 (c5526-attach-label): attaching to a running container whose label records an unmet cpus shows no host-requirements dialog, notice or log line', async () => {
+    const container = runScopedName('c5526-attach');
+    await started(
+      container,
+      'c5526-attach',
+      variable('HARNESS_DEVCONTAINER_IMAGE'),
+      ['devcontainer.metadata=[{"hostRequirements":{"cpus":4096}}]'],
+    );
+    const before = windowNames();
+    const mark = containersLog().length;
+    const attachedWindows: string[] = [];
+    try {
+      await pickedContainerReporting(`/${container}`);
+      await waitFor(
+        'the attached window',
+        () => Promise.resolve(windowNames().length > before.length),
+        120_000,
+      );
+      const attached = windowNames().find(each => !before.includes(each)) ?? '';
+      attachedWindows.push(attached);
+      const dialogs = await dialogBefore(
+        [attached],
+        waitFor(
+          'the attached window to connect',
+          async () =>
+            (await windowState(attached)).remoteName === 'attached-container',
+          240_000,
+        ),
+      );
+      const lines = containersLog()
+        .slice(mark)
+        .filter(line => /host ?requirement/i.test(line));
+      deepStrictEqual(
+        [dialogs, await requirementNotices(attached), lines],
+        [[], [], []],
+      );
+    } finally {
+      for (const attached of attachedWindows) {
+        await closeWindow(attached).catch(() => undefined);
+      }
+      await removeGroup('c5526-attach');
+    }
+  });
+
+  it('F-0206 AC-48 (c5526-row-open): the row actions Open in Container in Current Window and in New Window on a stopped container whose label records an unmet memory start it, connect, and ask nothing', async () => {
+    const label = 'c5526-row-open';
+    const folder = devContainerFolder(label, {
+      name: label,
+      hostRequirements: {memory: '512gb'},
+    });
+    const starters: string[] = [];
+    try {
+      const first = await connectedAnyway(folder);
+      const [containerId = ''] = await devContainersOf(folder);
+      await closeWindow(first);
+      const results: unknown[] = [];
+      for (const action of [
+        'Open in Container in Current Window',
+        'Open in Container in New Window',
+      ]) {
+        await docker('stop', containerId);
+        const starter = await openFolderWindow(
+          devContainerFolder(`${label}-start-${String(results.length)}`),
+        );
+        starters.push(starter);
+        await viewed(label, starter);
+        await rowMenuAction(starter, VIEW, label, action);
+        results.push(
+          await connectedWindowOf([starter, label], label, containerId),
+        );
+        await closeWindow(label);
+      }
+      deepStrictEqual(results, [
+        [[], [], 'running'],
+        [[], [], 'running'],
+      ]);
+    } finally {
+      await closeWindow(label).catch(() => undefined);
+      for (const starter of starters) {
+        await closeWindow(starter).catch(() => undefined);
+      }
+      await removeContainers(folder);
+    }
+  });
+
+  it('F-0206 AC-49 (c5526-recent): an Open Recent entry of a folder whose requirements are unmet and whose container was removed creates a new container, connects, and asks nothing', async () => {
+    const label = 'c5526-recent';
+    const folder = devContainerFolder(label, {
+      name: label,
+      hostRequirements: {memory: '512gb'},
+    });
+    const starters: string[] = [];
+    try {
+      await closeWindow(await connectedAnyway(folder));
+      await removeContainers(folder);
+      const starter = await openFolderWindow(
+        devContainerFolder(`${label}-start`),
+      );
+      starters.push(starter);
+      await startInWindow(starter, 'workbench.action.openRecent');
+      await waitForQuickPick(starter, 30_000);
+      await new Promise(resolve => setTimeout(resolve, 2000));
+      const entry = (await detailedQuickPickRows(starter)).find(each =>
+        each.label.startsWith(`${label} [Dev Container`),
+      );
+      await chooseQuickPickRow(starter, entry?.label ?? '');
+      await waitFor(
+        `window ${label}`,
+        () => Promise.resolve(windowNames().includes(label)),
+        120_000,
+      );
+      const dialogs = await dialogBefore(
+        [starter, label],
+        connectedToContainer(label),
+      );
+      const containers = (await devContainersOf(folder)).length;
+      deepStrictEqual([dialogs, containers], [[], 1]);
+    } finally {
+      await closeWindow(label).catch(() => undefined);
+      for (const starter of starters) {
+        await closeWindow(starter).catch(() => undefined);
+      }
+      await removeContainers(folder);
+    }
+  });
 });
