@@ -1416,6 +1416,12 @@ export async function containerConnectionHeld(name: string): Promise<boolean> {
 }
 
 /**
+ * The longest a wait for a connection to a container stays silent while the Dev Containers log grows: a build that
+ * runs for many minutes would otherwise trip the launch's quiet limit, which a build that stalled still must.
+ */
+const PROGRESS_MILLISECONDS = 300_000;
+
+/**
  * Resolves once window `name` is connected to its container: it reads its workspace folder through the container's file
  * system, and its remote indicator has left the resolving state, which it does after the folder is readable. When the
  * wait times out, its error also carries the last lines of the Dev Containers log written since the wait
@@ -1430,10 +1436,26 @@ export async function connectedToContainer(
     throw new Error(leftover);
   }
   const mark = containersLog().length;
+  const reported = {length: mark, time: Date.now()};
   try {
     await waitFor(
       `window ${name} to connect to its container`,
-      () => containerConnectionHeld(name),
+      async () => {
+        const held = await containerConnectionHeld(name);
+        const lines = containersLog();
+        if (
+          !held &&
+          lines.length > reported.length &&
+          Date.now() - reported.time >= PROGRESS_MILLISECONDS
+        ) {
+          process.stderr.write(
+            `acceptance: still waiting for window ${name} to connect to its container: ${String(lines.at(-1))}\n`,
+          );
+          reported.length = lines.length;
+          reported.time = Date.now();
+        }
+        return held;
+      },
       milliseconds,
     );
   } catch (caught) {
