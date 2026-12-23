@@ -48,7 +48,7 @@
       "attach-rows.test.ts": 0.2,
       "attach-container-apple.test.ts": 0.2,
       "attach-machine-settings.test.ts": 3,
-      "host-dialog-lines.test.ts": 6,
+      "host-dialog-lines.test.ts": 10,
       "attach-rows.test.ts": 0.2,
       "authoring-compose.test.ts": 0.7,
       "authoring-container.test.ts": 1.1,
