@@ -62,7 +62,7 @@ export async function distroFilesOf(
     return file;
   }
   return {
-    workspaceFolder: workspaceFolder.linuxPath,
+    workspaceFolder: workspaceFolder.linuxPath.replace(/\/[^/]*$/, '') || '/',
     configFile: file.linuxPath,
   };
 }
