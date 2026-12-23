@@ -5,7 +5,6 @@ import {
   reloadWindow,
   waitFor,
   windowEvents,
-  wslTerminalText,
 } from '../windows/harness.ts';
 import {openAddress} from '../windows/explorer-folders.ts';
 import {changedKeys, extensionStateOf} from '../windows/global-state.ts';
@@ -21,45 +20,19 @@ import {
   connectedTo,
   distros,
   folderIn,
+  folderRead,
+  indicatorFor,
   inDistro,
   running,
   terminate,
   unknownNotices,
+  wslLogOf,
 } from './wsl-rows.ts';
 
 /** The folder of the server of the editor’s commit in a distro of the run. */
 function serverFolderOf(): string {
   const {serverDataFolderName, commit} = editorProduct();
   return `/home/${distros().user}/${serverDataFolderName}/bin/${commit}`;
-}
-
-/**
- * The WSL log of window `name`, as WSL: Show Log replays it into the terminal: the lines it adds to the launch's copy of the
- * terminal, since the log reaches the copy only once its terminal is shown.
- */
-async function wslLogOf(name: string): Promise<string[]> {
-  const mark = wslTerminalText().length;
-  await inWindow(name, 'remote-wsl.showLog').catch(() => undefined);
-  await waitFor(
-    `the WSL log of window ${name}`,
-    () => Promise.resolve(wslTerminalText().length > mark),
-    30_000,
-  ).catch(() => undefined);
-  return wslTerminalText()
-    .slice(mark)
-    .split('\r\n')
-    .filter(line => line !== '');
-}
-
-/** The longest remote indicator label core draws whole; a longer one is cut there and ends in an ellipsis. */
-const INDICATOR_LABEL_LENGTH = 40;
-
-/** The remote indicator's text for `distro` as core draws it: `WSL: <distro>`, cut to its label length. */
-function indicatorFor(distro: string): string {
-  const label = `WSL: ${distro}`;
-  return label.length <= INDICATOR_LABEL_LENGTH
-    ? label
-    : `${label.slice(0, INDICATOR_LABEL_LENGTH)}…`;
 }
 
 /** The progress title of a connect to `distro`. */
@@ -313,19 +286,7 @@ describe('the WSL connect (card #5226)', function () {
       terminate(ubuntu2);
       await reloadWindow(label, CONNECT_MILLISECONDS);
       const indicator = await connectedTo(label, authority);
-      let read = 'never tried';
-      await waitFor(
-        `window ${label} to read its folder through the distro`,
-        async () => {
-          read = await inWindow(label, 'acceptance.agent.statFolder').then(
-            () => 'read',
-            (caught: unknown) =>
-              caught instanceof Error ? caught.message : String(caught),
-          );
-          return read === 'read';
-        },
-        120_000,
-      ).catch(() => undefined);
+      const read = await folderRead(label);
       deepStrictEqual(
         {
           indicator: indicator.includes(indicatorFor(ubuntu2)),
