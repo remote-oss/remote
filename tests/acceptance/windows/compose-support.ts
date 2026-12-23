@@ -29,7 +29,7 @@ export interface ComposeFolderOptions {
   place: ComposePlace;
   /** Lines put before the `services:` of the compose file, such as a top-level `name:`. */
   headLines?: readonly string[];
-  /** Lines of a second compose file, `override.yml` beside the first, which follows it in `dockerComposeFile`; only for a file in `.devcontainer/`. */
+  /** Lines of a second compose file, `override.yml` beside the first, which follows it in `dockerComposeFile`; only for a file in `.devcontainer/`. A `services: {}` ends them unless they carry a `services:` of their own. */
   overrideLines?: readonly string[];
   /** The content of `.env` beside the workspace folder's root, when the row has one. */
   workspaceEnv?: string;
@@ -138,7 +138,13 @@ export function composeFolder(options: ComposeFolderOptions): string {
   if (options.overrideLines !== undefined) {
     writeFileSync(
       path.join(composeFolder, 'override.yml'),
-      [...options.overrideLines, 'services: {}', ''].join('\n'),
+      [
+        ...options.overrideLines,
+        ...(options.overrideLines.some(line => line.startsWith('services:'))
+          ? []
+          : ['services: {}']),
+        '',
+      ].join('\n'),
     );
   }
   if (options.workspaceEnv !== undefined) {
@@ -170,7 +176,7 @@ export async function docker(...parameters: string[]): Promise<string> {
 }
 
 /** The Compose project of container `containerId`. */
-async function projectOf(containerId: string): Promise<string> {
+export async function projectOf(containerId: string): Promise<string> {
   return docker(
     'inspect',
     '-f',
@@ -384,4 +390,16 @@ export async function printedIn(
 /** Runs `docker` with `parameters` and gives what it printed, trimmed. */
 export function dockerRun(...parameters: string[]): Promise<string> {
   return docker(...parameters);
+}
+
+/** The beginnings of the three Compose strings (S135, S211, S358) that no surface shows. */
+const COMPOSE_STRINGS = [
+  'Docker Compose returned an error',
+  'Invalid docker-compose file',
+  'The following referenced docker compose files do not exist',
+];
+
+/** Whether `text` holds one of the three Compose strings. */
+export function withComposeString(text: string): boolean {
+  return COMPOSE_STRINGS.some(prefix => text.includes(prefix));
 }

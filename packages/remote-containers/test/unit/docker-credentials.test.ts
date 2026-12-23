@@ -20,6 +20,7 @@ import {
 import {
   dockerHelperText,
   dockerOnPath,
+  readDockerFile,
   setDockerCredentials,
 } from '../../src/personalization/docker-credentials.ts';
 import {endingChannel} from './ending-channel.fixture.ts';
@@ -441,6 +442,34 @@ describe('the Docker credential helper of a connection (F-1005, card #5712)', ()
         },
         0,
       ],
+    );
+  });
+
+  it('F-1005 AC-19, AC-40: the file of the user’s home is read as text, and none when the home is not read, the file is not there or its reading fails', async () => {
+    const home = {lines: ['/home/dev'], ending: EXIT_0};
+    function present(text: string) {
+      return {
+        lines: ['file:present', Buffer.from(text).toString('base64')],
+        ending: EXIT_0,
+      };
+    }
+    deepStrictEqual(
+      [
+        await readDockerFile(
+          scripted([home, present('{"credsStore": "desktop"}')]),
+          NEVER,
+        ),
+        await readDockerFile(scripted([home, {ending: EXIT_0}]), NEVER),
+        await readDockerFile(
+          scripted([home, {ending: {kind: 'exit', status: 2}}]),
+          NEVER,
+        ),
+        await readDockerFile(
+          scripted([{ending: {kind: 'exit', status: 1}}]),
+          NEVER,
+        ),
+      ],
+      ['{"credsStore": "desktop"}', undefined, undefined, undefined],
     );
   });
 

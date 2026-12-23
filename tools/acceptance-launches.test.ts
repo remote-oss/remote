@@ -246,8 +246,10 @@ const CONTAINERS_LAUNCHES = [
   'containers-user-engine',
   'containers-user-shell',
   'containers-agent',
+  'containers-agent-keyboxd',
   'containers-agent-none',
   'containers-agent-dead',
+  'containers-a-composename',
   'containers-volume',
   'containers-first-clone',
   'containers-first-pr',
@@ -953,6 +955,12 @@ describe('the launches of the VSCodium run', () => {
         ],
         ['containers-agent', ['remote-oss.remote-containers'], true, undefined],
         [
+          'containers-agent-keyboxd',
+          ['remote-oss.remote-containers'],
+          true,
+          undefined,
+        ],
+        [
           'containers-agent-none',
           ['remote-oss.remote-containers'],
           true,
@@ -960,6 +968,12 @@ describe('the launches of the VSCodium run', () => {
         ],
         [
           'containers-agent-dead',
+          ['remote-oss.remote-containers'],
+          true,
+          undefined,
+        ],
+        [
+          'containers-a-composename',
           ['remote-oss.remote-containers'],
           true,
           undefined,
@@ -1263,6 +1277,13 @@ describe('the launches of the VSCodium run', () => {
         ],
         ['containers-agent', 'containers-agent', shared, undefined, undefined],
         [
+          'containers-agent-keyboxd',
+          'containers-agent',
+          shared,
+          undefined,
+          undefined,
+        ],
+        [
           'containers-agent-none',
           'containers-agent',
           shared,
@@ -1272,6 +1293,13 @@ describe('the launches of the VSCodium run', () => {
         [
           'containers-agent-dead',
           'containers-agent',
+          shared,
+          undefined,
+          undefined,
+        ],
+        [
+          'containers-a-composename',
+          'containers-config',
           shared,
           undefined,
           undefined,
@@ -3739,7 +3767,9 @@ describe('the platform cases (card coverage-12)', () => {
           },
         ],
         ['containers-agent', {GNUPGHOME: '<run>/gnupg'}],
+        ['containers-agent-keyboxd', {GNUPGHOME: '<run>/gnupg-keyboxd'}],
         ['containers-agent-dead', {SSH_AUTH_SOCK: '<run>/dead-agent.sock'}],
+        ['containers-a-composename', {COMPOSE_PROJECT_NAME: 'c5850-process'}],
         [
           'containers-volume',
           {
