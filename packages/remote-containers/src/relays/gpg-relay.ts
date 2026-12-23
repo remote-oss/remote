@@ -32,10 +32,10 @@ export interface GpgRelayDependencies {
   /** Tells the user that the agent at `path` did not answer; called once, at the first failed use. */
   unreachable(path: string): void;
   /**
-   * Starts the program behind the socket, which the host starts on demand: a stream whose first connect fails runs it
-   * once and connects once more. Absent for a socket that is always there.
+   * Starts the program behind the socket, which the host starts on demand, and tells whether it did: a stream whose
+   * first connect fails runs it once and, when it started, connects once more. Absent for a socket that is always there.
    */
-  launchHost?(cancellation: AbortSignal): Promise<void>;
+  launchHost?(cancellation: AbortSignal): Promise<boolean>;
 }
 
 /** `end` without the first `skip` bytes its listeners would be given, which are the agent's handshake answer. */
@@ -93,10 +93,13 @@ export function gpgRelayKind(
         try {
           return await reach(path, cancellation);
         } catch (first) {
-          if (dependencies.launchHost === undefined || cancellation.aborted) {
+          if (
+            dependencies.launchHost === undefined ||
+            cancellation.aborted ||
+            !(await dependencies.launchHost(cancellation))
+          ) {
             throw first;
           }
-          await dependencies.launchHost(cancellation);
           return await reach(path, cancellation);
         }
       } catch (error) {
