@@ -33,14 +33,16 @@ async function connected(
 ): Promise<Connected> {
   const file = writeConfig(name, [hostBlock(name, extra)]);
   const fileBefore = readFileSync(file, 'utf8');
+  // A window of the same name keeps the lines of its earlier connects; this connect's are the ones after them.
+  const recordedBefore = recordLines(undefined, name).length;
   return connectWith(
     name,
     extra,
     'connects',
     outcome => ({
-      prompts: recordLines(undefined, name).map(
-        line => `${line.surface}:${line.question}`,
-      ),
+      prompts: recordLines(undefined, name)
+        .slice(recordedBefore)
+        .map(line => `${line.surface}:${line.question}`),
       toasts: outcome.toasts,
       connectLog: outcome.connectLog,
       fileBefore,
