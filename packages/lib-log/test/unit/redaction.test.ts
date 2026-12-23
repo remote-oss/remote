@@ -185,10 +185,15 @@ describe('redaction (readable texts, card #5828)', () => {
     strictEqual(redact(`a ${NAME} b`, [NAME], [NAME]), 'a [redacted] b');
   });
 
-  it('a readable text is matched as written, its dots and brackets not as a pattern', () => {
+  it('a readable text with a plus sign is carved out as written, so its 32-character run stays', () => {
+    const text = `p+${'k'.repeat(32)}`;
+    strictEqual(redact(`a ${text} b`, [], [text]), `a ${text} b`);
+  });
+
+  it('a readable text with a dot does not match another character there, so the run around it is marked', () => {
     strictEqual(
-      redact(`a.b[1] axb1 ${'z'.repeat(32)}`, [], ['a.b[1]']),
-      'a.b[1] axb1 [redacted]',
+      redact(`ax${'k'.repeat(32)}`, [], [`a.${'k'.repeat(32)}`]),
+      '[redacted]',
     );
   });
 
