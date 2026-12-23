@@ -56,6 +56,9 @@ import {
 
 const DOCKER_PATH = 'dev.containers.dockerPath';
 const LAUNCHING = 'dev.containers.optimisticallyLaunchDocker';
+
+/** How many readings of the 40 seconds after a Cancel must have been taken, every 500 ms less each reading's own time, for the quiet to count. */
+const MINIMUM_READINGS = 20;
 const LOCAL = 'local';
 const ATTACH = 'remote-containers.attachToRunningContainer';
 const GROUP = 'c4111';
@@ -141,6 +144,11 @@ async function statesOf(project: string): Promise<string[]> {
   return text.split('\n').filter(line => line !== '');
 }
 
+/** How many times the agent of window `name` has reported that the window activated. */
+function activationsOf(name: string): number {
+  return windowEvents(name).filter(each => each.event === 'activated').length;
+}
+
 /**
  * Runs AC-47's state: Docker Desktop running and the engine answering through a named pipe that does not exist, a
  * Reopen in Container in a window on the folder `folderName`, watched until the dialog. It gives what was read and what
@@ -155,12 +163,12 @@ async function pipeMissingRun(
     path.join(variable('HARNESS_RUN_FOLDER'), folderName),
   );
   await setUserSetting(DOCKER_PATH, standIn.program);
-  if (launching !== undefined) {
-    await setUserSetting(LAUNCHING, launching);
-  }
   const folder = devContainerFolder(folderName, {name: folderName});
   let name = '';
   try {
+    if (launching !== undefined) {
+      await setUserSetting(LAUNCHING, launching);
+    }
     name = await openFolderWindow(folder);
     const processesBefore = desktopProcesses();
     standIn.steer({host: MISSING_PIPE});
@@ -299,7 +307,7 @@ describe('Dev Containers on Docker Desktop for Windows: the engine and the progr
     try {
       name = await openFolderWindow(folder);
       const processesBefore = desktopProcesses();
-      const eventsBefore = windowEvents(name).length;
+      const activationsBefore = activationsOf(name);
       const stateBefore = await windowState(name);
       standIn.steer({host: MISSING_PIPE});
       inWindow(name, 'remote-containers.reopenInContainer').catch(
@@ -353,13 +361,14 @@ describe('Dev Containers on Docker Desktop for Windows: the engine and the progr
           goneWithinASecond,
           dialogsShown: readings.filter(each => each.dialog !== undefined)
             .length,
+          readings: readings.length >= MINIMUM_READINGS,
           newToasts: readings.flatMap(each => each.toasts),
           stayedLocal: readings.every(
             each =>
               each.remoteAuthority === null &&
               each.folders.join('|') === stateBefore.folders.join('|'),
           ),
-          newActivations: windowEvents(name).length - eventsBefore,
+          newActivations: activationsOf(name) - activationsBefore,
           atMostOneLateCheck: lateChecks <= 1,
           containers: await devContainersOf(folder),
         },
@@ -369,6 +378,7 @@ describe('Dev Containers on Docker Desktop for Windows: the engine and the progr
           startingShown: true,
           goneWithinASecond: true,
           dialogsShown: 0,
+          readings: true,
           newToasts: [],
           stayedLocal: true,
           newActivations: 0,
