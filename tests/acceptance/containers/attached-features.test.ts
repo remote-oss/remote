@@ -1,6 +1,5 @@
 import {deepStrictEqual} from 'node:assert';
 import {existsSync, readdirSync} from 'node:fs';
-import {isDeepStrictEqual} from 'node:util';
 import {
   attachedWindow,
   attachStorage,
@@ -13,25 +12,20 @@ import {
 } from '../windows/attach-support.ts';
 import {setUserSetting} from '../windows/folder-windows.ts';
 import {
-  inWindow,
+  callCommand,
   openWindowNames,
   waitFor,
   windowNames,
 } from '../windows/harness.ts';
 import {
-  acceptQuickPick,
-  pressEscape,
-  quickPickFacts,
-  toggleQuickPickRow,
-  waitForQuickPick,
+  dialogOf,
+  notificationsSettled,
+  quickPickOf,
 } from '../windows/renderer.ts';
 
 const NAME = 'c5718-features';
 const GROUP = 'c5718-features';
-const FEATURE = 'Git (from source)';
-const GATE = 'Keep Feature defaults or configure options?';
 const CONFIGURATION = '/tmp/.devcontainer/devcontainer.json';
-const FEATURE_KEY = 'ghcr.io/devcontainers/features/git:1';
 
 /** The sorted lines `docker` prints for `parameters`. */
 async function listed(...parameters: string[]): Promise<string[]> {
@@ -61,19 +55,6 @@ async function holdings(containerId: string): Promise<unknown> {
 /** The configuration file of the container's folder, parsed. */
 async function configurationOf(): Promise<unknown> {
   return JSON.parse(await docker('exec', NAME, 'cat', CONFIGURATION));
-}
-
-/** Starts Configure Container Features in the attached window `window` and gives the command's end, once its pick of Features is open. */
-async function featuresPicked(
-  window: string,
-): Promise<{running: Promise<void>}> {
-  const running = inWindow(
-    window,
-    'remote-containers.configureContainerFeatures',
-  );
-  running.catch(() => undefined);
-  await waitForQuickPick(window, 120_000);
-  return {running};
 }
 
 describe('Configure Container Features in a window attached to a running container (card #5718, F-0109 AC-39)', function () {
@@ -110,40 +91,28 @@ describe('Configure Container Features in a window attached to a running contain
     await removeGroup(GROUP);
   });
 
-  it('F-0109 AC-39 (c5718-features-dismissed): a pick of Features that is dismissed creates, changes and removes no Docker object and writes no file', async () => {
+  it('F-0109 AC-39 (c5718-features-refused): Configure Container Features in an attached window shows that Features cannot be added and nothing else: no pick, no dialog, no Docker object created, changed or removed, and no file written', async () => {
     const before = [await holdings(containerId), await configurationOf()];
-    const {running} = await featuresPicked(window);
-    await pressEscape(window);
-    await running;
-    deepStrictEqual(
-      [await holdings(containerId), await configurationOf()],
-      before,
+    const result = await callCommand(
+      window,
+      'remote-containers.configureContainerFeatures',
     );
-  });
-
-  it('F-0109 AC-39 (c5718-features-confirmed): a Feature that is picked and confirmed creates, changes and removes no Docker object, and the file of the container’s folder is as it was or holds that Feature and nothing else', async () => {
-    const before = await holdings(containerId);
-    const configuration = (await configurationOf()) as object;
-    const {running} = await featuresPicked(window);
-    await toggleQuickPickRow(window, FEATURE);
-    await acceptQuickPick(window);
-    await waitFor(
-      'the question',
-      async () => (await quickPickFacts(window))?.title === GATE,
-      60_000,
-    );
-    await acceptQuickPick(window);
-    await running;
-    await new Promise(resolve => setTimeout(resolve, 3000));
-    const after = await configurationOf();
     deepStrictEqual(
       [
+        result.rejection,
+        await notificationsSettled(window),
+        await quickPickOf(window),
+        await dialogOf(window),
         await holdings(containerId),
-        [configuration, {...configuration, features: {[FEATURE_KEY]: {}}}].some(
-          each => isDeepStrictEqual(each, after),
-        ),
+        await configurationOf(),
       ],
-      [before, true],
+      [
+        undefined,
+        ['Features cannot be added to an attached container.'],
+        undefined,
+        undefined,
+        ...before,
+      ],
     );
   });
 });

@@ -4,6 +4,7 @@
  */
 
 import {chooseOrAuthor} from './author-first.ts';
+import type {NoRecentHandoffs} from './no-recent-entry.ts';
 import {reloadIntoContainer} from './reload.ts';
 import type {ReopenPorts} from './reopen-ports.ts';
 
@@ -38,7 +39,7 @@ export interface OpenedPath {
   /** The window the container opens in; this one when absent. */
   target?: 'current' | 'new';
   /** Set to keep the opened folder out of the editor's recent entries. */
-  noRecentEntry?: boolean;
+  noRecentEntry?: {handoffs: NoRecentHandoffs};
 }
 
 /**
@@ -70,7 +71,9 @@ export async function reloadOnPath(
     }
     reloaded = await reloadIntoContainer(ports, {
       target: opened.target ?? 'current',
-      ...(opened.noRecentEntry === true ? {noRecentEntry: true} : {}),
+      ...(opened.noRecentEntry === undefined
+        ? {}
+        : {noRecentEntry: opened.noRecentEntry}),
       title: opened.title,
       folder: opened.folder,
       ...(opened.workspaceFile === undefined

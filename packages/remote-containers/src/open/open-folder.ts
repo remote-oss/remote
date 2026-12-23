@@ -9,6 +9,7 @@ import {checkedProgramOf} from './engine-program.ts';
 import {openPathAllowed} from './open-gate.ts';
 import {hostFolderOfAuthority} from './window-folder.ts';
 import {type OpenCommandPorts, reloadOnPath} from './open-chosen.ts';
+import type {NoRecentHandoffs} from './no-recent-entry.ts';
 import {folderArgumentsOf} from './open-folder-arguments.ts';
 import type {ReopenPorts} from './reopen-ports.ts';
 import {ENGINE_TEMPLATES} from '../surfaces/engine-dialogs.ts';
@@ -35,6 +36,8 @@ export interface OpenFolderPorts
   pickFolder(
     start: string,
   ): Promise<{scheme: string; fsPath: string} | undefined>;
+  /** Where an open that asks for no Open Recent entry leaves its hand-off for the connect. */
+  noRecentHandoffs: NoRecentHandoffs;
   /** Whether a local path is a folder, a file, or nothing. */
   kindOf(fsPath: string): Promise<'folder' | 'file' | undefined>;
   /** The quick pick of `labels`; the chosen label, or undefined. */
@@ -141,7 +144,9 @@ export function openFolderInContainer(
       folder: picked.fsPath,
       dockerFile,
       target: options.target,
-      noRecentEntry: options.noRecentEntry,
+      ...(options.noRecentEntry
+        ? {noRecentEntry: {handoffs: ports.noRecentHandoffs}}
+        : {}),
     });
   }
 

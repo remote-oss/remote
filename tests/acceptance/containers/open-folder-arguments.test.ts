@@ -5,6 +5,7 @@ import {
   devContainerFolder,
   inWindow,
   openWindowNames,
+  recentlyOpenedIn,
   waitFor,
   windowState,
 } from '../windows/harness.ts';
@@ -27,6 +28,8 @@ async function openedWith(
   callerOpen: boolean;
   callerRemote: string | null | undefined;
   opened: string[];
+  /** How many entries of File: Open Recent name the target. */
+  recent: number;
 }> {
   const target = devContainerFolder(`${label}-target`, {name: label});
   const caller = await openFolderWindow(devContainerFolder(`${label}-host`));
@@ -53,6 +56,9 @@ async function openedWith(
         ? (await windowState(caller)).remoteName
         : undefined,
       opened: openWindowNames().filter(each => !before.includes(each)),
+      recent: (await recentlyOpenedIn(targetWindow)).filter(entry =>
+        entry.uri.includes(targetWindow),
+      ).length,
     };
   } finally {
     await closeWindow(targetWindow).catch(() => undefined);
@@ -85,6 +91,29 @@ describe('Open Folder in Container with a folder and options (card #5718, F-0109
     deepStrictEqual(
       [result.callerOpen, result.opened],
       [false, ['c5718-folder-reuse-target']],
+    );
+  });
+
+  it('F-0109 AC-31 (c5718-recent): noRecentEntry, in the second argument or merged into the object, keeps the container window’s folder out of Open Recent, and without it the folder is listed', async () => {
+    const listed = [];
+    for (const [label, given, options] of [
+      [
+        'c5718-recent-second',
+        (target: string) => ({path: target}),
+        {noRecentEntry: true},
+      ],
+      [
+        'c5718-recent-merged',
+        (target: string) => ({path: target, noRecentEntry: true}),
+        undefined,
+      ],
+      ['c5718-recent-plain', (target: string) => ({path: target}), undefined],
+    ] as const) {
+      listed.push((await openedWith(label, given, options)).recent);
+    }
+    deepStrictEqual(
+      listed.map(count => count > 0),
+      [false, false, true],
     );
   });
 });

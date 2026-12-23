@@ -1,5 +1,7 @@
 import {deepStrictEqual} from 'node:assert';
 import path from 'node:path';
+import {MemoryFiles} from 'lib-state/testing/memory-files';
+import {noRecentHandoffsOn, handoffFolderOf} from './handoff-kinds.fixture.ts';
 import {openFolderInContainer} from '../../src/open/open-folder.ts';
 import {pendingOf, settled} from './pending.ts';
 import {
@@ -43,8 +45,10 @@ function commandOf(state: Setup, authority?: string) {
     chosen: undefined,
     opened: [],
   };
+  const files = new MemoryFiles();
   const handler = openFolderInContainer({
     ...ports,
+    noRecentHandoffs: noRecentHandoffsOn(files, 'caller'),
     dialogs: {
       ...ports.dialogs,
       showModal: (icon, message, detail, buttons) => {
@@ -79,7 +83,7 @@ function commandOf(state: Setup, authority?: string) {
       return dialog.answer;
     },
   });
-  return {handler, dialog, sink};
+  return {handler, dialog, sink, files};
 }
 
 describe('Open Folder in Container', () => {
@@ -488,7 +492,7 @@ describe('Open Folder in Container with arguments (card #5718, F-0109 6.7)', () 
     ]);
   });
 
-  it('F-0109 AC-31: noRecentEntry in the second argument or merged into the object is passed to the open, and absent it is not', async () => {
+  it('F-0109 AC-31: noRecentEntry, in either shape, is passed to the open and leaves the hand-off for the container’s payload before it; no option does neither', async () => {
     const rows = [];
     for (const [given, options] of [
       [{path: FOLDER}, {noRecentEntry: true}],
@@ -496,17 +500,47 @@ describe('Open Folder in Container with arguments (card #5718, F-0109 6.7)', () 
       [{path: FOLDER}, undefined],
     ] as const) {
       const state = setup();
-      const {handler, dialog} = commandOf(state);
+      const {handler, dialog, files} = commandOf(state);
       dialog.answer = undefined;
       await handler(given, options);
       await settled();
-      rows.push(openedWith(state));
+      rows.push([
+        files.names(handoffFolderOf('no-recent-entry')).length,
+        state.commands.map(each => each.parameters[1]),
+      ]);
     }
     deepStrictEqual(rows, [
-      [{forceNewWindow: false, forceReuseWindow: true, noRecentEntry: true}],
-      [{forceNewWindow: false, forceReuseWindow: true, noRecentEntry: true}],
-      [{forceNewWindow: false, forceReuseWindow: true}],
+      [
+        1,
+        [{forceNewWindow: false, forceReuseWindow: true, noRecentEntry: true}],
+      ],
+      [
+        1,
+        [{forceNewWindow: false, forceReuseWindow: true, noRecentEntry: true}],
+      ],
+      [0, [{forceNewWindow: false, forceReuseWindow: true}]],
     ]);
+  });
+
+  it('F-0109 AC-31: a hand-off that cannot be left is logged and the folder still opens', async () => {
+    const state = setup();
+    const {handler, dialog, files, sink} = commandOf(state);
+    dialog.answer = undefined;
+    files.failWrites = true;
+    await handler({path: FOLDER}, {noRecentEntry: true});
+    await settled();
+    deepStrictEqual(
+      [
+        state.commands.length,
+        linesOf(sink).filter(line => line.startsWith('warn: the hand-off')),
+      ],
+      [
+        1,
+        [
+          'warn: the hand-off of an open with no recent entry could not be stored: the disk is full',
+        ],
+      ],
+    );
   });
 
   it('F-0109 AC-31: forceNewWindow on the folder this container window already shows opens it in a new window', async () => {
