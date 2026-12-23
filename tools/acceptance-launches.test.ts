@@ -188,6 +188,7 @@ function labelsFromExplorer(): string[] {
     'wsl-linux-web',
     'wsl-mac',
     'wsl',
+    'wsl-trust',
     'wsl-absent',
     'wsl-nodistro',
     'windows-host',
@@ -245,6 +246,7 @@ const CONTAINERS_LAUNCHES = [
   'containers-user-engine',
   'containers-user-shell',
   'containers-agent',
+  'containers-agent-keyboxd',
   'containers-agent-none',
   'containers-agent-dead',
   'containers-volume',
@@ -672,6 +674,20 @@ describe('the launches of the VSCodium run', () => {
     );
   });
 
+  it('F-1004 (#5878): the ssh-containers-exec launch gives the editor the run’s GnuPG home on top of the ssh-engine environment, so that no keyring of the machine’s user is copied into a container', () => {
+    deepStrictEqual(
+      launches.find(launch => launch.label === 'ssh-containers-exec')
+        ?.environment,
+      {
+        PATH: '<run>/ssh-only-bin<powershell-path>',
+        HARNESS_RUN_PATH: '<path>',
+        DOCKER_HOST: '',
+        VSCODE_CLI: '1',
+        GNUPGHOME: '<run>/gnupg',
+      },
+    );
+  });
+
   it('#4927: on Windows the ssh-containers-engine editor’s PATH adds the folder of Windows PowerShell, which the login terminal runs ssh through by its bare name, and elsewhere it stays the ssh-only folder alone', () => {
     const environment = launches.find(
       launch => launch.label === 'ssh-containers-engine',
@@ -830,6 +846,7 @@ describe('the launches of the VSCodium run', () => {
         ['wsl-linux-web', ['remote-oss.remote-wsl'], true, undefined],
         ['wsl-mac', ['remote-oss.remote-wsl'], true, undefined],
         ['wsl', ['remote-oss.remote-wsl'], true, undefined],
+        ['wsl-trust', ['remote-oss.remote-wsl'], true, undefined],
         ['wsl-absent', ['remote-oss.remote-wsl'], true, undefined],
         ['wsl-nodistro', ['remote-oss.remote-wsl'], true, undefined],
         ['windows-host', undefined, true, undefined],
@@ -936,6 +953,12 @@ describe('the launches of the VSCodium run', () => {
           undefined,
         ],
         ['containers-agent', ['remote-oss.remote-containers'], true, undefined],
+        [
+          'containers-agent-keyboxd',
+          ['remote-oss.remote-containers'],
+          true,
+          undefined,
+        ],
         [
           'containers-agent-none',
           ['remote-oss.remote-containers'],
@@ -1246,6 +1269,13 @@ describe('the launches of the VSCodium run', () => {
           undefined,
         ],
         ['containers-agent', 'containers-agent', shared, undefined, undefined],
+        [
+          'containers-agent-keyboxd',
+          'containers-agent',
+          shared,
+          undefined,
+          undefined,
+        ],
         [
           'containers-agent-none',
           'containers-agent',
@@ -1563,6 +1593,16 @@ describe('the launches of the VSCodium run', () => {
           : [],
       ),
       [
+        [
+          'wsl-trust',
+          true,
+          {
+            'window.title': '[${rootName}]',
+            'window.dialogStyle': 'custom',
+            'workbench.commandPalette.history': 0,
+            'security.workspace.trust.startupPrompt': 'never',
+          },
+        ],
         [
           'wsl-absent',
           true,
@@ -1982,6 +2022,7 @@ describe('the launches of the VSCodium run', () => {
         'cli-licence',
         'wsl-mac',
         'wsl',
+        'wsl-trust',
         'wsl-absent',
         'wsl-nodistro',
         'windows-host',
@@ -3712,6 +3753,7 @@ describe('the platform cases (card coverage-12)', () => {
           },
         ],
         ['containers-agent', {GNUPGHOME: '<run>/gnupg'}],
+        ['containers-agent-keyboxd', {GNUPGHOME: '<run>/gnupg-keyboxd'}],
         ['containers-agent-dead', {SSH_AUTH_SOCK: '<run>/dead-agent.sock'}],
         [
           'containers-volume',

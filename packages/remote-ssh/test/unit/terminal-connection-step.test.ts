@@ -67,7 +67,10 @@ const UNANSWERED = {
     'a question the extension does not recognise was left unanswered until the connect wait ended',
 } as const;
 
-function requestFor(socksPort: number | undefined): SshRequest {
+function requestFor(
+  socksPort: number | undefined,
+  proxied = false,
+): SshRequest {
   return {
     purpose: 'connection',
     target: {host: 'dev'},
@@ -83,6 +86,7 @@ function requestFor(socksPort: number | undefined): SshRequest {
       port: '22',
       localForwards: [],
       clearAllForwardings: false,
+      proxied,
     },
     programs: {sshProgram: 'ssh', scpProgram: 'scp'},
     homeFolder: '/home/a',
@@ -115,6 +119,8 @@ function fixture(
     level?: Level;
     /** The platform of the terms: decided (linux) unless a row needs the probe to find out. */
     platform?: ConnectionTerms['platform'];
+    /** Whether the run reaches the host through a jump host. */
+    proxied?: boolean;
   } = {},
 ): Fixture {
   const {
@@ -125,6 +131,7 @@ function fixture(
     fromHost = false,
     level = 'info',
     platform = 'linux',
+    proxied = false,
   } = options;
   const clock = new FakeClock();
   const terminals = new RecordingTerminals();
@@ -151,7 +158,7 @@ function fixture(
     recordHint: hint => {
       made.hints.push(hint);
     },
-    installRequest: (input, terms, socksPort) => requestFor(socksPort),
+    installRequest: (input, terms, socksPort) => requestFor(socksPort, proxied),
     dynamicForwarding: () => dynamic,
     freePort: () => Promise.resolve(41000),
     scheduler: clock.scheduler(),
@@ -471,6 +478,36 @@ describe('the connection in terminal mode (card connect-17 table)', () => {
       kind: 'failed',
       failure: UNANSWERED,
     });
+  });
+
+  it("#5803 (F-2310 AC-5, AC-26): through a jump host, the hop's login line keeps the questions on, and the target's starts the session", async () => {
+    const made = fixture({proxied: true});
+    const {result, terminal} = await started(made);
+    terminal.write("jump@bastion's password: ");
+    made.clock.advance(100);
+    terminal.write(
+      '\nAuthenticated to bastion ([10.0.0.9]:2222) using "password".\n',
+    );
+    terminal.write("alex@dev's password: ");
+    made.clock.advance(100);
+    const beforeTarget = [made.questions.length, made.questionsDisposed];
+    terminal.write(
+      '\nAuthenticated to dev (via proxy) using "password".\nLAYER1-READY\n',
+    );
+    deepStrictEqual(
+      [
+        made.questions.map(text => text.split('\n').at(-1)),
+        beforeTarget,
+        (await result).kind,
+        made.questionsDisposed,
+      ],
+      [
+        ["jump@bastion's password: ", "alex@dev's password: "],
+        [2, 0],
+        'done',
+        1,
+      ],
+    );
   });
 
   it('athena on #352: a question the reader reports reaches the questions', async () => {

@@ -16,13 +16,15 @@ import path from 'node:path';
 import {promisify} from 'node:util';
 import {attachedWindowOpening} from '../windows/attach-support.ts';
 import {dockerWrapper} from '../windows/dev-containers-view.ts';
-import {setUserSetting} from '../windows/folder-windows.ts';
+import {removeContainers, setUserSetting} from '../windows/folder-windows.ts';
 import {
+  closeWindow,
   devContainerFolder,
   openWindowNames,
   runLabelArguments,
   variable,
 } from '../windows/harness.ts';
+import {containerOf, inContainer, reopened} from './support.ts';
 import {
   askedFileOf,
   releasedPinentry,
@@ -32,9 +34,17 @@ import {
 
 const execFileAsync = promisify(execFile);
 
+/** The folder of the run that is the host's GnuPG home, which is the `GNUPGHOME` of the launch's editor. */
+let homeFolder = 'gnupg';
+
+/** Takes the folder `folder` of the run as the host's GnuPG home, for the launch that sets it as the editor's. */
+export function useHostHome(folder: string): void {
+  homeFolder = folder;
+}
+
 /** The host's GnuPG home of the run: the `GNUPGHOME` of the launch's editor. */
 function hostHome(): string {
-  return path.join(variable('HARNESS_RUN_FOLDER'), 'gnupg');
+  return path.join(variable('HARNESS_RUN_FOLDER'), homeFolder);
 }
 
 /** Runs the host's `gpg` with `parameters` in the run's home and gives its standard output. */
@@ -138,17 +148,26 @@ export function ownertrustLines(text: string): string[] {
   return text.split('\n').filter(line => line !== '' && !line.startsWith('#'));
 }
 
-/** Makes the run's home mode 0700 with one key that has no passphrase, starts its agent, and gives the key's fingerprint. */
-export async function hostKey(): Promise<string> {
+/**
+ * Makes the run's home mode 0700 with one key that has no passphrase, starts its agent, and gives the key's
+ * fingerprint. With `keyboxd` the home's `common.conf` has `use-keyboxd` before the first key, which puts its GnuPG in
+ * keyboxd mode, and its keyboxd is started too.
+ */
+export async function hostKey(keyboxd = false): Promise<string> {
   mkdirSync(hostHome(), {recursive: true, mode: 0o700});
   writeAgentConf(true);
+  if (keyboxd) {
+    writeFileSync(path.join(hostHome(), 'common.conf'), 'use-keyboxd\n');
+  }
   const fingerprint = await hostKeyOf(
     'Dev Containers Row <c5719@example.invalid>',
     '',
   );
-  await execFileAsync('gpgconf', ['--launch', 'gpg-agent'], {
-    env: {...process.env, GNUPGHOME: hostHome()},
-  });
+  for (const program of keyboxd ? ['gpg-agent', 'keyboxd'] : ['gpg-agent']) {
+    await execFileAsync('gpgconf', ['--launch', program], {
+      env: {...process.env, GNUPGHOME: hostHome()},
+    });
+  }
   return fingerprint;
 }
 
@@ -172,11 +191,19 @@ export function validityOf(colons: string): string | undefined {
     ?.split(':')[1];
 }
 
-/** Stops the agent of the run's home. */
+/** Stops the keyboxd of the run's home, as it is when no one has used it for a while; the next use starts it. */
+export async function stopHostKeyboxd(): Promise<void> {
+  await execFileAsync('gpgconf', ['--kill', 'keyboxd'], {
+    env: {...process.env, GNUPGHOME: hostHome()},
+  });
+}
+
+/** Stops the agent of the run's home, and its keyboxd. */
 export async function stopHostAgent(): Promise<void> {
   await execFileAsync('gpgconf', ['--kill', 'gpg-agent'], {
     env: {...process.env, GNUPGHOME: hostHome()},
   });
+  await stopHostKeyboxd().catch(() => undefined);
 }
 
 /**
@@ -203,6 +230,37 @@ export function gpgFolder(
 
 /** The lines that give an image GnuPG. */
 export const WITH_GNUPG = 'RUN apk add --no-cache --upgrade gnupg';
+
+/** The lines that give an image GnuPG and its keyboxd program, the way an image that is set up for keyboxd has them. */
+export const WITH_KEYBOXD_GNUPG =
+  'RUN apk add --no-cache --upgrade gnupg gnupg-keyboxd';
+
+/** The lines of an image that bakes a `common.conf` for keyboxd, with a line of its own that the extension's would lack, into root's home. */
+export const BAKED_COMMON_CONF =
+  "RUN mkdir -m 700 /root/.gnupg && printf 'use-keyboxd\\n# baked by the image\\n' > /root/.gnupg/common.conf";
+
+/** The `common.conf` that {@link BAKED_COMMON_CONF} bakes. */
+export const BAKED_COMMON_CONF_TEXT = 'use-keyboxd\n# baked by the image\n';
+
+/** Opens `folder`, reopens it in its container and runs `rows` with the container and window names; the window is closed after. */
+export async function withContainer(
+  folder: string,
+  rows: (containerId: string, windowName: string) => Promise<void>,
+): Promise<void> {
+  let name = '';
+  try {
+    name = await reopened(folder);
+    await rows(await containerOf(folder), name);
+  } finally {
+    await closeWindow(name).catch(() => undefined);
+    await removeContainers(folder).catch(() => undefined);
+  }
+}
+
+/** How many keyboxd processes run in container `containerId`, as root sees them. */
+export function keyboxdProcesses(containerId: string): Promise<string> {
+  return inContainer(containerId, 'root', 'ps | grep -c "[k]eyboxd" || true');
+}
 
 /** What `docker inspect --format <format>` prints for `subject`. */
 export async function inspected(

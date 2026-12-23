@@ -11,6 +11,9 @@ import {assuanTargetOf} from './assuan-socket-file.ts';
 import type {RelayKind} from './relay-host.ts';
 import type {HostEnd} from './relay-session.ts';
 
+/** The sockets this relay reaches: the agent's, and keyboxd's in keyboxd mode. */
+export type GnupgSocketKind = 'gpg' | 'keyboxd';
+
 /** What the gpg relay needs of this machine. */
 export interface GpgRelayDependencies {
   logger: Logger;
@@ -26,10 +29,13 @@ export interface GpgRelayDependencies {
   connectUnix(path: string, cancellation: AbortSignal): Promise<HostEnd>;
   /** Connects to `127.0.0.1:port`; it rejects when nothing accepts there or the signal aborts. */
   connectTcp(port: number, cancellation: AbortSignal): Promise<HostEnd>;
-  /** Starts the host's agent when the host has a home folder; whether it did. A stream whose first connect failed asks it once. */
-  launchAgent(cancellation: AbortSignal): Promise<boolean>;
   /** Tells the user that the agent at `path` did not answer; called once, at the first failed use. */
   unreachable(path: string): void;
+  /**
+   * Starts the program behind the socket, which the host starts on demand, and tells whether it did: a stream whose
+   * first connect fails runs it once and, when it started, connects once more. Absent for a socket that is always there.
+   */
+  launchHost?(cancellation: AbortSignal): Promise<boolean>;
 }
 
 /** `end` without the first `skip` bytes its listeners would be given, which are the agent's handshake answer. */
@@ -49,10 +55,11 @@ function withoutHeader(end: HostEnd, skip: number): HostEnd {
   };
 }
 
-/** The `gpg` kind, whose container socket is at `socketPath` (an absolute path). */
+/** The kind `kind`, whose container socket is at `socketPath` (an absolute path). */
 export function gpgRelayKind(
   dependencies: GpgRelayDependencies,
   socketPath: string,
+  kind: GnupgSocketKind = 'gpg',
 ): RelayKind {
   let told = false;
   async function reach(
@@ -74,7 +81,7 @@ export function gpgRelayKind(
     return withoutHeader(end, target.skip);
   }
   return {
-    kind: 'gpg',
+    kind,
     variables: () => ({}),
     exactPath: socketPath,
     connect: async cancellation => {
@@ -85,9 +92,13 @@ export function gpgRelayKind(
         }
         try {
           return await reach(path, cancellation);
-        } catch (firstError) {
-          if (!(await dependencies.launchAgent(cancellation))) {
-            throw firstError;
+        } catch (first) {
+          if (
+            dependencies.launchHost === undefined ||
+            cancellation.aborted ||
+            !(await dependencies.launchHost(cancellation))
+          ) {
+            throw first;
           }
           return await reach(path, cancellation);
         }
