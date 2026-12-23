@@ -88,6 +88,7 @@ function sceneOf(
       },
       showError: () => Promise.resolve(undefined),
       revealLog: () => undefined,
+      inform: () => undefined,
     },
     addFiles: () => {
       seen.push('addFiles');
