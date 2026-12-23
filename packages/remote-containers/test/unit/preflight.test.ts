@@ -893,9 +893,12 @@ describe('the first check, when Docker Desktop is started (card containers-200)'
         'engine check: spawn version --format {{json .}} +60 ms',
         'engine check: spawned version --format {{json .}} +70 ms',
         'engine check: exited version --format {{json .}} +80 ms',
-        'engine check: installed +90 ms',
-        'engine check: outcome +100 ms',
-        'engine check: dialog +110 ms',
+        'engine check: spawn context show +90 ms',
+        'engine check: spawned context show +100 ms',
+        'engine check: exited context show +110 ms',
+        'engine check: installed +120 ms',
+        'engine check: outcome +130 ms',
+        'engine check: dialog +140 ms',
       ],
     ]);
   });

@@ -318,19 +318,23 @@ async function checkedOrStarted(
   cancellation: AbortSignal,
   accepted?: EngineProvider,
 ): Promise<CheckAndStartOutcome | undefined> {
-  const {desktop, rancher} = dependencies;
-  if (desktop === undefined) {
+  const {rancher} = dependencies;
+  const {desktop: unstamped} = dependencies;
+  if (unstamped === undefined) {
     await check(cancellation);
     return undefined;
   }
+  const desktop = {
+    ...unstamped,
+    installed: async () => {
+      const installed = await unstamped.installed();
+      stamped(dependencies, 'installed');
+      return installed;
+    },
+  };
   return checkAndStart(
     {
       ...desktop,
-      installed: async () => {
-        const installed = await desktop.installed();
-        stamped(dependencies, 'installed');
-        return installed;
-      },
       check,
       provider: signal =>
         accepted === undefined
