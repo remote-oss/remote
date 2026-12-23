@@ -59,10 +59,6 @@ const execFileAsync = promisify(execFile);
 /** The string of the editor's table that the failed-setup dialog shows. */
 const S034 = 'An error occurred setting up the container.';
 
-/**
- * How the build tool ends the path of a context that is not there: the configuration's folder, then the context, in the
- * platform's separators and quoted as the tool quotes the path in its message, which writes a backslash twice.
- */
 /** How often the remote indicator is read while the row waits for its first reading, in milliseconds. */
 const INDICATOR_POLL_MILLISECONDS = 100;
 
@@ -90,6 +86,10 @@ async function indicatorFirstRead(name: string): Promise<number> {
 /** What the notification of a connect that is under way starts with (S087). */
 const CONNECTING_NOTICE = 'Connecting to Dev Container';
 
+/**
+ * How the build tool ends the path of a context that is not there: the configuration's folder, then the context, in the
+ * platform's separators and quoted as the tool quotes the path in its message, which writes a backslash twice.
+ */
 const CONTEXT_PATH_END = JSON.stringify(
   path.join('.devcontainer', 'no-such-folder'),
 ).slice(1, -1);
