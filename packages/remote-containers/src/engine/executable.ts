@@ -31,7 +31,8 @@ const PROCESS_SEARCH: ProgramSearch = {
   lookup: NODE_PROGRAM_LOOKUP,
 };
 
-const DEFAULT_PROGRAM = 'docker';
+/** The program the setting names when it names none. */
+export const DEFAULT_PROGRAM = 'docker';
 
 /** A value the shell would expand, which is not expanded here: it is spawned as it is, and does not exist. */
 function isShellForm(value: string): boolean {
