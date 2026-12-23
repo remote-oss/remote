@@ -50,7 +50,18 @@ function withoutReason(line: string): string {
   return line.replace(/: E[A-Z]+: .*$/u, '');
 }
 
-/** The files a run of the launches `local` and `remote` leaves: three kept, three not. */
+/** A window's Remote - SSH output channel in writeRun, by its path below the run folder. */
+const SSH_CHANNEL = path.join(
+  'user-data-local',
+  'logs',
+  '20261209T1',
+  'window1',
+  'exthost',
+  'output_logging_20261209T2',
+  '1-Remote - SSH.log',
+);
+
+/** The files a run of the launches `local` and `remote` leaves: four kept, four not. */
 function writeRun(runFolder: string): void {
   writeBelow(
     runFolder,
@@ -68,11 +79,17 @@ function writeRun(runFolder: string): void {
     'user-data-local/logs/20261209T1/renderer.log',
     'window\n',
   );
+  writeBelow(runFolder, SSH_CHANNEL, 'debug1: Connecting to host\n');
+  writeBelow(
+    runFolder,
+    path.join(path.dirname(SSH_CHANNEL), '2-Tasks.log'),
+    'task\n',
+  );
   writeBelow(runFolder, 'user-data-local/User/settings.json', '{}\n');
   writeBelow(runFolder, 'local-record.jsonl', '{}\n');
 }
 
-/** The three kept files of writeRun, by their path below a run's kept folder. */
+/** The four kept files of writeRun, by their path below a run's kept folder. */
 const KEPT_RUN: Array<[string, string]> = [
   [
     path.join('local', 'agent', 'local.events.jsonl'),
@@ -80,6 +97,7 @@ const KEPT_RUN: Array<[string, string]> = [
   ],
   ['remote.console.txt', '  1 passing (1s)\n'],
   [path.join('user-data-local', 'logs', '20261209T1', 'main.log'), 'started\n'],
+  [SSH_CHANNEL, 'debug1: Connecting to host\n'],
 ];
 
 describe('launch-logs (#5035)', () => {
@@ -95,7 +113,7 @@ describe('launch-logs (#5035)', () => {
     rmSync(base, {recursive: true, force: true});
   });
 
-  it("keeps a run folder's agent events, main logs and launches' console output at their paths below the run folder's name, and nothing else", () => {
+  it("keeps a run folder's agent events, main logs, launches' console output and windows' Remote - SSH output channels at their paths below the run folder's name, and nothing else", () => {
     const runFolder = path.join(base, 'acceptance-1-1-windows-Ab12');
     writeRun(runFolder);
     deepStrictEqual(
@@ -166,6 +184,25 @@ describe('launch-logs (#5035)', () => {
     );
   });
 
+  it("#5817: keeps a window's output channel file named by its place and Remote - SSH alone, and no other channel's", () => {
+    const runFolder = path.join(base, 'acceptance-1-1-linux-Ab12');
+    const channels = path.dirname(SSH_CHANNEL);
+    const names = [
+      '12-Remote - SSH.log',
+      'Remote - SSH.log',
+      '1-Remote - SSH Tunnels.log',
+      '1-Remote - SSH.log.old',
+      'x1-Remote - SSH.log',
+    ];
+    for (const name of names) {
+      writeBelow(runFolder, path.join(channels, name), `${name}\n`);
+    }
+    deepStrictEqual(keepRunLogs(runFolder, kept), {
+      copied: [path.join(channels, '12-Remote - SSH.log')],
+      failed: [],
+    });
+  });
+
   it('keeps nothing of a run folder that is gone, and makes no folder', () => {
     deepStrictEqual(
       {
@@ -194,6 +231,7 @@ describe('launch-logs (#5035)', () => {
         copied: [
           'remote.console.txt',
           path.join('user-data-local', 'logs', '20261209T1', 'main.log'),
+          SSH_CHANNEL,
         ],
         failed: [path.join('local', 'agent', 'local.events.jsonl')],
       },
@@ -221,7 +259,7 @@ describe('launch-logs (#5035)', () => {
       {
         unset: {lines: [], made: false},
         lines: [
-          `launch-logs: kept 2 files of ${runFolder} in ${kept}`,
+          `launch-logs: kept 3 files of ${runFolder} in ${kept}`,
           `launch-logs: not kept: ${path.join('local', 'agent', 'local.events.jsonl')}`,
         ],
       },
@@ -248,8 +286,8 @@ describe('launch-logs (#5035)', () => {
       {lines, kept: readdirSync(kept).sort()},
       {
         lines: [
-          `launch-logs: kept 3 files of ${path.join(base, 'acceptance-1-1-windows-Ab12')} in ${kept}`,
-          `launch-logs: kept 3 files of ${path.join(base, 'acceptance-1-1-windows-Cd34')} in ${kept}`,
+          `launch-logs: kept 4 files of ${path.join(base, 'acceptance-1-1-windows-Ab12')} in ${kept}`,
+          `launch-logs: kept 4 files of ${path.join(base, 'acceptance-1-1-windows-Cd34')} in ${kept}`,
         ],
         kept: ['acceptance-1-1-windows-Ab12', 'acceptance-1-1-windows-Cd34'],
       },
@@ -294,7 +332,7 @@ describe('launch-logs (#5035)', () => {
       {
         used: [
           0,
-          `launch-logs: kept 3 files of ${path.join(base, 'acceptance-7-2-macos-Ab12')} in ${kept}\n`,
+          `launch-logs: kept 4 files of ${path.join(base, 'acceptance-7-2-macos-Ab12')} in ${kept}\n`,
         ],
         files: KEPT_RUN,
         bare: [2, 'usage: node tools/launch-logs.ts <folder>\n'],
