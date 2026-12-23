@@ -6,6 +6,8 @@ import {promisify} from 'node:util';
 import {
   closeWindow,
   connectedToContainer,
+  containersLog,
+  containersLogSince,
   inWindow,
   openEmptyWindows,
   openWindowNames,
@@ -1014,6 +1016,38 @@ describe('Clone Repository in Container Volume (card containers-151)', function 
       );
     } finally {
       await closeWindow(FOLDER).catch(() => undefined);
+    }
+  });
+
+  it('F-0704 AC-36 (c5619-buildkit-clone): a repository whose Dockerfile uses RUN --mount=type=cache clones into a volume, builds and connects, with no error dialog and no legacy builder line', async () => {
+    const name = 'c5619-buildkit';
+    const repository = await startServedRepository(name, name, {
+      '.devcontainer/devcontainer.json':
+        '{"build": {"dockerfile": "Dockerfile"}}\n',
+      '.devcontainer/Dockerfile': `FROM ${variable('HARNESS_DEVCONTAINER_IMAGE')}\nRUN --mount=type=cache,target=/tmp/c true\n`,
+    });
+    try {
+      await removeClone(repository.url);
+      const mark = containersLog().length;
+      await startClone(repository.url);
+      await connectedToContainer(name, 900_000);
+      const lines = containersLogSince(mark);
+      deepStrictEqual(
+        {
+          dialog: (await dialogOf(name)) === undefined,
+          legacy: lines.some(line =>
+            line.includes('DEPRECATED: The legacy builder'),
+          ),
+          buildkitError: lines.some(line =>
+            line.includes('the --mount option requires BuildKit'),
+          ),
+        },
+        {dialog: true, legacy: false, buildkitError: false},
+      );
+    } finally {
+      await closeWindow(name).catch(() => undefined);
+      await removeClone(repository.url);
+      await repository.stop();
     }
   });
 });
