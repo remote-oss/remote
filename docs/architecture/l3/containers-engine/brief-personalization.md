@@ -49,8 +49,8 @@ relay exists "right after the requirements check … before any lifecycle comman
    runs `postCreateCommand`, then dotfiles, then stops (its order, measured in the bundled CLI).
 7. **Phase P**, the personalization of §4: the Git configuration copy (F-1001), the global Git credential step (F-1002),
    and the `gh` login (F-1006, not awaited).
-8. **Background run 2:** `run-user-commands` with no stop. The markers skip what ran, so `postStartCommand` and
-   `postAttachCommand` run (F-0415 5.0 steps 8 and 9, AC-32).
+8. **Background run 2:** `run-user-commands` with no stop, with the dotfiles options again (§4.1). The markers skip
+   what ran, so `postStartCommand` and `postAttachCommand` run (F-0415 5.0 steps 8 and 9, AC-32).
 
 **Amendments:**
 - `brief-attach.md` §4 steps 3 and 11 take this order: `set-up --skip-post-create`, then the Alpine step, the server
@@ -153,7 +153,14 @@ relay exists "right after the requirements check … before any lifecycle comman
 
 1. **Dotfiles (F-1007):** the CLI's own step in background run 1.
    - **The options:** `--dotfiles-repository`, `--dotfiles-install-command`, `--dotfiles-target-path`, from the three
-     machine settings (§5).
+     machine settings (§5), on both background runs and never on an attach. Run 1 clones and installs. On run 2 the
+     CLI finds its marker, does nothing more, and prints the "dotfiles marker found" block that AC-34 expects before
+     `postStartCommand`. Without the options the CLI prints no such block (`@devcontainers/cli` 0.89.0, #5730).
+   - **The target path** reaches the CLI's script as one literal word (AC-41, [adaptation]). Only a leading `~/` or a
+     lone `~` is left to the shell. Every other character outside `[A-Za-z0-9._/+:@%,=-]` gets a backslash, and a new
+     line goes in quotes (`literalPathOf`, cli-arguments.ts). The repository and the install command go as written:
+     they're machine-scope settings, which workspace and folder values can't set (F-1007 PRE-1, 6.12), so they carry
+     the user's own trust or the connected machine's.
    - **What the CLI owns:** the marker first, the eight names and the single-path rule, the symlink fallback, silent
      failure (BR-3, BR-5, BR-6, BR-8).
    - **A dotfiles row that differs from the CLI** stops and comes to me. We don't fork the CLI (ADR-0009).
