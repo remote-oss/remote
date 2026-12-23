@@ -313,7 +313,12 @@ describe('acceptance-select: the parts of a test-only change (card tooling-159)'
   ];
   /** The parts of `changed` over the table, every file existing. */
   function partsFor(...changed: string[]) {
-    return narrowedParts(changed, TABLE, () => true);
+    return narrowedParts(
+      changed,
+      TABLE,
+      () => true,
+      () => undefined,
+    );
   }
   /** A file part of `launches`. */
   function filePart(launches: string) {
@@ -360,8 +365,14 @@ describe('acceptance-select: the parts of a test-only change (card tooling-159)'
           ],
           TABLE,
           file => file !== 'tests/acceptance/big/a.test.ts',
+          () => undefined,
         ),
-        narrowedParts(['tests/acceptance/big/a.test.ts'], TABLE, () => false),
+        narrowedParts(
+          ['tests/acceptance/big/a.test.ts'],
+          TABLE,
+          () => false,
+          () => undefined,
+        ),
       ],
       [[filePart('whole:w.test.ts'), SMOKE_PART], [SMOKE_PART]],
     );
@@ -390,7 +401,7 @@ describe('acceptance-select: the parts of a test-only change (card tooling-159)'
     );
   });
 
-  it("#4706: a launch's changed files run together as one part, in the change's order, and a file runs in every launch that runs it", () => {
+  it("#4706: a launch's changed files with no minutes run together as one part, in the change's order, and a file runs in every launch that runs it", () => {
     deepStrictEqual(
       partsFor(
         'tests/acceptance/whole/w.test.ts',
@@ -401,6 +412,52 @@ describe('acceptance-select: the parts of a test-only change (card tooling-159)'
       [
         filePart('whole:w.test.ts+v.test.ts'),
         filePart('big-a:b.test.ts+a.test.ts'),
+        SMOKE_PART,
+      ],
+    );
+  });
+
+  /** The parts of `changed`, every file existing, with the whole suite's files measured as `minutes` says. */
+  function measuredPartsFor(
+    minutes: Readonly<Record<string, number>>,
+    ...changed: string[]
+  ) {
+    return narrowedParts(
+      changed,
+      TABLE,
+      () => true,
+      (label, file) => (label === 'whole' ? minutes[file] : undefined),
+    );
+  }
+
+  it("#5903: a launch's changed files are cut, in the change's order, into parts of at most 90 measured minutes, a part of 90 kept whole", () => {
+    deepStrictEqual(
+      measuredPartsFor(
+        {'u.test.ts': 40, 'v.test.ts': 50, 'w.test.ts': 1},
+        'tests/acceptance/whole/u.test.ts',
+        'tests/acceptance/whole/v.test.ts',
+        'tests/acceptance/whole/w.test.ts',
+      ),
+      [
+        filePart('whole:u.test.ts+v.test.ts'),
+        filePart('whole:w.test.ts'),
+        SMOKE_PART,
+      ],
+    );
+  });
+
+  it('#5903: a changed file of more than 90 measured minutes runs alone in its part', () => {
+    deepStrictEqual(
+      measuredPartsFor(
+        {'u.test.ts': 1, 'v.test.ts': 95, 'w.test.ts': 1},
+        'tests/acceptance/whole/u.test.ts',
+        'tests/acceptance/whole/v.test.ts',
+        'tests/acceptance/whole/w.test.ts',
+      ),
+      [
+        filePart('whole:u.test.ts'),
+        filePart('whole:v.test.ts'),
+        filePart('whole:w.test.ts'),
         SMOKE_PART,
       ],
     );
@@ -431,6 +488,31 @@ describe('acceptance-select: the parts of a test-only change (card tooling-159)'
         {parts: TABLE_PARTS},
         {parts: []},
       ],
+    );
+  });
+
+  it("#5903: a test-only change's narrowed parts are cut by the minutes the plan is given", () => {
+    deepStrictEqual(
+      planOfChange(
+        [
+          'tests/acceptance/whole/u.test.ts',
+          'tests/acceptance/whole/v.test.ts',
+        ],
+        TABLE,
+        TABLE_PARTS,
+        false,
+        () => true,
+        new Map(),
+        () => false,
+        () => 60,
+      ),
+      {
+        parts: [
+          filePart('whole:u.test.ts'),
+          filePart('whole:v.test.ts'),
+          SMOKE_PART,
+        ],
+      },
     );
   });
 
