@@ -165,7 +165,7 @@ export function reopenHandlersOf(
     const executable = executableOf(
       active.settings.dockerPath(),
       folder,
-      active.platform,
+      active.platformOf(folder),
     );
     const {choice, progress} = await chooseOrAuthor(
       active,
