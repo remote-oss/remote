@@ -95,9 +95,9 @@ function connectError(text: string): RegExp {
   return new RegExp(`^${OWN_PREFIX}connect to host \\S+ port \\d+: ${text}$`);
 }
 
-/** The two lines ssh writes by itself when the connect timeout ends a connect that was made but never answered: the banner's, and the connection's own (a proxy command's host is `UNKNOWN`). */
+/** The line ssh writes by itself when the connect timeout ends a connect that was made but never answered at the banner; its words contain `Connection timed out`. */
 const OWN_TIMEOUT_LINE =
-  /^(?:scp: )?(?:Connection timed out during banner exchange|Connection to \S+ port \d+ timed out)$/;
+  /^(?:scp: )?Connection timed out during banner exchange$/;
 
 /** A text ssh writes inside its own diagnostics: contained in any line of the shared server's stream, else `form`. */
 function offlineForm(mode: ConnectionMode, text: string, form: RegExp): RegExp {

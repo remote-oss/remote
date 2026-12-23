@@ -59,6 +59,10 @@ import {
   writeConfig,
 } from '../windows/config-keywords-support.ts';
 import {recordedButtons} from '../windows/platform-forms.ts';
+import {
+  compileWindowsProgram,
+  windowsTimedOutClientSource,
+} from '../windows/windows-stand-ins.ts';
 import {clientProcesses, idsHoldingInOrder} from '../windows/host-processes.ts';
 
 const execFileAsync = promisify(execFile);
@@ -181,6 +185,14 @@ function skipWithoutSharedServer(context: Mocha.Context): void {
   if (process.platform === 'win32') {
     context.skip();
   }
+}
+
+/** The last line of ssh's own output in the connection log that holds `timed out`, as ssh wrote it. */
+function sshTimeoutLine(): string | undefined {
+  return connectionLog()
+    .filter(line => line.startsWith('[ssh] ') && line.includes('timed out'))
+    .map(line => line.slice('[ssh] '.length))
+    .at(-1);
 }
 
 /** The pids of the processes whose command line holds `fragment`, other than the search itself: by `pgrep -f`, and on Windows, which has none, from the client's process list. */
@@ -1394,7 +1406,12 @@ describe('jump hosts and proxy commands (card #2601)', function () {
         },
       );
       deepStrictEqual(result, {
-        dialog: `Could not establish connection to "${alias}": The connection timed out.`,
+        // A Windows client always runs terminal mode (#3943), where the proxied timeout line, `Connection to UNKNOWN port
+        // 65535 timed out`, lacks the words F-2105 BR-10 names, so the dialog has no reason (F-2310 AC-34).
+        dialog:
+          process.platform === 'win32'
+            ? reasonless(alias)
+            : `Could not establish connection to "${alias}": The connection timed out.`,
         stillOpen: true,
       });
     } catch (caught) {
@@ -1434,13 +1451,25 @@ describe('jump hosts and proxy commands (card #2601)', function () {
             outcome.failedAfter !== undefined &&
             outcome.failedAfter >= 13_000 &&
             outcome.failedAfter <= 25_000,
+          ...(process.platform === 'win32' ? {line: sshTimeoutLine()} : {}),
         }),
         {file, script: null},
       );
-      deepStrictEqual(result, {
-        dialog: `Could not establish connection to "${alias}": The connection timed out.`,
-        band: true,
-      });
+      // A Windows client always runs terminal mode (#3943): the line ssh prints for a timed-out proxied hop, `Connection to
+      // UNKNOWN port 65535 timed out`, lacks the words F-2105 BR-10 names, so the dialog has no reason.
+      deepStrictEqual(
+        result,
+        process.platform === 'win32'
+          ? {
+              dialog: reasonless(alias),
+              band: true,
+              line: 'Connection to UNKNOWN port 65535 timed out',
+            }
+          : {
+              dialog: `Could not establish connection to "${alias}": The connection timed out.`,
+              band: true,
+            },
+      );
     } finally {
       silent.close();
     }
@@ -1480,36 +1509,47 @@ describe('jump hosts and proxy commands (card #2601)', function () {
   it('F-2105.AC-14 (c2608-caseless-timeout-reason): ssh error text with the timeout in another case, "Connection Timed Out", fails with no reason', async () => {
     const alias = 'c2608-caseless';
     const folder = variable('HARNESS_RUN_FOLDER');
-    const standIn = path.join(folder, `${alias}-ssh.sh`);
+    // The extension finds only an `ssh.exe` as its client on a Windows client, so there the stand-in is a built program.
+    const standIn = path.join(
+      folder,
+      process.platform === 'win32' ? `${alias}-ssh.exe` : `${alias}-ssh.sh`,
+    );
     const standInLog = path.join(folder, `${alias}-ssh.log`);
     const port = hostPort();
-    writeFileSync(
-      standIn,
-      [
-        '#!/bin/bash',
-        `log="${folder}/${alias}-ssh.log"`,
-        '{',
-        '  echo "invoked: $0"',
-        '  for arg in "$@"; do echo "arg: $arg"; done',
-        '} >> "$log"',
-        'if [ "$1" = "-V" ]; then',
-        '  echo "OpenSSH_9.6p1 Ubuntu-3ubuntu13.20, OpenSSL 3.0.13 30 Jan 2024"',
-        '  exit 0',
-        'fi',
-        'for arg in "$@"; do',
-        '  if [ "$arg" = "-G" ]; then',
-        '    echo hostname 127.0.0.1',
-        '    echo user harness',
-        `    echo port ${String(port)}`,
-        '    exit 0',
-        '  fi',
-        'done',
-        'echo "ssh: connect to host h port 22: Connection Timed Out" >&2',
-        'exit 255',
-        '',
-      ].join('\n'),
-    );
-    chmodSync(standIn, 0o755);
+    if (process.platform === 'win32') {
+      compileWindowsProgram(
+        windowsTimedOutClientSource(standInLog, port),
+        standIn,
+      );
+    } else {
+      writeFileSync(
+        standIn,
+        [
+          '#!/bin/bash',
+          `log="${folder}/${alias}-ssh.log"`,
+          '{',
+          '  echo "invoked: $0"',
+          '  for arg in "$@"; do echo "arg: $arg"; done',
+          '} >> "$log"',
+          'if [ "$1" = "-V" ]; then',
+          '  echo "OpenSSH_9.6p1 Ubuntu-3ubuntu13.20, OpenSSL 3.0.13 30 Jan 2024"',
+          '  exit 0',
+          'fi',
+          'for arg in "$@"; do',
+          '  if [ "$arg" = "-G" ]; then',
+          '    echo hostname 127.0.0.1',
+          '    echo user harness',
+          `    echo port ${String(port)}`,
+          '    exit 0',
+          '  fi',
+          'done',
+          'echo "ssh: connect to host h port 22: Connection Timed Out" >&2',
+          'exit 255',
+          '',
+        ].join('\n'),
+      );
+      chmodSync(standIn, 0o755);
+    }
     const file = writeConfig(alias, [hostBlock(alias, [], [])]);
     try {
       const result = await connectWith(
