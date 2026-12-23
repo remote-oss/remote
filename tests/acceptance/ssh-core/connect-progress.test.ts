@@ -25,6 +25,7 @@ import {
   notifications,
   statusItemText,
   windowTitle,
+  withoutAdministratorMark,
 } from '../windows/renderer.ts';
 import {PLATFORMS} from '../windows/tunnel-support.ts';
 
@@ -161,11 +162,12 @@ describe('the progress of a connect in the window (audit #3866, F-2304)', functi
     // Core paints the label of the host after the indicator.
     await waitFor(
       'the suffix on the title',
-      async () => (await windowTitle(name)).endsWith('[SSH]]'),
+      async () =>
+        withoutAdministratorMark(await windowTitle(name)).endsWith('[SSH]]'),
       15_000,
     ).catch(() => undefined);
     const failed = {
-      title: await windowTitle(name),
+      title: withoutAdministratorMark(await windowTitle(name)),
       indicator: failedIndicator,
     };
     const startsBefore = recordLines('progress', name).filter(
@@ -178,7 +180,7 @@ describe('the progress of a connect in the window (audit #3866, F-2304)', functi
       'Opening Remote...',
       30_000,
     );
-    const title = await windowTitle(name);
+    const title = withoutAdministratorMark(await windowTitle(name));
     await waitFor(
       'the progress again',
       () =>

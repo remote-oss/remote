@@ -57,6 +57,7 @@ import {
   typeInQuickPick,
   waitForQuickPick,
   windowTitle,
+  withoutAdministratorMark,
 } from '../windows/renderer.ts';
 
 /** The home folder of the harness account on the host. */
@@ -148,11 +149,11 @@ async function connectedWindow(folder: string): Promise<string> {
   return folder;
 }
 
-/** The title, the indicator, the folders and the workspace file of window `name`. */
+/** The title, without the mark core adds to it when the editor runs elevated, the indicator, the folders and the workspace file of window `name`. */
 async function whatShows(name: string) {
   const state = await windowState(name);
   return {
-    title: await windowTitle(name),
+    title: withoutAdministratorMark(await windowTitle(name)),
     indicator: await statusBarText(name, 'status.host'),
     folders: state.folders,
     workspaceFile: state.workspaceFile,
