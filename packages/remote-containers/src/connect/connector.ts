@@ -2723,8 +2723,7 @@ export function containerConnectorOf(
       gnupg === undefined
         ? undefined
         : await dependencies.hostKeyring(cancellation);
-    const keyboxdSocket =
-      host?.keyboxd === true ? gnupg?.keyboxdSocket : undefined;
+    const keyboxdSocket: string | undefined = undefined;
     const agent = dependencies.agentRelay();
     const {containerEnv, waylandTarget, ...target} = tail.relayHost;
     const started = await dependencies.startRelayHost({
