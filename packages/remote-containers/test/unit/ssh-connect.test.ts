@@ -36,6 +36,7 @@ const OUTER: DecodedTarget = {
 const CLIENT = {
   cliFolder: '/ext/dist/devcontainers-cli',
   preload: '/ext/dist/cli-preload.js',
+  programs: {},
   hashes: {'devcontainer.js': 'a'.repeat(64)},
 };
 

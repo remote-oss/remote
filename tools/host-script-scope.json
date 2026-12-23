@@ -51,7 +51,8 @@
     "tools/free-disk.test.ts": 5,
     "tools/start-display.test.ts": 17,
     "packages/remote-containers/test/unit/host-helper-ports.test.ts": 7,
-    "packages/remote-containers/test/unit/host-socket-folder.test.ts": 9
+    "packages/remote-containers/test/unit/host-socket-folder.test.ts": 10,
+    "packages/remote-containers/test/unit/host-lease.test.ts": 5
   },
   "posixClientPaths": {
     "packages/remote-containers/test/unit/cli-launchers.test.ts": {
