@@ -9,7 +9,8 @@
  */
 
 import {deepStrictEqual} from 'node:assert';
-import {readFileSync, writeFileSync} from 'node:fs';
+import {execFile} from 'node:child_process';
+import {promisify} from 'node:util';
 import {
   putRunEnvironmentBack,
   type SshEngineHost,
@@ -25,6 +26,7 @@ import {
   runLabelArguments,
   variable,
   waitFor,
+  windowEvents,
   windowState,
 } from '../windows/harness.ts';
 import {
@@ -38,6 +40,8 @@ import {
 } from '../windows/renderer.ts';
 import {VIEW, rowsWhen} from '../windows/dev-containers-view.ts';
 import {reopenEntries, wholeIndicatorMenu} from './host-clone.ts';
+
+const execFileAsync = promisify(execFile);
 
 const SERVER_TEMPLATE = 'remote.SSH.serverDownloadUrlTemplate';
 
@@ -120,7 +124,20 @@ describe('Reopen Folder in SSH from a container opened from a window on an SSH h
         `printf '%s' '${content}' > ${file}`,
       );
     }
-    await engineHost().open(name);
+    if (workspace) {
+      await inWindow(
+        'local',
+        'acceptance.agent.openWindow',
+        `vscode-remote://ssh-remote+${engineHost().alias}${folder}/w.code-workspace`,
+      );
+      await waitFor(
+        `window ${name} to activate its agent`,
+        () => windowEvents(name).some(each => each.event === 'activated'),
+        240_000,
+      );
+    } else {
+      await engineHost().open(name);
+    }
     await waitFor(
       'the window to read its folder',
       () =>
@@ -145,14 +162,6 @@ describe('Reopen Folder in SSH from a container opened from a window on an SSH h
         (await windowState(name).catch(() => undefined))?.remoteName ===
         'ssh-remote',
       300_000,
-    );
-  }
-
-  /** The SSH configuration with the host's block pointing at a port nothing listens on. */
-  function unreachableConfiguration(original: string): string {
-    return original.replace(
-      /(Host engine-host\n(?:[ \t].*\n)*?)(\s*Port \d+)/,
-      '$1  Port 9',
     );
   }
 
@@ -181,9 +190,11 @@ describe('Reopen Folder in SSH from a container opened from a window on an SSH h
     every: string[];
   }> {
     const every = await wholeIndicatorMenu(name);
-    const rows = await rowsWhen(name, shown => shown.length > 0);
-    const active =
-      rows.find(each => each.label.includes(CONTAINER_NAME)) ?? rows[0];
+    await inWindow(name, 'workbench.view.remote');
+    const rows = await rowsWhen(name, shown =>
+      shown.some(each => each.label === name),
+    );
+    const active = rows.find(each => each.label === name);
     return {
       palette: reopenEntries(
         await paletteRows(name, 'Reopen Folder'),
@@ -281,10 +292,13 @@ describe('Reopen Folder in SSH from a container opened from a window on an SSH h
 
   it("F-0406 AC-19 (c5614-ssh-unreachable-part): with the SSH host unreachable the command reloads the window into the SSH window shape, with no notice of ours and no dialog, and the window settles on core's Disconnected from SSH status", async () => {
     await containerWindow(UNREACHABLE, {});
-    const config = variable('HARNESS_SSH_CONFIG');
-    const original = readFileSync(config, 'utf8');
     try {
-      writeFileSync(config, unreachableConfiguration(original));
+      await execFileAsync('docker', [
+        'stop',
+        '--time',
+        '1',
+        engineHost().engine.container,
+      ]);
       await reopenInSSH(UNREACHABLE);
       const status = await statusItemText(
         UNREACHABLE,
@@ -310,7 +324,10 @@ describe('Reopen Folder in SSH from a container opened from a window on an SSH h
         },
       );
     } finally {
-      writeFileSync(config, original);
+      await execFileAsync('docker', [
+        'start',
+        engineHost().engine.container,
+      ]).catch(() => undefined);
       await clearAway(UNREACHABLE);
     }
   });
@@ -319,14 +336,21 @@ describe('Reopen Folder in SSH from a container opened from a window on an SSH h
     await containerWindow(WORKSPACE, {}, true);
     try {
       await reopenInSSH(WORKSPACE);
-      await waitFor(
-        'the workspace variant of the reopen notification',
-        async () =>
-          (await notificationCentre(WORKSPACE).catch(() => [])).some(each =>
-            each.startsWith(REOPEN_NOTIFICATION_WORKSPACE),
-          ),
-        120_000,
-      );
+      try {
+        await waitFor(
+          'the workspace variant of the reopen notification',
+          async () =>
+            (await notificationCentre(WORKSPACE).catch(() => [])).some(each =>
+              each.startsWith(REOPEN_NOTIFICATION_WORKSPACE),
+            ),
+          120_000,
+        );
+      } catch (error) {
+        throw new Error(
+          `${String(error)}; the notifications are ${JSON.stringify(await notificationCentre(WORKSPACE).catch(() => []))}, the title is ${JSON.stringify(await windowTitle(WORKSPACE).catch(() => undefined))} and the state ${JSON.stringify(await windowState(WORKSPACE).catch(() => undefined))}`,
+          {cause: error},
+        );
+      }
       deepStrictEqual(
         {
           title: withoutAdministratorMark(await windowTitle(WORKSPACE)),
