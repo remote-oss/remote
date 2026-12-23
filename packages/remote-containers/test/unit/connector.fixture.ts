@@ -656,6 +656,7 @@ export function sceneOf(
     personalization: {
       copyGitConfig: undefined,
       deprecatedCopyGitConfig: undefined,
+      dockerCredentialHelper: undefined,
       gitCredentialHelperConfigLocation: undefined,
       deprecatedGitCredentialHelperConfigLocation: undefined,
     },
