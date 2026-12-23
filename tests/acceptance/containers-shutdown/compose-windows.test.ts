@@ -239,14 +239,23 @@ async function connectWindow(
   }
 }
 
-/** Opens the local windows of `folders`, both before either connects. */
-async function openedWindows(
+/**
+ * Opens and connects the first window, runs `afterFirst`, then opens and connects the second. The second opens once
+ * the first is connected in its container: while the first still has the local folder open, an open of that folder
+ * focuses it, and with the first on the container's own address the same local folder opens a second window.
+ */
+async function connectedWindows(
+  project: string,
   folders: Record<WindowName, string>,
+  layout: Layout,
+  afterFirst: () => Promise<void> = () => Promise.resolve(),
 ): Promise<Record<WindowName, string>> {
-  return {
-    first: await openFolderWindow(folders.first),
-    second: await openFolderWindow(folders.second),
-  };
+  const first = await openFolderWindow(folders.first);
+  await connectWindow(project, layout, 'first', first);
+  await afterFirst();
+  const second = await openFolderWindow(folders.second);
+  await connectWindow(project, layout, 'second', second);
+  return {first, second};
 }
 
 /**
@@ -260,10 +269,11 @@ async function twoWindowsClosed(
   firstSeconds: number,
   layout: Layout = 'two folders',
 ): Promise<TwoWindows> {
-  const names = await openedWindows(sharedProject(project, extra, layout));
-  for (const window of WINDOWS) {
-    await connectWindow(project, layout, window, names[window]);
-  }
+  const names = await connectedWindows(
+    project,
+    sharedProject(project, extra, layout),
+    layout,
+  );
   const containers = await Promise.all(
     SERVICES.map(service => serviceContainerOf(project, service)),
   );
@@ -475,12 +485,15 @@ describe('what closing one of two windows of a Compose project does (card contai
   it('F-0413 AC-30 (c5871-two-files): two configurations of one folder that share a compose file and name different services, opened in two windows, resolve one project, run both services, and the second window’s connect creates and starts nothing', async () => {
     const project = 'c5871-two-files';
     const layout: Layout = 'one folder';
-    const names = await openedWindows(
+    let afterFirst: string[] = [];
+    const names = await connectedWindows(
+      project,
       sharedProject(project, () => ({}), layout),
+      layout,
+      async () => {
+        afterFirst = await projectContainers(project);
+      },
     );
-    await connectWindow(project, layout, 'first', names.first);
-    const afterFirst = await projectContainers(project);
-    await connectWindow(project, layout, 'second', names.second);
     const afterSecond = await projectContainers(project);
     const projects = await Promise.all(
       SERVICES.map(async service =>
