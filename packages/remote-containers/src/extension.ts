@@ -1133,8 +1133,9 @@ function userSetting(entry: SettingEntry): unknown {
   return readSetting(
     {
       inspectSetting: settingId => ({
-        globalValue: vscode.workspace.getConfiguration().inspect(settingId)
-          ?.globalValue,
+        globalValue: (vscode.workspace.getConfiguration().inspect(settingId)
+          ?.workspaceFolderValue ?? vscode.workspace.getConfiguration().inspect(settingId)
+          ?.globalValue),
       }),
     },
     entry,
