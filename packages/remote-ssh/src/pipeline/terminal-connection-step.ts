@@ -177,7 +177,15 @@ export function openTerminalConnectionStep(
         finished = true;
         takeDown();
         disposeTerminal();
-        settle({kind: 'failed', failure});
+        // The dialog comes after the settle, and no process of the attempt is left running once it shows.
+        void terminal.endRecorded().then(detail => {
+          if (detail !== undefined) {
+            dependencies.logger.warn(
+              `the processes of the login were not all ended: ${detail}`,
+            );
+          }
+          settle({kind: 'failed', failure});
+        });
       }
 
       function onAbort(): void {
@@ -192,6 +200,7 @@ export function openTerminalConnectionStep(
         connectWaitMilliseconds(waitSettings),
         {
           onQuestion: text => {
+            terminal.recordProcesses();
             asking.questions?.onQuestion(text);
           },
           onUnreachable: () => {

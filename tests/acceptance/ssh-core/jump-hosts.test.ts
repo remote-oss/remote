@@ -199,12 +199,14 @@ function sshTimeoutLines(): string[] {
     .map(line => line.slice('[ssh] '.length));
 }
 
-/** The pids of the processes whose command line holds `fragment`, other than the search itself: by `pgrep -f`, and on Windows, which has none, from the client's process list. */
+/** The processes whose command line holds `fragment`, other than the search itself: pids by `pgrep -f`, and on Windows, which has none, each pid with its command line from the client's process list. */
 async function processesWith(fragment: string): Promise<string[]> {
   if (process.platform === 'win32') {
-    return idsHoldingInOrder(clientProcesses(), [fragment], process.pid).map(
-      String,
-    );
+    const table = clientProcesses();
+    const held = new Set(idsHoldingInOrder(table, [fragment], process.pid));
+    return table
+      .filter(each => held.has(Number(each.processId)))
+      .map(each => `${each.processId} ${each.commandLine}`);
   }
   try {
     const {stdout} = await execFileAsync('pgrep', ['-f', '--', fragment]);

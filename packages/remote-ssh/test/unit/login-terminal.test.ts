@@ -9,9 +9,11 @@ import {describePosixClientPaths} from '../../../../tools/platform-scope.ts';
 import {
   LOGIN_WRAPPER,
   loginTerminalsOf,
+  nodeProcessPort,
   nodeStatusFiles,
   type StatusFiles,
 } from '../../src/surfaces/login-terminal.ts';
+import type {ProcessPort} from '../../src/surfaces/process-tree.ts';
 
 const INVOCATION: Invocation = {
   program: 'ssh',
@@ -104,13 +106,14 @@ function fakeEditor() {
   };
 }
 
-function opened(reveal = false) {
+function opened(reveal = false, processes?: ProcessPort) {
   const fake = fakeEditor();
-  const session = loginTerminalsOf(fake.editor, '/home/a').open(
-    INVOCATION,
-    'install',
-    reveal,
-  );
+  const session = loginTerminalsOf(
+    fake.editor,
+    '/home/a',
+    undefined,
+    processes,
+  ).open(INVOCATION, 'install', reveal);
   const output: string[] = [];
   const ends: TerminalEnd[] = [];
   session.onOutput(text => output.push(text));
@@ -247,6 +250,47 @@ describe('loginTerminalsOf (card ssh-18 table)', () => {
     made.session.dispose();
     made.session.dispose();
     deepStrictEqual(made.terminal.disposals, 1);
+  });
+
+  it('F-2310 AC-10 (card #5919): the processes under the terminal’s own, which the question recorded, are ended through the port', async () => {
+    const ended: number[] = [];
+    const made = opened(false, {
+      list: () =>
+        Promise.resolve([
+          {processId: 7, parentId: 1, created: 'a'},
+          {processId: 8, parentId: 7, created: 'b'},
+        ]),
+      end: processId => {
+        ended.push(processId);
+      },
+    });
+    made.terminal.processId = Promise.resolve(7);
+    made.session.recordProcesses();
+    deepStrictEqual(
+      [await made.session.endRecorded(), ended],
+      [undefined, [8]],
+    );
+  });
+
+  it('F-2310 AC-10 (card #5919): the machine’s port ends the process it is given', async function () {
+    if (process.platform === 'win32') {
+      this.skip();
+    }
+    const {leader, exited} = idleGroupLeader();
+    nodeProcessPort('win32')?.end(leader.pid ?? 0);
+    await exited;
+    deepStrictEqual(leader.signalCode, 'SIGTERM');
+  });
+
+  it('F-2310 AC-10 (card #5919): the machine has a port on Windows only', () => {
+    deepStrictEqual(
+      [
+        nodeProcessPort('linux'),
+        nodeProcessPort('darwin'),
+        typeof nodeProcessPort('win32')?.list,
+      ],
+      [undefined, undefined, 'function'],
+    );
   });
 
   it('#2664: disposing ends the process group of the terminal’s process', async function () {
