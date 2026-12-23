@@ -26,6 +26,7 @@ import {
   FEATURES_PLACEHOLDER,
   pickShown,
   takeFeatureScreen,
+  indicatorMenu,
   takeOptionScreen,
 } from '../windows/authoring-support.ts';
 import {
@@ -995,6 +996,21 @@ describe('Clone Repository in Container Volume (card containers-151)', function 
           windows: before,
           remoteName: 'dev-container',
         },
+      );
+    } finally {
+      await closeWindow(FOLDER).catch(() => undefined);
+    }
+  });
+
+  it('F-0406 AC-23 (c5514-volume-indicator): in the window of a volume clone the remote indicator menu lists Reopen Folder Locally', async () => {
+    await startClone(REPOSITORY);
+    await connectedToContainer(FOLDER, 900_000);
+    try {
+      deepStrictEqual(
+        (await indicatorMenu(FOLDER)).filter(
+          entry => entry === 'Reopen Folder Locally',
+        ),
+        ['Reopen Folder Locally'],
       );
     } finally {
       await closeWindow(FOLDER).catch(() => undefined);

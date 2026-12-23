@@ -49,7 +49,7 @@
       "attach-container-apple.test.ts": 0.2,
       "attach-machine-settings.test.ts": 3,
       "host-compose.test.ts": 4,
-      "host-dialog-lines.test.ts": 6,
+      "host-dialog-lines.test.ts": 10,
       "attach-rows.test.ts": 0.2,
       "authoring-compose.test.ts": 0.7,
       "authoring-container.test.ts": 1.1,
@@ -119,6 +119,7 @@
       "rebuild-images.test.ts": 0.8,
       "rebuild-virtual.test.ts": 1.6,
       "docker-availability.test.ts": 1.5,
+      "docker-down-surfaces.test.ts": 3,
       "host-gpu.test.ts": 1.7,
       "host-image-labels.test.ts": 0.7,
       "host-requirements.test.ts": 7.7,
@@ -303,13 +304,16 @@
     "tools-stopped": {"stopped.test.ts": 1},
     "containers-tools-ui": {"ui-side.test.ts": 1},
     "containers-trust": {
+      "host-requirements-switch.test.ts": 4,
       "authoring-trust.test.ts": 0.6,
       "configuration.test.ts": 0.5,
       "configure-features.test.ts": 0.1,
       "diagnostics.test.ts": 0.1,
+      "docker-down-trust.test.ts": 0.5,
       "dotless-trust.test.ts": 0.8,
       "engine-folder-settings.test.ts": 5.5,
       "gate.test.ts": 3,
+      "host-requirements-trust.test.ts": 3,
       "install-docker.test.ts": 0.2,
       "log-terminal.test.ts": 0.1,
       "open-workspace-untitled.test.ts": 0.4,
@@ -766,6 +770,9 @@
     "x11-noxauth": 0.3
   },
   "bounds": {
+    "containers-trust": {
+      "host-requirements-trust.test.ts": "not measured: three rows of F-0206 AC-42, AC-43 and AC-53 (card #5549), the three of them together took one minute on a local Linux run, with no hosted measurement yet"
+    },
     "ssh-containers-exec": {
       "reopen-in-ssh.test.ts": "the Reopen Folder in SSH row of card #5613 (F-0406 AC-4), one container start and a reload like tag-hash.test.ts, with no hosted measurement yet",
       "volume-clone.test.ts": "the SSH volume clone row of card #5514 (F-0406 AC-35), one clone and a build like first-clone.test.ts, with no hosted measurement yet"

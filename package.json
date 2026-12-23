@@ -9,7 +9,7 @@
   },
   "scripts": {
     "typecheck": "pnpm -s identifiers && tsc --build",
-    "lint": "pnpm -s typecheck && node --max-old-space-size=4096 node_modules/eslint/bin/eslint.js .",
+    "lint": "pnpm -s typecheck && pnpm -s lint:shard --every",
     "lint:shard": "node --max-old-space-size=4096 tools/lint-shard.ts",
     "format": "prettier --write .",
     "format:check": "prettier --check .",

@@ -222,7 +222,7 @@ import {
   withEnvironment,
 } from './engine/effective-engine.ts';
 import {configWatchOf} from './config-watch/config-watch.ts';
-import {engineBaseOf, executableOf} from './engine/executable.ts';
+import {engineBaseOf, executableOf, fileOf} from './engine/executable.ts';
 import {
   type FirstCheckHost,
   firstCheckHostOf,
@@ -2474,16 +2474,23 @@ export async function activate(
             ),
         };
       }
+      /** The Docker program of `dev.containers.dockerPath` as this machine starts it. */
+      function configuredDockerFile(): string {
+        return fileOf(
+          executableOf(
+            vscode.workspace.getConfiguration().get(settings.dockerPath.id),
+            undefined,
+            process.platform,
+          ),
+        );
+      }
       /** Clone Repository in Named Container Volume's command, over the editor and this machine. */
       function namedCloneCommand(): CommandHandler {
         let engine: PinnedEngine = {};
         return {
           execute: async () => {
             engine = await windowPinnedEngine();
-            const configured = vscode.workspace
-              .getConfiguration()
-              .get(settings.dockerPath.id);
-            const dockerPath = (configured as string | undefined) ?? 'docker';
+            const dockerPath = configuredDockerFile();
             const host = withEnvironment(nodeEngineHost(dockerPath), () =>
               engineEnvironment(engineSources()),
             );
@@ -2566,10 +2573,7 @@ export async function activate(
         return {
           execute: async () => {
             const engine = await windowPinnedEngine();
-            const configured = vscode.workspace
-              .getConfiguration()
-              .get(settings.dockerPath.id);
-            const dockerPath = (configured as string | undefined) ?? 'docker';
+            const dockerPath = configuredDockerFile();
             const stepPorts = {
               engine: withEnvironment(nodeEngineHost(dockerPath), () =>
                 engineEnvironment(engineSources()),

@@ -588,6 +588,7 @@ const CONTAINERS_A_FILES: readonly string[] = [
   'dev-volumes.test.ts',
   'docker-availability.test.ts',
   'docker-context.test.ts',
+  'docker-down-surfaces.test.ts',
   'dockerfile.test.ts',
   'dotless-configuration.test.ts',
   'edit-session-dormant.test.ts',
