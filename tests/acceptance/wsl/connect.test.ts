@@ -7,6 +7,7 @@ import {
   waitFor,
   windowEvents,
   windowState,
+  wslTerminalText,
 } from '../windows/harness.ts';
 import {openAddress} from '../windows/explorer-folders.ts';
 import {changedKeys, extensionStateOf} from '../windows/global-state.ts';
@@ -43,6 +44,24 @@ function folderIn(distro: string, label: string): string {
   const folder = `/home/${distros().user}/${label}`;
   inDistro(distro, 'mkdir', '-p', folder);
   return folder;
+}
+
+/**
+ * The WSL log of window `name`, as WSL: Show Log replays it into the terminal: the lines it adds to the launch's copy of the
+ * terminal, since the log reaches the copy only once its terminal is shown.
+ */
+async function wslLogOf(name: string): Promise<string[]> {
+  const mark = wslTerminalText().length;
+  await inWindow(name, 'remote-wsl.showLog').catch(() => undefined);
+  await waitFor(
+    `the WSL log of window ${name}`,
+    () => Promise.resolve(wslTerminalText().length > mark),
+    30_000,
+  ).catch(() => undefined);
+  return wslTerminalText()
+    .slice(mark)
+    .split('\r\n')
+    .filter(line => line !== '');
 }
 
 /** The progress title of a connect to `distro`. */
@@ -99,11 +118,18 @@ async function connectWatched(
 ): Promise<{indicator: string; stages: string[]; seconds: number}> {
   const authority = `wsl+${authorityName}`;
   const stages = new Set<string>();
+  const started = Date.now();
   const gate = {done: false};
   const misses: string[] = [];
+  const watched: number[] = [];
   const sampler = (async () => {
     while (!gate.done) {
-      await Promise.all([watchToasts(label, ''), watchTitles(label)]).catch(
+      await Promise.all([watchToasts(label, ''), watchTitles(label)]).then(
+        () => {
+          if (watched.length === 0) {
+            watched.push((Date.now() - started) / 1000);
+          }
+        },
         (caught: unknown) => {
           if (misses.length === 0) {
             misses.push(
@@ -121,7 +147,6 @@ async function connectWatched(
       await new Promise(resolve => setTimeout(resolve, 80));
     }
   })();
-  const started = Date.now();
   try {
     await inWindow(
       'local',
@@ -143,6 +168,8 @@ async function connectWatched(
         stages: [...stages],
         titles: await titlesSeen(label).catch(() => []),
         firstMiss: misses[0] ?? null,
+        watchedAfterSeconds: watched[0] ?? null,
+        connectedAfterSeconds: (Date.now() - started) / 1000,
       })}`,
     );
     return {
@@ -212,7 +239,7 @@ describe('the WSL connect (card #5226)', function () {
           ),
         },
         {indicator: true, running: true, server: 'yes', subsystem: true},
-        stages.join('\n'),
+        [...stages, ...(await wslLogOf(label))].join('\n'),
       );
     } finally {
       await closedQuietly(label);
