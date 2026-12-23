@@ -564,6 +564,7 @@ const CONTAINERS_A_FILES: readonly string[] = [
   'authoring.test.ts',
   'cache-volume.test.ts',
   'compose-checks.test.ts',
+  'compose-empty-lists.test.ts',
   'compose-engine.test.ts',
   'compose-lifecycle.test.ts',
   'compose-names.test.ts',
