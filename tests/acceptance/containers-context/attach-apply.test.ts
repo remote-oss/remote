@@ -428,15 +428,28 @@ RUN rm -f "$(command -v git)" && ! command -v git
       const logMark = containersLog().length;
       const window = await attachedToIn(GROUP, FIRST);
       const {dialog, notices} = await noticesOf(window);
+      let noGitLine = false;
+      await waitFor(
+        'the log to say the container has no git',
+        () =>
+          Promise.resolve(
+            containersLogSince(logMark).includes(
+              "the container has no git: the host's Git configuration is not copied and no credential helper is set",
+            ),
+          ),
+        60_000,
+      ).then(
+        () => {
+          noGitLine = true;
+        },
+        () => undefined,
+      );
       const credentialLines = (
         await inContainer(
           FIRST,
           'cat ~/.gitconfig 2>/dev/null | grep -c credential || true',
         )
       ).trim();
-      const noGitLine = containersLogSince(logMark).includes(
-        "the container has no git: the host's Git configuration is not copied and no credential helper is set",
-      );
       await closeWindow(window);
       deepStrictEqual(
         {
