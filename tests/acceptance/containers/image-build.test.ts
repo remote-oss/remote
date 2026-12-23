@@ -19,6 +19,7 @@ import {
   windowState,
 } from '../windows/harness.ts';
 import {folderHashOf} from '../windows/editor-folder.ts';
+import {nameOf, tagWithHash} from '../windows/image-tags.ts';
 import {
   acceptQuickPick,
   answerDialog,
@@ -107,17 +108,9 @@ async function layersOf(imageTag: string): Promise<string[]> {
   ).split(' ');
 }
 
-/** The part of a `vsc-` tag that names `folder`: its base name in lower case, with what Docker does not take dropped. */
-function nameOf(folder: string): string {
-  return path
-    .basename(folder)
-    .toLowerCase()
-    .replaceAll(/[^a-z0-9_.-]/g, '');
-}
-
 /** The tag the CLI gives the image it builds for `folder`, without `-uid`: its hash is of the folder as the editor names it (on Windows with a lower-case drive letter). */
 function tagOf(folder: string): string {
-  return `vsc-${nameOf(folder)}-${folderHashOf(folder)}`;
+  return tagWithHash(folder, folderHashOf(folder));
 }
 
 /** Removes the containers of `folder` and the images the CLI made for it, and `extra` ones. */

@@ -24,15 +24,11 @@ import {
   distroContainersOf,
   inDistro,
   labelOf,
+  mountPathOf,
 } from '../windows/distro-engine.ts';
 
 /** The words of the notification that a workspace folder's drive is not shared with the engine (S356). */
 const S356 = 'The drive of the workspace folder is not shared';
-
-/** The distro's path of a Windows folder: `/mnt/` and its drive letter in lower case, then the rest with forward slashes. */
-function distroPathOf(windowsPath: string): string {
-  return `/mnt/${windowsPath.slice(0, 1).toLowerCase()}/${windowsPath.slice(3).replaceAll('\\', '/')}`;
-}
 
 /**
  * The lines of the Windows-side engine stand-in (the platform workflow's `engine-stand-in.log`) about a container
@@ -187,7 +183,7 @@ describe('Dev Containers with its engine in a WSL distro (F-0411, card #3022)', 
           throughStandIn: standInCreatesOf('c3022-wsl'),
         },
         {
-          bind: ['bind', distroPathOf(label)],
+          bind: ['bind', mountPathOf(label)],
           target: '/workspaces/c3022-wsl',
           consistency: '',
           labelled: label,
