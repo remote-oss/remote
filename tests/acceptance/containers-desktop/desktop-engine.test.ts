@@ -342,20 +342,19 @@ describe('Dev Containers on Docker Desktop for Windows: the engine and the progr
           // The form fails the call.
         }
         const warm = standIn.calls().length;
-        const warmEnds = standIn.ends().length;
         const watched = await watchedUntilDialog(name, () => {
           inWindow(name, 'remote-containers.reopenInContainer').catch(
             () => undefined,
           );
         });
         const checks = standIn.calls().slice(warm);
-        const ends = standIn.ends().slice(warmEnds);
         const checkStart = checks[0]?.millis ?? 0;
-        const checkEnd = ends.at(-1) ?? 0;
+        // Each end is paired with its own start, so calls that overlap or outlive the check cannot mix their times.
+        const ends = standIn.ends().filter(each => each.started >= checkStart);
+        const checkEnd = Math.max(...ends.map(each => each.ended), checkStart);
         const checkMilliseconds = checkEnd - checkStart;
-        const cliMilliseconds = checks.reduce(
-          (total, call, place) =>
-            total + ((ends[place] ?? call.millis) - call.millis),
+        const cliMilliseconds = ends.reduce(
+          (total, each) => total + (each.ended - each.started),
           0,
         );
         timings.push(

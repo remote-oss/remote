@@ -72,10 +72,16 @@ describe('the Windows docker stand-in of the Dev Containers rows (card #4111)', 
 
   it('#5529: the end times are read oldest first, and none when no timed call was made', () => {
     const none = endsIn(folder);
-    writeFileSync(path.join(folder, 'ends'), '1200\n1300\n');
+    writeFileSync(path.join(folder, 'ends'), '1000 1200\n1005 1300\n');
     deepStrictEqual(
       {none, recorded: endsIn(folder)},
-      {none: [], recorded: [1200, 1300]},
+      {
+        none: [],
+        recorded: [
+          {started: 1000, ended: 1200},
+          {started: 1005, ended: 1300},
+        ],
+      },
     );
   });
 

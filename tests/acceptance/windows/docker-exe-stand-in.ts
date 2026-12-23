@@ -9,15 +9,16 @@ import {scriptProgram} from './script-program.ts';
  * DOCKER_HOST the real docker gets (a named pipe that does not exist makes every call fail as a stopped engine's would),
  * `config` the DOCKER_CONFIG it gets, a file `broken` the same unreachable DOCKER_HOST for a call that names no
  * DOCKER_CONTEXT, a file `silent` makes a `version` call exit 1 with no output, a file `timed` keeps the stand-in from handing its
- * process over to the real docker so that it records when each call ended (file `ends`, one time per call, in the order
- * of `calls`), and `real` the path of the real docker.exe.
+ * process over to the real docker so that it records when each call ended (file `ends`, one line per call: the time it
+ * started, as `calls` has it, and the time it ended), and `real` the path of the real docker.exe.
  */
 
 /** The stand-in's script text: the folder it is in is the folder of `$0`, the script's own path. */
 const STAND_IN_BODY = `export MSYS2_ENV_CONV_EXCL=DOCKER_HOST:DOCKER_CONFIG
 folder=$(dirname "$0")
-echo "$(date +%s%3N) $*" >>"$folder/calls"
-if [ -f "$folder/silent" ] && [ "$1" = version ]; then echo "$(date +%s%3N)" >>"$folder/ends"; exit 1; fi
+started=$(date +%s%3N)
+echo "$started $*" >>"$folder/calls"
+if [ -f "$folder/silent" ] && [ "$1" = version ]; then echo "$started $(date +%s%3N)" >>"$folder/ends"; exit 1; fi
 if [ -f "$folder/delay" ]; then sleep "$(cat "$folder/delay")"; fi
 if [ -f "$folder/host" ]; then export DOCKER_HOST="$(cat "$folder/host")"; fi
 if [ -f "$folder/config" ]; then export DOCKER_CONFIG="$(cat "$folder/config")"; fi
@@ -25,7 +26,7 @@ if [ -f "$folder/broken" ] && [ -z "$DOCKER_CONTEXT" ]; then export DOCKER_HOST=
 if [ -f "$folder/timed" ]; then
   "$(cat "$folder/real")" "$@"
   code=$?
-  echo "$(date +%s%3N)" >>"$folder/ends"
+  echo "$started $(date +%s%3N)" >>"$folder/ends"
   exit $code
 fi
 exec "$(cat "$folder/real")" "$@"`;
@@ -39,6 +40,12 @@ export interface RecordedCall {
   text: string;
 }
 
+/** A call the stand-in recorded the end of: when it started, as its line in `calls` has it, and when it ended. */
+export interface EndedCall {
+  started: number;
+  ended: number;
+}
+
 /** A compiled stand-in docker and what steers and records it. */
 export interface DockerExeStandIn {
   /** The stand-in's path, for `dev.containers.dockerPath`. */
@@ -47,8 +54,8 @@ export interface DockerExeStandIn {
   steer(files: Readonly<Record<string, string | undefined>>): void;
   /** The calls the stand-in got so far, oldest first. */
   calls(): RecordedCall[];
-  /** When the calls ended (milliseconds since the epoch), oldest first, for the calls made while `timed` was steered. */
-  ends(): number[];
+  /** When the calls made while `timed` was steered started and ended (milliseconds since the epoch), in the order they ended. */
+  ends(): EndedCall[];
   /** Removes the stand-in's folder. */
   remove(): void;
 }
@@ -87,7 +94,7 @@ export function callsIn(folder: string): RecordedCall[] {
 }
 
 /** The end times recorded in `folder`'s `ends` file; none when no timed call was made. */
-export function endsIn(folder: string): number[] {
+export function endsIn(folder: string): EndedCall[] {
   const file = path.join(folder, 'ends');
   if (!existsSync(file)) {
     return [];
@@ -95,7 +102,10 @@ export function endsIn(folder: string): number[] {
   return readFileSync(file, 'utf8')
     .split('\n')
     .filter(line => line !== '')
-    .map(Number);
+    .map(line => {
+      const [started = '', ended = ''] = line.split(' ');
+      return {started: Number(started), ended: Number(ended)};
+    });
 }
 
 /** The docker.exe found on the search path `searchPath`; it fails when there is none. */
