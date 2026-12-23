@@ -301,10 +301,12 @@ One `GnupgHost` adapter per kind of host:
 ### 3a.6 Starting the host agent (F-1004 AC-17, section 9's Host line; added 2026-12-23, card #5822)
 
 - **The launch:** the host half of phase E's GPG step runs the GnuPG host's `launch('gpg-agent')`, which is idempotent.
-  - **When:** once per connection, on core's first connection through this connection's relay to the server. That
-    comes only once the workbench holds the resolved authority and its label, so the agent starts after the title
-    shows `[Dev Container: <name>]` (AC-17: "after …, not before"; section 9: 0.3 to 1.1 s after). It isn't
-    awaited, and there's no terminal and no command.
+  - **When:** once per connection, on the second connection core opens through this connection's relay to the
+    server: the remote extension host's, which core opens only after the management connection's handshake. So the
+    agent starts after the title shows `[Dev Container: <name>]` (AC-17: "after …, not before"; section 9: 0.3 to
+    1.1 s after). It isn't awaited, and there's no terminal and no command.
+    - **Not the first connection** (proteus): the management connection opens as soon as the renderer has the
+      resolved address, and the title is a scheduled update from the same resolve, so the two would still race.
     - **Not at `Connected`:** a launch started as the resolve returned `Connected` was read 107 ms before the title
       on #5901, so the start comes from an event that follows the title, not from a race (amended 2026-12-23).
     - **No fixed delay.**
@@ -319,7 +321,7 @@ One `GnupgHost` adapter per kind of host:
   - **AC-17's normal order** is unchanged, since nothing opens a stream there.
 - **Rows:**
   - **The unit rows:** each with a mutation:
-    - the launch on core's first relay connection, whose mutation launches at `Connected`;
+    - the launch on core's second relay connection, whose mutations launch at `Connected` and on the first connection;
     - no home;
     - no `gpg` kind;
     - a failed launch;
