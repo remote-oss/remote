@@ -89,6 +89,7 @@ import {
   type CliEvent,
   type CliFailure,
   cliDescriptionOf,
+  noNameFailure,
   cliFailureText,
   withoutControlSequences,
 } from '../cli/cli-lines.ts';
@@ -2222,14 +2223,15 @@ export function containerConnectorOf(
     if (failure !== undefined) {
       return failure;
     }
-    // A read that failed with the engine answering is the CLI's own failure, unless its configuration is gone; one
-    // that ran out of time is not.
+    // A read that failed with the engine answering is the CLI's own failure, unless its configuration is gone or the
+    // CLI refused a bare `${name}` in it (the configuration's own fault, so the setup dialog); one that ran out
+    // of time is not.
     if (
       reading !== undefined &&
       reading.kind !== 'configuration' &&
       reading.kind !== 'cancelled'
     ) {
-      return (await pathExists(configFile))
+      return (await pathExists(configFile)) && !noNameFailure(reading)
         ? commandFailed(cliDescriptionOf(reading))
         : containerSetupFailed();
     }

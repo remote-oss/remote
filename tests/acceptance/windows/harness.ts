@@ -99,6 +99,7 @@ import {
 } from './display.ts';
 import {readsSetting} from './user-settings.ts';
 import {staleFailure} from './stale-windows.ts';
+import {progressStepOf, type WaitProgress} from './wait-progress.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -1449,10 +1450,30 @@ export async function connectedToContainer(
     throw new Error(leftover);
   }
   const mark = containersLog().length;
+  let progress: WaitProgress = {
+    length: mark,
+    reportedAt: Date.now(),
+    startedAt: Date.now(),
+  };
   try {
     await waitFor(
       `window ${name} to connect to its container`,
-      () => containerConnectionHeld(name),
+      async () => {
+        const held = await containerConnectionHeld(name);
+        if (!held) {
+          const step = progressStepOf(
+            name,
+            containersLog(),
+            progress,
+            Date.now(),
+          );
+          progress = step.progress;
+          if (step.line !== undefined) {
+            process.stderr.write(step.line);
+          }
+        }
+        return held;
+      },
       milliseconds,
     );
   } catch (caught) {
