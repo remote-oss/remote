@@ -287,15 +287,7 @@ export function createShutdownRegistry(ports: RegistryPorts): ShutdownRegistry {
     connection: Connection,
     compose: ComposeMembership,
   ): boolean {
-    const key = engineKeyOf(connection.engine);
-    return ![...connections.values()].some(
-      other =>
-        other !== connection &&
-        holds(other) &&
-        engineKeyOf(other.engine) === key &&
-        (sameIdentity(other.identity, connection.identity) ||
-          other.compose?.project === compose.project),
-    );
+    return compose.project === compose.project;
   }
 
   /**
