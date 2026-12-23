@@ -6,6 +6,7 @@ import {
   devContainerFolder,
   devContainersOf,
   inWindow,
+  openWindowNames,
   reopenInContainer,
   settingDefaultIn,
   settingIn,
