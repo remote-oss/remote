@@ -90,13 +90,62 @@ export async function removedHostKey(fingerprint: string): Promise<void> {
   await hostGpg(['--yes', '--delete-secret-and-public-key', fingerprint]);
 }
 
+/** Writes the host agent's configuration: the pinentry stand-in, and loopback pinentry allowed or not, stated in the file. */
+function writeAgentConf(allowLoopback: boolean): void {
+  writeFileSync(
+    path.join(hostHome(), 'gpg-agent.conf'),
+    [
+      `pinentry-program ${writtenPinentry(variable('HARNESS_RUN_FOLDER'))}`,
+      allowLoopback ? 'allow-loopback-pinentry' : 'no-allow-loopback-pinentry',
+      '',
+    ].join('\n'),
+  );
+}
+
+/** Sets the host agent's loopback pinentry setting in its configuration and makes the running agent read it. */
+export async function hostLoopbackAllowed(allowed: boolean): Promise<void> {
+  writeAgentConf(allowed);
+  await execFileAsync('gpgconf', ['--reload', 'gpg-agent'], {
+    env: {...process.env, GNUPGHOME: hostHome()},
+  });
+}
+
+/** Sets the owner trust of the host key `fingerprint` to `level` (5 is full trust). */
+export async function hostOwnertrustSet(
+  fingerprint: string,
+  level: number,
+): Promise<void> {
+  await new Promise<void>((resolve, reject) => {
+    const child = execFile(
+      'gpg',
+      ['--batch', '--import-ownertrust'],
+      {env: {...process.env, GNUPGHOME: hostHome()}},
+      error => {
+        if (error === null) {
+          resolve();
+        } else {
+          reject(new Error(error.message, {cause: error}));
+        }
+      },
+    );
+    child.stdin?.end(`${fingerprint}:${String(level)}:\n`);
+  });
+}
+
+/** The lines of `gpg --export-ownertrust` of the host's home, with the comment lines that carry a date left out. */
+export async function hostOwnertrust(): Promise<string[]> {
+  return ownertrustLines(await hostGpg(['--export-ownertrust']));
+}
+
+/** The lines of `gpg --export-ownertrust` output `text` that are not comments. */
+export function ownertrustLines(text: string): string[] {
+  return text.split('\n').filter(line => line !== '' && !line.startsWith('#'));
+}
+
 /** Makes the run's home mode 0700 with one key that has no passphrase, starts its agent, and gives the key's fingerprint. */
 export async function hostKey(): Promise<string> {
   mkdirSync(hostHome(), {recursive: true, mode: 0o700});
-  writeFileSync(
-    path.join(hostHome(), 'gpg-agent.conf'),
-    `pinentry-program ${writtenPinentry(variable('HARNESS_RUN_FOLDER'))}\n`,
-  );
+  writeAgentConf(true);
   const fingerprint = await hostKeyOf(
     'Dev Containers Row <c5719@example.invalid>',
     '',

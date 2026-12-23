@@ -13,6 +13,7 @@ import {
 } from '../windows/harness.ts';
 import {dialogOf, noticesOnceSettled} from '../windows/renderer.ts';
 import {removeContainers} from '../windows/folder-windows.ts';
+import {openedTerminal, printedInTerminal} from '../windows/attach-support.ts';
 import {containerOf, inContainer, reopened} from './support.ts';
 import {
   WITH_GNUPG,
@@ -22,6 +23,10 @@ import {
   askedOfPinentry,
   clearedAsked,
   hostKeyOf,
+  hostLoopbackAllowed,
+  hostOwnertrust,
+  hostOwnertrustSet,
+  ownertrustLines,
   hostKeyboxSum,
   inspected,
   primaryFingerprints,
@@ -282,7 +287,7 @@ describe('a dev container with the run’s GnuPG agent reachable (card #5719, F-
     });
   });
 
-  it('F-1004 AC-5 (c5821-loopback): a signature with the passphrase supplied by --pinentry-mode loopback is refused with GnuPG’s own Forbidden, with the right passphrase and with a wrong one', async () => {
+  it('F-1004 AC-5 (c5821-loopback): a signature with the passphrase supplied by --pinentry-mode loopback is refused with GnuPG’s own Forbidden, with the right passphrase and with a wrong one, whether the host agent allows loopback pinentry or not', async () => {
     const protectedKey = await hostKeyOf(
       'Protected Loopback <c5821a@example.invalid>',
       'right-passphrase',
@@ -295,30 +300,48 @@ describe('a dev container with the run’s GnuPG agent reachable (card #5719, F-
             `echo t | gpg --batch --pinentry-mode loopback --passphrase '${passphrase}' -u ${protectedKey} --clearsign`,
           );
         }
-        const right = await sign('right-passphrase');
-        const wrong = await sign('wrong-passphrase');
+        function refused(text: string): boolean {
+          return text.includes('Forbidden') && !text.includes('exit=0');
+        }
+        const allowed = [
+          refused(await sign('right-passphrase')),
+          refused(await sign('wrong-passphrase')),
+        ];
+        await hostLoopbackAllowed(false);
+        const disallowed = [
+          refused(await sign('right-passphrase')),
+          refused(await sign('wrong-passphrase')),
+        ];
         process.stdout.write(
-          `c5821-loopback: ${JSON.stringify({right, wrong})}\n`,
+          `c5821-loopback: ${JSON.stringify(await sign('right-passphrase'))}\n`,
         );
         deepStrictEqual(
-          [right, wrong].map(
-            text => text.includes('Forbidden') && !text.includes('exit=0'),
-          ),
-          [true, true],
+          [allowed, disallowed],
+          [
+            [true, true],
+            [true, true],
+          ],
         );
       });
     } finally {
+      await hostLoopbackAllowed(true);
       await removedHostKey(protectedKey);
     }
   });
 
-  it('F-1004 AC-8 (c5821-rebuild-copies): after the host gains a key, Rebuild Container gives the new container a keybox with both keys that is the host’s file byte for byte', async () => {
+  it('F-1004 AC-8 (c5821-rebuild-copies): with the keybox and the trust database in the container, after the host gains a key and a changed trust level, Rebuild Container gives the new container both keys, the host’s trust levels and the host’s keybox byte for byte', async () => {
     const folder = nodeFolder('c5821-rebuild-copies');
     let name = '';
     let added = '';
     try {
       name = await reopened(folder);
+      const first = await containerOf(folder);
+      const present = await asNode(
+        first,
+        'test -s "$HOME/.gnupg/pubring.kbx" && test -s "$HOME/.gnupg/trustdb.gpg" && echo both',
+      );
       added = await hostKeyOf('Added Later <c5821b@example.invalid>', '');
+      await hostOwnertrustSet(fingerprint, 5);
       await reopenInContainer(
         name,
         300_000,
@@ -327,14 +350,25 @@ describe('a dev container with the run’s GnuPG agent reachable (card #5719, F-
       const rebuilt = await containerOf(folder);
       deepStrictEqual(
         [
+          present,
           primaryFingerprints(
             await asNode(rebuilt, 'gpg --batch --with-colons --list-keys'),
           ).sort(),
+          ownertrustLines(
+            await asNode(rebuilt, 'gpg --batch --export-ownertrust'),
+          ),
           (await asNode(rebuilt, 'sha256sum "$HOME/.gnupg/pubring.kbx"')).split(
             ' ',
           )[0],
+          (await hostOwnertrust()).includes(`${fingerprint}:5:`),
         ],
-        [[fingerprint, added].sort(), await hostKeyboxSum()],
+        [
+          'both',
+          [fingerprint, added].sort(),
+          await hostOwnertrust(),
+          await hostKeyboxSum(),
+          true,
+        ],
       );
     } finally {
       await closeWindow(name).catch(() => undefined);
@@ -345,22 +379,43 @@ describe('a dev container with the run’s GnuPG agent reachable (card #5719, F-
     }
   });
 
-  it('F-1004 AC-9 (c5821-new-host-key): a key added to the host after the connect is not listed by gpg --list-keys in the container, in a new shell, with no rebuild or restart', async () => {
-    await withContainer(nodeFolder('c5821-new-host-key'), async containerId => {
-      const added = await hostKeyOf('Added After <c5821c@example.invalid>', '');
-      try {
-        const listed = await asNode(
-          containerId,
-          'gpg --batch --with-colons --list-keys',
+  it('F-1004 AC-9 (c5821-new-host-key): a key added to the host after the connect is not listed by gpg --list-keys in the terminal that was open before, nor in a new one, with no rebuild or restart, and both still list the first key', async () => {
+    await withContainer(
+      nodeFolder('c5821-new-host-key'),
+      async (containerId, windowName) => {
+        await openedTerminal(windowName);
+        const added = await hostKeyOf(
+          'Added After <c5821c@example.invalid>',
+          '',
         );
-        deepStrictEqual(
-          [listed.includes(added), listed.includes(fingerprint)],
-          [false, true],
-        );
-      } finally {
-        await removedHostKey(added);
-      }
-    });
+        try {
+          function counts(): string {
+            return `$(gpg --batch --with-colons --list-keys | grep -c ${added}):$(gpg --batch --with-colons --list-keys | grep -c ${fingerprint})`;
+          }
+          const before = await printedInTerminal(
+            windowName,
+            'c5821old',
+            counts(),
+          );
+          await openedTerminal(windowName);
+          const fresh = await printedInTerminal(
+            windowName,
+            'c5821new',
+            counts(),
+          );
+          const listed = await asNode(
+            containerId,
+            'gpg --batch --with-colons --list-keys',
+          );
+          deepStrictEqual(
+            [before, fresh, listed.includes(added)],
+            ['0:1', '0:1', false],
+          );
+        } finally {
+          await removedHostKey(added);
+        }
+      },
+    );
   });
 
   it('F-1004 AC-10 (c5821-no-pinentry): a plain signature with a passphrase-protected key, the host’s pinentry never answering, is still running when it is interrupted after 20 s, with the clear text and no signature, the host’s pinentry was asked for the passphrase, and nothing is shown in the window; interrupted, it makes no signature', async () => {
