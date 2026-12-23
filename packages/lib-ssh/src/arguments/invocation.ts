@@ -247,7 +247,6 @@ function attemptOptions(request: InvocationRequest): string[] {
     );
   }
   if (sharingTurnedOff(request.effective, request.platform).length > 0) {
-    options.push('-o', 'ControlMaster=no', '-o', 'ControlPath=none');
   }
   return options;
 }
