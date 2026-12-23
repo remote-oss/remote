@@ -4957,6 +4957,8 @@ export async function activate(
         }),
       hostKnownHosts: () => readHostKnownHosts(os.homedir()),
       randomName: () => randomBytes(8).toString('hex'),
+      randomUuid: () => randomUUID(),
+      hostDockerConfiguration: () => readHostDockerConfiguration(os.homedir()),
       hostGitConfig: () =>
         hostGitConfigOf({
           home: os.homedir(),

@@ -251,6 +251,15 @@ import {
   setSystemHelper,
 } from '../personalization/git-credentials.ts';
 import {
+  dockerOnPath,
+  setDockerCredentials,
+} from '../personalization/docker-credentials.ts';
+import {OWN_PREFIX} from '../personalization/docker-config-file.ts';
+import {
+  dockerConfigurationOf,
+  hasCredentialSource,
+} from '../relays/docker-credential-relay.ts';
+import {
   installRelayIpcScript,
   relayIpcScriptPath,
 } from '../relays/relay-ipc-script.ts';
@@ -689,6 +698,10 @@ export interface ContainerConnectorDependencies {
   hostKnownHosts(): Promise<Buffer | undefined>;
   /** A fresh random name part, for a file of one connection. */
   randomName(): string;
+  /** A fresh random UUID in lower-case hex, version 4, for the value of one connection's Docker credential helper. */
+  randomUuid(): string;
+  /** The text of this machine's Docker configuration file, or `undefined` when there is none or it can't be read. */
+  hostDockerConfiguration(): Promise<string | undefined>;
   /** This machine's Git configuration files and Git, which the personalization copies from. */
   hostGitConfig(): HostGitConfig;
   /** Starts a connection's relay host (`relays/relay-host.ts`). */
@@ -2672,6 +2685,7 @@ export function containerConnectorOf(
       : undefined;
     // A rejection that nothing awaits, because the relay host did not start, is not the connect's to report.
     userAsked?.catch(() => undefined);
+    const docker = await dockerWanted(tail, personalization, cancellation);
     const agent = dependencies.agentRelay();
     const {containerEnv, waylandTarget, ...target} = tail.relayHost;
     const started = await dependencies.startRelayHost({
@@ -2681,7 +2695,7 @@ export function containerConnectorOf(
       kinds: [
         agent.kind,
         ...(await dependencies.relayKinds(containerEnv, cancellation)),
-        ...(credentials ? [dependencies.credentialRelayKind()] : []),
+        ...(credentials || docker ? [dependencies.credentialRelayKind()] : []),
       ],
       cancellation,
     });
@@ -2708,7 +2722,10 @@ export function containerConnectorOf(
         `ssh-agent: SSH_AUTH_SOCK in container (${relayPath}) forwarded to local host (${agent.hostAgentPath}).`,
       );
     }
-    if (userAsked !== undefined && IPC_VARIABLE in started.host.variables) {
+    if (!(IPC_VARIABLE in started.host.variables)) {
+      return;
+    }
+    if (userAsked !== undefined) {
       await systemCredentialHelper(
         tail,
         files,
@@ -2716,6 +2733,73 @@ export function containerConnectorOf(
         userAsked,
         cancellation,
       );
+    }
+    if (docker) {
+      await dockerCredentialHelper(tail, files, cancellation);
+    }
+  }
+
+  /**
+   * Whether this connection registers a Docker credential helper (F-1005 BR-1): the setting is not `false`, the host's
+   * Docker configuration has a usable credential source, and the remote user's `PATH` holds a `docker`. A check that
+   * can't be made is logged and counts as no.
+   */
+  async function dockerWanted(
+    tail: ChannelTarget,
+    personalization: PersonalizationSettings,
+    cancellation: AbortSignal,
+  ): Promise<boolean> {
+    if (
+      !personalization.dockerCredentialHelper ||
+      !hasCredentialSource(
+        dockerConfigurationOf(await dependencies.hostDockerConfiguration()),
+      )
+    ) {
+      return false;
+    }
+    const found = await dockerOnPath(tail.channel, cancellation);
+    if (found.kind === 'failed') {
+      logger.warn(`the docker program was not looked for: ${found.detail}`);
+      return false;
+    }
+    return found.value;
+  }
+
+  /**
+   * Docker credentials: the client goes beside the server as the remote user, the helper that runs it goes in
+   * `/usr/local/bin` as root, and the remote user's configuration file names it. A step that fails is logged at warn and
+   * never fails the connect.
+   */
+  async function dockerCredentialHelper(
+    tail: ChannelTarget,
+    files: ServerFiles,
+    cancellation: AbortSignal,
+  ): Promise<void> {
+    const client = await installRelayIpcScript(
+      tail.channel,
+      files.dataFolder,
+      cancellation,
+    );
+    if (client.kind === 'failed') {
+      logger.warn(
+        `the Docker credential helper was not written: ${client.detail}`,
+      );
+      return;
+    }
+    const outcome = await setDockerCredentials(
+      {
+        userChannel: tail.channel,
+        rootChannel: tail.rootChannel,
+        nodePath: files.nodePath,
+        clientPath: relayIpcScriptPath(files.dataFolder),
+        value: `${OWN_PREFIX}${dependencies.randomUuid()}`,
+      },
+      cancellation,
+    );
+    if (outcome.kind === 'failed') {
+      logger.warn(outcome.detail);
+    } else if (outcome.value.kind === 'set') {
+      logger.info('the Docker credential helper is set');
     }
   }
 
