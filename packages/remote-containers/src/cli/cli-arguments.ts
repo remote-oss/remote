@@ -117,6 +117,8 @@ export function upArguments(target: CliTarget, options: UpOptions): string[] {
     ...additionalFeatures(target),
     ...(target.features.lockfile ? [] : ['--no-lockfile']),
     '--skip-post-create',
+    '--buildkit',
+    'never',
     '--include-configuration',
     '--include-merged-configuration',
     '--gpu-availability',
