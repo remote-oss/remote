@@ -23,6 +23,7 @@ import {
   logMark,
   loggedSince,
   MARKER,
+  dotfilesLines,
   mentions,
   NO_NOTICES,
   noticesOf,
@@ -102,7 +103,7 @@ describe('the edges of the dotfiles block (card #5713, F-1007)', function () {
     const log = await loggedSince(mark, 'Exit code 126');
     deepStrictEqual(
       [
-        mentions(log, "Could not locate 'nothere'..."),
+        mentions(log, 'Could not locate nothere'),
         mentions(log, 'Exit code 126'),
         await noticesOf(window),
         await runIn(
@@ -111,6 +112,7 @@ describe('the edges of the dotfiles block (card #5713, F-1007)', function () {
         ),
       ],
       [true, true, NO_NOTICES, 'clone'],
+      dotfilesLines(log),
     );
   });
 

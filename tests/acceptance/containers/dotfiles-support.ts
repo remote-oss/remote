@@ -208,6 +208,12 @@ export function logMark(): number {
   return containersLog().length;
 }
 
+/** The lines of `lines` from the clone on, as one text, for a failed row to show what the block logged. */
+export function dotfilesLines(lines: readonly string[]): string {
+  const start = lines.findIndex(line => line.includes('Cloning into'));
+  return lines.slice(Math.max(start, 0), Math.max(start, 0) + 30).join('\n');
+}
+
 /** Whether some line of `lines` holds `text`. */
 export function mentions(lines: readonly string[], text: string): boolean {
   return lines.some(line => line.includes(text));
