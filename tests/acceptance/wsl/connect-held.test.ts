@@ -192,24 +192,22 @@ const RECONNECT_DIALOG = {
 };
 
 /**
- * Waits until core's renderer log of window `label` has resolve errors after the first `skip`, every one a handled
- * NotAvailable; a wait that ends says the last lines of that log, which the failure of the row quotes.
+ * Whether core's renderer log of window `label` has, within `milliseconds`, resolve errors after the first `skip`, every
+ * one a handled NotAvailable: a wait that ends is a `false` for the row to compare, not an error.
  */
-async function handledLine(
+function handledLine(
   label: string,
   milliseconds: number,
   skip = 0,
-): Promise<void> {
-  await waitFor(
+): Promise<boolean> {
+  return waitFor(
     `the handled NotAvailable line of ${label}`,
     () => handledResolves(rendererLines(label), skip),
     milliseconds,
-  ).catch((caught: unknown) => {
-    throw new Error(
-      `${caught instanceof Error ? caught.message : String(caught)}; the last lines of the renderer log: ${JSON.stringify(rendererLines(label).slice(-25))}`,
-      {cause: caught},
-    );
-  });
+  ).then(
+    () => true,
+    () => false,
+  );
 }
 
 /** The lines of the WSL log of window `label` that tell of a download. */
@@ -323,7 +321,11 @@ describe('the WSL window whose distro goes while it is connected (card #5543)', 
       const handledBefore = before.some(each => each.detail === true);
       await answerDialog(label, 'Reload Window');
       const notices = await unknownNotices(label);
-      await handledLine(label, 90_000, before.length);
+      const handledAfterReload = await handledLine(
+        label,
+        90_000,
+        before.length,
+      );
       deepStrictEqual(
         {
           held: [
@@ -333,6 +335,7 @@ describe('the WSL window whose distro goes while it is connected (card #5543)', 
           ],
           reconnectBox: {...reconnectBox},
           handledBefore,
+          handledAfterReload,
           notices,
           dialog: (await dialogOf(label)) !== undefined,
         },
@@ -340,10 +343,11 @@ describe('the WSL window whose distro goes while it is connected (card #5543)', 
           held: [[], [], true],
           reconnectBox: RECONNECT_DIALOG,
           handledBefore: false,
+          handledAfterReload: true,
           notices: [{message: `Unknown distro: ${gone.name}`, buttons: 0}],
           dialog: false,
         },
-        held.indicators.join('\n'),
+        `${held.indicators.join('\n')}\n${JSON.stringify(rendererLines(label).slice(-25))}`,
       );
     } finally {
       await closedQuietly(label);
@@ -359,7 +363,7 @@ describe('the WSL window whose distro goes while it is connected (card #5543)', 
         `vscode-remote://wsl+${typed}/home/user/${label}`,
         label,
       );
-      await handledLine(label, 120_000);
+      const arrived = await handledLine(label, 120_000);
       await unknownNotices(label);
       const facts = await toastFacts(label);
       deepStrictEqual(
@@ -368,15 +372,17 @@ describe('the WSL window whose distro goes while it is connected (card #5543)', 
             message: each.message,
             buttons: each.buttons.length,
           })),
+          handledLine: arrived,
           handled: handledResolves(rendererLines(label)),
           dialog: (await dialogOf(label)) !== undefined,
         },
         {
           toasts: [{message: `Unknown distro: ${typed}`, buttons: 0}],
+          handledLine: true,
           handled: true,
           dialog: false,
         },
-        JSON.stringify(facts),
+        `${JSON.stringify(facts)}\n${JSON.stringify(rendererLines(label).slice(-25))}`,
       );
     } finally {
       await closedQuietly(label);
@@ -390,13 +396,16 @@ describe('the WSL window whose distro goes while it is connected (card #5543)', 
     try {
       await connectedWindow(ubuntu2, folder, label);
       await inWindow(label, 'workbench.view.extensions');
-      await waitFor(
+      const sectionBefore = await waitFor(
         `the Extensions section of WSL: ${ubuntu2}`,
         async () =>
           (await extensionsViewSections(label)).some(section =>
             section.title.includes(`WSL: ${ubuntu2}`),
           ),
         60_000,
+      ).then(
+        () => true,
+        () => false,
       );
       terminate(ubuntu2);
       const seen = await observed(
@@ -408,6 +417,7 @@ describe('the WSL window whose distro goes while it is connected (card #5543)', 
       const final = (await statusItem(label, 'status.host')).text;
       deepStrictEqual(
         {
+          sectionBefore,
           reconnecting: seen.indicators.some(each =>
             each.includes(`Reconnecting to ${indicatorFor(ubuntu2)}...`),
           ),
@@ -418,6 +428,7 @@ describe('the WSL window whose distro goes while it is connected (card #5543)', 
           reconnectBox: seen.reconnectBox,
         },
         {
+          sectionBefore: true,
           reconnecting: true,
           disconnected: true,
           suffixKept: true,
