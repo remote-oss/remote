@@ -267,7 +267,7 @@ describe('F-0412 with its engine in a WSL distro (card #5824)', function () {
             .split('\n')
             .filter(each => each.startsWith(`vsc-${nameOf(folder)}-`))
             .sort(),
-          suffixed: title.includes(' @ '),
+          suffixed: title.includes(' @ ') ? title : false,
         }),
       );
       deepStrictEqual(seen, {
