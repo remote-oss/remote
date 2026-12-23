@@ -36,11 +36,12 @@ function hostHome(): string {
 }
 
 /** Runs the host's `gpg` with `parameters` in the run's home and gives its standard output. */
-async function hostGpg(parameters: string[]): Promise<string> {
-  const {stdout} = await execFileAsync('gpg', ['--batch', ...parameters], {
+async function hostGpg(parameters: string[], input = ''): Promise<string> {
+  const running = execFileAsync('gpg', ['--batch', ...parameters], {
     env: {...process.env, GNUPGHOME: hostHome()},
   });
-  return stdout;
+  running.child.stdin?.end(input);
+  return (await running).stdout;
 }
 
 /** The fingerprint of each primary key of `gpg --with-colons` output `colons`: the `fpr` line that follows each `pub` line, not those of its subkeys. */
@@ -122,21 +123,7 @@ export async function hostOwnertrustSet(
   fingerprint: string,
   level: number,
 ): Promise<void> {
-  await new Promise<void>((resolve, reject) => {
-    const child = execFile(
-      'gpg',
-      ['--batch', '--import-ownertrust'],
-      {env: {...process.env, GNUPGHOME: hostHome()}},
-      error => {
-        if (error === null) {
-          resolve();
-        } else {
-          reject(new Error(error.message, {cause: error}));
-        }
-      },
-    );
-    child.stdin?.end(`${fingerprint}:${String(level)}:\n`);
-  });
+  await hostGpg(['--import-ownertrust'], `${fingerprint}:${String(level)}:\n`);
 }
 
 /** The lines of `gpg --export-ownertrust` of the host's home, with the comment lines that carry a date left out. */
