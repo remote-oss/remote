@@ -25,7 +25,6 @@ import {
   inWindow,
   reloadingCommand,
   reopenInContainer,
-  runLabelArguments,
   runScopedName,
   variable,
   waitFor,
@@ -193,16 +192,13 @@ describe('the configuration’s extensions in the container (card containers-16)
       `c5497-cache-${String(Date.now())}`,
     );
     const proxy = await holdingProxy(30_000);
-    const proxyAddress = `http://host.docker.internal:${String(proxy.port)}`;
+    const bridgeHost = new URL(variable('HARNESS_DOWNLOADS_BRIDGE')).hostname;
+    const proxyAddress = `http://${bridgeHost}:${String(proxy.port)}`;
     const folder = devContainerFolder('c5497-no-install-progress', {
       customizations: {
         vscode: {extensions: [DRACULA_ID, YAML_ID, TOML_ID]},
       },
       containerEnv: {HTTPS_PROXY: proxyAddress, https_proxy: proxyAddress},
-      runArgs: [
-        ...runLabelArguments(),
-        '--add-host=host.docker.internal:host-gateway',
-      ],
     });
     await setUserSetting('remote.serverDownloadFolder', cacheRoot);
     await setUserSetting('dev.containers.cacheVolume', false);
