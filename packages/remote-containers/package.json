@@ -1171,6 +1171,39 @@
           "deprecationMessage": "%setting.CopyGitConfig.deprecationMessage%",
           "markdownDeprecationMessage": "%setting.CopyGitConfig.markdownDeprecationMessage%"
         },
+        "dotfiles.repository": {
+          "type": "string",
+          "default": null,
+          "scope": "machine",
+          "description": "%setting.DotfilesRepository.description%"
+        },
+        "remote.containers.dotfiles.repository": {
+          "scope": "machine",
+          "deprecationMessage": "%setting.DotfilesRepository.deprecationMessage%",
+          "markdownDeprecationMessage": "%setting.DotfilesRepository.markdownDeprecationMessage%"
+        },
+        "dotfiles.installCommand": {
+          "type": "string",
+          "default": null,
+          "scope": "machine",
+          "description": "%setting.DotfilesInstallCommand.description%"
+        },
+        "remote.containers.dotfiles.installCommand": {
+          "scope": "machine",
+          "deprecationMessage": "%setting.DotfilesInstallCommand.deprecationMessage%",
+          "markdownDeprecationMessage": "%setting.DotfilesInstallCommand.markdownDeprecationMessage%"
+        },
+        "dotfiles.targetPath": {
+          "type": "string",
+          "default": "~/dotfiles",
+          "scope": "machine",
+          "description": "%setting.DotfilesTargetPath.description%"
+        },
+        "remote.containers.dotfiles.targetPath": {
+          "scope": "machine",
+          "deprecationMessage": "%setting.DotfilesTargetPath.deprecationMessage%",
+          "markdownDeprecationMessage": "%setting.DotfilesTargetPath.markdownDeprecationMessage%"
+        },
         "dev.containers.dockerCredentialHelper": {
           "type": "boolean",
           "default": true,

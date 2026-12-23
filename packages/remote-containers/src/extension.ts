@@ -1128,6 +1128,19 @@ function effectiveSetting(entry: SettingEntry): unknown {
   );
 }
 
+/** The value `entry` holds in the user's settings, as its pair says; none when unset, never a declared default. */
+function userSetting(entry: SettingEntry): unknown {
+  return readSetting(
+    {
+      inspectSetting: settingId => ({
+        globalValue: vscode.workspace.getConfiguration().inspect(settingId)
+          ?.globalValue,
+      }),
+    },
+    entry,
+  );
+}
+
 /** The sources of the effective engine, read from the editor as they are now. */
 function engineSources(): EngineSources {
   const configuration = vscode.workspace.getConfiguration();
@@ -4825,6 +4838,9 @@ export async function activate(
             deprecatedGitCredentialHelperConfigLocation: configuration.inspect(
               settings.gitCredentialHelperConfigLocation.legacyId,
             )?.globalValue,
+            dotfilesRepository: userSetting(settings.repository),
+            dotfilesInstallCommand: userSetting(settings.installCommand),
+            dotfilesTargetPath: userSetting(settings.targetPath),
           },
         };
       },
@@ -4960,6 +4976,8 @@ export async function activate(
         }),
       hostKnownHosts: () => readHostKnownHosts(os.homedir()),
       randomName: () => randomBytes(8).toString('hex'),
+      randomUuid: () => randomUUID(),
+      hostDockerConfiguration: () => readHostDockerConfiguration(os.homedir()),
       hostGitConfig: () =>
         hostGitConfigOf({
           home: os.homedir(),

@@ -258,5 +258,15 @@
     "owner": "themis",
     "evidence": 51198552664,
     "added": "2026-12-23"
+  },
+  {
+    "launch": "containers-context",
+    "file": "containers-context/context-follow.test.ts",
+    "title": "F-0205 AC-39 (c142-switch): with the view shown, a switch to a context that is broken shows the welcome content of an unreachable engine within 5 s, and the switch back lists the containers again within 5 s, with no action in the editor",
+    "platform": "macos",
+    "card": 3612,
+    "owner": "triton",
+    "evidence": 48224678852,
+    "added": "2026-12-23"
   }
 ]
