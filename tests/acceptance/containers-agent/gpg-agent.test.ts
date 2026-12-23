@@ -8,10 +8,12 @@ import {deepStrictEqual} from 'node:assert';
 import {
   closeWindow,
   containersLog,
+  containersLogSince,
   reloadWindow,
   waitFor,
 } from '../windows/harness.ts';
 import {removeContainers} from '../windows/folder-windows.ts';
+import {openedTerminal, printedInTerminal} from '../windows/attach-support.ts';
 import {
   dialogOf,
   noticesOnceSettled,
@@ -242,15 +244,18 @@ describe('a dev container with the run’s GnuPG agent reachable (card #5719, F-
     }
   });
 
-  /** Whether a signature is made in the container, which needs the agent behind the socket; no agent of the container's own is started in its place. */
-  async function signs(containerId: string): Promise<boolean> {
-    return (
-      await inContainer(
-        containerId,
-        'root',
-        'echo test | gpg --batch --no-autostart --clearsign',
-      )
-    ).includes('-----BEGIN PGP SIGNATURE-----');
+  /** The shell text that prints `ok` when a signature is made and else the last line GnuPG wrote, short enough to stay on one line of the terminal. */
+  const SIGNED =
+    'r=$(echo t | gpg --batch --clearsign 2>&1); case "$r" in *"BEGIN PGP SIGNATURE"*) echo ok;; *) echo "$r" | tail -1 | cut -c1-50;; esac';
+
+  /** The notices of a GnuPG or keyring in window `windowName`, and the dialog it shows, once its start has settled. */
+  async function featureNotices(windowName: string): Promise<unknown[]> {
+    return [
+      (await noticesOnceSettled(windowName)).filter(text =>
+        /gpg|gnupg|keyring|agent/iu.test(text),
+      ),
+      await dialogOf(windowName),
+    ];
   }
 
   /**
@@ -281,48 +286,96 @@ describe('a dev container with the run’s GnuPG agent reachable (card #5719, F-
     }
   }
 
-  it('F-1004 AC-32 (c5719-two-windows-earlier-closes): a container with a window that reopened it and a window attached to it later, the earlier window closed, still signs with the host key 20 s later', async () => {
-    await inTwoWindows('c5719-two-earlier', async (containerId, earlier) => {
-      const before = await signs(containerId);
-      await closeWindow(earlier);
-      await new Promise(resolve => setTimeout(resolve, 20_000));
-      deepStrictEqual([before, await signs(containerId)], [true, true]);
-    });
+  it('F-1004 AC-32 (c5719-two-windows-earlier-closes): a container with a window that reopened it and a window attached to it later, the earlier window closed, lists the host’s secret key and signs with it in the second window’s open terminal, in a new terminal and 30 s later, with no notification or dialog', async () => {
+    await inTwoWindows(
+      'c5719-two-earlier',
+      async (containerId, earlier, later) => {
+        await openedTerminal(later);
+        await closeWindow(earlier);
+        const secretKeys = await printedInTerminal(
+          later,
+          'c5719sec',
+          `$(gpg --batch --with-colons --list-secret-keys 2>&1 | grep -c ${fingerprint})`,
+        );
+        const openTerminal = await printedInTerminal(
+          later,
+          'c5719open',
+          `$(${SIGNED})`,
+        );
+        await openedTerminal(later);
+        const newTerminal = await printedInTerminal(
+          later,
+          'c5719new',
+          `$(${SIGNED})`,
+        );
+        await new Promise(resolve => setTimeout(resolve, 30_000));
+        const lateSignature = await printedInTerminal(
+          later,
+          'c5719late',
+          `$(${SIGNED})`,
+        );
+        deepStrictEqual(
+          [
+            secretKeys,
+            [openTerminal, newTerminal, lateSignature],
+            await inContainer(
+              containerId,
+              'root',
+              "ps | grep -c '[g]pg-agent --homedir'",
+            ),
+            await featureNotices(later),
+          ],
+          ['1', ['ok', 'ok', 'ok'], '0', [[], undefined]],
+        );
+      },
+    );
   });
 
-  it('F-1004 AC-33 (c5719-two-windows-latest-closes): the same two windows, the later one closed, no longer signs, and signs again after the earlier window reloads', async () => {
+  it('F-1004 AC-33 (c5719-two-windows-latest-closes): the same two windows, the later one closed, signs no more (a container agent of its own answers No secret key), and signs with the host key again in the earlier window’s terminal after that window reloads', async () => {
     await inTwoWindows(
       'c5719-two-latest',
       async (containerId, earlier, later) => {
-        const before = await signs(containerId);
         await closeWindow(later);
-        let lost = false;
+        let alone = '';
         await waitFor(
-          'the closed window’s agent to be gone from the container',
+          'the closed window’s agent to be gone, and the container’s own to answer',
           async () => {
-            lost = !(await signs(containerId));
-            return lost;
+            alone = await inContainer(
+              containerId,
+              'root',
+              'echo t | gpg --batch --clearsign 2>&1',
+            );
+            return alone.includes('No secret key');
           },
           90_000,
         );
+        const agents = await inContainer(
+          containerId,
+          'root',
+          "ps | grep -c '[g]pg-agent --homedir'",
+        );
+        const mark = containersLog().length;
         await reloadWindow(earlier);
-        let again = false;
-        try {
-          await waitFor(
-            'a signature after the earlier window reloaded',
-            async () => {
-              again = await signs(containerId);
-              return again;
-            },
-            180_000,
-          );
-        } catch (caught) {
-          throw new Error(
-            `${String(caught)}; ${await inContainer(containerId, 'root', 'ls -la $HOME/.gnupg; ps; echo test | gpg --batch --clearsign 2>&1 | tail -5')}; ${JSON.stringify(containersLog().slice(-30))}`,
-            {cause: caught},
-          );
-        }
-        deepStrictEqual([before, lost, again], [true, true, true]);
+        await waitFor(
+          'the reloaded window to connect and set up its relay host',
+          () =>
+            Promise.resolve(
+              containersLogSince(mark).some(line => line.includes('gpg at ')) &&
+                containersLogSince(mark).some(line =>
+                  /^Resolving Remote: \d+ ms$/u.test(line),
+                ),
+            ),
+          240_000,
+        );
+        await openedTerminal(earlier);
+        deepStrictEqual(
+          [
+            alone.includes('No secret key'),
+            Number(agents) >= 1,
+            await printedInTerminal(earlier, 'c5719back', `$(${SIGNED})`),
+          ],
+          [true, true, '1'],
+        );
       },
     );
   });
