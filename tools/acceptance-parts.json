@@ -68,10 +68,14 @@
       "authoring.test.ts": 3.9,
       "cache-volume.test.ts": 7,
       "compose-checks.test.ts": 2.5,
+      "compose-dialog-actions.test.ts": 3,
       "compose-empty-lists.test.ts": 1,
       "compose-engine.test.ts": 1.4,
-      "compose-lifecycle.test.ts": 1.1,
+      "compose-foreign.test.ts": 0.7,
+      "compose-images.test.ts": 2,
+      "compose-lifecycle.test.ts": 8,
       "compose-names.test.ts": 2.2,
+      "compose-start.test.ts": 4,
       "compose-view.test.ts": 0.7,
       "compose-volume.test.ts": 0.6,
       "config-watch-compose.test.ts": 2.3,
@@ -244,8 +248,9 @@
     "containers-agent": {
       "agent-reachable.test.ts": 0.6,
       "agent-reconnect.test.ts": 1.5,
-      "gpg-agent.test.ts": 2
+      "gpg-agent.test.ts": 4
     },
+    "containers-agent-keyboxd": {"gpg-keyboxd.test.ts": 3},
     "containers-agent-none": {"agent-none.test.ts": 0.55},
     "containers-agent-dead": {"agent-dead.test.ts": 0.47},
     "containers-no-proposals": {"gate.test.ts": 0.8},
@@ -288,7 +293,7 @@
     "containers-shutdown": {
       "closes.test.ts": 2.7,
       "compose-closes.test.ts": 6,
-      "compose-windows.test.ts": 6.6,
+      "compose-windows.test.ts": 22,
       "ends-more.test.ts": 15.5,
       "ends.test.ts": 5.6,
       "helper-program.test.ts": 0.4,
@@ -616,6 +621,7 @@
       "clean-up.test.ts": 1,
       "clone.test.ts": 0.5,
       "explore-volume.test.ts": 5,
+      "gpg-ssh.test.ts": 4,
       "host-requirements-ssh.test.ts": 6,
       "host-shutdown.test.ts": 8,
       "missing-docker.test.ts": 0.6,

@@ -2,7 +2,11 @@ import {deepStrictEqual} from 'node:assert';
 import {readFileSync} from 'node:fs';
 import path from 'node:path';
 import {withNoise} from 'lib-host/testing/noise';
-import {firstSetupMarker, setupMarkerOf} from '../../src/index.ts';
+import {
+  firstSetupMarker,
+  setupMarkerOf,
+  targetAuthenticated,
+} from '../../src/index.ts';
 
 const RECORDED = readFileSync(
   path.join(
@@ -138,6 +142,81 @@ describe('the setup report of ssh -v (F-2105, F-2308 BR-5)', () => {
         'debug1: mux_client_request_session: master session id: 7',
       ]),
       'authenticated',
+    );
+  });
+});
+
+describe("the target's own login line (F-2310 AC-5, AC-26)", () => {
+  const PROXIED_TARGET = {hostName: '127.0.0.2', port: '22', proxied: true};
+  const HOP_LINE =
+    'Authenticated to 127.0.0.1 ([127.0.0.1]:32768) using "password".';
+
+  it("#5803: through a proxy, a hop's login line is not the target's", () => {
+    deepStrictEqual(targetAuthenticated(HOP_LINE, PROXIED_TARGET), false);
+  });
+
+  it("#5803: through a proxy, the line that names the target as reached via the proxy is the target's", () => {
+    deepStrictEqual(
+      targetAuthenticated(
+        'Authenticated to 127.0.0.2 (via proxy) using "password".',
+        PROXIED_TARGET,
+      ),
+      true,
+    );
+  });
+
+  it("#5803: through a proxy, the line that names the target at its own port is the target's", () => {
+    deepStrictEqual(
+      targetAuthenticated(
+        'Authenticated to 127.0.0.2 ([127.0.0.2]:22) using "publickey".\r',
+        PROXIED_TARGET,
+      ),
+      true,
+    );
+  });
+
+  it('#5803: through a proxy, the host name is matched without regard to case', () => {
+    deepStrictEqual(
+      targetAuthenticated(
+        'Authenticated to Target.Example (via proxy) using "password".',
+        {hostName: 'target.example', port: '22', proxied: true},
+      ),
+      true,
+    );
+  });
+
+  it("#5803: a hop on the target's host name at another port is not the target", () => {
+    deepStrictEqual(
+      targetAuthenticated(HOP_LINE, {
+        hostName: '127.0.0.1',
+        port: '22',
+        proxied: true,
+      }),
+      false,
+    );
+  });
+
+  it("#5803: a run with no proxy takes any login line as the target's", () => {
+    deepStrictEqual(
+      targetAuthenticated(HOP_LINE, {...PROXIED_TARGET, proxied: false}),
+      true,
+    );
+  });
+
+  it("#5803: a mux client's session line is the target's, through a proxy too", () => {
+    deepStrictEqual(
+      targetAuthenticated(
+        'debug1: mux_client_request_session: master session id: 2',
+        PROXIED_TARGET,
+      ),
+      true,
+    );
+  });
+
+  it("#5803: a line that is no login line is not the target's", () => {
+    deepStrictEqual(
+      targetAuthenticated('debug1: SSH2_MSG_NEWKEYS received', PROXIED_TARGET),
+      false,
     );
   });
 });

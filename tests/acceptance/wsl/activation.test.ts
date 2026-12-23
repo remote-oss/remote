@@ -1,12 +1,6 @@
 import {deepStrictEqual} from 'node:assert';
-import {existsSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
-import {
-  closeWindow,
-  commandsOf,
-  variable,
-  waitFor,
-} from '../windows/harness.ts';
+import {closeWindow, commandsOf, waitFor} from '../windows/harness.ts';
 import {
   openFolderWindow,
   openMemoryWindow,
@@ -19,7 +13,12 @@ import {
 } from '../windows/renderer.ts';
 import {paletteItems, runFromPalette} from '../windows/palette.ts';
 import {indicatorMenu} from '../windows/authoring-support.ts';
-import {effectsOf, runFolder, wslPaletteEntries} from './wsl-support.ts';
+import {
+  bindKeys,
+  effectsOf,
+  runFolder,
+  wslPaletteEntries,
+} from './wsl-support.ts';
 
 /** The commands a key binding invokes on Linux, each on Ctrl+Alt and its letter, and one id nothing registers. */
 const BOUND = [
@@ -33,32 +32,6 @@ const BOUND = [
 ] as const;
 const UNKNOWN_KEY = 'u';
 const UNKNOWN_COMMAND = 'remote-wsl.noSuchCommand';
-
-/** Writes the key bindings into the launch's profile; the function it returns puts the file back. */
-function bindKeys(): () => void {
-  const file = path.join(
-    variable('HARNESS_USER_DATA'),
-    'User/keybindings.json',
-  );
-  const before = existsSync(file) ? readFileSync(file, 'utf8') : undefined;
-  writeFileSync(
-    file,
-    JSON.stringify([
-      ...BOUND.map(([letter, command]) => ({
-        key: `ctrl+alt+${letter}`,
-        command,
-      })),
-      {key: `ctrl+alt+${UNKNOWN_KEY}`, command: UNKNOWN_COMMAND},
-    ]),
-  );
-  return () => {
-    if (before === undefined) {
-      rmSync(file, {force: true});
-    } else {
-      writeFileSync(file, before);
-    }
-  };
-}
 
 /** The extension's commands in window `name` once it has activated, waiting up to 30 s for its startup activation. */
 async function activeCommands(name: string): Promise<string[]> {
@@ -132,7 +105,7 @@ describe('WSL on a Linux desktop (card #2365)', function () {
   });
 
   it('F-6001 AC-15 (w08-linux-keys): each connect, open-folder and new-window command invoked by key binding on Linux reports no unknown command and changes nothing, where an unbound id is reported', async () => {
-    const restore = bindKeys();
+    const restore = bindKeys([...BOUND, [UNKNOWN_KEY, UNKNOWN_COMMAND]]);
     try {
       const name = await openFolderWindow(runFolder('w08-linux-keys'));
       const before = await effectsOf(name);

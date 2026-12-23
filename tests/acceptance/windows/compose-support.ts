@@ -6,6 +6,7 @@
 import {execFile} from 'node:child_process';
 import {
   chmodSync,
+  existsSync,
   mkdirSync,
   readdirSync,
   statSync,
@@ -15,6 +16,7 @@ import path from 'node:path';
 import {promisify} from 'node:util';
 import {
   containersLog,
+  containersStorage,
   devContainersOf,
   reopenInContainer,
   variable,
@@ -35,7 +37,7 @@ export interface ComposeFolderOptions {
   place: ComposePlace;
   /** Lines put before the `services:` of the compose file, such as a top-level `name:`. */
   headLines?: readonly string[];
-  /** Lines of a second compose file, `override.yml` beside the first, which follows it in `dockerComposeFile`; only for a file in `.devcontainer/`. */
+  /** Lines of a second compose file, `override.yml` beside the first, which follows it in `dockerComposeFile`; only for a file in `.devcontainer/`. A `services: {}` ends them unless they carry a `services:` of their own. */
   overrideLines?: readonly string[];
   /** The content of `.env` beside the workspace folder's root, when the row has one. */
   workspaceEnv?: string;
@@ -144,7 +146,13 @@ export function composeFolder(options: ComposeFolderOptions): string {
   if (options.overrideLines !== undefined) {
     writeFileSync(
       path.join(composeFolder, 'override.yml'),
-      [...options.overrideLines, 'services: {}', ''].join('\n'),
+      [
+        ...options.overrideLines,
+        ...(options.overrideLines.some(line => line.startsWith('services:'))
+          ? []
+          : ['services: {}']),
+        '',
+      ].join('\n'),
     );
   }
   if (options.workspaceEnv !== undefined) {
@@ -176,7 +184,7 @@ export async function docker(...parameters: string[]): Promise<string> {
 }
 
 /** The Compose project of container `containerId`. */
-async function projectOf(containerId: string): Promise<string> {
+export async function projectOf(containerId: string): Promise<string> {
   return docker(
     'inspect',
     '-f',
@@ -392,22 +400,15 @@ export function dockerRun(...parameters: string[]): Promise<string> {
   return docker(...parameters);
 }
 
-/** The path of the newest override file the extension generated for a Compose project, in the launch's global storage. */
-export function newestOverridePath(): string {
-  const folder = path.join(
-    variable('HARNESS_USER_DATA'),
-    'User',
-    'globalStorage',
-    'remote-oss.remote-containers',
-    'data',
-    'docker-compose',
-  );
+/** The path of the newest override file the extension generated for a Compose project, in the launch's global storage; nothing when there is none. */
+export function newestOverridePath(): string | undefined {
+  const folder = containersStorage('data', 'docker-compose');
+  if (!existsSync(folder)) {
+    return undefined;
+  }
   const [newest] = readdirSync(folder)
     .filter(file => file.endsWith('.yml'))
     .map(file => path.join(folder, file))
     .sort((left, right) => statSync(right).mtimeMs - statSync(left).mtimeMs);
-  if (newest === undefined) {
-    throw new Error(`no override file in ${folder}`);
-  }
   return newest;
 }
