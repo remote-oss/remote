@@ -52,6 +52,8 @@ function sceneOf(
     button?: string | undefined;
     opened?: OpenOutcome;
     inWslWindow?: boolean;
+    answered?: Promise<string | undefined>;
+    addFailure?: unknown;
   } = {},
 ): Scene {
   const scene: Scene = {
@@ -76,7 +78,7 @@ function sceneOf(
     },
     showInformation: (message, buttons) => {
       scene.notices.push({message, buttons});
-      return Promise.resolve(options.button);
+      return options.answered ?? Promise.resolve(options.button);
     },
     openRemote: (authority, target) => {
       scene.opens.push([authority, target]);
@@ -84,7 +86,9 @@ function sceneOf(
     },
     addDistro: () => {
       scene.addDistros += 1;
-      return Promise.resolve();
+      return options.addFailure === undefined
+        ? Promise.resolve()
+        : Promise.reject(options.addFailure);
     },
     texts: TEXTS,
     logger: createLogger(
@@ -99,6 +103,11 @@ function sceneOf(
     inWslWindow: () => options.inWslWindow ?? false,
   };
   return scene;
+}
+
+/** Lets a notice's answer, which the command does not wait for, reach its button. */
+async function answered(): Promise<void> {
+  await new Promise(resolve => setImmediate(resolve));
 }
 
 /** The handlers of `scene`, available everywhere. */
@@ -319,6 +328,7 @@ describe('D12 the four connect commands (brief-wsl-picker §2)', () => {
     const dismissed = sceneOf({kind: 'noDistro'});
     await handlersOf(pressed).connect.execute();
     await handlersOf(dismissed).remoteWslConnectInNewWindow.execute();
+    await answered();
     deepStrictEqual(
       [
         pressed.notices,
@@ -327,6 +337,33 @@ describe('D12 the four connect commands (brief-wsl-picker §2)', () => {
         pressed.opens,
       ],
       [[{message: 'No WSL distros found.', buttons: ['Add Distro']}], 1, 0, []],
+    );
+  });
+
+  it('the command ends once the no-distro notice shows, before it is answered, and a button whose flow fails writes one line', async () => {
+    const waiting = sceneOf(
+      {kind: 'noDistro'},
+      {answered: new Promise<string | undefined>(() => undefined)},
+    );
+    const failing = sceneOf(
+      {kind: 'noDistro'},
+      {button: 'Add Distro', addFailure: new Error('no store')},
+    );
+    const thrown = sceneOf(
+      {kind: 'noDistro'},
+      {button: 'Add Distro', addFailure: 'closed'},
+    );
+    await handlersOf(waiting).connect.execute();
+    await handlersOf(failing).connect.execute();
+    await handlersOf(thrown).connect.execute();
+    await answered();
+    deepStrictEqual(
+      [waiting.notices.length, failing.lines.at(-1), thrown.lines.at(-1)],
+      [
+        1,
+        "the no-distro notice's button failed: no store",
+        "the no-distro notice's button failed: closed",
+      ],
     );
   });
 

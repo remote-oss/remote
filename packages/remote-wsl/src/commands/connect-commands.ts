@@ -129,20 +129,26 @@ async function listedDistros(ports: ConnectPorts): Promise<ListedDistros> {
 
 /**
  * The shared no-distro notice (STR:S033): with the "Add Distro" button (STR:S005) when `withAddDistro` asks for it,
- * which then runs the add-a-distro flow.
+ * which then runs the add-a-distro flow. The command ends once the notice shows; the button is answered after it.
  */
-async function showNoDistro(
-  ports: ConnectPorts,
-  withAddDistro: boolean,
-): Promise<void> {
+function showNoDistro(ports: ConnectPorts, withAddDistro: boolean): void {
   const {texts} = ports;
-  const pressed = await ports.showInformation(
-    texts.noDistro,
-    withAddDistro ? [texts.addDistro] : [],
-  );
-  if (withAddDistro && pressed === texts.addDistro) {
-    await ports.addDistro();
-  }
+  void Promise.resolve(
+    ports.showInformation(
+      texts.noDistro,
+      withAddDistro ? [texts.addDistro] : [],
+    ),
+  )
+    .then(async pressed => {
+      if (withAddDistro && pressed === texts.addDistro) {
+        await ports.addDistro();
+      }
+    })
+    .catch((caught: unknown) => {
+      ports.logger.info(
+        `the no-distro notice's button failed: ${caught instanceof Error ? caught.message : String(caught)}`,
+      );
+    });
 }
 
 /** The picker over `rows`, with "Install New..." last. */
@@ -192,7 +198,7 @@ async function connectToDefault(
 ): Promise<void> {
   const listed = await listedDistros(ports);
   if (listed.kind === 'noDistro') {
-    await showNoDistro(ports, true);
+    showNoDistro(ports, true);
     return;
   }
   if (listed.kind === 'unread') {
@@ -213,7 +219,7 @@ async function connectUsingDistro(
 ): Promise<void> {
   const listed = await listedDistros(ports);
   if (listed.kind === 'noDistro') {
-    await showNoDistro(ports, false);
+    showNoDistro(ports, false);
     return;
   }
   if (listed.kind === 'unread') {
