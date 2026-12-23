@@ -557,6 +557,20 @@ describe('the daemon refusal (card containers-11)', () => {
     );
   });
 
+  it('F-0413 7.E6, AC-18 (c5857-docker-29): the wording of Docker 29 for a host port that is taken, failed to bind host port <address>:<port>/tcp: address already in use, is portAllocated too, and the same words without /tcp are not', () => {
+    const taken =
+      'Error response from daemon: failed to set up container networking: driver failed programming external connectivity on endpoint c5841-port_devcontainer-app-1 (09424e7a251403d9ddc0b40c536a2d9dd6abc548a17a28fa73b313bb152a26f4): failed to bind host port 0.0.0.0:33979/tcp: address already in use';
+    deepStrictEqual(
+      [
+        taken,
+        `docker: ${taken}`,
+        `${taken} (retrying)`,
+        taken.replace('/tcp', ''),
+      ].map(daemonRefusalOf),
+      ['portAllocated', 'portAllocated', undefined, undefined],
+    );
+  });
+
   it('ADR-0010: a line with text before the daemon words, another daemon error, text after the port words, or nothing is no refusal', () => {
     deepStrictEqual(
       [

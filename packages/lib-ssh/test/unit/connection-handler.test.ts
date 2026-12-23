@@ -14,7 +14,14 @@ import {
   ScriptedSpawner,
   startError,
 } from './fake-client-process.ts';
-import {AUTHENTICATED, authenticate} from './connection-fixture.ts';
+import {
+  AUTHENTICATED,
+  authenticate,
+  DIRECT_TARGET,
+  HOP_AUTHENTICATED,
+  PROXIED_AUTHENTICATED,
+  PROXIED_TARGET,
+} from './connection-fixture.ts';
 import {
   platformProbeInput,
   probeHandOverLine,
@@ -67,6 +74,7 @@ describe('connection handler (contracts §4 S9)', () => {
   function create(changes: Partial<ConnectionHandlerOptions> = {}): void {
     handler = new ConnectionHandler({
       invocation: INVOCATION,
+      target: DIRECT_TARGET,
       socksProbe: scriptedProbe(clock.scheduler(), probeScript, probes),
       socksPort: 41000,
       spawner: spawner.spawn,
@@ -398,6 +406,19 @@ describe('connection handler (contracts §4 S9)', () => {
         [before, stillBefore, spawner.started[0]?.inputText()],
         ['', '', 'P\n'],
       );
+    });
+
+    it("#5803: through a jump host, the session prelude waits for the target's login line, not the hop's", async () => {
+      create({target: PROXIED_TARGET});
+      handler.onLeasesChanged([1, 2]);
+      await send(1, {type: 'connect'});
+      await settled();
+      spawner.started[0]?.error(HOP_AUTHENTICATED);
+      await settled();
+      const afterHop = spawner.started[0]?.inputText();
+      spawner.started[0]?.error(PROXIED_AUTHENTICATED);
+      await settled();
+      deepStrictEqual([afterHop, spawner.started[0]?.inputText()], ['', 'P\n']);
     });
 
     it('F-2003 BR-6 item 6, connect-95: the lines that wait when ssh ends leave before the login failure, and a session that ends before ssh is authenticated is written nothing', async () => {

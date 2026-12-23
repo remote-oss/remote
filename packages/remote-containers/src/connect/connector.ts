@@ -264,8 +264,10 @@ import {
   copyKeyring,
   type GpgTarget,
   gpgTargetOf,
-  type KeyringFile,
+  importKeys,
+  keyringPlanOf,
 } from '../personalization/gpg-agent.ts';
+import type {HostGnupg} from '../relays/host-gpg.ts';
 import {OWN_PREFIX} from '../personalization/docker-config-file.ts';
 import {
   dockerConfigurationOf,
@@ -722,8 +724,12 @@ export interface ContainerConnectorDependencies {
   hostDockerConfiguration(): Promise<string | undefined>;
   /** The `gpg` kind, whose container socket is at `socketPath`. */
   gpgRelayKind(socketPath: string): RelayKind;
+  /** The `keyboxd` kind, whose container socket is at `socketPath`. */
+  keyboxdRelayKind(socketPath: string): RelayKind;
   /** The files of this machine's GnuPG keyring that exist: none when it has no home folder or no `gpgconf`. */
-  hostKeyring(cancellation: AbortSignal): Promise<KeyringFile[]>;
+  hostKeyring(cancellation: AbortSignal): Promise<HostGnupg>;
+  /** The host's public keys as armored text, for a container whose keyboxd takes them by import; none when there are none. */
+  hostKeys(cancellation: AbortSignal): Promise<string | undefined>;
   /** This machine's Git configuration files and Git, which the personalization copies from. */
   hostGitConfig(): HostGitConfig;
   /** Starts a connection's relay host (`relays/relay-host.ts`). */
@@ -2713,6 +2719,12 @@ export function containerConnectorOf(
     userAsked?.catch(() => undefined);
     const docker = await dockerWanted(tail, personalization, cancellation);
     const gnupg = await gpgTarget(tail, cancellation);
+    const host =
+      gnupg === undefined
+        ? undefined
+        : await dependencies.hostKeyring(cancellation);
+    const keyboxdSocket =
+      host?.keyboxd === true ? gnupg?.keyboxdSocket : undefined;
     const agent = dependencies.agentRelay();
     const {containerEnv, waylandTarget, ...target} = tail.relayHost;
     const started = await dependencies.startRelayHost({
@@ -2726,6 +2738,9 @@ export function containerConnectorOf(
         ...(gnupg === undefined
           ? []
           : [dependencies.gpgRelayKind(gnupg.socket)]),
+        ...(keyboxdSocket === undefined
+          ? []
+          : [dependencies.keyboxdRelayKind(keyboxdSocket)]),
       ],
       cancellation,
     });
@@ -2752,14 +2767,36 @@ export function containerConnectorOf(
         `ssh-agent: SSH_AUTH_SOCK in container (${relayPath}) forwarded to local host (${agent.hostAgentPath}).`,
       );
     }
-    if (gnupg !== undefined && started.host.kinds.includes('gpg')) {
+    if (
+      gnupg !== undefined &&
+      host !== undefined &&
+      started.host.kinds.includes('gpg')
+    ) {
+      const plan = await keyringPlanOf(
+        tail.channel,
+        gnupg.home,
+        host,
+        cancellation,
+      );
       await copyKeyring({
         channel: tail.channel,
         home: gnupg.home,
-        files: await dependencies.hostKeyring(cancellation),
+        files: plan.files,
         logger,
         cancellation,
       });
+      const keys = plan.importKeys
+        ? await dependencies.hostKeys(cancellation)
+        : undefined;
+      if (keys !== undefined) {
+        await importKeys({
+          channel: tail.channel,
+          home: gnupg.home,
+          keys,
+          logger,
+          cancellation,
+        });
+      }
     }
     if (!(IPC_VARIABLE in started.host.variables)) {
       return;

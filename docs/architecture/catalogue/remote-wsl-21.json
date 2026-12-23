@@ -7,7 +7,7 @@
   "label": "spec:reviewed",
   "title": "Connect to WSL and the distro picker",
   "epic": "E62",
-  "acCount": 23,
+  "acCount": 25,
   "errorPaths": 5
  }
 ]
