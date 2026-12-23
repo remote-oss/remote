@@ -330,6 +330,18 @@ describe('the launches of the VSCodium run', () => {
     );
   });
 
+  it('#5197 (c5197-trust-platform): the trust launch names the platform of each host its rows connect to, so a Windows client asks no pick that nothing answers', () => {
+    const trust = launchesOf(REPOSITORY_ROOT).find(
+      launch => launch.label === 'trust',
+    );
+    deepStrictEqual(
+      trust === undefined
+        ? undefined
+        : settingsOfLaunch(trust)['remote.SSH.remotePlatform'],
+      {harness: 'linux', 'harness-bash': 'linux', nowhere: 'linux'},
+    );
+  });
+
   it('#2829 (reading-2829-terminal-renderer): every launch has the terminal drawn by core’s DOM renderer, unless its own settings say another, which stays', () => {
     const launches = launchesOf(REPOSITORY_ROOT);
     const first = launches[0];

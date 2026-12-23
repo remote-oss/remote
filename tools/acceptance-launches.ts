@@ -2025,6 +2025,14 @@ export function launchesOf(root: string): Launch[] {
         ...PALETTE_HISTORY_OFF,
         // Core's default is never; the rows answer core's startup prompt, so this launch turns it on.
         'security.workspace.trust.startupPrompt': 'once',
+        // Each host the rows connect to, so that a Windows client asks no platform pick that nothing answers: the
+        // connect would be cancelled before ssh starts, and core never asks its question of a folder whose remote does
+        // not resolve (#5324, #5197).
+        'remote.SSH.remotePlatform': {
+          harness: 'linux',
+          'harness-bash': 'linux',
+          nowhere: 'linux',
+        },
       },
       // A recording xdg-open that the rows write into the run's folder comes first on the editor's PATH, as in the
       // ssh-core launch, so that a URL the product of a row opens is recorded there and never handed to a real
