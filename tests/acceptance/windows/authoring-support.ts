@@ -539,24 +539,6 @@ export async function indicatorRows(
   return rows;
 }
 
-/** The labels of the group of the menu `rows` that the separator `separator` opens, up to the next separator. */
-export function groupOf(
-  rows: readonly GroupedQuickPickRow[],
-  separator: string,
-): string[] {
-  const start = rows.findIndex(entry => entry.separator === separator);
-  if (start < 0) {
-    return [];
-  }
-  const next = rows.findIndex(
-    (entry, index) =>
-      index > start && entry.separator !== undefined && entry.separator !== '',
-  );
-  return rows
-    .slice(start, next < 0 ? undefined : next)
-    .map(entry => entry.label);
-}
-
 /** The items the remote indicator's menu can have from this extension, whichever group of the menu they stand in. */
 const OWN_MENU_ITEMS: readonly string[] = [
   'Open Container Configuration File',

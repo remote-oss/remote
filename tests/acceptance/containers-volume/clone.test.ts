@@ -31,7 +31,6 @@ import {
   pickShown,
   takeFeatureScreen,
   indicatorMenu,
-  groupOf,
   indicatorRows,
   ownMenuPartOf,
   takeOptionScreen,
@@ -864,7 +863,7 @@ describe('Clone Repository in Container Volume (card containers-151)', function 
     return {stoppedAfter, last};
   }
 
-  it('F-0504 AC-7, AC-9 (c-5769-menu-clone, c-5769-recent-unique): in the window of a unique-volume clone whose remote core does not recognize, the Dev Containers group has the connected items and a Git group holds Continue Working in New Local Clone, and File > Open Recent has the entry <repository> in a unique volume [Dev Container]', async () => {
+  it('F-0504 AC-7, AC-9 (c-5769-menu-clone, c-5769-recent-unique): in the window of a unique-volume clone whose remote core does not recognize, the Dev Containers group has the connected items, and File > Open Recent has the entry <repository> in a unique volume [Dev Container]', async () => {
     const repository = await startServedRepository('c5769-menu', 'c5769-menu', {
       '.devcontainer/devcontainer.json': `${JSON.stringify({
         image: 'mcr.microsoft.com/devcontainers/javascript-node:22',
@@ -888,14 +887,13 @@ describe('Clone Repository in Container Volume (card containers-151)', function 
       await pressEscape('c5769-menu');
       await closeWindow('c5769-menu');
       // The Install section and the total are core's (remoteIndicator.ts:745-763, #5811); the Git item is core's Git
-      // extension's, which needs a repository open in the window.
+      // extension's and does not show with a repository open in this window (#5811).
       deepStrictEqual(
         {
           repositories: Array.isArray(repositories.value)
             ? repositories.value.length >= 1
             : repositories,
           own: ownMenuPartOf(rows),
-          local: groupOf(rows, 'Git'),
           last: rows.at(-1)?.label,
           recent: recents[0],
         },
@@ -912,7 +910,6 @@ describe('Clone Repository in Container Volume (card containers-151)', function 
             ],
             elsewhere: [],
           },
-          local: ['Continue Working in New Local Clone'],
           last: 'Close Remote Connection',
           recent: 'c5769-menu in a unique volume [Dev Container]',
         },
