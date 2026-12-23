@@ -40,12 +40,15 @@ const ALIAS = 'harness';
 const DEAD_LAUNCHER = '#!/bin/sh\nexit 1\n';
 
 /**
- * Makes a legacy connect to `freshHost` install and start the server, closes it, kills its server and replaces the
- * launcher with one that ends at once, then opens `failing` on the host until its failure dialog shows; gives the commit
- * of the install.
+ * Makes a legacy connect to `freshHost`, with the host's platform stored, install and start the server, closes it,
+ * kills its server and replaces the launcher with one that ends at once, then opens `failing` on the host until its
+ * failure dialog shows; gives the commit of the install.
  */
 async function failedStartOn(first: string, failing: string): Promise<string> {
-  await userSettings({'remote.SSH.useExecServer': false});
+  await userSettings({
+    'remote.SSH.useExecServer': false,
+    'remote.SSH.remotePlatform': {[ALIAS]: 'linux'},
+  });
   await freshHost();
   await openConnected(first, 180_000);
   const commit = await installedCommit();
@@ -80,6 +83,12 @@ describe('a legacy-mode connect to a host whose downloaded server cannot start (
       'terminal.integrated.fontSize': 6,
     });
     await closeAllButLocal();
+  });
+
+  // The platform each row stores, so that a Windows client asks no platform pick before the first connect, goes with
+  // the row (athena on #5197).
+  afterEach(async () => {
+    await userSettings({'remote.SSH.remotePlatform': undefined});
   });
 
   after(async () => {

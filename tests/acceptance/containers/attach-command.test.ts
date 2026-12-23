@@ -39,6 +39,9 @@ const FOCUS_LOSS = 'workbench.quickOpen.closeOnFocusLost';
 /** The placeholder of the picker. */
 const PLACEHOLDER = 'Select the container to attach VS Code';
 
+/** How long the slow Docker program's attach flow may take until its items or dialog: about ten serial calls of 12 s, since each query repeats its endpoint lookup (card #5392). */
+const SLOW_CHAIN_MILLISECONDS = 360_000;
+
 describe('Attach to Running Container (card containers-162)', function () {
   this.timeout(600_000);
 
@@ -257,7 +260,7 @@ describe('Attach to Running Container (card containers-162)', function () {
       await waitFor(
         'the picker filled',
         async () => (await quickPickRows('local')).length > 0,
-        120_000,
+        SLOW_CHAIN_MILLISECONDS,
       );
       const filled = await quickPickOf('local');
       deepStrictEqual(
@@ -288,7 +291,7 @@ describe('Attach to Running Container (card containers-162)', function () {
         await answerDialog('local', 'Got It');
       }
       const during = await waitForOpenQuickPick('local', 60_000);
-      const shown = await waitForDialog('local', 120_000);
+      const shown = await waitForDialog('local', SLOW_CHAIN_MILLISECONDS);
       await new Promise(resolve => setTimeout(resolve, 1500));
       const atDialog = await quickPickOf('local');
       await answerDialog('local', 'OK');
