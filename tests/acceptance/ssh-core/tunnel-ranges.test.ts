@@ -13,6 +13,7 @@ import {
   waitFor,
 } from '../windows/harness.ts';
 import {closeAllButLocal} from '../windows/maintenance.ts';
+import {retryProgressOf} from '../windows/platform-forms.ts';
 import {runSshArguments} from '../windows/pty-support.ts';
 import {notifications, statusBarText, statusItem} from '../windows/renderer.ts';
 import {
@@ -255,7 +256,7 @@ describe('the local port range of a window (card coverage-79)', function () {
             indicator: (await statusItem(name, 'status.host')).text,
           },
           {
-            retryProgress: [['Setting up SSH Host harness', undefined]],
+            retryProgress: retryProgressOf(),
             dialogs: [
               [busyDialog('21070-21071'), BUTTONS],
               [busyDialog('21070-21071'), BUTTONS],
@@ -441,7 +442,7 @@ describe('the local port range of a window (card coverage-79)', function () {
       const name = 'c79-unbindable';
       appendScript(dismissing(name, 'More Actions...'));
       await openWindow('harness', name);
-      await dialogsOf(name, 1);
+      const dialogs = await dialogsOf(name, 1);
       const phases = recordLines('progress', name).map(line => line.question);
       // The spec has the dialog and the indicator at the same moment and orders neither (F-2601 5.0 step 3, F-2003 6.4
       // step 2), and the log reveal of a failed connect (#2537) lets core's indicator follow the dialog by about a
@@ -456,7 +457,11 @@ describe('the local port range of a window (card coverage-79)', function () {
       const indicator = (await statusItem(name, 'status.host')).text;
       await closeWindow(name);
       deepStrictEqual(
-        [refusal, phases.includes('Setting up SSH tunnel'), indicator],
+        [
+          refusal,
+          phases.includes('Setting up SSH tunnel') || {phases, dialogs},
+          indicator,
+        ],
         ['EACCES', true, 'Disconnected from SSH: harness'],
       );
     });
