@@ -1,8 +1,9 @@
 /**
- * @fileoverview The shutdown helper on the SSH host (card #5665, F-0417 AC-29, AC-31, AC-32): a window whose container
- * runs on the engine of an SSH host stops that container, on that host, once the window closes, and leaves it running
- * when the configuration says shutdownAction none. F-0417 AC-29, an SSH host that is the runner itself, has no row:
- * its row is card #5736, which needs an sshd on the runner; AC-31's row is the nearest proof.
+ * @fileoverview The shutdown helper on the SSH host (cards #5665 and #5736, F-0417 AC-29, AC-31, AC-32): a window whose
+ * container runs on the engine of an SSH host stops that container, on that host, once the window closes, and leaves it
+ * running when the configuration says shutdownAction none. The host is a container that runs sshd and its own Docker
+ * (AC-31, AC-32), and the machine of the run itself, reached through the pinned sshd the harness starts as the run's
+ * user (AC-29).
  *
  * Linux only: the CLI-source editor needs the CLI archives, which only a job with their token can fetch.
  */
@@ -10,6 +11,8 @@
 import {deepStrictEqual} from 'node:assert';
 import {
   putRunEnvironmentBack,
+  type RunnerSshHost,
+  runnerSshHost,
   type SshEngineHost,
   sshEngineHost,
   writeSshOnlyFolder,
@@ -29,6 +32,101 @@ import {hostLines} from './host-clone.ts';
 const SERVER_TEMPLATE = 'remote.SSH.serverDownloadUrlTemplate';
 const STOPPED_MILLISECONDS = 30_000;
 const STILL_UP_MILLISECONDS = 40_000;
+
+/** What a row needs of its SSH host: its folder for a window, the window's opening, and a command run on it. */
+interface Target {
+  folderOf(name: string): string;
+  open(name: string): Promise<void>;
+  inHost(...command: string[]): Promise<string>;
+}
+
+/** The target of a host that is a container, whose folders are under the `engine` account's home. */
+function engineTarget(host: SshEngineHost): Target {
+  return {
+    folderOf: name => `/home/engine/${name}`,
+    open: name => host.open(name),
+    inHost: (...command) => host.inHost(...command),
+  };
+}
+
+/** Opens window `name` on a folder of `target` whose configuration has `extra`, reopens it in the container and waits for it. */
+async function containerWindow(
+  target: Target,
+  name: string,
+  extra: Record<string, unknown>,
+): Promise<void> {
+  const folder = target.folderOf(name);
+  await target.inHost('rm', '-rf', folder);
+  await target.inHost('mkdir', '-p', `${folder}/.devcontainer`);
+  const text = JSON.stringify({
+    name,
+    image: variable('HARNESS_DEVCONTAINER_IMAGE'),
+    runArgs: runLabelArguments(),
+    ...extra,
+  });
+  await target.inHost(
+    'sh',
+    '-c',
+    `printf '%s' '${text}' > ${folder}/.devcontainer/devcontainer.json`,
+  );
+  await target.open(name);
+  await waitFor(
+    'the window to read its folder',
+    () =>
+      inWindow(name, 'acceptance.agent.statFolder').then(
+        () => true,
+        () => false,
+      ),
+    240_000,
+  );
+  await startInWindow(name, 'remote-containers.reopenInContainer');
+  await connectedToContainer(name, 900_000);
+}
+
+/** The states `target`'s engine gives the containers of window `name`'s folder. */
+function statesOf(target: Target, name: string): Promise<string[]> {
+  return hostLines(
+    target,
+    'ps',
+    '-a',
+    '--filter',
+    `label=devcontainer.local_folder=${target.folderOf(name)}`,
+    '--format',
+    '{{.State}}',
+  );
+}
+
+/** The two halves of the rows on `target`: closing stops the container, and shutdownAction none leaves it running. */
+function stopsAndKeeps(
+  target: () => Target,
+  names: {stop: string; none: string},
+): {stop: () => Promise<void>; none: () => Promise<void>} {
+  return {
+    stop: async () => {
+      await containerWindow(target(), names.stop, {});
+      const before = await statesOf(target(), names.stop);
+      await closeWindow(names.stop);
+      await waitFor(
+        'the host’s container to be Exited',
+        async () =>
+          (await statesOf(target(), names.stop)).every(
+            state => state === 'exited',
+          ),
+        STOPPED_MILLISECONDS,
+      );
+      deepStrictEqual(
+        [before, await statesOf(target(), names.stop)],
+        [['running'], ['exited']],
+      );
+    },
+    none: async () => {
+      await containerWindow(target(), names.none, {shutdownAction: 'none'});
+      await closeWindow(names.none);
+      await new Promise(resolve => setTimeout(resolve, STILL_UP_MILLISECONDS));
+      deepStrictEqual(await statesOf(target(), names.none), ['running']);
+    },
+  };
+}
 
 describe('The shutdown helper on the SSH host stops the host’s container when the window closes (card #5665)', function () {
   this.timeout(1_800_000);
@@ -50,82 +148,68 @@ describe('The shutdown helper on the SSH host stops the host’s container when 
     await host?.stop();
   });
 
-  function engineHost(): SshEngineHost {
+  function target(): Target {
     if (host === undefined) {
       throw new Error('the engine host did not start');
+    }
+    return engineTarget(host);
+  }
+
+  const rows = stopsAndKeeps(target, {
+    stop: 'c5665-host-stop',
+    none: 'c5665-host-none',
+  });
+
+  it(
+    'F-0417 AC-31 (c5665-host-stop): closing the window stops the container on the SSH host within thirty seconds',
+    rows.stop,
+  );
+
+  it(
+    'F-0417 AC-32 (c5665-host-none): with shutdownAction none the container is still Up forty seconds after the window closed',
+    rows.none,
+  );
+});
+
+describe('The shutdown helper on an SSH host that is the machine of the run (card #5736)', function () {
+  this.timeout(1_800_000);
+  let host: RunnerSshHost | undefined;
+
+  before(async () => {
+    putRunEnvironmentBack();
+    writeSshOnlyFolder();
+    host = await runnerSshHost();
+    // The runner reaches the download host by its loopback address, where the container hosts use its name.
+    await setUserSetting(
+      SERVER_TEMPLATE,
+      `${variable('HARNESS_DOWNLOADS_LOCAL')}/ok/` + '${os}-${arch}/${commit}',
+    );
+  });
+
+  after(async () => {
+    await setUserSetting(SERVER_TEMPLATE, undefined);
+    await host?.stop();
+  });
+
+  function target(): Target {
+    if (host === undefined) {
+      throw new Error('the runner’s sshd did not start');
     }
     return host;
   }
 
-  /** The host folder of window `name`. */
-  function folderOf(name: string): string {
-    return `/home/engine/${name}`;
-  }
-
-  /** Opens window `name` on a folder of the host whose configuration has `extra`, reopens it in the container and waits for it. */
-  async function containerWindow(
-    name: string,
-    extra: Record<string, unknown>,
-  ): Promise<void> {
-    const folder = folderOf(name);
-    await engineHost().inHost('rm', '-rf', folder);
-    await engineHost().inHost('mkdir', '-p', `${folder}/.devcontainer`);
-    const text = JSON.stringify({
-      name,
-      image: variable('HARNESS_DEVCONTAINER_IMAGE'),
-      runArgs: runLabelArguments(),
-      ...extra,
-    });
-    await engineHost().inHost(
-      'sh',
-      '-c',
-      `printf '%s' '${text}' > ${folder}/.devcontainer/devcontainer.json`,
-    );
-    await engineHost().open(name);
-    await waitFor(
-      'the window to read its folder',
-      () =>
-        inWindow(name, 'acceptance.agent.statFolder').then(
-          () => true,
-          () => false,
-        ),
-      240_000,
-    );
-    await startInWindow(name, 'remote-containers.reopenInContainer');
-    await connectedToContainer(name, 900_000);
-  }
-
-  /** The states the host's engine gives the containers of window `name`'s folder. */
-  function statesOf(name: string): Promise<string[]> {
-    return hostLines(
-      engineHost(),
-      'ps',
-      '-a',
-      '--filter',
-      `label=devcontainer.local_folder=${folderOf(name)}`,
-      '--format',
-      '{{.State}}',
-    );
-  }
-
-  it('F-0417 AC-31 (c5665-host-stop): closing the window stops the container on the SSH host within thirty seconds', async () => {
-    const name = 'c5665-host-stop';
-    await containerWindow(name, {});
-    const before = await statesOf(name);
-    await closeWindow(name);
-    await waitFor(
-      'the host’s container to be Exited',
-      async () => (await statesOf(name)).every(state => state === 'exited'),
-      STOPPED_MILLISECONDS,
-    );
-    deepStrictEqual([before, await statesOf(name)], [['running'], ['exited']]);
+  const rows = stopsAndKeeps(target, {
+    stop: 'c5736-runner-stop',
+    none: 'c5736-runner-none',
   });
 
-  it('F-0417 AC-32 (c5665-host-none): with shutdownAction none the container is still Up forty seconds after the window closed', async () => {
-    const name = 'c5665-host-none';
-    await containerWindow(name, {shutdownAction: 'none'});
-    await closeWindow(name);
-    await new Promise(resolve => setTimeout(resolve, STILL_UP_MILLISECONDS));
-    deepStrictEqual(await statesOf(name), ['running']);
-  });
+  it(
+    'F-0417 AC-29 (c5736-runner-stop): with the runner as the SSH host, closing the window stops the container on the runner within thirty seconds',
+    rows.stop,
+  );
+
+  it(
+    'F-0417 AC-29 (c5736-runner-none): with the runner as the SSH host and shutdownAction none the container is still Up forty seconds after the window closed',
+    rows.none,
+  );
 });
