@@ -29,6 +29,7 @@ import {CONTEXT_NAMES} from '../cli/cli-paths.ts';
 import type {BuildContext} from '../volumes/bootstrap-start.ts';
 import type {ContextSources} from '../volumes/build-context.ts';
 import {hostFolderMade, hostStorageFolder} from './host-folder.ts';
+import {readDockerFile} from '../personalization/docker-credentials.ts';
 import {hostHelperPlaceOf, hostLeaseAcquirer} from '../shutdown/host-lease.ts';
 import {
   createWindowLease,
@@ -70,6 +71,8 @@ export interface SshHost {
   engineFor(dockerPath: string): EngineHost;
   /** Whether a file or a folder exists on the host. */
   pathExists(place: string): Promise<boolean>;
+  /** The text of `.docker/config.json` in the home of the host's user, none when there is no such file. */
+  dockerConfiguration(cancellation: AbortSignal): Promise<string | undefined>;
   /** The system calls of a program started on the host, for the CLI that runs in a container of the host's engine. */
   cliPorts: NodeCliPorts;
   /** The CLI bridge on the host, for the environment its processes get. */
@@ -291,6 +294,7 @@ export async function sshHostOf(
     shutdown: shutdownMessenger(),
     engineFor: dockerPath => execServerEngineHost(server, dockerPath),
     cliPorts: execServerCliPorts(server),
+    dockerConfiguration: cancellation => readDockerFile(channel, cancellation),
     pathExists: place =>
       server.fs.stat(place).then(
         () => true,

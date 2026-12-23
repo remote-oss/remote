@@ -1179,6 +1179,9 @@ export function containerConnectorOf(
   let volumeFacts: VolumeFacts | undefined;
   /** The SSH host the latest connect's engine runs on; nothing for a connect with no outer hop. */
   let routeAlias: string | undefined;
+  /** Reads the Docker configuration of the SSH host the window's latest connect went through; nothing without one. */
+  let routeDockerConfiguration:
+    ((cancellation: AbortSignal) => Promise<string | undefined>) | undefined;
   /** The same host, whose shutdown helper holds this window's leases for a connect over its engine. */
   let routeHost: SshHost | undefined;
   /** The id the shutdown helper knows this window's connection by; nothing before the connect passed the trust gate. */
@@ -2815,6 +2818,24 @@ export function containerConnectorOf(
     }
   }
 
+  /** Whether this machine's Docker configuration, or the SSH host's when the window went through one, has a usable source. */
+  async function hostHasDockerSource(
+    cancellation: AbortSignal,
+  ): Promise<boolean> {
+    const sources = [
+      () => dependencies.hostDockerConfiguration(),
+      ...(routeDockerConfiguration === undefined
+        ? []
+        : [() => routeDockerConfiguration?.(cancellation)]),
+    ];
+    for (const read of sources) {
+      if (hasCredentialSource(dockerConfigurationOf(await read()))) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   /**
    * Where GnuPG in the container keeps its agent socket and home folder, when the container has it already: the
    * forwarding is set up for a container that has `gpg` when the connect begins, never for one a hook installs it in.
@@ -2843,9 +2864,7 @@ export function containerConnectorOf(
   ): Promise<boolean> {
     if (
       !personalization.dockerCredentialHelper ||
-      !hasCredentialSource(
-        dockerConfigurationOf(await dependencies.hostDockerConfiguration()),
-      )
+      !(await hostHasDockerSource(cancellation))
     ) {
       return false;
     }
@@ -4229,6 +4248,9 @@ export function containerConnectorOf(
           ({route} = outcome);
         }
         routeAlias = route?.alias;
+        routeDockerConfiguration = route
+          ? cancellation => route.dockerConfiguration(cancellation)
+          : undefined;
         routeHost = route;
         const stored = devContainerTargetOf(target.payload);
         const volume = volumeTargetOf(target.payload);

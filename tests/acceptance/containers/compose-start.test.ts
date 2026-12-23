@@ -172,7 +172,7 @@ describe('what a Compose configuration starts (card #5840)', function () {
     );
   });
 
-  it('F-0413 AC-9 (c5840-name-sources-part): a .env beside the compose file that sets COMPOSE_PROJECT_NAME wins over the compose file’s top-level name', async () => {
+  it('F-0413 AC-9 (c5840-name-sources-env): a .env beside the compose file that sets COMPOSE_PROJECT_NAME wins over the compose file’s top-level name', async () => {
     const folder = composeFolder({
       name: 'c5840-name-sources',
       place: 'devcontainer',

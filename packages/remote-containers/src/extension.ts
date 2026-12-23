@@ -336,6 +336,7 @@ import {mountWaylandSocketOf, waylandMountOf} from './relays/wayland.ts';
 import {credentialRelayKind} from './relays/credential-relay.ts';
 import {answerDockerCredential} from './relays/docker-credential-relay.ts';
 import {
+  dockerHomeOf,
   readHostDockerConfiguration,
   runHostDockerHelper,
 } from './relays/host-docker-credential.ts';
@@ -1140,6 +1141,14 @@ function effectiveSetting(entry: SettingEntry): unknown {
     },
     entry,
   );
+}
+
+/** The home folder of the host's Docker configuration: the user's profile on Windows, else the home of the editor's user. */
+function dockerHome(): string {
+  return dockerHomeOf(process.platform, {
+    environment: () => os.homedir(),
+    profile: () => os.userInfo().homedir,
+  });
 }
 
 /** The value `entry` holds in the user's settings, as its pair says; none when unset, never a declared default. */
@@ -5025,7 +5034,7 @@ export async function activate(
             answerDockerCredential(
               {
                 readConfiguration: () =>
-                  readHostDockerConfiguration(os.homedir()),
+                  readHostDockerConfiguration(dockerHome()),
                 runHelper: (
                   name,
                   helperOperation,
@@ -5081,7 +5090,7 @@ export async function activate(
         ),
       hostKeyring: cancellation => hostGnupg(hostGnupgPorts(), cancellation),
       hostKeys: cancellation => exportHostKeys(hostGnupgPorts(), cancellation),
-      hostDockerConfiguration: () => readHostDockerConfiguration(os.homedir()),
+      hostDockerConfiguration: () => readHostDockerConfiguration(dockerHome()),
       hostGitConfig: () =>
         hostGitConfigOf({
           home: os.homedir(),
