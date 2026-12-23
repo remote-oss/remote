@@ -14,7 +14,12 @@ import {
   started,
   transportConnected,
 } from '../windows/attach-support.ts';
-import {openWindowNames, windowNames, windowState} from '../windows/harness.ts';
+import {
+  containersLog,
+  containersLogSince,
+  openWindowNames,
+  windowNames,
+} from '../windows/harness.ts';
 import {coreButtons} from '../windows/platform-forms.ts';
 import {
   answerDialog,
@@ -29,6 +34,51 @@ import {
   waitForDialog,
   waitForDialogElsewhere,
 } from '../windows/renderer.ts';
+
+/** The ids of every container the host has, running or not, sorted. */
+async function hostContainers(): Promise<string[]> {
+  return (await docker('ps', '--all', '--quiet', '--no-trunc'))
+    .split('\n')
+    .filter(line => line !== '')
+    .sort();
+}
+
+/**
+ * Reloads the attached window `window` and waits for the first of its two ends: the window connected as an attached
+ * container again, with its indicator settled (the outcome `connected` and the indicator's hover), or a dialog of the
+ * failed attach (the outcome `dialog: <detail>`, answered with Close Remote). No end is left to time out unread.
+ */
+async function reloadedOrDialog(
+  window: string,
+): Promise<{outcome: string; hover: string}> {
+  const own = await pageOf(window);
+  const earlierPages = (await pageAddresses()).filter(each => each !== own);
+  function never(): Promise<never> {
+    return new Promise(() => undefined);
+  }
+  return Promise.race([
+    reloadedAttachedWindow(window).then(async reloaded => {
+      // An indicator that never settles is a failed attach, which the dialog's end reports.
+      await connectedIndicator(reloaded).catch(never);
+      return {
+        outcome: 'connected',
+        hover: (await statusItem(reloaded, 'status.host')).hover,
+      };
+    }, never),
+    new Promise<{outcome: string; hover: string}>(resolve =>
+      setTimeout(() => {
+        resolve({outcome: 'no end in 240 s', hover: ''});
+      }, 240_000),
+    ),
+    waitForDialogElsewhere('local', 240_000, earlierPages).then(
+      async ({dialog, address}) => {
+        await closedRemoteAt(address, openWindowNames());
+        return {outcome: `dialog: ${dialog.details}`, hover: ''};
+      },
+      never,
+    ),
+  ]);
+}
 
 /** How long a window whose container was renamed is watched for a dialog or a notification. */
 const QUIET_MILLISECONDS = 15_000;
@@ -78,7 +128,7 @@ describe('A window attached to a container that was removed or renamed (card #58
     }
   });
 
-  it('F-0601 AC-61 (c5839-renamed): a container renamed from outside leaves the window connected with no dialog or notification, and the reload reattaches the same window to the renamed container, which keeps its id and stays running', async () => {
+  it('F-0601 AC-61 (c5839-renamed): a container renamed from outside leaves the window connected with no dialog or notification and its indicator still naming the container, and the reload reattaches the window to the renamed container, whose indicator names it, which keeps its id, start time and state, with no container of the host created or removed', async () => {
     const name = 'c5839-renamed';
     const renamed = 'c5839-renamed-to';
     const containerId = await started(name, GROUP);
@@ -92,33 +142,44 @@ describe('A window attached to a container that was removed or renamed (card #58
     try {
       const window = await attachedWindow(name, before);
       await transportConnected(window);
+      const idsBefore = await hostContainers();
+      const startedAt = await docker(
+        'inspect',
+        '-f',
+        '{{.State.StartedAt}}',
+        containerId,
+      );
+      const logMark = containersLog().length;
       await docker('rename', name, renamed);
       await new Promise(resolve => setTimeout(resolve, QUIET_MILLISECONDS));
       const quiet = [
         await dialogOf(window),
         await notificationCentre(window),
-        (await windowState(window)).remoteName,
+        (await statusItem(window, 'status.host')).hover,
+        containersLogSince(logMark).filter(line =>
+          line.includes('Reconnection attempt'),
+        ),
       ];
-      const reloaded = await reloadedAttachedWindow(window);
-      await connectedIndicator(reloaded);
+      const reloaded = await reloadedOrDialog(window);
       deepStrictEqual(
         [
           quiet,
-          (await statusItem(reloaded, 'status.host')).hover,
+          reloaded.outcome,
+          reloaded.hover,
+          await hostContainers(),
           await docker(
-            'ps',
-            '--all',
-            '--no-trunc',
-            '--filter',
-            `name=${name}`,
-            '--format',
-            '{{.ID}} {{.Names}} {{.State}}',
+            'inspect',
+            '-f',
+            '{{.Id}} {{.Name}} {{.State.Status}} {{.State.StartedAt}}',
+            renamed,
           ),
         ],
         [
-          [undefined, [], 'attached-container'],
+          [undefined, [], `Editing on Container ${image} (${name})`, []],
+          'connected',
           `Editing on Container ${image} (${renamed})`,
-          `${containerId} ${renamed} running`,
+          idsBefore,
+          `${containerId} /${renamed} running ${startedAt}`,
         ],
       );
     } finally {
