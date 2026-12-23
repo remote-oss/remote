@@ -102,13 +102,22 @@ describe('the processes under a Windows login terminal (card #5919)', () => {
     deepStrictEqual(await recorded.endAll(), undefined);
   });
 
-  it('F-2310 AC-10: a terminal with no process of its own records nothing', async () => {
-    const made = portOf([entry(100, 1), entry(101, 100)]);
-    const recorded = recordedProcessesOf(made.port);
+  it('F-2310 AC-10: with nothing kept, endAll reads nothing more: no question, or a terminal with no process of its own', async () => {
+    const asked = portOf([entry(100, 1), entry(101, 100)]);
+    const none = recordedProcessesOf(asked.port);
+    const unasked = await none.endAll();
+    const silent = portOf([entry(100, 1), entry(101, 100)]);
+    const recorded = recordedProcessesOf(silent.port);
     recorded.record(Promise.resolve(undefined));
     deepStrictEqual(
-      [await recorded.endAll(), made.ended, made.listings],
-      [undefined, [], 1],
+      [
+        unasked,
+        asked.listings,
+        await recorded.endAll(),
+        silent.ended,
+        silent.listings,
+      ],
+      [undefined, 0, undefined, [], 0],
     );
   });
 

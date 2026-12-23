@@ -130,6 +130,9 @@ export function recordedProcessesOf(
       const failures = (await Promise.all(reads)).filter(
         detail => detail !== undefined,
       );
+      if (kept.size === 0) {
+        return failures[0];
+      }
       try {
         const running = new Set(
           (await port.list()).map(
