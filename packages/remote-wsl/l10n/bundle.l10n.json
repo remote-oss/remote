@@ -10,5 +10,6 @@
   "VS Code Server for WSL failed to start. No messages received for {0}s": "VS Code Server for WSL failed to start. No messages received for {0}s",
   "Did not receive location of the remote node executable": "Did not receive location of the remote node executable",
   "Exception while setting up the WSL server proxy: {0}": "Exception while setting up the WSL server proxy: {0}",
-  "Check WSL terminal for more details.": "Check WSL terminal for more details."
+  "Check WSL terminal for more details.": "Check WSL terminal for more details.",
+  "WSL": "WSL"
 }

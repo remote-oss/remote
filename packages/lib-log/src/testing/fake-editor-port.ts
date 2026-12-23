@@ -16,6 +16,8 @@ export interface RecordedTerminal {
   name: string;
   /** The text written, in order. */
   writtenText: string[];
+  /** The `preserveFocus` of each reveal, in order. */
+  shown: boolean[];
   /** The close listeners registered. */
   closeListeners: Array<() => void>;
   /** How often dispose was called. */
@@ -58,12 +60,14 @@ export class FakeEditorPort implements EditorLogPort {
   /** Create and record a terminal writer under `name`. */
   createTerminalWriter(name: string): {
     write(text: string): void;
+    show(preserveFocus: boolean): void;
     onDidClose(listener: () => void): void;
     dispose(): void;
   } {
     const terminal: RecordedTerminal = {
       name,
       writtenText: [],
+      shown: [],
       closeListeners: [],
       disposeCalls: 0,
     };
@@ -71,6 +75,9 @@ export class FakeEditorPort implements EditorLogPort {
     return {
       write: (text: string) => {
         terminal.writtenText.push(text);
+      },
+      show: (preserveFocus: boolean) => {
+        terminal.shown.push(preserveFocus);
       },
       onDidClose: (listener: () => void) => {
         terminal.closeListeners.push(listener);
