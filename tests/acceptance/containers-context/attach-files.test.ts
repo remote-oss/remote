@@ -31,12 +31,14 @@ import {
   removeContainers,
   setUserSetting,
 } from '../windows/folder-windows.ts';
+import {indicatorRows, ownMenuPartOf} from '../windows/authoring-support.ts';
 import {
   callCommand,
   devContainerFolder,
   inWindow,
   closeWindow,
   openWindowNames,
+  recentlyOpenedIn,
   reloadWindow,
   reopenInContainer,
   containersLog,
@@ -82,6 +84,16 @@ function withoutComment(text: string): string {
 
 /** The text of a file the extension makes: an opening brace, a line end of the client's platform, a closing brace. */
 const NEW_FILE = process.platform === 'win32' ? '{\r\n}' : '{\n}';
+
+/** The File > Open Recent entries of attached containers, as window `window` reads them: each entry's address and label. */
+async function attachedEntries(window: string): Promise<string[]> {
+  return (await recentlyOpenedIn(window))
+    .filter(
+      entry =>
+        entry.remoteAuthority?.startsWith('attached-container+') === true,
+    )
+    .map(entry => `${entry.uri} ${entry.label ?? ''}`);
+}
 
 describe('Attach configuration files (card #3829, F-0602)', function () {
   this.timeout(600_000);
@@ -156,6 +168,89 @@ describe('Attach configuration files (card #3829, F-0602)', function () {
           '{"remoteUser": "root"}',
           '{"workspaceFolder": "/tmp"}',
         ],
+      );
+    } finally {
+      await closedWindowsBut(open);
+      await removeGroup('files');
+    }
+  });
+
+  it('F-0504 AC-8 (c-5769-menu-attach): the menu of a window attached to a running plain container has the three opening items in its Dev Containers group and Close Remote Connection last, and its status-bar text never says Dev Container', async () => {
+    await started(NAME, 'files');
+    const open = openWindowNames();
+    try {
+      const window = await attachedWindowOpening(NAME, open);
+      await waitFor(
+        'core’s welcome text for a window with no folder',
+        async () => (await pageText(window)).includes('Connected to remote.'),
+        60_000,
+      );
+      // The menu is read again for up to 40 s while it holds only core's item, so that a late contribution is told from none.
+      let rows = await indicatorRows(window);
+      for (let attempt = 0; attempt < 8 && rows.length <= 1; attempt += 1) {
+        await new Promise(resolve => setTimeout(resolve, 5000));
+        rows = await indicatorRows(window);
+      }
+      const host = (await statusItem(window, 'status.host')).text;
+      // The Install section and the total are core's (remoteIndicator.ts:745-763, #5811).
+      deepStrictEqual(
+        {
+          own: ownMenuPartOf(rows),
+          last: rows.at(-1)?.label,
+          wording: host.includes('Dev Container'),
+        },
+        {
+          own: {
+            group: [
+              'Open Container Configuration File',
+              'New Dev Container...',
+              'Attach to Running Container...',
+            ],
+            elsewhere: [],
+          },
+          last: 'Close Remote Connection',
+          wording: false,
+        },
+        JSON.stringify(rows),
+      );
+    } finally {
+      await closedWindowsBut(open);
+      await removeGroup('files');
+    }
+  });
+
+  it('F-0504 AC-18 (c-5769-attach-recents): attaching to a running container with no folder adds no File > Open Recent entry, and opening /root in the attached window adds one', async () => {
+    await started(NAME, 'files');
+    const open = openWindowNames();
+    try {
+      const before = await attachedEntries('local');
+      const window = await attachedWindowOpening(NAME, open);
+      await waitFor(
+        'core’s welcome text for a window with no folder',
+        async () => (await pageText(window)).includes('Connected to remote.'),
+        60_000,
+      );
+      await new Promise(resolve => setTimeout(resolve, 3000));
+      const folderless = await attachedEntries('local');
+      await openFolderIn(window, '/root');
+      // The window reloads into another page, so the list is read from the local window, which stays.
+      await waitFor(
+        'an entry for the folder the attached window opened',
+        async () =>
+          (await attachedEntries('local')).filter(
+            entry => !before.includes(entry),
+          ).length > 0,
+        60_000,
+      );
+      await new Promise(resolve => setTimeout(resolve, 3000));
+      const after = await attachedEntries('local');
+      deepStrictEqual(
+        {
+          folderless: folderless.filter(entry => !before.includes(entry)),
+          gained: after.filter(entry => !before.includes(entry)).length,
+        },
+        {folderless: [], gained: 1},
+        `after: ${JSON.stringify(after)}`,
       );
     } finally {
       await closedWindowsBut(open);

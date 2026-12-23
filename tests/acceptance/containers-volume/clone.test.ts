@@ -4,6 +4,7 @@ import {mkdirSync, rmSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
 import {promisify} from 'node:util';
 import {
+  callCommand,
   closeWindow,
   connectedToContainer,
   containersLog,
@@ -11,6 +12,7 @@ import {
   inWindow,
   openEmptyWindows,
   openWindowNames,
+  startInWindow,
   variable,
   waitFor,
   windowState,
@@ -29,6 +31,9 @@ import {
   pickShown,
   takeFeatureScreen,
   indicatorMenu,
+  groupOf,
+  indicatorRows,
+  ownMenuPartOf,
   takeOptionScreen,
 } from '../windows/authoring-support.ts';
 import {
@@ -45,6 +50,7 @@ import {expectedVolumeStart, volumeStartIn} from './open-workspace-start.ts';
 import {
   answerDialog,
   chooseQuickPickRow,
+  detailedQuickPickRows,
   dialogOf,
   notificationButtons,
   notificationCentre,
@@ -857,6 +863,66 @@ describe('Clone Repository in Container Volume (card containers-151)', function 
     }
     return {stoppedAfter, last};
   }
+
+  it('F-0504 AC-7, AC-9 (c-5769-menu-clone, c-5769-recent-unique): in the window of a unique-volume clone whose remote core does not recognize, the Dev Containers group has the connected items and a Git group holds Continue Working in New Local Clone, and File > Open Recent has the entry <repository> in a unique volume [Dev Container]', async () => {
+    const repository = await startServedRepository('c5769-menu', 'c5769-menu', {
+      '.devcontainer/devcontainer.json': `${JSON.stringify({
+        image: 'mcr.microsoft.com/devcontainers/javascript-node:22',
+      })}\n`,
+    });
+    try {
+      await removeClone(repository.url);
+      await startClone(repository.url);
+      await connectedToContainer('c5769-menu', 900_000);
+      const rows = await indicatorRows('c5769-menu');
+      const repositories = await callCommand(
+        'c5769-menu',
+        'git.api.getRepositories',
+      );
+      await startInWindow('c5769-menu', 'workbench.action.openRecent');
+      await waitForQuickPick('c5769-menu', 30_000);
+      await new Promise(resolve => setTimeout(resolve, 2000));
+      const recents = (await detailedQuickPickRows('c5769-menu')).map(
+        entry => entry.label,
+      );
+      await pressEscape('c5769-menu');
+      await closeWindow('c5769-menu');
+      // The Install section and the total are core's (remoteIndicator.ts:745-763, #5811); the Git item is core's Git
+      // extension's, which needs a repository open in the window.
+      deepStrictEqual(
+        {
+          repositories: Array.isArray(repositories.value)
+            ? repositories.value.length >= 1
+            : repositories,
+          own: ownMenuPartOf(rows),
+          local: groupOf(rows, 'Git'),
+          last: rows.at(-1)?.label,
+          recent: recents[0],
+        },
+        {
+          repositories: true,
+          own: {
+            group: [
+              'Open Container Configuration File',
+              'New Dev Container...',
+              'Attach to Running Container...',
+              'Configure Container Features...',
+              'Rebuild Container',
+              'Reopen Folder Locally',
+            ],
+            elsewhere: [],
+          },
+          local: ['Continue Working in New Local Clone'],
+          last: 'Close Remote Connection',
+          recent: 'c5769-menu in a unique volume [Dev Container]',
+        },
+        JSON.stringify(rows),
+      );
+    } finally {
+      await removeClone(repository.url);
+      await repository.stop();
+    }
+  });
 
   it('F-0501 AC-12 (c4730-clone-close): closing the window of a volume clone stops its container, Exited (0) and not removed, 8 to 25 s later, and with shutdownAction none it stays running for 45 s; the folder flow is the rows of F-0417, and the profile-reset close of 7.E4 is the observer’s way of closing the window', async () => {
     const found: unknown[] = [];
