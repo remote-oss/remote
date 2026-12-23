@@ -180,7 +180,11 @@ import {
   writeStandIns,
 } from './acceptance-plain.ts';
 import {knownRedsJudge} from './known-reds.ts';
-import {LOGS_FOLDER_VARIABLE, reportRunLogs} from './launch-logs.ts';
+import {
+  consoleEcho,
+  LOGS_FOLDER_VARIABLE,
+  reportRunLogs,
+} from './launch-logs.ts';
 import {macHostBlock, macHostLogin} from './acceptance-mac-host.ts';
 import {windowsHostBlock} from './acceptance-windows-host.ts';
 import {
@@ -3040,8 +3044,8 @@ export function launchLimits(
 
 /**
  * Starts test-cli with the acceptance configuration and the harness variables, and returns its result: the
- * editor's output streams to the job's log as it arrives, and is kept whole for the retry decision, so both
- * attempts show there.
+ * editor's output streams to the job's log and to the launch's console file as it arrives, and is kept whole for the
+ * retry decision, so both attempts show there. A run of every configuration has the configuration's label, acceptance.
  */
 export function runTestCli(
   root: string,
@@ -3057,7 +3061,7 @@ export function runTestCli(
       ...(label === undefined ? [] : ['--label', label]),
     ],
     {cwd: root, env: runEnvironmentOf(process.env, variables)},
-    undefined,
+    consoleEcho(variables.HARNESS_RUN_FOLDER, label ?? 'acceptance'),
     launchLimits(variables.HARNESS_RUN_FOLDER, runCommand),
   );
 }
@@ -3599,7 +3603,7 @@ if (isMainModule(import.meta.url)) {
                   program.file,
                   program.programArguments,
                   {cwd: root, env: program.environment},
-                  undefined,
+                  consoleEcho(variables.HARNESS_RUN_FOLDER, launch.label),
                   launchLimits(variables.HARNESS_RUN_FOLDER, runCommand),
                 ),
             },

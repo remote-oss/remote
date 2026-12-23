@@ -1,7 +1,10 @@
 import {deepStrictEqual} from 'node:assert';
-import {readFileSync} from 'node:fs';
-import path from 'node:path';
 import {activations, openFolderWindow} from '../windows/folder-windows.ts';
+import {
+  DEFERRED_COMMANDS,
+  packageFile,
+  UNREGISTERED_COMMANDS,
+} from '../windows/package-commands.ts';
 import {
   activeEditorOf,
   closeWindow,
@@ -56,32 +59,6 @@ function proposalLogsDescribed(): string[] {
     .map(line => line.slice(0, 240));
 }
 
-/** The package's own file `name`, parsed. */
-function packageFile(name: string): unknown {
-  return JSON.parse(
-    readFileSync(
-      path.join(
-        import.meta.dirname,
-        '..',
-        '..',
-        '..',
-        'packages',
-        'remote-containers',
-        name,
-      ),
-      'utf8',
-    ),
-  );
-}
-
-/** The commands that are contributed and registered only once the Dev Containers view has loaded, which needs the proposed API. */
-const DEFERRED = ['remote-containers.openInformationAboutMountPerformance'];
-
-/** The commands Dev Containers contributes for a menu or a key and never registers: identifiers.json's own list. */
-const UNREGISTERED = (
-  packageFile('identifiers.json') as {unregisteredCommands: string[]}
-).unregisteredCommands;
-
 /**
  * The commands Dev Containers registers at activation: the ones it contributes except the deferred ones, which stay
  * registered without the proposed API (brief ruling 9), and the ones it contributes but never registers, plus the
@@ -97,7 +74,9 @@ const REGISTERED = [
   )
     .map(entry => entry.command)
     .filter(
-      command => !DEFERRED.includes(command) && !UNREGISTERED.includes(command),
+      command =>
+        !DEFERRED_COMMANDS.includes(command) &&
+        !UNREGISTERED_COMMANDS.includes(command),
     ),
   ...(
     packageFile('identifiers.json') as {runtimeCommands: Array<{id: string}>}

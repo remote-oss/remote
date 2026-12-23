@@ -40,21 +40,31 @@ export interface VolumeRequest {
 
 /** How the start ended: a running container with the tools found in it, a required tool missing, or an engine step that failed. */
 export type BootstrapStart =
-  | {kind: 'started'; container: string; found: ReadonlySet<BootstrapTool>}
+  | {
+      kind: 'started';
+      container: string;
+      found: ReadonlySet<BootstrapTool>;
+      /** Whether this start created the volume, which was not there before it. */
+      volumeCreated: boolean;
+    }
   | {kind: 'missingTool'; reason: 'S344' | 'S345'}
   | {kind: 'engineFailed'; detail: string};
 
-/** Creates the volume unless it exists; an existing volume keeps the labels it was created with. */
+/** Creates the volume unless it exists, and tells whether it did; an existing volume keeps the labels it was created with. */
 async function ensureVolume(
   ports: BootstrapStartPorts,
   volume: VolumeRequest,
-): Promise<StepResult> {
+): Promise<StepResult & {created: boolean}> {
   const inspected = await stepOf(ports, volumeInspectArguments(volume.name));
   if (inspected.succeeded) {
     ports.logger.info(`the volume ${volume.name} exists already`);
-    return inspected;
+    return {...inspected, created: false};
   }
-  return stepOf(ports, volumeCreateArguments(volume.name, volume.labels));
+  const created = await stepOf(
+    ports,
+    volumeCreateArguments(volume.name, volume.labels),
+  );
+  return {...created, created: created.succeeded};
 }
 
 /**
@@ -130,6 +140,7 @@ async function removeContainer(
 async function checkedContainer(
   ports: BootstrapStartPorts,
   container: string,
+  volumeCreated: boolean,
 ): Promise<BootstrapStart> {
   const tools = await toolsFound(ports, container);
   if (!tools.succeeded) {
@@ -139,7 +150,12 @@ async function checkedContainer(
   ports.logger.info(toolCheckLineOf(tools.found));
   const outcome = toolCheckOutcomeOf(tools.found);
   if (outcome.kind === 'ok') {
-    return {kind: 'started', container, found: tools.found};
+    return {
+      kind: 'started',
+      container,
+      found: tools.found,
+      volumeCreated,
+    };
   }
   await removeContainer(ports, container);
   return {kind: 'missingTool', reason: outcome.reason};
@@ -181,5 +197,5 @@ export async function startBootstrap(
   if (!started.succeeded) {
     return {kind: 'engineFailed', detail: started.detail};
   }
-  return checkedContainer(ports, started.stdout.trim());
+  return checkedContainer(ports, started.stdout.trim(), volumeReady.created);
 }

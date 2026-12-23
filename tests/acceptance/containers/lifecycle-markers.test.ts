@@ -281,12 +281,16 @@ ${accountDockerfileLines('vscode')}`,
     }
   });
 
-  /** A folder that builds an image with the account `vscode`, with a devcontainer.json that sets none of the lifecycle commands. */
-  function commandlessFolder(label: string): string {
+  /** A folder that builds an image with the account `vscode`, with a devcontainer.json that sets `commands` and nothing else of the lifecycle. */
+  function lifecycleFolder(
+    label: string,
+    commands: Readonly<Record<string, unknown>> = {},
+  ): string {
     const folder = devContainerFolder(label, {
       name: label,
       build: {dockerfile: 'Dockerfile'},
       remoteUser: 'vscode',
+      ...commands,
     });
     mkdirSync(path.join(folder, '.devcontainer'), {recursive: true});
     writeFileSync(
@@ -317,7 +321,7 @@ ${accountDockerfileLines('vscode')}`,
   }
 
   it('BR-17 of F-0415 (c5760-no-commands): a configuration that sets no lifecycle command and no dotfiles apply leaves the home with no .devcontainer folder', async () => {
-    const folder = commandlessFolder('c5760-no-commands');
+    const folder = lifecycleFolder('c5760-no-commands');
     try {
       const logMark = containersLog().length;
       const name = await openFolderWindow(folder);
@@ -340,7 +344,7 @@ ${accountDockerfileLines('vscode')}`,
   });
 
   it('BR-17 of F-0415 (c5760-reload-no-commands): a reload of the container of a configuration with no lifecycle command shows no Configuring terminal, runs no lifecycle command and still leaves the home with no .devcontainer folder', async () => {
-    const folder = commandlessFolder('c5760-reload-no-commands');
+    const folder = lifecycleFolder('c5760-reload-no-commands');
     try {
       const name = await openFolderWindow(folder);
       await reopenInContainer(name);
@@ -367,6 +371,120 @@ ${accountDockerfileLines('vscode')}`,
         },
         {configuring: false, runningLines: [], exists: false},
       );
+    } finally {
+      await removeContainers(folder);
+    }
+  });
+
+  /** The names in the markers folder of container `containerId`, sorted; none when it has no such folder. */
+  async function markersIn(containerId: string): Promise<string[]> {
+    const {stdout} = await execFileAsync('docker', [
+      'exec',
+      containerId,
+      'sh',
+      '-c',
+      'ls -A /home/vscode/.devcontainer 2>/dev/null || true',
+    ]);
+    return stdout
+      .split('\n')
+      .filter(each => each !== '')
+      .sort();
+  }
+
+  /** The markers folder of the container of `folder` once its background run ended after the connect, and again after a reload. */
+  async function markersAcrossReload(
+    folder: string,
+  ): Promise<{connected: string[]; reloaded: string[]}> {
+    const name = await openFolderWindow(folder);
+    const connectMark = containersLog().length;
+    await reopenInContainer(name);
+    const containerId = await containerOf(folder);
+    async function afterRun(logMark: number): Promise<string[]> {
+      // A run that fails ends too: the markers it left are the read, and a run that does not end is read as it stands.
+      await waitFor(
+        'the background run to end',
+        () =>
+          containersLogSince(logMark).some(line =>
+            /^the lifecycle commands (finished|failed)/u.test(line),
+          ),
+        120_000,
+      ).catch(() => undefined);
+      return markersIn(containerId);
+    }
+    const connected = await afterRun(connectMark);
+    const reloadMark = containersLog().length;
+    await reloadWindow(name);
+    const reloaded = await afterRun(reloadMark);
+    await closeWindow(name);
+    return {connected, reloaded};
+  }
+
+  it('F-0415 AC-42 (c5800-initialize-only): a configuration whose only command is the initializeCommand leaves the home with no .devcontainer folder, at the connect and at a reload', async () => {
+    const folder = lifecycleFolder('c5800-initialize-only', {
+      initializeCommand: 'echo c5800',
+    });
+    try {
+      deepStrictEqual(await markersAcrossReload(folder), {
+        connected: [],
+        reloaded: [],
+      });
+    } finally {
+      await removeContainers(folder);
+    }
+  });
+
+  it('F-0415 AC-42 (c5800-all-empty): a configuration whose five in-container commands are all empty strings, beside an initializeCommand, leaves the home with no .devcontainer folder, at the connect and at a reload', async () => {
+    const folder = lifecycleFolder('c5800-all-empty', {
+      initializeCommand: 'echo c5800',
+      onCreateCommand: '',
+      updateContentCommand: '',
+      postCreateCommand: '',
+      postStartCommand: '',
+      postAttachCommand: '',
+    });
+    try {
+      deepStrictEqual(await markersAcrossReload(folder), {
+        connected: [],
+        reloaded: [],
+      });
+    } finally {
+      await removeContainers(folder);
+    }
+  });
+
+  it('F-0415 AC-42 (c5800-empty-forms): a configuration whose five in-container commands are [], {}, {"first": ""}, [""] and "" leaves the home with no .devcontainer folder, at the connect and at a reload', async () => {
+    const folder = lifecycleFolder('c5800-empty-forms', {
+      onCreateCommand: [],
+      updateContentCommand: {},
+      postCreateCommand: {first: ''},
+      postStartCommand: [''],
+      postAttachCommand: '',
+    });
+    try {
+      deepStrictEqual(await markersAcrossReload(folder), {
+        connected: [],
+        reloaded: [],
+      });
+    } finally {
+      await removeContainers(folder);
+    }
+  });
+
+  it('F-0415 AC-42 (c5800-post-attach-only): a configuration whose only in-container command is the postAttachCommand leaves the four markers of the other commands and not the postAttach one, at the connect and at a reload', async () => {
+    const folder = lifecycleFolder('c5800-post-attach-only', {
+      postAttachCommand: 'echo c5800',
+    });
+    const four = [
+      '.onCreateCommandMarker',
+      '.postCreateCommandMarker',
+      '.postStartCommandMarker',
+      '.updateContentCommandMarker',
+    ];
+    try {
+      deepStrictEqual(await markersAcrossReload(folder), {
+        connected: four,
+        reloaded: four,
+      });
     } finally {
       await removeContainers(folder);
     }
