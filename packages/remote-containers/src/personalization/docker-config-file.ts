@@ -97,7 +97,7 @@ function planOfRaw(text: string, value: string): ConfigurationPlan {
 function onlyCredsStore(value: string, endings: number): ConfigurationPlan {
   return {
     kind: 'write',
-    text: `{\n\t"credsStore": ${JSON.stringify(value)}\n}${'\n'.repeat(endings)}`,
+    text: `{\n}${'\n'.repeat(endings)}`,
   };
 }
 
