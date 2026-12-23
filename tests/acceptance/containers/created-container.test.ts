@@ -1,36 +1,11 @@
 import {deepStrictEqual} from 'node:assert';
 import {editorFolderOf} from '../windows/editor-folder.ts';
 import {engineMountSourceOf, userIdSyncs} from '../windows/platform-forms.ts';
-import {mkdirSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
-import {closeWindow, runLabelArguments, variable} from '../windows/harness.ts';
+import {closeWindow} from '../windows/harness.ts';
 import {removeContainers} from '../windows/folder-windows.ts';
 import {connectedWindow, docker, serverProcessesOf} from './resolve-support.ts';
-
-/** The ids of the runner's account, which are the host's the CLI syncs an account to; a host without them (Windows) gives the ids of the run's image's own `node` account, so no fixture uses an id that cannot exist. */
-const HOST_UID = process.getuid?.() ?? 1000;
-const HOST_GID = process.getgid?.() ?? 1000;
-
-/** Builds an image from the run's with a non-root `vscode` user named by its metadata label, and a label of its own; gives its tag. */
-async function imageWithUser(label: string): Promise<string> {
-  const context = path.join(variable('HARNESS_RUN_FOLDER'), label);
-  mkdirSync(context, {recursive: true});
-  writeFileSync(
-    path.join(context, 'Dockerfile'),
-    [
-      `FROM ${variable('HARNESS_DEVCONTAINER_IMAGE')}`,
-      // The remote user is on the host's UID, as the reference's is, so the UID update changes nothing; the run's own `node` user may hold that UID.
-      `RUN (deluser node || true) && adduser -D -u ${String(HOST_UID)} vscode`,
-      'LABEL c71.base="present"',
-      'LABEL version="c71-base"',
-      `LABEL devcontainer.metadata='[{"remoteUser":"vscode"}]'`,
-      '',
-    ].join('\n'),
-  );
-  const imageTag = `${label}:${variable('HARNESS_RUN_ID')}`;
-  await docker('build', '--tag', imageTag, ...runLabelArguments(), context);
-  return imageTag;
-}
+import {HOST_GID, HOST_UID, imageWithUser} from '../windows/user-image.ts';
 
 /** The digest of a layer that holds no file: the empty tar archive, which a build step that changes nothing leaves, whichever image store lists it. */
 const EMPTY_LAYER =

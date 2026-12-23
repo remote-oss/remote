@@ -225,3 +225,68 @@ describe('the gpg relay kind (F-1004, brief-personalization §2)', () => {
     deepStrictEqual([outcome, scene.told], ['rejected', []]);
   });
 });
+
+describe('the keyboxd relay kind (F-1004 6.5, brief-personalization §3a.4)', () => {
+  /** The kind `keyboxd` over a dependency set whose first connect fails `failures` times, and whose launch is counted. */
+  function keyboxdScene(failures: number, launches: {count: number}) {
+    const scene = sceneOf({});
+    let remaining = failures;
+    scene.dependencies.connectUnix = () => {
+      if (remaining > 0) {
+        remaining -= 1;
+        return Promise.reject(new Error('no keyboxd yet'));
+      }
+      return Promise.resolve(scene.end.end);
+    };
+    scene.dependencies.launchHost = () => {
+      launches.count += 1;
+      return Promise.resolve();
+    };
+    return scene;
+  }
+
+  it('F-1004 AC-16, AC-22: the kind is named keyboxd at the container’s exact socket, and a connect that is refused first starts the host’s keyboxd once and connects again', async () => {
+    const launches = {count: 0};
+    const scene = keyboxdScene(1, launches);
+    const kind = gpgRelayKind(
+      scene.dependencies,
+      '/home/node/.gnupg/S.keyboxd',
+      'keyboxd',
+    );
+    const end = await kind.connect(new AbortController().signal);
+    deepStrictEqual(
+      [
+        kind.kind,
+        kind.exactPath,
+        end === scene.end.end,
+        launches.count,
+        scene.told,
+      ],
+      ['keyboxd', '/home/node/.gnupg/S.keyboxd', true, 1, []],
+    );
+  });
+
+  it('F-1004 AC-22: a connect that is refused again after the start fails, the start having run once and not again, and the user is told once', async () => {
+    const launches = {count: 0};
+    const scene = keyboxdScene(2, launches);
+    const kind = gpgRelayKind(scene.dependencies, SOCKET, 'keyboxd');
+    const signal = new AbortController().signal;
+    deepStrictEqual(
+      [
+        await outcomeOf(kind.connect(signal)),
+        launches.count,
+        scene.told.length,
+      ],
+      ['rejected', 1, 1],
+    );
+  });
+
+  it('F-1004 AC-1: a kind with no start to run, as the agent’s, fails on the first refusal without one', async () => {
+    const scene = sceneOf({connectRejects: true});
+    const kind = gpgRelayKind(scene.dependencies, SOCKET);
+    deepStrictEqual(
+      [kind.kind, await outcomeOf(kind.connect(new AbortController().signal))],
+      ['gpg', 'rejected'],
+    );
+  });
+});
