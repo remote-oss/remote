@@ -5,6 +5,7 @@
  */
 
 import {deepStrictEqual} from 'node:assert';
+import {existsSync} from 'node:fs';
 import {
   closeWindow,
   containersLog,
@@ -13,12 +14,13 @@ import {
   reopenInContainer,
   waitFor,
 } from '../windows/harness.ts';
-import {removeContainers} from '../windows/folder-windows.ts';
+import {openFolderWindow, removeContainers} from '../windows/folder-windows.ts';
 import {openedTerminal, printedInTerminal} from '../windows/attach-support.ts';
 import {
   dialogOf,
   noticesOnceSettled,
   rememberPage,
+  windowTitle,
 } from '../windows/renderer.ts';
 import {containerOf, inContainer, reopened} from './support.ts';
 import {
@@ -29,6 +31,7 @@ import {
   hostKey,
   askedOfPinentry,
   clearedAsked,
+  hostExtraSocket,
   hostKeyOf,
   hostLoopbackAllowed,
   hostOwnertrust,
@@ -36,11 +39,14 @@ import {
   ownertrustLines,
   hostKeyboxSum,
   inspected,
+  plainContainer,
   primaryFingerprints,
   releasedAsked,
   removedHostKey,
   stopHostAgent,
   unlistedAttach,
+  withoutHostHome,
+  removedPlainContainer,
   validityOf,
 } from './gpg-support.ts';
 
@@ -677,6 +683,189 @@ describe('a dev container with the run’s GnuPG agent reachable (card #5719, F-
       );
     } finally {
       await closeWindow(windowName).catch(() => undefined);
+      await removeContainers(folder).catch(() => undefined);
+    }
+  });
+
+  it('F-1004 AC-14 (c5822-attach): a plain running container with GnuPG, attached to with Attach to Running Container, has the agent’s socket and both keyring files in the home of its user, lists the host’s key with the host’s validity, signs with it and shows no notification or dialog', async () => {
+    const name = 'c5822-plain';
+    let window = '';
+    try {
+      const containerId = await plainContainer(name);
+      window = await attachedTo(containerId);
+      const noticed = await noticesOnceSettled(window);
+      const dialog = await dialogOf(window);
+      const files = await inContainer(
+        containerId,
+        'root',
+        'ls -A /root/.gnupg; test -S /root/.gnupg/S.gpg-agent && echo socket',
+      );
+      const listed = await inContainer(
+        containerId,
+        'root',
+        'gpg --batch --with-colons --list-keys',
+      );
+      const signed = await inContainer(
+        containerId,
+        'root',
+        'echo test | gpg --batch --clearsign',
+      );
+      deepStrictEqual(
+        [
+          files.split('\n'),
+          listed.includes(fingerprint),
+          validityOf(listed),
+          signed.includes('-----BEGIN PGP SIGNATURE-----'),
+          noticed,
+          dialog,
+        ],
+        [
+          ['S.gpg-agent', 'pubring.kbx', 'trustdb.gpg', 'socket'],
+          true,
+          validityOf(await hostColons()),
+          true,
+          [],
+          undefined,
+        ],
+      );
+    } finally {
+      await unlistedAttach().catch(() => undefined);
+      await closeWindow(window).catch(() => undefined);
+      await removedPlainContainer(name);
+    }
+  });
+
+  it('F-1004 AC-6 (c5822-no-host-home): with no GnuPG home on the host at all, a connect shows no notification and copies no keyring file, and the first use of the socket from the container shows the notification with the socket’s path', async () => {
+    await withoutHostHome(async () => {
+      const socketPath = await hostExtraSocket();
+      await withContainer(
+        nodeFolder('c5822-no-host-home'),
+        async (containerId, windowName) => {
+          const atConnect = await noticesOnceSettled(windowName);
+          const copied = await asNode(
+            containerId,
+            'ls -A "$HOME/.gnupg" 2>/dev/null | grep -Ec "^(pubring[.]kbx|trustdb[.]gpg)$"; true',
+          );
+          const used = await exiting(
+            containerId,
+            "gpg-connect-agent --no-autostart 'getinfo version' /bye",
+          );
+          const afterUse = await noticesOnceSettled(windowName);
+          process.stdout.write(
+            `c5822-no-host-home: ${JSON.stringify({used, afterUse})}\n`,
+          );
+          deepStrictEqual(
+            [atConnect, copied, afterUse],
+            [
+              [],
+              '0',
+              [
+                `Could not connect to gpg-agent on local host (${socketPath}). Make sure the service is running.`,
+              ],
+            ],
+          );
+        },
+      );
+    });
+  });
+
+  it('F-1004 AC-31 (c5822-remote-env-home): a GNUPGHOME only in remoteEnv leaves the socket and the keyring copies in ~/.gnupg, makes no folder of the remoteEnv value, shows no notification, and an integrated terminal sees the remoteEnv value', async () => {
+    await withContainer(
+      gpgFolder('c5822-remote-env-home', WITH_GNUPG, {
+        remoteUser: 'node',
+        remoteEnv: {GNUPGHOME: '/home/node/.gnupg-remote'},
+      }),
+      async (containerId, windowName) => {
+        const noticed = await noticesOnceSettled(windowName);
+        const files = await inContainer(
+          containerId,
+          'node',
+          'ls -A /home/node/.gnupg; test -S /home/node/.gnupg/S.gpg-agent && echo socket',
+        );
+        const remoteFolder = await inContainer(
+          containerId,
+          'node',
+          'test -e /home/node/.gnupg-remote && echo made || echo none',
+        );
+        await openedTerminal(windowName);
+        const seen = await printedInTerminal(
+          windowName,
+          'c5822env',
+          '$GNUPGHOME',
+        );
+        deepStrictEqual(
+          [files.split('\n'), remoteFolder, noticed, seen],
+          [
+            ['S.gpg-agent', 'pubring.kbx', 'trustdb.gpg', 'socket'],
+            'none',
+            [],
+            '/home/node/.gnupg-remote',
+          ],
+        );
+      },
+    );
+  });
+
+  it('F-1004 AC-17 (c5822-agent-autostart): with the host’s home there and its agent not running, a connect starts the agent after the window’s title already reads [Dev Container:, within 10 s of it, with no terminal and no command run, and a signature is then made in the container', async () => {
+    await stopHostAgent();
+    const socketFile = await hostExtraSocket();
+    const folder = gpgFolder('c5822-agent-autostart', WITH_GNUPG, {
+      remoteUser: 'node',
+      name: 'Autostart',
+    });
+    const seen: {
+      name: string;
+      polling: boolean;
+      titleAt?: number;
+      agentAt?: number;
+    } = {name: '', polling: true};
+    const sightings = (async () => {
+      while (seen.polling) {
+        // The title is read first, so that an agent seen in the same round is not counted before a title it followed.
+        if (seen.name !== '' && seen.titleAt === undefined) {
+          const title = await windowTitle(seen.name).catch(() => '');
+          if (title.includes('[Dev Container:')) {
+            seen.titleAt = Date.now();
+          }
+        }
+        if (seen.agentAt === undefined && existsSync(socketFile)) {
+          seen.agentAt = Date.now();
+        }
+        await new Promise(resolve => setTimeout(resolve, 100));
+      }
+    })();
+    try {
+      const sightedBefore = existsSync(socketFile);
+      seen.name = await openFolderWindow(folder);
+      await reopenInContainer(seen.name);
+      await waitFor(
+        'the host agent to be seen',
+        () => seen.agentAt !== undefined,
+        15_000,
+      );
+      seen.polling = false;
+      await sightings;
+      const signed = await asNode(
+        await containerOf(folder),
+        'echo t | gpg --batch --no-autostart --clearsign',
+      );
+      process.stdout.write(
+        `c5822-agent-autostart: ${JSON.stringify({titleAt: seen.titleAt, agentAt: seen.agentAt})}\n`,
+      );
+      deepStrictEqual(
+        [
+          sightedBefore,
+          seen.titleAt !== undefined &&
+            seen.agentAt !== undefined &&
+            seen.agentAt >= seen.titleAt &&
+            seen.agentAt - seen.titleAt <= 10_000,
+          signed.includes('-----BEGIN PGP SIGNATURE-----'),
+        ],
+        [false, true, true],
+      );
+    } finally {
+      seen.polling = false;
+      await closeWindow(seen.name).catch(() => undefined);
       await removeContainers(folder).catch(() => undefined);
     }
   });

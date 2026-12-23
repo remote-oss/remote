@@ -5,7 +5,7 @@
  * that does not answer with one absolute path, has no agent and no keyring for the container.
  */
 
-import {readFile} from 'node:fs/promises';
+import {readFile, stat} from 'node:fs/promises';
 import path from 'node:path';
 import type {ProgramLookup} from 'lib-host';
 import type {
@@ -16,6 +16,9 @@ import {type HostGit, runHostProgram} from './host-git-credential.ts';
 
 /** How long `gpgconf` may take, in milliseconds. */
 const GPGCONF_MILLISECONDS = 10_000;
+
+/** How long `gpgconf --launch gpg-agent` may take, in milliseconds. */
+const LAUNCH_MILLISECONDS = 10_000;
 
 /** The files of the keyring the container gets, in the order they are copied. */
 const KEYRING_FILES: readonly KeyringFileName[] = [
@@ -29,6 +32,8 @@ export interface HostGnupgPorts {
   lookup?: ProgramLookup;
   /** The bytes of the file at `file`, or `undefined` when it is not there or cannot be read. */
   readKeyringFile?: (file: string) => Promise<Buffer | undefined>;
+  /** Whether `folder` exists and is a folder. */
+  directoryExists?: (folder: string) => Promise<boolean>;
 }
 
 /** The text `gpgconf --list-dirs <name>` printed, when it is one absolute path on one line. */
@@ -63,6 +68,15 @@ export function hostAgentExtraSocket(
   return listedDirectory('agent-extra-socket', ports, cancellation);
 }
 
+/** Whether `folder` exists and is a folder. */
+async function isDirectory(folder: string): Promise<boolean> {
+  try {
+    return (await stat(folder)).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
 /** The bytes of `file` or nothing: a file that is not there, or that cannot be read, is not copied. */
 async function readOrNothing(file: string): Promise<Buffer | undefined> {
   try {
@@ -90,4 +104,39 @@ export async function hostKeyringFiles(
     }
   }
   return files;
+}
+
+/** What starting the host's agent came to: it was started, the host has no home folder so nothing was, or it failed. */
+export type GpgAgentLaunch =
+  {kind: 'launched'} | {kind: 'no-home'} | {kind: 'failed'; detail: string};
+
+/**
+ * Starts the host's `gpg-agent` with `gpgconf --launch gpg-agent`, which leaves one that is running as it is, when the
+ * host's home folder exists; without one nothing is started and no folder is made. It never rejects.
+ */
+export async function launchedHostAgent(
+  ports: HostGnupgPorts,
+  cancellation: AbortSignal,
+): Promise<GpgAgentLaunch> {
+  const home = await listedDirectory('homedir', ports, cancellation);
+  if (home === undefined) {
+    return {kind: 'failed', detail: 'gpgconf did not name the home folder'};
+  }
+  if (!(await (ports.directoryExists ?? isDirectory)(home))) {
+    return {kind: 'no-home'};
+  }
+  const run = await runHostProgram(
+    'gpgconf',
+    ['--launch', 'gpg-agent'],
+    '',
+    cancellation,
+    {...ports.host, milliseconds: LAUNCH_MILLISECONDS},
+    ports.lookup,
+  );
+  return run.status === 0
+    ? {kind: 'launched'}
+    : {
+        kind: 'failed',
+        detail: `gpgconf --launch gpg-agent ended with status ${String(run.status)}: ${run.stderr.trim()}`,
+      };
 }

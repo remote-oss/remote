@@ -8,6 +8,7 @@ import {
   existsSync,
   mkdirSync,
   readFileSync,
+  renameSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
@@ -19,6 +20,7 @@ import {setUserSetting} from '../windows/folder-windows.ts';
 import {
   devContainerFolder,
   openWindowNames,
+  runLabelArguments,
   variable,
 } from '../windows/harness.ts';
 import {
@@ -253,4 +255,67 @@ export async function attachedTo(containerId: string): Promise<string> {
 /** Gives the attach picker back its own listing. */
 export function unlistedAttach(): Promise<void> {
   return setUserSetting('dev.containers.dockerPath', undefined);
+}
+
+/** The path of the extra socket of the host agent that `gpgconf` names for the run's home, which exists or not. */
+export async function hostExtraSocket(): Promise<string> {
+  const {stdout} = await execFileAsync(
+    'gpgconf',
+    ['--list-dirs', 'agent-extra-socket'],
+    {env: {...process.env, GNUPGHOME: hostHome()}},
+  );
+  return stdout.trim();
+}
+
+/**
+ * Runs `rows` with the host's agent stopped and the run's GnuPG home moved aside, so that the home does not exist at
+ * all, and puts both back after: the home as it was, the agent not running.
+ */
+export async function withoutHostHome<Result>(
+  rows: () => Promise<Result>,
+): Promise<Result> {
+  const aside = `${hostHome()}.aside`;
+  await stopHostAgent();
+  rmSync(aside, {recursive: true, force: true});
+  renameSync(hostHome(), aside);
+  try {
+    return await rows();
+  } finally {
+    rmSync(hostHome(), {recursive: true, force: true});
+    renameSync(aside, hostHome());
+  }
+}
+
+/**
+ * A running container with GnuPG that no `devcontainer.json` belongs to, named `name`, from the run's image: its
+ * labels are the run's, so that a run's clean-up finds it. Its id.
+ */
+export async function plainContainer(name: string): Promise<string> {
+  const folder = path.join(variable('HARNESS_RUN_FOLDER'), name);
+  mkdirSync(folder, {recursive: true});
+  writeFileSync(
+    path.join(folder, 'Dockerfile'),
+    `FROM ${variable('HARNESS_DEVCONTAINER_IMAGE')}\n${WITH_GNUPG}\n`,
+  );
+  await execFileAsync('docker', ['build', '-t', `${name}-image`, folder]);
+  const {stdout} = await execFileAsync('docker', [
+    'run',
+    '-d',
+    '--name',
+    name,
+    ...runLabelArguments(),
+    `${name}-image`,
+    'tail',
+    '-f',
+    '/dev/null',
+  ]);
+  return stdout.trim();
+}
+
+/** Removes the container `name` that {@link plainContainer} made, and its image. */
+export async function removedPlainContainer(name: string): Promise<void> {
+  await execFileAsync('docker', ['rm', '-f', name]).catch(() => undefined);
+  await execFileAsync('docker', ['rmi', '-f', `${name}-image`]).catch(
+    () => undefined,
+  );
 }

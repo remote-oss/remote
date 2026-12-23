@@ -150,4 +150,48 @@ describe('the GPG agent in the connect (F-1004, card #5719)', () => {
       ],
     );
   });
+
+  it('F-1004 AC-17: the host’s agent is started once, after the server has started and before the background lifecycle run, when the gpg kind was set up', async () => {
+    const scene = gpgScene();
+    await connected(scene);
+    deepStrictEqual(
+      [
+        scene.gpgLaunches,
+        scene.lifecycleRuns
+          .filter(
+            run =>
+              run === 'server start' ||
+              run === 'gpg launch' ||
+              run.startsWith('background'),
+          )
+          .map(run => run.split(' ')[0]),
+      ],
+      [1, ['server', 'gpg', 'background']],
+    );
+  });
+
+  it('F-1004 AC-17: no gpg kind in the connection means the host’s agent is not started', async () => {
+    const scene = gpgScene();
+    scene.gpgStatus = 3;
+    await connected(scene);
+    deepStrictEqual(scene.gpgLaunches, 0);
+  });
+
+  it('F-1004 AC-17: a start that finds no GnuPG home logs nothing, and a failed start is one warning with the connection still held', async () => {
+    const scene = gpgScene();
+    scene.gpgLaunch = {kind: 'no-home'};
+    const withoutHome = await connected(scene);
+    const failing = gpgScene();
+    failing.gpgLaunch = {kind: 'failed', detail: 'no gpgconf'};
+    const held = await connected(failing);
+    deepStrictEqual(
+      [
+        'connectionToken' in withoutHome,
+        loggedAt(scene, 'warn').filter(line => line.includes('not started')),
+        'connectionToken' in held,
+        loggedAt(failing, 'warn').filter(line => line.includes('not started')),
+      ],
+      [true, [], true, ['the GnuPG agent was not started: no gpgconf']],
+    );
+  });
 });

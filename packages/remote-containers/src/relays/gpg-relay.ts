@@ -26,6 +26,8 @@ export interface GpgRelayDependencies {
   connectUnix(path: string, cancellation: AbortSignal): Promise<HostEnd>;
   /** Connects to `127.0.0.1:port`; it rejects when nothing accepts there or the signal aborts. */
   connectTcp(port: number, cancellation: AbortSignal): Promise<HostEnd>;
+  /** Starts the host's agent when the host has a home folder; whether it did. A stream whose first connect failed asks it once. */
+  launchAgent(cancellation: AbortSignal): Promise<boolean>;
   /** Tells the user that the agent at `path` did not answer; called once, at the first failed use. */
   unreachable(path: string): void;
 }
@@ -81,7 +83,14 @@ export function gpgRelayKind(
         if (path === undefined) {
           throw new Error('there is no GnuPG agent on this machine');
         }
-        return await reach(path, cancellation);
+        try {
+          return await reach(path, cancellation);
+        } catch (firstError) {
+          if (!(await dependencies.launchAgent(cancellation))) {
+            throw firstError;
+          }
+          return await reach(path, cancellation);
+        }
       } catch (error) {
         dependencies.logger.info(
           `the GnuPG agent at ${path ?? 'no path'} did not accept a connection`,

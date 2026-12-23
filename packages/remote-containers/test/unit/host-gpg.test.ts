@@ -1,5 +1,12 @@
 import {deepStrictEqual} from 'node:assert';
-import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {localChannel} from 'lib-host';
@@ -7,6 +14,7 @@ import {describeHostScriptRuns} from '../../../../tools/platform-scope.ts';
 import {
   hostAgentExtraSocket,
   hostKeyringFiles,
+  launchedHostAgent,
 } from '../../src/relays/host-gpg.ts';
 
 const NEVER = new AbortController().signal;
@@ -28,6 +36,7 @@ describe('the host’s GnuPG for the gpg relay (F-1004, brief-personalization §
     async function gpgconf(
       answers: Record<string, string>,
       status = 0,
+      launchStatus = 0,
     ): Promise<void> {
       const cases = Object.entries(answers)
         .map(([name, text]) => `${name}) printf '%s' '${text}';;`)
@@ -39,7 +48,7 @@ describe('the host’s GnuPG for the gpg relay (F-1004, brief-personalization §
           environment: {PROGRAM_FILE: path.join(folder, 'gpgconf')},
           input: {
             kind: 'text',
-            text: `#!/bin/sh\n[ "$1" = --list-dirs ] || exit 9\ncase "$2" in\n${cases}\nesac\nexit ${String(status)}\n`,
+            text: `#!/bin/sh\nif [ "$1" = --launch ]; then echo "$2" >> launched; exit ${String(launchStatus)}; fi\n[ "$1" = --list-dirs ] || exit 9\ncase "$2" in\n${cases}\nesac\nexit ${String(status)}\n`,
           },
           cancellation: NEVER,
         },
@@ -127,6 +136,52 @@ describe('the host’s GnuPG for the gpg relay (F-1004, brief-personalization §
         path.join(home, 'pubring.kbx'),
         path.join(home, 'trustdb.gpg'),
       ]);
+    });
+
+    it('F-1004 AC-17: with the home folder there, gpgconf is told to launch gpg-agent, once, and the launch is reported', async () => {
+      const home = path.join(folder, 'home');
+      mkdirSync(home);
+      await gpgconf({homedir: `${home}\n`});
+      const outcome = await launchedHostAgent(ports(), NEVER);
+      deepStrictEqual(
+        [outcome, readFileSync(path.join(folder, 'launched'), 'utf8')],
+        [{kind: 'launched'}, 'gpg-agent\n'],
+      );
+    });
+
+    it('F-1004 AC-17: with no home folder nothing is launched and none is made', async () => {
+      const home = path.join(folder, 'home');
+      await gpgconf({homedir: `${home}\n`});
+      const outcome = await launchedHostAgent(ports(), NEVER);
+      deepStrictEqual(
+        [outcome, existsSync(path.join(folder, 'launched')), existsSync(home)],
+        [{kind: 'no-home'}, false, false],
+      );
+    });
+
+    it('F-1004 AC-17: a gpgconf that names no home, or whose launch fails, is a failure that names why', async () => {
+      const home = path.join(folder, 'home');
+      mkdirSync(home);
+      const none = await launchedHostAgent(ports(), NEVER);
+      await gpgconf({homedir: `${home}\n`}, 0, 3);
+      const failed = await launchedHostAgent(ports(), NEVER);
+      deepStrictEqual(
+        [
+          none.kind,
+          failed.kind,
+          'detail' in failed && failed.detail.includes('status 3'),
+        ],
+        ['failed', 'failed', true],
+      );
+    });
+
+    it('F-1004 AC-17: a port that says the home folder exists or not decides, whatever the file system holds', async () => {
+      await gpgconf({homedir: '/nowhere/gnupg\n'});
+      const exists = await launchedHostAgent(
+        {...ports(), directoryExists: () => Promise.resolve(true)},
+        NEVER,
+      );
+      deepStrictEqual(exists, {kind: 'launched'});
     });
   });
 });

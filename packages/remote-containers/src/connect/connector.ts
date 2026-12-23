@@ -266,6 +266,7 @@ import {
   gpgTargetOf,
   type KeyringFile,
 } from '../personalization/gpg-agent.ts';
+import type {GpgAgentLaunch} from '../relays/host-gpg.ts';
 import {OWN_PREFIX} from '../personalization/docker-config-file.ts';
 import {
   dockerConfigurationOf,
@@ -327,6 +328,8 @@ interface RelayLease {
   credentialHelper?: string;
   /** What the Git configuration copy told the steps after it. */
   gitConfig?: GitConfigCopyOutcome;
+  /** Whether phase E set the `gpg` relay up for this connection. */
+  gpgForwarded?: true;
 }
 
 /** What the configuration read sets in the container's environment: nothing when it could not be read or sets none. */
@@ -724,6 +727,8 @@ export interface ContainerConnectorDependencies {
   gpgRelayKind(socketPath: string): RelayKind;
   /** The files of this machine's GnuPG keyring that exist: none when it has no home folder or no `gpgconf`. */
   hostKeyring(cancellation: AbortSignal): Promise<KeyringFile[]>;
+  /** Starts this machine's `gpg-agent` when it has a GnuPG home folder; it never rejects. */
+  launchGpgAgent(cancellation: AbortSignal): Promise<GpgAgentLaunch>;
   /** This machine's Git configuration files and Git, which the personalization copies from. */
   hostGitConfig(): HostGitConfig;
   /** Starts a connection's relay host (`relays/relay-host.ts`). */
@@ -2753,6 +2758,7 @@ export function containerConnectorOf(
       );
     }
     if (gnupg !== undefined && started.host.kinds.includes('gpg')) {
+      relays.gpgForwarded = true;
       await copyKeyring({
         channel: tail.channel,
         home: gnupg.home,
@@ -3169,6 +3175,15 @@ export function containerConnectorOf(
       },
       {once: true},
     );
+    if (relays.gpgForwarded === true) {
+      void dependencies
+        .launchGpgAgent(connection.lifetime.signal)
+        .then(outcome => {
+          if (outcome.kind === 'failed') {
+            logger.warn(`the GnuPG agent was not started: ${outcome.detail}`);
+          }
+        });
+    }
     tail.afterConnect(
       relayVariablesOf(relays),
       () => personalizeAfterHooks(tail, relays, cancellation),

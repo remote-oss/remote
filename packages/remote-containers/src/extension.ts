@@ -328,6 +328,7 @@ import {
   hostAgentExtraSocket,
   type HostGnupgPorts,
   hostKeyringFiles,
+  launchedHostAgent,
 } from './relays/host-gpg.ts';
 import {mountWaylandSocketOf, waylandMountOf} from './relays/wayland.ts';
 import {credentialRelayKind} from './relays/credential-relay.ts';
@@ -5032,6 +5033,9 @@ export async function activate(
             hostSocketPath: cancellation =>
               hostAgentExtraSocket(hostGnupgPorts(), cancellation),
             readSocketFile: file => readFile(file),
+            launchAgent: async cancellation =>
+              (await launchedHostAgent(hostGnupgPorts(), cancellation)).kind ===
+              'launched',
             connectUnix: (file, cancellation) =>
               connectToDisplay({kind: 'unix', path: file}, cancellation),
             connectTcp: (port, cancellation) =>
@@ -5054,6 +5058,8 @@ export async function activate(
         ),
       hostKeyring: cancellation =>
         hostKeyringFiles(hostGnupgPorts(), cancellation),
+      launchGpgAgent: cancellation =>
+        launchedHostAgent(hostGnupgPorts(), cancellation),
       hostDockerConfiguration: () => readHostDockerConfiguration(os.homedir()),
       hostGitConfig: () =>
         hostGitConfigOf({
