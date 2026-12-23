@@ -82,6 +82,7 @@ describe('Kill Current VS Code Server with unsaved work (card coverage-100)', fu
   let settingsBefore: string | undefined;
 
   before(async () => {
+    await closeAllButLocal();
     await rememberPage('local');
     settingsBefore = readUserSettings();
     // The launch draws core's dialogs natively, which the renderer cannot read.
