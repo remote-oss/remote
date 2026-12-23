@@ -200,6 +200,13 @@ export interface ConnectOptions {
 const DIALOG_MILLISECONDS = 120_000;
 
 /**
+ * The user settings that the running connect puts back at its end. A row that mocha ends early, at its time limit or
+ * on an uncaught error, leaves its connect running with its own file in the settings (#5617); the next connect then
+ * puts back these settings rather than the ones it finds, and the late end of the earlier connect puts back nothing.
+ */
+let runningConnect: {saved: string | undefined} | undefined;
+
+/**
  * Connects window `name`, whose name is also the alias of its entry, to the entry written from `extra` with the setting pointing at its file, waits for the window to
  * connect or for its failure dialog, and gives what `body` makes of it before the window closes and the settings return.
  */
@@ -212,7 +219,11 @@ export async function connectWith<Result>(
 ): Promise<Result> {
   const file =
     options.file ?? entryFile(name, extra, options.without, options.hosts);
-  const saved = readUserSettings();
+  const connect = {
+    saved:
+      runningConnect === undefined ? readUserSettings() : runningConnect.saved,
+  };
+  runningConnect = connect;
   await userSettings({'remote.SSH.configFile': file, ...options.settings});
   const settingsBefore = readUserSettings();
   const mark = Date.now();
@@ -275,7 +286,10 @@ export async function connectWith<Result>(
     });
   } finally {
     await closeWindow(name).catch(() => undefined);
-    restoreUserSettings(saved);
+    if (runningConnect === connect) {
+      runningConnect = undefined;
+      restoreUserSettings(connect.saved);
+    }
   }
 }
 

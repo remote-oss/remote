@@ -130,7 +130,7 @@ describe('the pending commands (wsl.package)', () => {
         elsewhere.connect.isAvailable?.(),
         onWindows.showLog.execute(),
       ],
-      [23, true, false, undefined],
+      [22, true, false, undefined],
     );
   });
 

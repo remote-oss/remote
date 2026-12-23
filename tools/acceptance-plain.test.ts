@@ -748,6 +748,7 @@ describe('the files of a launch', () => {
       logFile: path.join('/run', 'windows-log.txt'),
       containersLogFile: path.join('/run', 'windows-containers-log.txt'),
       wslTerminalFile: path.join('/run', 'windows-wsl-terminal.txt'),
+      wslInstallFile: path.join('/run', 'windows-wsl-install.txt'),
     });
   });
 });
@@ -1358,6 +1359,20 @@ describe('runPlainLaunch', () => {
       [
         path.join(runFolder, 'windows-wsl-terminal.txt'),
         path.join(runFolder, 'windows-wsl-terminal.txt'),
+      ],
+    );
+  });
+
+  it('card #5666: every launch gets a file of its own for what Add a Distro does outside the editor, the same for its editor and its tests', async () => {
+    const {steps, programs} = recordingSteps('pass');
+    await runPlainLaunch('/repo', plainRun, LAUNCH, steps);
+    deepStrictEqual(
+      programs.map(
+        program => program.environment.REMOTE_OSS_ACCEPTANCE_WSL_INSTALL,
+      ),
+      [
+        path.join(runFolder, 'windows-wsl-install.txt'),
+        path.join(runFolder, 'windows-wsl-install.txt'),
       ],
     );
   });
