@@ -199,28 +199,49 @@ export function poolJobProblems(file: string, text: string): string[] {
 /** A shard count a job's name or step names: `${{ matrix.shard }}/<count>`. */
 const SHARD_COUNT = /\$\{\{\s*matrix\.shard\s*\}\}\/(\d+)/g;
 
+/** A job of a workflow, as the shard check reads it. */
+interface ShardedJob {
+  name?: unknown;
+  strategy?: {matrix?: {shard?: unknown}};
+  steps?: Array<{run?: unknown}>;
+}
+
+/** The jobs of the workflow text, as the shard check reads them. */
+function shardedJobsOf(text: string): Record<string, ShardedJob> {
+  return (parseYaml(text) as {jobs?: Record<string, ShardedJob>}).jobs ?? {};
+}
+
+/** The shard counts a job's name and steps name. */
+function shardCountsOf(definition: ShardedJob): Set<number> {
+  const texts = [
+    definition.name,
+    ...(definition.steps ?? []).map(step => step.run),
+  ].filter(each => typeof each === 'string');
+  return new Set(
+    texts.flatMap(each =>
+      [...each.matchAll(SHARD_COUNT)].map(found => Number(found[1])),
+    ),
+  );
+}
+
+/**
+ * The shard count the job `jobName` of the workflow text names, whose matrix shardProblems holds to the shards 1 to it;
+ * undefined when the job is missing or names no single count.
+ */
+export function shardCountOf(
+  text: string,
+  jobName: string,
+): number | undefined {
+  const definition = shardedJobsOf(text)[jobName];
+  const counts =
+    definition === undefined ? new Set<number>() : shardCountsOf(definition);
+  return counts.size === 1 ? [...counts][0] : undefined;
+}
+
 /** What is wrong with the sharded jobs of the workflow text: a matrix that isn't the shards 1 to the count, or two counts. */
 export function shardProblems(text: string): string[] {
-  const workflow = parseYaml(text) as {
-    jobs?: Record<
-      string,
-      {
-        name?: unknown;
-        strategy?: {matrix?: {shard?: unknown}};
-        steps?: Array<{run?: unknown}>;
-      }
-    >;
-  };
-  return Object.entries(workflow.jobs ?? {}).flatMap(([name, definition]) => {
-    const texts = [
-      definition.name,
-      ...(definition.steps ?? []).map(step => step.run),
-    ].filter(each => typeof each === 'string');
-    const counts = new Set(
-      texts.flatMap(each =>
-        [...each.matchAll(SHARD_COUNT)].map(found => Number(found[1])),
-      ),
-    );
+  return Object.entries(shardedJobsOf(text)).flatMap(([name, definition]) => {
+    const counts = shardCountsOf(definition);
     if (counts.size === 0) {
       return [];
     }

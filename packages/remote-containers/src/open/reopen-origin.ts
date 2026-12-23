@@ -1,12 +1,14 @@
 /**
  * @fileoverview The four Reopen Folder commands over the window's origin: Reopen Locally reopens the host folder
- * the container was opened from, and the three in-remote commands refuse in a window whose origin is local.
+ * the container was opened from, Reopen in SSH reopens the folder on the SSH host the container was reached through, and
+ * the other in-remote commands refuse in a window whose origin is local.
  */
 
-import {openLocal, type OpenerHost} from 'lib-authority';
+import {openLocal, openRemote, type OpenerHost} from 'lib-authority';
 import type {ReopenOrigin} from '../authority/payload.ts';
 import type {Translate} from '../surfaces/engine-dialogs.ts';
 import {REOPEN_TEMPLATES} from '../surfaces/reopen-strings.ts';
+import {isSSHAuthority} from './reopen-in-ssh-key.ts';
 
 /** What the Reopen Folder commands read and call. */
 export interface ReopenOriginPorts {
@@ -16,6 +18,8 @@ export interface ReopenOriginPorts {
   folderOpen(): boolean;
   /** Whether the window's container works on a volume (a clone or an explored volume), which has no host folder to go back to; read at each invocation. */
   onVolume(): boolean;
+  /** Whether the window's container works on a volume that lives on a Remote - SSH host; read at each invocation. */
+  onSSHVolume(): boolean;
   opener: OpenerHost;
   /** Shows a plain information message, without waiting for it. */
   inform(text: string): void;
@@ -25,7 +29,7 @@ export interface ReopenOriginPorts {
 /** The handlers of the four Reopen Folder commands. */
 export function reopenOriginHandlersOf(ports: ReopenOriginPorts): {
   reopenLocally: () => Promise<void>;
-  reopenInSSH: () => void;
+  reopenInSSH: () => Promise<void>;
   reopenInWSL: () => void;
   reopenInTunnel: () => void;
 } {
@@ -49,7 +53,7 @@ export function reopenOriginHandlersOf(ports: ReopenOriginPorts): {
         return;
       }
       const origin = ports.origin();
-      if (origin === undefined) {
+      if (origin?.kind !== 'local') {
         return;
       }
       const workspaceFile = origin.workspaceFile;
@@ -59,7 +63,26 @@ export function reopenOriginHandlersOf(ports: ReopenOriginPorts): {
         target: 'current',
       });
     },
-    reopenInSSH: refuse('S010'),
+    reopenInSSH: async () => {
+      if (ports.onSSHVolume()) {
+        ports.inform(ports.translate(REOPEN_TEMPLATES.S010));
+        return;
+      }
+      const origin = ports.origin();
+      if (origin?.kind === 'local') {
+        ports.inform(ports.translate(REOPEN_TEMPLATES.S010));
+        return;
+      }
+      if (origin === undefined || !isSSHAuthority(origin.authority)) {
+        return;
+      }
+      const workspaceFile = origin.workspaceFile;
+      await openRemote(ports.opener, origin.authority, {
+        path: workspaceFile ?? origin.folder,
+        pathKind: workspaceFile === undefined ? 'folder' : 'workspace',
+        target: 'current',
+      });
+    },
     reopenInWSL: refuse('S012'),
     reopenInTunnel: refuse('S011'),
   };

@@ -33,6 +33,9 @@ export function acceptanceTerminalPortFor(
             // and neither the real terminal nor the code that wrote it is touched by that.
           }
         },
+        show: preserveFocus => {
+          writer.show(preserveFocus);
+        },
         onDidClose: listener => {
           writer.onDidClose(listener);
         },

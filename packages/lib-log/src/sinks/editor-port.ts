@@ -10,6 +10,8 @@ export interface EditorLogPort {
   };
   createTerminalWriter(name: string): {
     write(text: string): void;
+    /** Reveals the terminal in the panel, and focuses it unless `preserveFocus` is true. */
+    show(preserveFocus: boolean): void;
     onDidClose(listener: () => void): void;
     dispose(): void;
   };

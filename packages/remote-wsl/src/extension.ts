@@ -2,10 +2,11 @@
  * @fileoverview The entry of WSL in the desktop editor: it builds the activation's ports from the editor.
  */
 
+import {appendFileSync} from 'node:fs';
 import {release} from 'node:os';
 import * as vscode from 'vscode';
 import {type CommandManifest, identifierHost} from 'lib-identifiers';
-import {createLogger} from 'lib-log';
+import {acceptanceTerminalPortFor, type EditorLogPort} from 'lib-log';
 import {standDownHost} from 'lib-standdown';
 import {
   createDistroInventory,
@@ -22,6 +23,7 @@ import {pendingHandler, pendingHandlers} from './commands/pending-handlers.ts';
 import {withPresenceGate} from './commands/presence-gate.ts';
 import {presenceBoundMilliseconds} from './defaults.ts';
 import {commands, standDown} from './identifiers.generated.ts';
+import {wslLogOf} from './log/wsl-log.ts';
 import {
   DOCUMENTATION_BUTTON,
   INSTALL_NOW_BUTTON,
@@ -29,12 +31,89 @@ import {
   STAND_DOWN_BUTTON,
   STAND_DOWN_WARNING,
   WSL_NOT_DETECTED,
+  WSL_TERMINAL_NAME,
 } from './strings.ts';
+
+/**
+ * The editor's terminals and output channels as the log uses them: a terminal over a pseudoterminal that is transient
+ * and ignores what is typed into it (BR-4). What is written before the editor opens the pseudoterminal is kept and
+ * written when it opens.
+ */
+function editorLogPortOf(): EditorLogPort {
+  return {
+    createOutputChannel: name => vscode.window.createOutputChannel(name),
+    createTerminalWriter: name => {
+      const written = new vscode.EventEmitter<string>();
+      const early: string[] = [];
+      const closeListeners: Array<() => void> = [];
+      let ready = false;
+      const terminal = vscode.window.createTerminal({
+        name,
+        isTransient: true,
+        // eslint-disable-next-line id-length -- the editor's name for the option
+        pty: {
+          onDidWrite: written.event,
+          open: () => {
+            ready = true;
+            for (const text of early.splice(0)) {
+              written.fire(text);
+            }
+          },
+          close: () => undefined,
+          handleInput: () => undefined,
+        },
+      });
+      const closed = vscode.window.onDidCloseTerminal(each => {
+        if (each === terminal) {
+          for (const listener of closeListeners) {
+            listener();
+          }
+        }
+      });
+      return {
+        write: text => {
+          if (ready) {
+            written.fire(text);
+          } else {
+            early.push(text);
+          }
+        },
+        show: preserveFocus => {
+          terminal.show(preserveFocus);
+        },
+        onDidClose: listener => {
+          closeListeners.push(listener);
+        },
+        dispose: () => {
+          closed.dispose();
+          terminal.dispose();
+          written.dispose();
+        },
+      };
+    },
+  };
+}
 
 /** Called by the editor when the extension activates. */
 export async function activate(
   context: vscode.ExtensionContext,
 ): Promise<void> {
+  const log = wslLogOf(
+    acceptanceTerminalPortFor(
+      process.env,
+      'REMOTE_OSS_ACCEPTANCE_WSL_TERMINAL',
+      editorLogPortOf(),
+      appendFileSync,
+    ),
+    vscode.l10n.t(WSL_TERMINAL_NAME),
+  );
+  context.subscriptions.push(log);
+  const {logger} = log;
+  logger.info(
+    `${context.extension.id} ${(context.extension.packageJSON as {version?: string}).version ?? 'unknown'}`,
+  );
+  logger.info(`localisation bundle: ${vscode.l10n.uri?.toString() ?? 'none'}`);
+  logger.info(`starting up on ${process.platform}`);
   const onWindows = process.platform === 'win32';
   function available(): boolean {
     return onWindows;
@@ -47,7 +126,6 @@ export async function activate(
     }),
     windowsBuild: windowsBuildFromRelease(release()),
   });
-  const logger = createLogger(undefined, {minimumLevel: () => 'info'});
   const closing = new AbortController();
   context.subscriptions.push({
     dispose: () => {
@@ -70,33 +148,42 @@ export async function activate(
     },
     standDown: standDownHost(vscode),
     commands: host,
-    handlers: withPresenceGate(pendingHandlers(available), {
-      gated: onWindows,
-      presence: cancellation => inventory.presence(cancellation),
-      boundMilliseconds: presenceBoundMilliseconds,
-      startTimer: (milliseconds, callback) => {
-        const timer = setTimeout(callback, milliseconds);
-        return () => {
-          clearTimeout(timer);
-        };
+    handlers: {
+      ...withPresenceGate(pendingHandlers(available), {
+        gated: onWindows,
+        presence: cancellation => inventory.presence(cancellation),
+        boundMilliseconds: presenceBoundMilliseconds,
+        startTimer: (milliseconds, callback) => {
+          const timer = setTimeout(callback, milliseconds);
+          return () => {
+            clearTimeout(timer);
+          };
+        },
+        showError: (message, buttons) =>
+          vscode.window.showErrorMessage(message, ...buttons),
+        texts: {
+          notDetected: vscode.l10n.t(WSL_NOT_DETECTED),
+          installNow: vscode.l10n.t(INSTALL_NOW_BUTTON),
+          documentation: vscode.l10n.t(DOCUMENTATION_BUTTON),
+        },
+        openDocumentation: () =>
+          vscode.env.openExternal(vscode.Uri.parse(INSTALL_WSL_PAGE)),
+        install: cancellation =>
+          installWslElevated(
+            {spawner: localSpawner, session: localSession(process.env)},
+            cancellation,
+          ),
+        cancellation: closing.signal,
+        logger,
+      }),
+      // Shows the log in every window and on every platform: it starts, stops and writes nothing.
+      showLog: {
+        isAvailable: () => true,
+        execute: () => {
+          log.reveal(false);
+        },
       },
-      showError: (message, buttons) =>
-        vscode.window.showErrorMessage(message, ...buttons),
-      texts: {
-        notDetected: vscode.l10n.t(WSL_NOT_DETECTED),
-        installNow: vscode.l10n.t(INSTALL_NOW_BUTTON),
-        documentation: vscode.l10n.t(DOCUMENTATION_BUTTON),
-      },
-      openDocumentation: () =>
-        vscode.env.openExternal(vscode.Uri.parse(INSTALL_WSL_PAGE)),
-      install: cancellation =>
-        installWslElevated(
-          {spawner: localSpawner, session: localSession(process.env)},
-          cancellation,
-        ),
-      cancellation: closing.signal,
-      logger,
-    }),
+    },
     runtimeHandler: () => pendingHandler(() => true),
   });
   if (result.kind === 'serving') {

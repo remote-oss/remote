@@ -2,8 +2,8 @@
  * @fileoverview The Dev Containers items of the Command Palette in a local window with a folder open, per platform
  * (F-0207 AC-7, AC-8): Windows lists the items of `WINDOWS_ITEMS`, with "Install Docker in WSL" right after "Install
  * Docker"; macOS and Linux list the same set without that item, so Linux's install items are the devcontainer CLI and
- * Docker alone. Listing the palette runs none of them. The counts of the spec's palette (32 and 31) and its "New Dev
- * Container..." item wait for the commands the manifest lacks, which a later row reads.
+ * Docker alone. Listing the palette runs none of them. The counts of the spec's palette (32 and 31) wait for the
+ * commands the manifest lacks, which a later row reads.
  */
 
 import {deepStrictEqual} from 'node:assert';
@@ -27,6 +27,7 @@ const WINDOWS_ITEMS: string[] = [
   'Dev Containers: Clean Up Dev Volumes...',
   'Dev Containers: Clone GitHub Pull Request in Container Volume...',
   'Dev Containers: Clone Repository in Container Volume...',
+  'Dev Containers: Clone Repository in Named Container Volume...',
   'Dev Containers: Configure Container Features...',
   'Dev Containers: Explore a Volume in a Dev Container...',
   'Dev Containers: Get Started with Dev Containers',
@@ -34,6 +35,7 @@ const WINDOWS_ITEMS: string[] = [
   'Dev Containers: Install devcontainer CLI',
   'Dev Containers: Install Docker',
   'Dev Containers: Install Docker in WSL',
+  'Dev Containers: New Dev Container...',
   'Dev Containers: Open Attached Container Configuration File...',
   'Dev Containers: Open Container Configuration File',
   'Dev Containers: Open Folder in Container...',
@@ -46,6 +48,7 @@ const WINDOWS_ITEMS: string[] = [
   "Dev Containers: Reset Don't Show Reopen Notification",
   'Dev Containers: Settings',
   'Dev Containers: Show Container Log',
+  'Dev Containers: Show Previous Log',
   'Dev Containers: Try a Dev Container Sample...',
 ];
 
