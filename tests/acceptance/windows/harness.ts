@@ -209,6 +209,8 @@ export interface AgentEvent {
   exitCode?: number | null;
   /** The names of the window's terminals, in order, as a `terminalNames` event listed them. */
   names?: string[];
+  /** The names of those terminals that are shown to the user, in order: a terminal made hidden counts once it is shown. */
+  shown?: string[];
   /** The window's untitled documents, as an `untitledDocuments` event read them. */
   documents?: UntitledDocument[];
   /** The window's forwarded ports, as a `tunnels` event listed them: environment tunnels are not among them. */
@@ -991,17 +993,26 @@ export async function runShellTask(
   );
 }
 
+/** The `terminalNames` event of window `name`, which lists its terminals. */
+function terminalLists(name: string): Promise<AgentEvent | undefined> {
+  return readOnlyReport(
+    name,
+    'terminalNames',
+    'acceptance.agent.terminalNames',
+  );
+}
+
 /** The names of window `name`'s terminals, in order, as a `terminalNames` event listed them. */
 export async function terminalNames(name: string): Promise<string[]> {
-  return (
-    (
-      await readOnlyReport(
-        name,
-        'terminalNames',
-        'acceptance.agent.terminalNames',
-      )
-    )?.names ?? []
-  );
+  return (await terminalLists(name))?.names ?? [];
+}
+
+/**
+ * The names of the terminals of window `name` that are shown to the user, in order: the list of terminal tabs, without
+ * a terminal the extension made hidden, as its login terminal in the terminal mode is until it is shown.
+ */
+export async function shownTerminalNames(name: string): Promise<string[]> {
+  return (await terminalLists(name))?.shown ?? [];
 }
 
 /** The untitled documents of window `name`, in the order the editor lists them, as an `untitledDocuments` event read them. */
