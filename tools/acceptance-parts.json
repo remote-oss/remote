@@ -100,7 +100,7 @@
       "initialize-input.test.ts": 3.5,
       "launch.test.ts": 0,
       "lifecycle-commands.test.ts": 2.4,
-      "lifecycle-markers.test.ts": 0.7,
+      "lifecycle-markers.test.ts": 2.1,
       "lifecycle-more.test.ts": 1.7,
       "lifecycle-order.test.ts": 2.6,
       "log-files.test.ts": 1,
