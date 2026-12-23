@@ -154,6 +154,24 @@ export interface PreflightDependencies {
   desktopLinuxOffer?: Pick<OfferPorts, 'global' | 'show'>;
   /** The window that triggered the check, when it can have a remote: its engine error is the already-remote dialog. */
   remote?: RemoteWindowPorts;
+  /** Marks a step of the check in the log with the time since the check started (`engineCheckStamper`); none marks nothing. */
+  stamp?(step: string): void;
+}
+
+/** The stamper of one check: each call logs `engine check: <step> +<n> ms`, `n` counting from this call. */
+export function engineCheckStamper(
+  logger: Logger,
+  clock: () => number,
+): (step: string) => void {
+  const startedAt = clock();
+  return step => {
+    logger.debug(`engine check: ${step} +${String(clock() - startedAt)} ms`);
+  };
+}
+
+/** Marks `step` when the dependencies carry a stamper. */
+function stamped(dependencies: PreflightDependencies, step: string): void {
+  dependencies.stamp?.(step);
 }
 
 /** How the first check ended for its caller: the window may go on, or it must not. */
@@ -184,14 +202,20 @@ async function query(
     dependencies.boxes,
   );
   const startedAt = dependencies.clock();
+  const words = argv.join(' ');
+  stamped(dependencies, `spawn ${words}`);
   const outcome = await dependencies.engineFor(executable.file).run(
     argv,
     {kind: 'none'},
     {
       cancellation: deadline.signal,
-      ...(started === undefined ? {} : {started}),
+      started: () => {
+        stamped(dependencies, `spawned ${words}`);
+        started?.();
+      },
     },
   );
+  stamped(dependencies, `exited ${words}`);
   deadline.stop();
   const result: QueryResult =
     outcome.kind === 'failed'
@@ -298,11 +322,20 @@ async function checkedOrStarted(
   accepted?: EngineProvider,
   podman?: PodmanPorts,
 ): Promise<CheckAndStartOutcome | undefined> {
-  const {desktop, rancher} = dependencies;
-  if (desktop === undefined) {
+  const {rancher} = dependencies;
+  const {desktop: unstamped} = dependencies;
+  if (unstamped === undefined) {
     await check(cancellation);
     return undefined;
   }
+  const desktop = {
+    ...unstamped,
+    installed: async () => {
+      const installed = await unstamped.installed();
+      stamped(dependencies, 'installed');
+      return installed;
+    },
+  };
   return checkAndStart(
     {
       ...desktop,
@@ -406,6 +439,13 @@ async function endpointWithin(
   return {endpoint, inTime: !deadline.timedOut()};
 }
 
+/** The platform the Docker program runs on: a distro's program of `executeInWSL` is a Linux one, whatever this machine is. */
+function programPlatformOf(dependencies: PreflightDependencies): string {
+  return dependencies.checkHost === 'settingsDistro'
+    ? 'linux'
+    : dependencies.platform;
+}
+
 /**
  * The first check, before a reload or a picker: the client version, then the structured version. It shows one modal
  * error dialog for any outcome but a pass and resolves `proceed` for a pass and for the dialog's "Ignore", `stopped`
@@ -449,7 +489,7 @@ async function endOfFirstCheck(
   const executable = executableOf(
     dependencies.dockerPath(),
     base,
-    dependencies.platform,
+    programPlatformOf(dependencies),
     undefined,
     dependencies.programSearch,
   );
@@ -460,12 +500,14 @@ async function endOfFirstCheck(
         : `${executable.written} was not found; PATH: ${dependencies.searchPath()}`,
     );
   }
+  stamped(dependencies, 'executable');
   const {endpoint, inTime} = await endpointWithin(
     dependencies,
     base,
     cancellation,
     started,
   );
+  stamped(dependencies, 'endpoint');
   const dashHost = dashHostOf(endpoint);
   if (dashHost !== undefined) {
     dependencies.logger.warn(
@@ -515,6 +557,7 @@ async function endOfFirstCheck(
   if (cancellation.aborted) {
     return 'stopped';
   }
+  stamped(dependencies, 'outcome');
   const structured = seen.queries[1];
   if (
     structured?.kind === 'ran' &&
@@ -602,6 +645,7 @@ async function endOfFirstCheck(
     dependencies.translate,
     place,
   );
+  stamped(dependencies, 'dialog');
   return afterDialog(await shown(dependencies, dialog));
 }
 
@@ -729,7 +773,7 @@ async function podmanRuns(
   const podman = executableOf(
     PODMAN_PROGRAM,
     undefined,
-    dependencies.platform,
+    programPlatformOf(dependencies),
     PODMAN_PROGRAM,
     dependencies.programSearch,
   );
@@ -760,7 +804,7 @@ export async function secondCheck(
   const executable = executableOf(
     dependencies.dockerPath(),
     base,
-    dependencies.platform,
+    programPlatformOf(dependencies),
     undefined,
     dependencies.programSearch,
   );
@@ -798,7 +842,7 @@ export async function dockerResolves(
   const executable = executableOf(
     dependencies.dockerPath(),
     undefined,
-    dependencies.platform,
+    programPlatformOf(dependencies),
     undefined,
     dependencies.programSearch,
   );
@@ -820,7 +864,7 @@ async function resultOf(
   const executable = executableOf(
     dependencies.dockerPath(),
     base,
-    dependencies.platform,
+    programPlatformOf(dependencies),
     undefined,
     dependencies.programSearch,
   );
@@ -944,7 +988,7 @@ export async function contextState(
   const executable = executableOf(
     dependencies.dockerPath(),
     base,
-    dependencies.platform,
+    programPlatformOf(dependencies),
     undefined,
     dependencies.programSearch,
   );
@@ -1037,7 +1081,7 @@ export function composeRoute(
   const docker = executableOf(
     dependencies.dockerPath(),
     base,
-    dependencies.platform,
+    programPlatformOf(dependencies),
     undefined,
     dependencies.programSearch,
   );

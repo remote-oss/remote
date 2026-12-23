@@ -16,6 +16,7 @@ import {
   daemonFigures,
   dockerResolves,
   type EngineDialogPort,
+  engineCheckStamper,
   firstCheck,
   firstCheckEnd,
   type FirstCheckResult,
@@ -843,6 +844,63 @@ describe('the first check, when Docker Desktop is started (card containers-200)'
       ],
       ['proceed', [5], []],
     );
+  });
+
+  it('F-0202 AC-48 (stamps): a check whose version query fails stamps its steps in order with the time since the stamper began, and a daemon found down on a host that can start Docker Desktop stamps the installed lookup too', async () => {
+    const lines = [];
+    for (const withDesktop of [false, true]) {
+      const sink = new MemorySink();
+      let now = 0;
+      const stamp = engineCheckStamper(
+        createLogger(sink, {minimumLevel: () => 'debug'}),
+        () => {
+          now += 10;
+          return now;
+        },
+      );
+      const scene = sceneOf(
+        {...PASSING, [STRUCTURED.join(' ')]: DOWN},
+        {choices: [undefined]},
+      );
+      scene.dependencies = {...scene.dependencies, stamp};
+      if (withDesktop) {
+        scene.dependencies.desktop = desktopOf(() => undefined, [], {
+          limit: 0,
+        });
+      }
+      await firstCheck(scene.dependencies, undefined, NEVER_ABORTED);
+      lines.push(sink.lines.map(line => line.message));
+    }
+    deepStrictEqual(lines, [
+      [
+        'engine check: executable +10 ms',
+        'engine check: endpoint +20 ms',
+        'engine check: spawn --version +30 ms',
+        'engine check: spawned --version +40 ms',
+        'engine check: exited --version +50 ms',
+        'engine check: spawn version --format {{json .}} +60 ms',
+        'engine check: spawned version --format {{json .}} +70 ms',
+        'engine check: exited version --format {{json .}} +80 ms',
+        'engine check: outcome +90 ms',
+        'engine check: dialog +100 ms',
+      ],
+      [
+        'engine check: executable +10 ms',
+        'engine check: endpoint +20 ms',
+        'engine check: spawn --version +30 ms',
+        'engine check: spawned --version +40 ms',
+        'engine check: exited --version +50 ms',
+        'engine check: spawn version --format {{json .}} +60 ms',
+        'engine check: spawned version --format {{json .}} +70 ms',
+        'engine check: exited version --format {{json .}} +80 ms',
+        'engine check: spawn context show +90 ms',
+        'engine check: spawned context show +100 ms',
+        'engine check: exited context show +110 ms',
+        'engine check: installed +120 ms',
+        'engine check: outcome +130 ms',
+        'engine check: dialog +140 ms',
+      ],
+    ]);
   });
 
   it('F-0202 AC-24: a daemon that stays down after the re-checks shows the check’s own dialog once', async () => {
@@ -1915,6 +1973,33 @@ describe('the dialog of a Docker program that is not there, by where the window 
     deepStrictEqual(lines, [
       ['warn: dev.containers.dockerPath is not an absolute path: ".\\dk.exe"'],
       ['warn: other was not found; PATH: /usr/bin:/bin'],
+    ]);
+  });
+
+  it('F-0201 AC-55, F-0411 AC-23 (windows-search-distro): a name that is not on this Windows PATH is looked for there on this machine, and not for a check in the distro of executeInWSL, which runs it', async () => {
+    const results = [];
+    for (const checkHost of [undefined, 'settingsDistro'] as const) {
+      const scene = sceneOf(PASSING, {
+        values: ['docker'],
+        choices: [undefined],
+      });
+      scene.dependencies = {
+        ...scene.dependencies,
+        platform: 'win32',
+        ...(checkHost === undefined ? {} : {checkHost}),
+        programSearch: {
+          environment: {PATH: 'C:\\D'},
+          lookup: {windows: true, isFile: () => false},
+        },
+      };
+      results.push([
+        await firstCheck(scene.dependencies, undefined, NEVER_ABORTED),
+        scene.lines.filter(line => line.includes('was not found')).length,
+      ]);
+    }
+    deepStrictEqual(results, [
+      ['stopped', 1],
+      ['proceed', 0],
     ]);
   });
 

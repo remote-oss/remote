@@ -249,6 +249,42 @@ jobs:
           $hash = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLower()
           if ($hash -ne 'b39784aed5b3f9b24d1971bbcbad8c8206033fa63ed4fea82c9141728fe0ea26') { "docker-buildx.exe has sha256 $hash, not its pin"; exit 1 }
           docker buildx version
+      # Podman 5 for the containers-podman-machine launch (#5640): the release's MSI, pinned by version and the sha256
+      # its shasums give, installed for the machine with WSL 2 as its provider, as Podman's own installer test installs
+      # it, and its default machine made, started once and stopped, so that the launch's rows find a stopped machine that
+      # has run before, as a user's has. The rows start and stop it themselves. A machine that cannot be made or started
+      # on this runner fails the step by name: that is a limitation of the hosted runner, for its issue, never a skip.
+      - name: Podman 5 and its WSL machine, for the containers-podman-machine launch
+        if: contains(env.LAUNCHES, 'containers-podman-machine')
+        timeout-minutes: 30
+        env:
+          PODMAN_URL: https://github.com/containers/podman/releases/download/v5.8.11/podman-installer-windows-amd64.msi
+          PODMAN_SHA256: 0e689e2440a89e6e358d323e7c56c3fb0c36082c825934035c0be825653f9773
+        run: |
+          $installer = Join-Path $env:RUNNER_TEMP 'podman-installer-windows-amd64.msi'
+          Invoke-WebRequest $env:PODMAN_URL -OutFile $installer
+          $hash = (Get-FileHash $installer -Algorithm SHA256).Hash.ToLower()
+          if ($hash -ne $env:PODMAN_SHA256) { "the Podman installer has sha256 $hash, not its pin"; exit 1 }
+          $log = Join-Path $env:RUNNER_TEMP 'podman-msi.log'
+          $process = Start-Process msiexec -Wait -PassThru -ArgumentList '/package', $installer, '/quiet', '/l*v', $log, 'MACHINE_PROVIDER=wsl', 'ALLUSERS=1'
+          if ($process.ExitCode -ne 0) { "the Podman installer exited $($process.ExitCode)"; Get-Content $log -Tail 80; exit 1 }
+          $folder = Join-Path $env:ProgramFiles 'Podman'
+          $podman = Join-Path $folder 'podman.exe'
+          if (-not (Test-Path $podman)) { "the Podman installer left no $podman"; exit 1 }
+          $folder >> $env:GITHUB_PATH
+          & $podman --version
+          foreach ($action in 'init', 'start', 'stop') {
+            $clock = [Diagnostics.Stopwatch]::StartNew()
+            & $podman machine $action
+            $code = $LASTEXITCODE
+            $seconds = '{0:n0}' -f $clock.Elapsed.TotalSeconds
+            if ($code -ne 0) {
+              "::error::podman machine $action failed on this runner with exit code $code after $seconds s: a limitation of the hosted runner, for its issue (#5640)"
+              exit 1
+            }
+            "podman machine $action took $seconds s"
+          }
+          & $podman machine list
       # Docker Desktop for the containers-desktop launch, its WSL 2 engine pinned by build and sha256 (the probe on #3020:
       # download 3 s, install 55 s, engine 50 s on windows-2025), installed and started as a user does: the CLI's current
       # context is Desktop's own, desktop-linux, and no DOCKER_HOST is set. Its resources\bin, with its CLI and buildx,
@@ -632,6 +668,48 @@ jobs:
           fi
           if ! colima ssh -- timeout 30 getent hosts registry-1.docker.io; then
             echo "::error::colima's VM can't resolve registry-1.docker.io within 30 s, so every pull and build would time out (#5162)"
+            exit 1
+          fi
+      # Podman 5 for the containers-podman-machine launch (#5640): the release's installer for Intel macOS, pinned by
+      # version and the sha256 its shasums give, and its default machine made, started once and stopped, so that the
+      # launch's rows find a stopped machine that has run before, as a user's has. The rows start and stop it
+      # themselves. The installer also sets up its helper, which hands the default Docker socket to a running machine;
+      # it is taken out again, so the socket stays colima's, which every other row of the job reaches, and the step
+      # checks that it does. A machine that cannot be made or started on this runner fails the step by name: that is a
+      # limitation of the hosted runner, for its issue, never a skip. tools/podman-machine-step.test.ts runs this
+      # step's script with stand-ins.
+      - name: Podman 5 and its machine on macOS, for the containers-podman-machine launch
+        if: contains(env.LAUNCHES, 'containers-podman-machine')
+        timeout-minutes: 30
+        env:
+          PODMAN_URL: https://github.com/containers/podman/releases/download/v5.8.11/podman-installer-macos-amd64.pkg
+          PODMAN_SHA256: a564e3ebb73dba10ae581781a02c3eec1b0c52bcd22b87051e9a3e68a65de308
+        run: |
+          package="$RUNNER_TEMP/podman-installer-macos-amd64.pkg"
+          curl -fsSL -o "$package" "$PODMAN_URL"
+          if ! echo "$PODMAN_SHA256  $package" | shasum -a 256 -c - >/dev/null; then
+            echo "::error::the Podman installer from $PODMAN_URL doesn't have its pinned sha256 (#5640)"
+            exit 1
+          fi
+          sudo installer -pkg "$package" -target /
+          # the installer's own set-up of the helper ignores its failure, so a helper that isn't there is no failure here;
+          # the socket's check below is what holds
+          sudo /opt/podman/bin/podman-mac-helper uninstall || echo "no Podman helper to take out"
+          echo /opt/podman/bin >> "$GITHUB_PATH"
+          PATH="/opt/podman/bin:$PATH"
+          podman --version
+          for action in init start stop; do
+            started=$(date +%s)
+            if ! podman machine "$action"; then
+              echo "::error::podman machine $action failed on this runner after $(( $(date +%s) - started )) s: a limitation of the hosted runner, for its issue (#5640)"
+              exit 1
+            fi
+            echo "podman machine $action took $(( $(date +%s) - started )) s"
+          done
+          podman machine list
+          socket=$(readlink /var/run/docker.sock)
+          if [ "$socket" != "$HOME/.colima/default/docker.sock" ]; then
+            echo "::error::the default Docker socket leads to '$socket' after Podman's machine ran, not to colima's (#5640)"
             exit 1
           fi
       # The images the volume rows clone into, pulled once before any row: on a fresh runner the first pull through
