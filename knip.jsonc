@@ -142,6 +142,7 @@
         "containers-killed/*.test.ts",
         "containers-view/*.test.ts",
         "containers-podman/*.test.ts",
+        "containers-podman-machine/*.test.ts",
         "extensionpack/*.test.ts",
         "terminal-login/*.test.ts",
         "terminal-odd/*.test.ts",

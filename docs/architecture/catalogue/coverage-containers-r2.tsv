@@ -257,7 +257,7 @@ F-0202.AC-68	acceptance
 F-0202.AC-69	acceptance	
 F-0202.AC-70	unit	
 F-0202.AC-71	unit	
-F-0202.AC-72	todo	
+F-0202.AC-72	open	(c5640-podman-machine-mac), (c5640-podman-machine-win), (c5640-podman-machine-cancel), (c5622-podman-nodaemon)
 F-0203.AC-1	acceptance	
 F-0203.AC-2	todo	
 F-0203.AC-3	todo	
