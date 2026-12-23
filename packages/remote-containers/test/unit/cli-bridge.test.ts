@@ -1176,7 +1176,7 @@ describe('the obsolete Debian 8 build in the bridge (card #5768)', () => {
     return [gave.kind, 'obsoleteDebian' in gave ? gave.obsoleteDebian : 'none'];
   }
 
-  it('F-0412 AC-12, AC-24: a failed build whose events carry both texts, on one line or two, is marked', async () => {
+  it('F-0412 AC-12, AC-24: a failed build whose events carry both texts, on one line, or in two events in either order, is marked', async () => {
     deepStrictEqual(
       [
         await marked([{type: 'text', text: `${FETCH}\n`}]),
@@ -1187,8 +1187,16 @@ describe('the obsolete Debian 8 build in the bridge (card #5768)', () => {
             text: 'http://deb.debian.org/debian/dists/jessie-updates/InRelease\n',
           },
         ]),
+        await marked([
+          {
+            type: 'text',
+            text: 'http://deb.debian.org/debian/dists/jessie-updates/InRelease\n',
+          },
+          {type: 'text', text: 'Failed to fetch\n'},
+        ]),
       ],
       [
+        ['buildFailed', true],
         ['buildFailed', true],
         ['buildFailed', true],
       ],

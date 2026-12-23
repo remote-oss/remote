@@ -6,6 +6,8 @@ import {
   cliDescriptionOf,
   daemonRefusalOf,
   namesObsoleteDebian,
+  NO_DEBIAN_TEXTS,
+  withDebianTexts,
   noNameFailure,
   parseLogLine,
   readConfigurationResult,
@@ -631,16 +633,28 @@ describe('the obsolete Debian 8 build output (card #5768, F-0412 7.E5)', () => {
   const JESSIE_ADDRESS =
     'http://deb.debian.org/debian/dists/jessie-updates/InRelease';
 
-  it('F-0412 AC-12, AC-24: the two texts name it on one line, on different lines in either order, and in any letter case', () => {
+  /** Whether the output that arrives as `events`, one after the other, names the archived repository. */
+  function named(...events: string[]): boolean {
+    return namesObsoleteDebian(
+      events.reduce(
+        (seen, text) => withDebianTexts(seen, text),
+        NO_DEBIAN_TEXTS,
+      ),
+    );
+  }
+
+  it('F-0412 AC-12, AC-24: the two texts name it on one line, on different lines or in different events in either order, and in any letter case', () => {
     deepStrictEqual(
       [
-        `W: Failed to fetch ${JESSIE_ADDRESS}`,
-        `Failed to fetch\n${JESSIE_ADDRESS}`,
-        `${JESSIE_ADDRESS}\nsomething\nFailed to fetch`,
-        `FAILED TO FETCH ${JESSIE_ADDRESS.toUpperCase()}`,
-        `${JESSIE_ADDRESS.toUpperCase()}\nfailed to fetch`,
-      ].map(namesObsoleteDebian),
-      [true, true, true, true, true],
+        named(`W: Failed to fetch ${JESSIE_ADDRESS}`),
+        named(`Failed to fetch\n${JESSIE_ADDRESS}`),
+        named(`${JESSIE_ADDRESS}\nsomething\nFailed to fetch`),
+        named(`FAILED TO FETCH ${JESSIE_ADDRESS.toUpperCase()}`),
+        named(`${JESSIE_ADDRESS.toUpperCase()}\nfailed to fetch`),
+        named('W: Failed to fetch', JESSIE_ADDRESS),
+        named(JESSIE_ADDRESS, 'other output', 'Failed to fetch'),
+      ],
+      [true, true, true, true, true, true, true],
     );
   });
 
@@ -656,7 +670,7 @@ describe('the obsolete Debian 8 build output (card #5768, F-0412 7.E5)', () => {
         "E: The repository 'http://deb.debian.org/debian jessie-updates Release' does not have a Release file.",
         'Unable to find expected entry main/binary-amd64/Packages in Release file',
         '',
-      ].map(namesObsoleteDebian),
+      ].map(text => named(text)),
       [false, false, false, false, false, false, false, false, false],
     );
   });

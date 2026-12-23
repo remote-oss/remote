@@ -28,6 +28,9 @@ import {
   type ConfigurationResult,
   daemonRefusalOf,
   namesObsoleteDebian,
+  NO_DEBIAN_TEXTS,
+  withDebianTexts,
+  type DebianTexts,
   type DaemonRefusal,
   type OutdatedResult,
   readStderrLine,
@@ -148,9 +151,9 @@ function withRefusal<Result extends {kind: string}>(
 /** A failed build's result marked when its output named the archived Debian 8 update repository; any other result as it is. */
 function withBuildOutput<Result extends {kind: string}>(
   result: Result,
-  output: string,
+  seen: DebianTexts,
 ): Result {
-  return result.kind === 'buildFailed' && namesObsoleteDebian(output)
+  return result.kind === 'buildFailed' && namesObsoleteDebian(seen)
     ? {...result, obsoleteDebian: true}
     : result;
 }
@@ -221,7 +224,7 @@ export function cliBridgeOf(
     const {own, release} = linkedAbort(cancellation);
     let lastError: string | undefined;
     let refusal: DaemonRefusal | undefined;
-    let output = '';
+    let debianTexts = NO_DEBIAN_TEXTS;
     const rawHold = rawHoldOf(secrets);
     function deliver(unscrubbed: CliEvent): void {
       const event = scrubbedEvent(unscrubbed, secrets);
@@ -231,7 +234,9 @@ export function cliBridgeOf(
         refusal =
           (event.channel === undefined ? refusalIn(event.text) : undefined) ??
           refusal;
-        output += event.channel === undefined ? `${event.text}\n` : '';
+        if (event.channel === undefined) {
+          debianTexts = withDebianTexts(debianTexts, event.text);
+        }
       }
       onEvent(event);
     }
@@ -284,7 +289,7 @@ export function cliBridgeOf(
             read(finished.result, finished.status, lastError),
             refusal,
           ),
-          output,
+          debianTexts,
         ),
         secrets,
       );

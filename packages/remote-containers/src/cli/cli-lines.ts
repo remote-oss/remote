@@ -22,10 +22,27 @@ export function daemonRefusalOf(line: string): DaemonRefusal | undefined {
 const FAILED_TO_FETCH = 'failed to fetch';
 const JESSIE_UPDATES_URL = 'deb.debian.org/debian/dists/jessie-updates';
 
-/** Whether a failed build's output names the archived Debian 8 update repository: both texts, in any letter case, anywhere in it. */
-export function namesObsoleteDebian(output: string): boolean {
-  const text = output.toLowerCase();
-  return text.includes(FAILED_TO_FETCH) && text.includes(JESSIE_UPDATES_URL);
+/** Which of the two texts of the archived Debian 8 update repository's failure the build's output has shown so far. */
+export interface DebianTexts {
+  readonly fetch: boolean;
+  readonly address: boolean;
+}
+
+/** No text shown yet. */
+export const NO_DEBIAN_TEXTS: DebianTexts = {fetch: false, address: false};
+
+/** `seen` with the texts that `text`, in any letter case, shows added. */
+export function withDebianTexts(seen: DebianTexts, text: string): DebianTexts {
+  const lower = text.toLowerCase();
+  return {
+    fetch: seen.fetch || lower.includes(FAILED_TO_FETCH),
+    address: seen.address || lower.includes(JESSIE_UPDATES_URL),
+  };
+}
+
+/** Whether a failed build's output named the archived Debian 8 update repository: both texts were shown, in any order. */
+export function namesObsoleteDebian(seen: DebianTexts): boolean {
+  return seen.fetch && seen.address;
 }
 
 /** Why a subcommand did not give its result. */
