@@ -512,6 +512,7 @@ describe('acceptance-parts (card tooling-159)', () => {
       '!containers-wsl',
       '!containers-distro-only',
       '!containers-desktop',
+      '!containers-desktop-tr',
       '!containers-podman-machine',
     ]);
     deepStrictEqual(

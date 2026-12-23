@@ -4,18 +4,11 @@
  * changes them.
  */
 
-import {
-  existsSync,
-  mkdirSync,
-  readdirSync,
-  readFileSync,
-  renameSync,
-  writeFileSync,
-} from 'node:fs';
+import {mkdirSync, readdirSync, readFileSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
 import {REMEMBERED_PAGES} from './page-list.ts';
 import {dismissClosing, pageOf} from './renderer.ts';
-import type {AppendedEntry} from '../../../tools/script-file.ts';
+import {type AppendedEntry, rewriteScript} from '../../../tools/script-file.ts';
 import {
   closeWindowOnDisplay,
   drive,
@@ -701,39 +694,34 @@ const ANSWERED_SURFACES = new Set([
  * cursor, which no question reads again. The entries of other windows are untouched.
  */
 export function alignScript(window: string): void {
-  const scriptFile = variable('REMOTE_OSS_ACCEPTANCE_SCRIPT');
-  const entries = existsSync(scriptFile)
-    ? ((
-        JSON.parse(readFileSync(scriptFile, 'utf8')) as {
-          entries?: Array<{window?: string}>;
-        }
-      ).entries ?? [])
-    : [];
   const answered = recordLines().filter(
     line =>
       line.window === window &&
       line.matched &&
       line.held !== true &&
+      line.default !== true &&
       ANSWERED_SURFACES.has(line.surface),
   ).length;
-  let counted = 0;
-  const kept = entries.filter(entry => {
-    if (entry.window !== undefined && entry.window !== window) {
-      return true;
-    }
-    counted += 1;
-    return counted <= answered;
+  rewriteScript(variable('REMOTE_OSS_ACCEPTANCE_SCRIPT'), entries => {
+    let counted = 0;
+    const kept = entries.filter(entry => {
+      if (entry.window !== undefined && entry.window !== window) {
+        return true;
+      }
+      counted += 1;
+      return counted <= answered;
+    });
+    const placeholders = Array.from(
+      {length: Math.max(0, answered - counted)},
+      (): AppendedEntry => ({
+        surface: 'notice',
+        match: '',
+        answer: 'dismiss',
+        window,
+      }),
+    );
+    return [...placeholders, ...kept];
   });
-  const placeholders = Array.from(
-    {length: Math.max(0, answered - counted)},
-    () => ({surface: 'notice', match: '', answer: 'dismiss', window}),
-  );
-  const tempFile = `${scriptFile}.${String(process.pid)}.tmp`;
-  writeFileSync(
-    tempFile,
-    JSON.stringify({entries: [...placeholders, ...kept]}),
-  );
-  renameSync(tempFile, scriptFile);
 }
 
 /** The data folder of the server of `harness-fish`, the account whose login shell is fish. */

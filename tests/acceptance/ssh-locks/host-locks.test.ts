@@ -44,7 +44,7 @@ import {
   withoutStaleLocks,
 } from './install-support.ts';
 import {lookAtHost} from './lock-listing.ts';
-import {coreButtons} from '../windows/platform-forms.ts';
+import {recordedButtons} from '../windows/platform-forms.ts';
 
 /** The path of the `/tmp` lock of the commit, cut from the constant the suite's listing names it by. */
 function temporaryLockPath(): string {
@@ -204,7 +204,7 @@ async function foreignLockPart(useFlock: boolean): Promise<void> {
         [
           [
             'Could not establish connection to "harness".',
-            coreButtons(['Close Remote', 'Retry', 'More Actions...']),
+            recordedButtons(['Close Remote', 'Retry', 'More Actions...']),
           ],
         ],
         [true, [], false],

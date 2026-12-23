@@ -6,6 +6,7 @@ import {
   type ScriptAnswer,
 } from 'lib-host/testing/recording-channel';
 import {
+  type ExtraStartOption,
   type HostLockLoop,
   isAcceptedBindHost,
   isExtensionIdentifier,
@@ -103,9 +104,7 @@ function dependencies(loop: HostLockLoop = runOnce): {
 async function start(
   channel: RecordingChannel,
   options: Partial<RuntimeOptions> = {},
-  allowed: ReadonlyArray<
-    'fileWatcherPolling' | 'useHostProxy' | 'forceDisableUserEnv' | 'debug'
-  > = [],
+  allowed: readonly ExtraStartOption[] = [],
   loop?: HostLockLoop,
   requirementsCheck: RequirementsCheck = 'none',
   extensionEntries: 'identifiersOnly' | 'asWritten' = 'identifiersOnly',
@@ -1151,6 +1150,19 @@ describeHostScriptRuns('startOrReuse (V7) over a real shell', () => {
       results.push(scriptOf(channel).includes("DEBUG_TRACE='yes'"));
     }
     deepStrictEqual(results, [true, false, false]);
+  });
+
+  it('F-6201 (con6-new-session-policy): the server is launched under setsid only when the policy allows a new session', async () => {
+    const allowed = recording(STARTED);
+    const plain = recording(STARTED);
+    await start(allowed, {}, ['newSession']);
+    await start(plain);
+    deepStrictEqual(
+      [allowed, plain].map(channel =>
+        scriptOf(channel).includes('nohup setsid '),
+      ),
+      [true, false],
+    );
   });
 
   it('F-0503: a server with no requirements helper is started and the notice says so', async () => {

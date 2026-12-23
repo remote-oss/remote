@@ -189,6 +189,7 @@ import {
   resolveBinary,
   sortedEntries,
 } from './repository.ts';
+import {scriptTextOf} from './script-file.ts';
 
 /** How many times the run folder's removal tries again on a Windows lock, and the wait between two tries. */
 const RUN_FOLDER_REMOVE_RETRIES = 10;
@@ -2132,8 +2133,8 @@ function stateOf(
 
 /**
  * What a launch whose rows failed leaves for the job's log, so that a connect the resolver gave up on can be read
- * there: the last lines of the log its extensions wrote (the Remote - SSH channel, and the Dev Containers one when
- * there is one), then its host's listeners, processes and server install folders and the last lines of the host's sshd log.
+ * there: the last lines of the log its extensions wrote (the Remote - SSH channel, the Dev Containers one and the WSL
+ * terminal's copy, each when there is one), then its host's listeners, processes and server install folders and the last lines of the host's sshd log.
  */
 export function failureReport(
   runFolder: string,
@@ -2142,7 +2143,11 @@ export function failureReport(
   command: CommandRunner,
 ): string[] {
   const files = launchFiles(runFolder, label);
-  const logs = [files.logFile, files.containersLogFile].flatMap(file => {
+  const logs = [
+    files.logFile,
+    files.containersLogFile,
+    files.wslTerminalFile,
+  ].flatMap(file => {
     if (!existsSync(file)) {
       return [];
     }
@@ -2289,7 +2294,7 @@ export async function runAcceptance(
       writeFileSync(
         launchFiles(runFolder, failureLabel(failure.label ?? failure.alias))
           .script,
-        JSON.stringify({entries: failure.script}),
+        scriptTextOf(failure.script),
       );
     }
     for (const suite of editor === 'vscodium' ? HOST_CASE_SUITES : []) {
@@ -2297,7 +2302,7 @@ export async function runAcceptance(
         // A connected case leaves the script unused, which is no failure; a failed one is answered from it.
         writeFileSync(
           launchFiles(runFolder, hostCaseLabel(suite, hostCase)).script,
-          JSON.stringify({entries: hostCase.script ?? DIALOG_SCRIPT}),
+          scriptTextOf(hostCase.script ?? DIALOG_SCRIPT),
         );
       }
     }
@@ -2305,7 +2310,7 @@ export async function runAcceptance(
       // A connected case leaves the script unused, which is no failure; a failed one is answered from it.
       writeFileSync(
         launchFiles(runFolder, client.label).script,
-        JSON.stringify({entries: client.script ?? []}),
+        scriptTextOf(client.script ?? []),
       );
     }
     const launches = chosen;

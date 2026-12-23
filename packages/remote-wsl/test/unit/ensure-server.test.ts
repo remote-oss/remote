@@ -1,6 +1,6 @@
 import {deepStrictEqual} from 'node:assert';
 import type {Logger} from 'lib-log';
-import {OVERRIDE_POLICIES, type ProductProfile} from 'lib-product';
+import {OVERRIDE_POLICIES} from 'lib-product';
 import type {
   AcceptanceStore,
   LicenceModal,
@@ -16,44 +16,7 @@ import {
   type EnsureServerInput,
   type EnsureServerOutcome,
 } from '../../src/server/ensure-server.ts';
-
-const PROFILE: ProductProfile = {
-  applicationName: 'wslfixture',
-  version: '9.8.7',
-  commit: 'abc123',
-  quality: 'stable',
-  release: '',
-  serverApplicationName: 'wslfixture-server',
-  serverDataFolderName: '.wslfixture-server',
-  dataFolderName: '.wslfixture',
-  tunnelApplicationName: 'wslfixture-tunnel',
-  urlProtocol: 'wslfixture',
-  serverDownloadRedirectHosts: [],
-  serverDownloadUrlTemplate: '',
-  cliDownloadUrlTemplate: '',
-  updateUrl: '',
-  downloadUrl: '',
-  serverLicense: [],
-  serverLicenseUrl: '',
-};
-
-const HOST: ProbedHost = {
-  operatingSystem: 'linux',
-  architecture: 'x64',
-  libc: 'glibc',
-  release: 'ubuntu',
-  prettyName: 'Ubuntu',
-  home: '/home/user',
-  temporaryFolder: '/tmp',
-  loginShell: '/bin/bash',
-  tools: ['wget'],
-  busyboxWget: false,
-  sshAuthSock: '',
-  display: '',
-  installed: false,
-  installFolder: '/home/user/.fixture-server/bin/abc123',
-  treeComplete: false,
-};
+import {HOST, PROFILE} from './connect-fixtures.ts';
 
 const OVERRIDE = {
   value: 'https://example.invalid/server-${os}-${arch}-${commit}.tar.gz',

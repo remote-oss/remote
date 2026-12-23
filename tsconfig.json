@@ -263,6 +263,9 @@
       "path": "tests/acceptance/containers-desktop"
     },
     {
+      "path": "tests/acceptance/containers-desktop-trust"
+    },
+    {
       "path": "tests/acceptance/explorer-alone"
     },
     {
