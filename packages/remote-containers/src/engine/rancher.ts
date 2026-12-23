@@ -1,0 +1,127 @@
+/**
+ * @fileoverview What C2 knows of Rancher Desktop (F-0202 6.4, step 6: the extension's own knowledge of each provider,
+ * which no setting can change): where its command line `rdctl` is, the two commands of it that are ever run, and how
+ * its container engine mode is read. `rdctl set` is never run, and `rdctl start` is run with no setting flag, so
+ * Rancher Desktop's settings are never changed (step 3).
+ */
+
+import path from 'node:path';
+import type {Starter} from './start-ports.ts';
+
+/** The engine mode of Rancher Desktop: `moby` is its dockerd engine; in `containerd` it offers no Docker API. */
+export type RancherMode = 'moby' | 'containerd';
+
+/** The program name of Rancher Desktop's command line. */
+export const RDCTL_PROGRAM = 'rdctl';
+
+/** `rdctl list-settings` prints the current settings as JSON; the application must be running for it. */
+export const RDCTL_LIST_SETTINGS = ['list-settings'] as const;
+
+/** `rdctl start` starts the application when it is not running; with no flag it changes no setting. */
+export const RDCTL_START = ['start'] as const;
+
+/** The only argument lists of `rdctl` the extension ever runs. */
+export type RdctlArguments = typeof RDCTL_LIST_SETTINGS | typeof RDCTL_START;
+
+/** Where the installer puts `rdctl` on each platform (Rancher Desktop's documentation); none when its folder is unknown. */
+export function rdctlPlaceOf(
+  platform: string,
+  environment: Readonly<Record<string, string | undefined>>,
+): string | undefined {
+  if (platform === 'darwin') {
+    return '/Applications/Rancher Desktop.app/Contents/Resources/resources/darwin/bin/rdctl';
+  }
+  if (platform === 'win32') {
+    const base = environment.LOCALAPPDATA;
+    return base === undefined || base === ''
+      ? undefined
+      : path.win32.join(
+          base,
+          'Programs',
+          'Rancher Desktop',
+          'resources',
+          'resources',
+          'win32',
+          'bin',
+          'rdctl.exe',
+        );
+  }
+  return '/opt/rancher-desktop/resources/resources/linux/bin/rdctl';
+}
+
+/** Where Rancher Desktop keeps its `settings.json`, whether it runs or not (its configuration folder, per platform). */
+export function rancherSettingsFileOf(
+  platform: string,
+  environment: Readonly<Record<string, string | undefined>>,
+  home: string,
+): string | undefined {
+  if (platform === 'darwin') {
+    return path.posix.join(
+      home,
+      'Library',
+      'Preferences',
+      'rancher-desktop',
+      'settings.json',
+    );
+  }
+  if (platform === 'win32') {
+    const base = environment.LOCALAPPDATA;
+    return base === undefined || base === ''
+      ? undefined
+      : path.win32.join(base, 'rancher-desktop', 'settings.json');
+  }
+  return path.posix.join(home, '.config', 'rancher-desktop', 'settings.json');
+}
+
+/**
+ * The mode a settings document names: `containerEngine.name`, which is `moby` when the document has none (Rancher
+ * Desktop's default), and nothing when the text is not JSON or names another engine.
+ */
+export function modeOfSettings(text: string): RancherMode | undefined {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+  const name = (parsed as {containerEngine?: {name?: unknown}} | null)
+    ?.containerEngine?.name;
+  if (name === undefined) {
+    return 'moby';
+  }
+  return name === 'moby' || name === 'containerd' ? name : undefined;
+}
+
+/** Where the engine mode can be read from. */
+export interface RancherSources {
+  /** The output of `rdctl list-settings`; none when Rancher Desktop is not running or `rdctl` is not there. */
+  listSettings(cancellation: AbortSignal): Promise<string | undefined>;
+  /** The text of the `settings.json` file; none when there is none. */
+  settingsFile(): Promise<string | undefined>;
+}
+
+/**
+ * The engine mode of Rancher Desktop: what the running application says through `rdctl list-settings`, which is
+ * the effective value, and else what its settings file says, which is all there is while it is stopped. Nothing when
+ * neither says: that is no mode, and nothing is started for it.
+ */
+export async function rancherModeOf(
+  sources: RancherSources,
+  cancellation: AbortSignal,
+): Promise<RancherMode | undefined> {
+  const live = await sources.listSettings(cancellation);
+  const fromLive = live === undefined ? undefined : modeOfSettings(live);
+  if (fromLive !== undefined) {
+    return fromLive;
+  }
+  const file = await sources.settingsFile();
+  return file === undefined ? undefined : modeOfSettings(file);
+}
+
+/** What the check-and-start step and the offers need of Rancher Desktop. */
+export interface RancherPorts extends Starter {
+  /** Whether `rdctl` is on the editor's PATH or at the installer's place. */
+  installed(): Promise<boolean>;
+  /** The engine mode, read by `rancherModeOf`. */
+  mode(cancellation: AbortSignal): Promise<RancherMode | undefined>;
+}

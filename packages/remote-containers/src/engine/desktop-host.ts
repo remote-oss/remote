@@ -8,6 +8,24 @@ import {execFile, spawn} from 'node:child_process';
 import {access} from 'node:fs/promises';
 import {type DesktopData, desktopDataOf} from './docker-desktop.ts';
 import type {DesktopPorts} from './check-and-start.ts';
+import type {Timing} from './start-ports.ts';
+
+/** The real waits and clock of every provider's start: a wait ends after its time, or at once when the cancellation ends. */
+export const SYSTEM_TIMING: Timing = {
+  wait: (milliseconds, cancellation) =>
+    new Promise(resolve => {
+      const timer = setTimeout(resolve, milliseconds);
+      cancellation.addEventListener(
+        'abort',
+        () => {
+          clearTimeout(timer);
+          resolve();
+        },
+        {once: true},
+      );
+    }),
+  now: Date.now,
+};
 
 /** The ports of `platform`'s Docker Desktop; none for a host with no automatic start. */
 export function desktopPortsOf(platform: string): DesktopPorts | undefined {
@@ -54,18 +72,6 @@ export function desktopPortsOver(data: DesktopData): DesktopPorts {
           resolve();
         });
       }),
-    wait: (milliseconds, cancellation) =>
-      new Promise(resolve => {
-        const timer = setTimeout(resolve, milliseconds);
-        cancellation.addEventListener(
-          'abort',
-          () => {
-            clearTimeout(timer);
-            resolve();
-          },
-          {once: true},
-        );
-      }),
-    now: Date.now,
+    ...SYSTEM_TIMING,
   };
 }
