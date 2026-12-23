@@ -5,8 +5,14 @@
 
 import {deepStrictEqual} from 'node:assert';
 import path from 'node:path';
-import {closeWindow, containersLog, waitFor} from '../windows/harness.ts';
-import {setUserSetting} from '../windows/folder-windows.ts';
+import {
+  closeWindow,
+  containersLog,
+  containersLogSince,
+  launchSetting,
+  userSettings,
+  waitFor,
+} from '../windows/harness.ts';
 import {
   composeContainersOfRun,
   composeFolder,
@@ -213,17 +219,22 @@ describe('what a Compose configuration starts (card #5840)', function () {
       configuration: {containerEnv: {C0413_ENV: 'a b=c'}},
     });
     // The launch's editor logs at info, below the level that holds the CLI's override file; the setting's own default is debug.
-    await setUserSetting('dev.containers.logLevel', 'debug');
+    const level = launchSetting('dev.containers.logLevel');
     try {
+      await userSettings({'dev.containers.logLevel': 'debug'});
+      const mark = containersLog().length;
       const {name, containerId} = await openedCompose(folder);
       const printed = await environmentOf(containerId, 'C0413_ENV');
       await closeWindow(name);
       deepStrictEqual(
-        {printed, listed: overrideEnvironmentOf(containersLog(), 'app')},
+        {
+          printed,
+          listed: overrideEnvironmentOf(containersLogSince(mark), 'app'),
+        },
         {printed: 'a b=c', listed: ["- 'C0413_ENV=a b=c'"]},
       );
     } finally {
-      await setUserSetting('dev.containers.logLevel', undefined);
+      await userSettings({'dev.containers.logLevel': level});
     }
   });
 
