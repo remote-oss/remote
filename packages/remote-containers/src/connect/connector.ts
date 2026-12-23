@@ -2778,13 +2778,6 @@ export function containerConnectorOf(
         host,
         cancellation,
       );
-      await copyKeyring({
-        channel: tail.channel,
-        home: gnupg.home,
-        files: plan.files,
-        logger,
-        cancellation,
-      });
       const keys = plan.importKeys
         ? await dependencies.hostKeys(cancellation)
         : undefined;
@@ -2797,6 +2790,13 @@ export function containerConnectorOf(
           cancellation,
         });
       }
+      await copyKeyring({
+        channel: tail.channel,
+        home: gnupg.home,
+        files: plan.files,
+        logger,
+        cancellation,
+      });
     }
     if (!(IPC_VARIABLE in started.host.variables)) {
       return;
