@@ -213,6 +213,19 @@ describe('the port attributes of an attach file act as the configuration’s (ca
             ),
           );
           const forwarded = Date.now();
+          console.log(
+            `c4348-times-1 ${JSON.stringify({
+              restored: restored === undefined ? undefined : restored - began,
+              restoredStamp:
+                restored === undefined
+                  ? undefined
+                  : new Date(restored).toISOString(),
+              windowValue:
+                own.time === undefined ? undefined : own.time - began,
+              windowValueRead: own.value,
+              forwarded: forwarded - began,
+            })}`,
+          );
           await forwardByHand(window, port);
           const dialog = await waitForDialog(window, 30_000).catch(
             () => undefined,
@@ -299,6 +312,19 @@ describe('the port attributes of an attach file act as the configuration’s (ca
             ),
           );
           const forwarded = Date.now();
+          console.log(
+            `c4348-times-2 ${JSON.stringify({
+              restored: restored === undefined ? undefined : restored - began,
+              restoredStamp:
+                restored === undefined
+                  ? undefined
+                  : new Date(restored).toISOString(),
+              windowValue:
+                own.time === undefined ? undefined : own.time - began,
+              windowValueRead: own.value,
+              forwarded: forwarded - began,
+            })}`,
+          );
           await forwardByHand(window, port);
           const dialog = await waitForDialog(window, 30_000).catch(
             () => undefined,
@@ -385,6 +411,19 @@ describe('the port attributes of an attach file act as the configuration’s (ca
             ),
           );
           const forwarded = Date.now();
+          console.log(
+            `c4348-times-3 ${JSON.stringify({
+              restored: restored === undefined ? undefined : restored - began,
+              restoredStamp:
+                restored === undefined
+                  ? undefined
+                  : new Date(restored).toISOString(),
+              windowValue:
+                own.time === undefined ? undefined : own.time - began,
+              windowValueRead: own.value,
+              forwarded: forwarded - began,
+            })}`,
+          );
           await forwardByHand(window, port);
           const dialog = await waitForDialog(window, 30_000).catch(
             () => undefined,
