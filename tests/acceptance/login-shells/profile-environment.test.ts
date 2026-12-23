@@ -11,7 +11,7 @@ import {
   terminalNames,
   waitFor,
 } from '../windows/harness.ts';
-import {INSTALL_MILLISECONDS} from '../windows/maintenance.ts';
+import {INSTALL_MILLISECONDS, setting} from '../windows/maintenance.ts';
 import {
   FAILURE_BUTTONS,
   failedOn,
@@ -134,15 +134,29 @@ describe('the environment of an account whose login shell is bash (card connect-
     }
   });
 
-  it('F-2704 AC-13 (alpine-read): a .bash_profile that reads a line gets the end of its input on the connect, which goes on, so the window connects', async () => {
+  it('F-2704 AC-11 (alpine-read): a .bash_profile that reads a line takes the hand-over line, as Debian’s own read does, so the connect ends with the timeout dialog and the window does not connect', async () => {
+    await setting('remote.SSH.connectTimeout', 10);
     await freshServer(USER);
     await removeHomeFiles(USER, '.bash_login', '.profile', '.bashrc');
     await writeHomeFile(USER, '.bash_profile', 'read answer\n');
     try {
-      await openAccountWindow('c3368-read');
+      const failed = await failedOn(USER, 'c3368-read', 60_000);
+      deepStrictEqual(
+        [
+          failed.dialog.question,
+          failed.dialog.buttons,
+          await connected('c3368-read'),
+        ],
+        [
+          'Could not establish connection to "harness-bash": Connecting with SSH timed out.',
+          FAILURE_BUTTONS,
+          false,
+        ],
+      );
     } finally {
       await closeWindow('c3368-read').catch(() => undefined);
       await removeHomeFiles(USER, '.bash_profile');
+      await setting('remote.SSH.connectTimeout', undefined);
     }
   });
 
@@ -186,10 +200,6 @@ describe('the environment of an account whose login shell is bash (card connect-
 
   it('#3574 (alpine-exit): a .bash_profile that ends the shell ends the connect within 5 s with the dialog of AC-13, and never waits', async () => {
     deepStrictEqual(await endedBy('exit 3\n', 'c3574-exit'), ENDED);
-  });
-
-  it('#3574 (alpine-exec): a .bash_profile that replaces the shell with zsh reads the end of its input, so the connect ends within 5 s with the dialog of AC-13 and never waits', async () => {
-    deepStrictEqual(await endedBy('exec zsh\n', 'c3574-exec'), ENDED);
   });
 
   it('F-2508 AC-7 (c125-injection): the documented VSCODE_INJECTION condition of ~/.bashrc matches while a VS Code terminal starts', async () => {

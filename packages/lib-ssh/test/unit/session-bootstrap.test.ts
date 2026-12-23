@@ -756,7 +756,7 @@ describeHostScriptRuns(
       );
     });
 
-    it('F-2704 AC-13: a startup file that reads its input gets the end of it, and the commands after the lead still arrive', () => {
+    it('F-2704 AC-11: a startup file that reads a line takes the line after the lead, as Debian’s own read takes it, so the commands never run', () => {
       const host = homeWith({
         '.bash_profile': 'read line\necho "got:$line" >>COUNT\n',
       });
@@ -766,16 +766,16 @@ describeHostScriptRuns(
         const session = sessionOf(host.home, 'echo after\n', true);
         deepStrictEqual(
           [session.stdout, readFileSync(path.join(host.home, 'count'), 'utf8')],
-          ['after\n', 'got:\n'],
+          ['', 'got:echo after\n'],
         );
       } finally {
         host.remove();
       }
     });
 
-    it('card #3574 condition 2: a startup file that ends the shell ends the session at once, and one that replaces the shell reads the end of its input: neither hangs', () => {
+    it('card #3574, F-2704 AC-26: a startup file that ends the shell ends the session at once, and one that replaces the shell goes on reading the session’s input, as Debian’s own read does', () => {
       const exits = homeWith({'.bash_profile': 'exit 3\n'});
-      const replaces = homeWith({'.bash_profile': 'exec cat\n'});
+      const replaces = homeWith({'.bash_profile': 'exec sh\n'});
       for (const host of [exits, replaces]) {
         mkdirSync(path.dirname(host.memo));
         writeFileSync(host.memo, `${bashKey()}=none\n`);
@@ -788,7 +788,7 @@ describeHostScriptRuns(
           ],
           [
             {stdout: '', status: 3},
-            {stdout: '', status: 0},
+            {stdout: 'after\n', status: 0},
           ],
         );
       } finally {

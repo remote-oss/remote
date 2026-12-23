@@ -151,8 +151,10 @@ export function sessionStartFor(
  * it once: it starts as a login shell with an empty folder for its home that holds a `.bash_profile` printing one
  * marker, and stdin from `/dev/null`. The answer is kept in `<serverDataFolderName>/bash-login-reads` of the host's
  * home, a line `<bash path> <bash version>=<reads|none>` for each bash, and a write that fails is ignored. For `none`
- * the shell sources `/etc/profile` and the first readable of `~/.bash_profile`, `~/.bash_login` and `~/.profile`, each
- * with stdin from `/dev/null`, so that a file which reads its input gets the end of it and cannot take the prelude.
+ * the shell sources `/etc/profile` (with stdin from `/dev/null`) and the first readable of `~/.bash_profile`,
+ * `~/.bash_login` and `~/.profile` with the session's own stdin, as the real read of Debian's bash does: a file that
+ * replaces the shell (`exec zsh`) goes on reading the hand-over, one that ends it ends the session, and one that reads a
+ * line takes the hand-over, so the connect waits out its timeout.
  */
 export function bashLoginLead(serverDataFolderName: string): string {
   return `${[
@@ -187,7 +189,7 @@ export function bashLoginLead(serverDataFolderName: string): string {
     '      if [ -r /etc/profile ]; then . /etc/profile </dev/null; fi',
     '      for LAYER1_FILE in "$HOME/.bash_profile" "$HOME/.bash_login" "$HOME/.profile"; do',
     '        if [ -r "$LAYER1_FILE" ]; then',
-    '          . "$LAYER1_FILE" </dev/null',
+    '          . "$LAYER1_FILE"',
     '          break',
     '        fi',
     '      done',
