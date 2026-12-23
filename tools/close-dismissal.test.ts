@@ -7,7 +7,7 @@ import {
 } from '../tests/acceptance/windows/close-dismissal.ts';
 
 /** A window whose dialogs are the `shown` lists in turn (the last one stays), on a clock that its waits advance. */
-function windowShowing(shown: readonly (readonly string[] | 'gone')[]): {
+function windowShowing(shown: ReadonlyArray<readonly string[] | 'gone'>): {
   calls: string[];
   run: () => Promise<void>;
 } {
