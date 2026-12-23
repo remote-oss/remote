@@ -31,7 +31,7 @@ import {
   windowTitle,
   withoutAdministratorMark,
 } from '../windows/renderer.ts';
-import {indicatorMenu} from '../windows/authoring-support.ts';
+import {reopenEntries, wholeIndicatorMenu} from './host-clone.ts';
 
 const SERVER_TEMPLATE = 'remote.SSH.serverDownloadUrlTemplate';
 
@@ -42,15 +42,6 @@ const FOLDER = `/home/engine/${NAME}`;
 /** The start of the notification a window on a folder with a configuration shows when it is not in the container. */
 const REOPEN_NOTIFICATION =
   'Folder contains a Dev Container configuration file.';
-
-/** The two reopen entries of a menu or the palette, in the order the menu lists them. */
-function reopenEntries(labels: readonly string[], prefix: string): string[] {
-  return labels.filter(
-    each =>
-      each === `${prefix}Reopen Folder in SSH` ||
-      each === `${prefix}Reopen Folder Locally`,
-  );
-}
 
 describe('Reopen Folder in SSH from a container opened from a window on an SSH host (card #5613)', function () {
   this.timeout(1_800_000);
@@ -112,7 +103,8 @@ describe('Reopen Folder in SSH from a container opened from a window on an SSH h
         await paletteRows(NAME, 'Reopen Folder'),
         'Dev Containers: ',
       );
-      const indicator = reopenEntries(await indicatorMenu(NAME), '');
+      const everyIndicatorEntry = await wholeIndicatorMenu(NAME);
+      const indicator = reopenEntries(everyIndicatorEntry, '');
       const windows = openWindowNames();
       void inWindow(NAME, 'remote-containers.reopenInSSH').catch(
         () => undefined,
@@ -132,22 +124,29 @@ describe('Reopen Folder in SSH from a container opened from a window on an SSH h
           ),
         120_000,
       );
-      deepStrictEqual(
-        {
-          palette,
-          indicator,
-          windows: openWindowNames(),
-          title: withoutAdministratorMark(await windowTitle(NAME)),
-          dialog: await dialogOf(NAME),
-        },
-        {
-          palette: ['Dev Containers: Reopen Folder in SSH'],
-          indicator: ['Reopen Folder in SSH'],
-          windows,
-          title: `[${NAME} [SSH: ${engineHost().alias}]]`,
-          dialog: undefined,
-        },
-      );
+      try {
+        deepStrictEqual(
+          {
+            palette,
+            indicator,
+            windows: openWindowNames(),
+            title: withoutAdministratorMark(await windowTitle(NAME)),
+            dialog: await dialogOf(NAME),
+          },
+          {
+            palette: ['Dev Containers: Reopen Folder in SSH'],
+            indicator: ['Reopen Folder in SSH'],
+            windows,
+            title: `[${NAME} [SSH: ${engineHost().alias}]]`,
+            dialog: undefined,
+          },
+        );
+      } catch (error) {
+        throw new Error(
+          `${String(error)}; every entry of the remote indicator's menu: ${JSON.stringify(everyIndicatorEntry)}`,
+          {cause: error},
+        );
+      }
       // The container is stopped by the window leaving it, as for Reopen Folder Locally: the run's label finds none running.
       await waitFor(
         'the container to stop',

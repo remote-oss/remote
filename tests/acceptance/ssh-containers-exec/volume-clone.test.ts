@@ -40,12 +40,13 @@ import {
   statusItem,
   windowTitle,
 } from '../windows/renderer.ts';
-import {indicatorMenu} from '../windows/authoring-support.ts';
 import {
   hostLines,
   ORIGIN,
   originWindow,
   removeHostClone,
+  reopenEntries,
+  wholeIndicatorMenu,
 } from './host-clone.ts';
 
 /** The repository the row serves, whose configuration builds on the run's own image. */
@@ -54,15 +55,6 @@ const SERVER_TEMPLATE = 'remote.SSH.serverDownloadUrlTemplate';
 
 /** How long the clone, the build and the reload may take. */
 const CLONE_MILLISECONDS = 900_000;
-
-/** The two reopen entries of a menu or the palette, in the order the menu lists them. */
-function reopenEntries(labels: readonly string[], prefix: string): string[] {
-  return labels.filter(
-    each =>
-      each === `${prefix}Reopen Folder in SSH` ||
-      each === `${prefix}Reopen Folder Locally`,
-  );
-}
 
 describe('The reopen commands of a volume clone made from a window on an SSH host (card #5514)', function () {
   this.timeout(1_800_000);
@@ -120,11 +112,10 @@ describe('The reopen commands of a volume clone made from a window on an SSH hos
         await paletteRows(REPOSITORY, 'Reopen Folder'),
         'Dev Containers: ',
       );
-      const indicator = reopenEntries(await indicatorMenu(REPOSITORY), '');
-      const rowMenu = reopenEntries(
-        await rowContextMenu(REPOSITORY, VIEW, ownRow),
-        '',
-      );
+      const everyIndicatorEntry = await wholeIndicatorMenu(REPOSITORY);
+      const indicator = reopenEntries(everyIndicatorEntry, '');
+      const everyRowEntry = await rowContextMenu(REPOSITORY, VIEW, ownRow);
+      const rowMenu = reopenEntries(everyRowEntry, '');
       async function state(): Promise<unknown[]> {
         const hostItem = await statusItem(REPOSITORY, 'status.host');
         return [
@@ -161,28 +152,35 @@ describe('The reopen commands of a volume clone made from a window on an SSH hos
         );
       }
       await new Promise(resolve => setTimeout(resolve, 10_000));
-      deepStrictEqual(
-        {
-          palette,
-          indicator,
-          rowMenu,
-          notices: (await notificationCentre(REPOSITORY)).filter(each =>
-            each.includes('not possible in current context'),
-          ),
-          buttons: await notificationButtons(REPOSITORY, text),
-          sources: await notificationSources(REPOSITORY, text),
-          after: await state(),
-        },
-        {
-          palette: ['Dev Containers: Reopen Folder in SSH'],
-          indicator: ['Reopen Folder in SSH'],
-          rowMenu: ['Reopen Folder in SSH'],
-          notices: [text],
-          buttons: [],
-          sources: [],
-          after: before,
-        },
-      );
+      try {
+        deepStrictEqual(
+          {
+            palette,
+            indicator,
+            rowMenu,
+            notices: (await notificationCentre(REPOSITORY)).filter(each =>
+              each.includes('not possible in current context'),
+            ),
+            buttons: await notificationButtons(REPOSITORY, text),
+            sources: await notificationSources(REPOSITORY, text),
+            after: await state(),
+          },
+          {
+            palette: ['Dev Containers: Reopen Folder in SSH'],
+            indicator: ['Reopen Folder in SSH'],
+            rowMenu: ['Reopen Folder in SSH'],
+            notices: [text],
+            buttons: [],
+            sources: [],
+            after: before,
+          },
+        );
+      } catch (error) {
+        throw new Error(
+          `${String(error)}; every entry of the remote indicator's menu: ${JSON.stringify(everyIndicatorEntry)}, of the row's menu: ${JSON.stringify(everyRowEntry)}`,
+          {cause: error},
+        );
+      }
     } finally {
       await closeWindow(REPOSITORY).catch(() => undefined);
       await closeWindow(ORIGIN).catch(() => undefined);
