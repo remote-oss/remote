@@ -18,6 +18,7 @@ function windowOf(
   folderOpen: boolean,
   onVolume = false,
   onSSHVolume = false,
+  attached = false,
 ): {ports: ReopenOriginPorts; calls: unknown[][]; texts: string[]} {
   const calls: unknown[][] = [];
   const texts: string[] = [];
@@ -31,6 +32,7 @@ function windowOf(
   const ports: ReopenOriginPorts = {
     origin: () => origin,
     folderOpen: () => folderOpen,
+    attached: () => attached,
     onVolume: () => onVolume,
     onSSHVolume: () => onSSHVolume,
     opener: host,
@@ -161,10 +163,12 @@ describe('the four Reopen Folder commands over the window origin (card container
     deepStrictEqual([calls, texts], [[], []]);
   });
 
-  it('F-0406 AC-11, F-0705 AC-28 (c5452-s009-volume): Reopen Locally in a window on a volume, a clone or an explored one, says S009 and opens nothing, whatever origin it has', async () => {
+  it('F-0406 AC-11, F-0705 AC-28 (c5452-s009-volume), F-0109 AC-38 (card #5718): Reopen Locally in a window on a volume, a clone or an explored one, or attached to a running container, says S009 and opens nothing, whatever origin it has', async () => {
     const windows = [
       windowOf(LOCAL, true, true),
       windowOf(undefined, true, true),
+      windowOf(LOCAL, true, false, false, true),
+      windowOf(undefined, true, false, false, true),
     ];
     for (const {ports} of windows) {
       await reopenOriginHandlersOf(ports).reopenLocally();
@@ -172,7 +176,7 @@ describe('the four Reopen Folder commands over the window origin (card container
     await settled();
     deepStrictEqual(
       windows.map(({calls, texts}) => [calls, texts]),
-      Array.from({length: 2}, () => [
+      Array.from({length: 4}, () => [
         [],
         ["'Reopen Locally' not possible in current context."],
       ]),

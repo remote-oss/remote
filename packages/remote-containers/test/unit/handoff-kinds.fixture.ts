@@ -26,6 +26,11 @@ import {
   RECOVERY_LOG_HANDOFFS_KEY,
   type RecoveryLogHandoffs,
 } from '../../src/volumes/recovery-log.ts';
+import {
+  isNoRecentValue,
+  NO_RECENT_ENTRIES_KEY,
+  type NoRecentHandoffs,
+} from '../../src/open/no-recent-entry.ts';
 import {handoffKindOf} from '../../src/state/handoffs.ts';
 import type {IntentMemento} from '../../src/state/timed-store.ts';
 
@@ -34,7 +39,12 @@ const STORAGE = '/profile/globalStorage/remote-oss.remote-containers';
 
 /** The folder of the handoffs named `name`, as the client's path module writes it: the extension joins it with `path.join`. */
 export function handoffFolderOf(
-  name: 'attach-pick' | 'pending-edit' | 'rebuild-intent' | 'recovery-log',
+  name:
+    | 'attach-pick'
+    | 'no-recent-entry'
+    | 'pending-edit'
+    | 'rebuild-intent'
+    | 'recovery-log',
 ): string {
   return path.join(STORAGE, 'handoffs', name);
 }
@@ -61,6 +71,25 @@ export function rebuildHandoffsOn(
       earlier,
       earlierKey: REBUILD_INTENTS_KEY,
       isValue: isIntentValue,
+      now: () => files.clock,
+      files,
+    }),
+    hostId,
+  };
+}
+
+/** The hand-offs of opens with no Open Recent entry in `files`, for the host `hostId`; each call without one is a new host. */
+export function noRecentHandoffsOn(
+  files: MemoryFiles,
+  hostId = `host-${String(nextHost++)}`,
+): NoRecentHandoffs {
+  return {
+    ...handoffKindOf({
+      storageFolder: STORAGE,
+      name: 'no-recent-entry',
+      earlier: EMPTY,
+      earlierKey: NO_RECENT_ENTRIES_KEY,
+      isValue: isNoRecentValue,
       now: () => files.clock,
       files,
     }),
@@ -113,7 +142,7 @@ export function recoveryLogHandoffsOn(files: MemoryFiles): RecoveryLogHandoffs {
 /** Puts a file of the text `text` where the handoff of `kind` for `key` is kept, whatever the text holds. */
 export function writeRawHandoff(
   files: MemoryFiles,
-  kind: 'pending-edit' | 'rebuild-intent' | 'recovery-log',
+  kind: 'no-recent-entry' | 'pending-edit' | 'rebuild-intent' | 'recovery-log',
   key: string,
   text: string,
 ): void {
