@@ -336,9 +336,11 @@ export async function firstCheckEnd(
     undefined,
     dependencies.programSearch,
   );
-  if (executable.kind === 'notFound' && executable.relative === true) {
+  if (executable.kind === 'notFound') {
     dependencies.logger.warn(
-      `dev.containers.dockerPath is not an absolute path: "${executable.written}"`,
+      executable.relative === true
+        ? `dev.containers.dockerPath is not an absolute path: "${executable.written}"`
+        : `${executable.written} was not found; PATH: ${dependencies.searchPath()}`,
     );
   }
   const {endpoint, inTime} = await endpointWithin(

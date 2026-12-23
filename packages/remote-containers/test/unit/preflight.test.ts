@@ -1824,7 +1824,7 @@ describe('the dialog of a Docker program that is not there, by where the window 
     );
   });
 
-  it('F-0201 AC-55 (windows-search): on Windows a relative dockerPath is logged once as not an absolute path, naming the setting, and a name not on the PATH is not', async () => {
+  it('F-0201 AC-55 (windows-search): on Windows a relative dockerPath is logged once as not an absolute path, naming the setting, and a name not on the PATH is logged as not found with the PATH, naming no setting', async () => {
     const lines = [];
     for (const value of ['.\\dk.exe', 'other']) {
       const scene = sceneOf({}, {values: [value], choices: [undefined]});
@@ -1838,12 +1838,16 @@ describe('the dialog of a Docker program that is not there, by where the window 
       };
       await firstCheck(scene.dependencies, undefined, NEVER_ABORTED);
       lines.push(
-        scene.lines.filter(line => line.includes('not an absolute path')),
+        scene.lines.filter(
+          line =>
+            line.includes('not an absolute path') ||
+            line.includes('was not found'),
+        ),
       );
     }
     deepStrictEqual(lines, [
       ['warn: dev.containers.dockerPath is not an absolute path: ".\\dk.exe"'],
-      [],
+      ['warn: other was not found; PATH: /usr/bin:/bin'],
     ]);
   });
 
