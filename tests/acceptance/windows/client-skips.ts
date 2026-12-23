@@ -30,10 +30,6 @@ export const NO_FDPASS = 'Windows OpenSSH has no ProxyUseFdpass';
 export const NO_SECOND_AGENT =
   'Windows OpenSSH has one ssh-agent, the service at \\\\.\\pipe\\openssh-ssh-agent: ssh-agent -D -a <path> starts that service, which listens at no path the row names';
 
-/** Why a row whose criterion names `ProxyCommand nc %h %p` skips on a Windows client. */
-export const NO_NC =
-  'a Windows client has no nc, which the ProxyCommand of the criterion runs';
-
 /** Why a row that bounds a ProxyJump's recursion with an ssh of its own skips on a Windows client. */
 export const NO_BOUNDED_RECURSION =
   "Windows OpenSSH starts a ProxyJump's ssh as its own argv[0] through CreateProcessW, which looks in ssh.exe's folder before the search path, so the ssh the row puts first on the path to bound the recursion is not the one the chain starts";
