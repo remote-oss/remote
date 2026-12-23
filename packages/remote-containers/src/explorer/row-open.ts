@@ -55,7 +55,7 @@ export interface RowOpenPorts extends Pick<
   | 'opener'
   | 'shutdown'
   | 'logger'
-  | 'platform'
+  | 'platformOf'
 > {
   window: {serializedFile: ReopenPorts['window']['serializedFile']};
   /** The Docker CLI for a program. */
@@ -128,7 +128,7 @@ export function rowOpenOf(ports: RowOpenPorts): RowOpen {
     const executable = executableOf(
       ports.settings.dockerPath(),
       undefined,
-      ports.platform,
+      ports.platformOf(undefined),
     );
     if (executable.kind !== 'spawn') {
       logger.info(`${title} found no Docker program`);

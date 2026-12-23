@@ -1,0 +1,34 @@
+# Fails a pull request that closes an issue owning entries of tools/known-reds.json while those entries stay (decision
+# 12e6ca7): the pull request that closes the issue removes them itself, so main's check-known-reds never meets an entry
+# whose issue its own merge closed (#5618, #5653). A workflow of its own, not ci.yml's, so that an edit of the body runs
+# this check again and nothing else. The issues are GitHub's reading of the pull request (closingIssuesReferences),
+# never its body's text, and the list is the one at the pull request's head. A fork's pull request is skipped, as in
+# ci.yml.
+name: closing-known-reds
+
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
+
+permissions:
+  contents: read # the checkout of the head in a private repository
+  pull-requests: read # the issues the pull request closes
+
+jobs:
+  closing-known-reds:
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04 # GitHub's: the self-hosted label also matches the Mac runners, which stay off pull request jobs
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          sparse-checkout: tools # cone mode: the root's files, .node-version among them, come too
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+      - run: node tools/check-closing-known-reds.ts "$PULL_REQUEST"
+        env:
+          PULL_REQUEST: ${{ github.event.pull_request.number }}
+          GITHUB_TOKEN: ${{ github.token }}

@@ -107,6 +107,7 @@ import {
   runsProgram,
   type HostProcess,
 } from './process-table.ts';
+import {progressStepOf, type WaitProgress} from './wait-progress.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -481,6 +482,16 @@ export function containersLog(): string[] {
  */
 export function wslTerminalText(): string {
   const file = variable('REMOTE_OSS_ACCEPTANCE_WSL_TERMINAL');
+  return existsSync(file) ? readFileSync(file, 'utf8') : '';
+}
+
+/**
+ * What Add a Distro did outside the editor in this launch, a line each: `create NAME` for a terminal it made, `show`,
+ * `send TEXT` for the install line it would have typed (nothing is typed or installed) and `open LINK` for the link it
+ * would have opened (nothing opens). The file is the launch's: a row takes its length before the step it reads.
+ */
+export function wslInstallText(): string {
+  const file = variable('REMOTE_OSS_ACCEPTANCE_WSL_INSTALL');
   return existsSync(file) ? readFileSync(file, 'utf8') : '';
 }
 
@@ -1470,10 +1481,30 @@ export async function connectedToContainer(
     throw new Error(leftover);
   }
   const mark = containersLog().length;
+  let progress: WaitProgress = {
+    length: mark,
+    reportedAt: Date.now(),
+    startedAt: Date.now(),
+  };
   try {
     await waitFor(
       `window ${name} to connect to its container`,
-      () => containerConnectionHeld(name),
+      async () => {
+        const held = await containerConnectionHeld(name);
+        if (!held) {
+          const step = progressStepOf(
+            name,
+            containersLog(),
+            progress,
+            Date.now(),
+          );
+          progress = step.progress;
+          if (step.line !== undefined) {
+            process.stderr.write(step.line);
+          }
+        }
+        return held;
+      },
       milliseconds,
     );
   } catch (caught) {
