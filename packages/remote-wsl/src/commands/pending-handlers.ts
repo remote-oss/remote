@@ -8,10 +8,6 @@ import type {commands} from '../identifiers.generated.ts';
 
 /** The commands still on the shared handler. */
 export const PENDING_COMMANDS = [
-  'connect',
-  'connectUsingDistro',
-  'remoteWslConnectInNewWindow',
-  'connectUsingDistroInNewWindow',
   'openFolder',
   'reopenFromRecommendation',
   'reopenInWSL',

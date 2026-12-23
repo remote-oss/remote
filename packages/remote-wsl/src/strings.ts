@@ -71,3 +71,22 @@ export const UNPACKING_PERCENT = 'Unpacking: {0}%';
 
 /** The stage while the distro downloads the archive itself; `{0}` is the percentage. */
 export const DOWNLOADING_PERCENT = 'Downloading: {0}%';
+
+/** The placeholder of the distro picker (STR:S043). */
+export const PICKER_PLACEHOLDER = 'Select WSL distro';
+
+/** The description of the default distro in the picker (STR:S066). */
+export const DEFAULT_DISTRO_DESCRIPTION = 'default distro';
+
+/** The description of a WSL 1 distro in the picker (STR:S067). */
+export const WSL_ONE_DESCRIPTION = 'wsl1';
+
+/** The picker's last item (STR:S069); `{0}` is the plus icon. */
+export const INSTALL_NEW_ITEM = '{0} Install New...';
+
+/** The notice of a connect that finds WSL with no distro (STR:S033). */
+export const NO_DISTRO_FOUND =
+  'No WSL distros found. New distros can be installed from the Microsoft Store.';
+
+/** The button of that notice that adds a distro (STR:S005). */
+export const ADD_DISTRO_BUTTON = 'Add Distro';

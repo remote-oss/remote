@@ -38,18 +38,23 @@ function rejecting(message: string): CommandHandler {
   };
 }
 
+/** Every command the browser registers: the pending ones and the ones that reject. */
+type WebCommand =
+  (typeof PENDING_COMMANDS)[number] | (typeof REJECTED_IN_WEB)[number];
+
 /** The handler of every command in the browser. */
 export function webHandlers(
   translate: (text: string) => string,
-): Record<(typeof PENDING_COMMANDS)[number], CommandHandler> {
+): Record<WebCommand, CommandHandler> {
   const rejected = new Set<string>(REJECTED_IN_WEB);
   const quiet = pendingHandler(() => false);
+  const names = new Set<WebCommand>([...PENDING_COMMANDS, ...REJECTED_IN_WEB]);
   return Object.fromEntries(
-    PENDING_COMMANDS.map(name => [
+    [...names].map(name => [
       name,
       rejected.has(name) ? rejecting(translate(WEB_REJECTION)) : quiet,
     ]),
-  ) as Record<(typeof PENDING_COMMANDS)[number], CommandHandler>;
+  ) as Record<WebCommand, CommandHandler>;
 }
 
 /** The handler of a runtime command in the browser, by its id. */
