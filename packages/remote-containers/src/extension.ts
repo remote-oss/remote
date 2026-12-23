@@ -210,6 +210,7 @@ import {
   workspaceDialogOptions,
 } from './open/folder-dialog.ts';
 import {openWorkspaceInContainer} from './open/open-workspace.ts';
+import {canReopenInSSHOf, volumeOnSSHOf} from './open/reopen-in-ssh-key.ts';
 import {canReopenLocallyOf} from './open/reopen-locally-key.ts';
 import {reopenOriginHandlersOf} from './open/reopen-origin.ts';
 import {
@@ -3432,6 +3433,7 @@ export async function activate(
               ),
         folderOpen: () => (vscode.workspace.workspaceFolders ?? []).length > 0,
         onVolume: () => windowOnVolume(vscode.env.remoteAuthority),
+        onSSHVolume: () => volumeOnSSHOf(vscode.env.remoteAuthority),
         opener: reopenPorts.opener,
         inform: text => {
           void vscode.window.showInformationMessage(text);
@@ -4940,6 +4942,13 @@ export async function activate(
       served.missing.includes('resolvers')
         ? false
         : canReopenLocallyOf(vscode.env.remoteAuthority, process.platform),
+    );
+    void vscode.commands.executeCommand(
+      'setContext',
+      contextKeys.canReopenInSSH.id,
+      served.missing.includes('resolvers')
+        ? false
+        : canReopenInSSHOf(vscode.env.remoteAuthority, process.platform),
     );
     if (served.missing.length === 0) {
       // The window that Edit devcontainer.json in SSH opened shows no notification.
