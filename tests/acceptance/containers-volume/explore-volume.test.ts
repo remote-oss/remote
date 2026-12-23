@@ -286,7 +286,7 @@ describe('Explore a Volume in a Dev Container (card containers-155)', function (
     deepStrictEqual(
       {
         status: status.replace(/^[^A-Za-z]+/u, ''),
-        folder: title.startsWith('volume'),
+        folder: title.includes(EXPLORE_TITLE),
         recent: recents[0],
       },
       {
