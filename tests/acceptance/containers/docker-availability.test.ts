@@ -1,6 +1,4 @@
 import {deepStrictEqual} from 'node:assert';
-import {mkdirSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
-import path from 'node:path';
 import {
   closeWindow,
   devContainerFolder,
@@ -10,7 +8,6 @@ import {
   reopenInContainer,
   settingDefaultIn,
   settingIn,
-  variable,
   waitFor,
   windowState,
 } from '../windows/harness.ts';
@@ -47,7 +44,7 @@ import {sampling} from '../windows/sampling.ts';
 import {coreButtons, skipUntilEngineFakes} from '../windows/platform-forms.ts';
 import {installBrowser, openedUrls} from '../windows/web-ui-support.ts';
 import {NOTICE_START, showsNotice} from './resolve-support.ts';
-import {scriptProgram, shellPath} from '../windows/script-program.ts';
+import {type DockerStandIn, standInDocker} from '../windows/docker-stand-in.ts';
 
 const STARTING = 'Starting Docker (show log)';
 const READING = 'Reading Dev Container Configuration (show log)';
@@ -84,65 +81,6 @@ const ENGINE_DIALOG = {
   dialogAfter: undefined,
 };
 
-/** The folder of the stand-in docker and the files that steer it. */
-const STATE = path.join(variable('HARNESS_RUN_FOLDER'), 'availability');
-
-/**
- * A `docker` for `dev.containers.dockerPath` whose version queries answer as the files of {@link STATE} say: after the
- * seconds `delay` holds, and with the daemon's error when `down` exists (every version query) or `down-resolve` exists
- * (the plain `docker version` of the resolve-time check alone). Each version query is counted in `calls`. Every other
- * call goes to the real docker.
- */
-function standInDocker(): {
-  program: string;
-  steer(files: Readonly<Record<string, string | undefined>>): void;
-  versionCalls(): number;
-  remove(): void;
-} {
-  mkdirSync(STATE, {recursive: true});
-  const error =
-    'failed to connect to the docker API at unix:///var/run/remote-oss-none.sock';
-  const program = scriptProgram(
-    STATE,
-    'docker',
-    `state=${shellPath(STATE)}
-if [ "$1" = version ]; then
-  echo version >> "$state/calls"
-  if [ -f "$state/delay" ]; then sleep "$(cat "$state/delay")"; fi
-  if [ -f "$state/down" ] || { [ -f "$state/down-resolve" ] && [ $# -eq 1 ]; }; then
-    echo '${error}' >&2
-    exit 1
-  fi
-fi
-exec docker "$@"`,
-  );
-  return {
-    program,
-    steer: files => {
-      for (const file of ['calls', 'delay', 'down', 'down-resolve']) {
-        const text = files[file];
-        if (text === undefined) {
-          rmSync(path.join(STATE, file), {force: true});
-        } else {
-          writeFileSync(path.join(STATE, file), text);
-        }
-      }
-    },
-    versionCalls: () => {
-      try {
-        return readFileSync(path.join(STATE, 'calls'), 'utf8')
-          .split('\n')
-          .filter(line => line !== '').length;
-      } catch {
-        return 0;
-      }
-    },
-    remove: () => {
-      rmSync(STATE, {recursive: true, force: true});
-    },
-  };
-}
-
 /** Runs the palette's row Dev Containers: Reopen in Container, which the fuzzy match lists after the rows that rebuild. */
 function reopenFromPalette(name: string): Promise<void> {
   return paletteRunRow(
@@ -170,10 +108,10 @@ async function toastShown(name: string, message: string): Promise<void> {
 describe('Docker availability rows (card containers-200, part B)', function () {
   this.timeout(600_000);
 
-  let docker: ReturnType<typeof standInDocker>;
+  let docker: DockerStandIn;
 
   beforeEach(async () => {
-    docker = standInDocker();
+    docker = standInDocker('availability');
     docker.steer({});
     await setUserSetting('dev.containers.dockerPath', docker.program);
   });
