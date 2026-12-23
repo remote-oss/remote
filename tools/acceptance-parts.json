@@ -52,7 +52,7 @@
       "host-compose.test.ts": 4,
       "host-dialog-lines.test.ts": 10,
       "attach-rows.test.ts": 0.2,
-      "authoring-compose.test.ts": 0.7,
+      "authoring-compose.test.ts": 1,
       "authoring-container.test.ts": 1.1,
       "dotless-configuration.test.ts": 0.4,
       "authoring-feature-options.test.ts": 2.8,
