@@ -25,6 +25,7 @@ import {
   secondCheckOutcomeOf,
 } from './check-outcome.ts';
 import {
+  type CheckAndStartOutcome,
   type CheckResult,
   checkAndStart,
   type DesktopPorts,
@@ -43,6 +44,9 @@ import {
   podmanOffer,
   type PodmanOfferPorts,
 } from './offer-podman.ts';
+import type {RancherOfferPorts} from './offer-rancher.ts';
+import type {RancherPorts} from './rancher.ts';
+import {rancherFlow} from './rancher-flow.ts';
 import type {OfferPorts} from './provider-offer.ts';
 import type {EngineHost} from './engine-host.ts';
 import type {BoxCounter} from './pausable-timer.ts';
@@ -136,6 +140,13 @@ export interface PreflightDependencies {
   dockerHost?(): string | undefined;
   /** What the offer of Podman needs of the editor; a host without it never offers. */
   podmanOffer?: Pick<PodmanOfferPorts, 'global' | 'show' | 'setPodman'>;
+  /** Rancher Desktop on this host: found, read and started through `rdctl`; a host without it neither starts nor offers it. */
+  rancher?: RancherPorts;
+  /** What the offers of Rancher Desktop need of the editor; a host without it never offers. */
+  rancherOffer?: Pick<
+    RancherOfferPorts,
+    'global' | 'show' | 'openDocumentation'
+  >;
   /** What the offer to start Docker Desktop for Linux needs of the editor; a host without it never offers. */
   desktopLinuxOffer?: Pick<OfferPorts, 'global' | 'show'>;
   /** The window that triggered the check, when it can have a remote: its engine error is the already-remote dialog. */
@@ -272,8 +283,9 @@ async function providerOf(
 }
 
 /**
- * Runs `check` once, or, on a host that can start Docker Desktop, as the check of the check-and-start step. `accepted`
- * is the provider the user chose in an offer, which is then the one in use whatever the machine says.
+ * Runs `check` once, or, on a host that can start Docker Desktop or Rancher Desktop, as the check of the check-and-start
+ * step, which says how it ended; a host that starts neither has no end to tell. `accepted` is the provider the user
+ * chose in an offer, which is then the one in use whatever the machine says.
  */
 async function checkedOrStarted(
   dependencies: PreflightDependencies,
@@ -281,23 +293,24 @@ async function checkedOrStarted(
   check: (signal: AbortSignal) => Promise<CheckResult>,
   cancellation: AbortSignal,
   accepted?: EngineProvider,
-): Promise<void> {
-  const {desktop} = dependencies;
+): Promise<CheckAndStartOutcome | undefined> {
+  const {desktop, rancher} = dependencies;
   if (desktop === undefined) {
     await check(cancellation);
-  } else {
-    await checkAndStart(
-      {
-        ...desktop,
-        check,
-        provider: signal =>
-          accepted === undefined
-            ? providerOf(dependencies, desktop, base, signal)
-            : Promise.resolve(accepted),
-      },
-      cancellation,
-    );
+    return undefined;
   }
+  return checkAndStart(
+    {
+      ...desktop,
+      check,
+      provider: signal =>
+        accepted === undefined
+          ? providerOf(dependencies, desktop, base, signal)
+          : Promise.resolve(accepted),
+      ...(rancher === undefined ? {} : {rancher}),
+    },
+    cancellation,
+  );
 }
 
 /** The arguments of the first check's two queries: the client version, then the structured version. */
@@ -466,8 +479,15 @@ async function endOfFirstCheck(
       ? {passed: true}
       : {passed: false, errorText: last?.kind === 'ran' ? last.stderr : ''};
   }
+  let ended: CheckAndStartOutcome | undefined;
   if (inTime || cancellation.aborted) {
-    await checkedOrStarted(dependencies, base, check, cancellation, accepted);
+    ended = await checkedOrStarted(
+      dependencies,
+      base,
+      check,
+      cancellation,
+      accepted,
+    );
   } else {
     dependencies.logger.warn(
       `the Docker context lookup did not finish in ${String(QUERY_TIMEOUT_MILLISECONDS / 1000)} s`,
@@ -548,6 +568,15 @@ async function endOfFirstCheck(
       started,
       'dockerDesktopLinux',
     );
+  }
+  if (
+    seen.outcome === 'engineError' &&
+    accepted === undefined &&
+    executable.written === DEFAULT_PROGRAM &&
+    (await rancherStarted(dependencies, ended, check, cancellation)) ===
+      'started'
+  ) {
+    return endOfFirstCheck(dependencies, base, cancellation, started);
   }
   const dialog = dialogOf(
     seen.outcome,
@@ -644,6 +673,34 @@ async function desktopLinuxStarted(
     }
     return answered;
   });
+}
+
+/**
+ * What follows the end of a failed check for Rancher Desktop: its message, once however many checks fail at once, and
+ * its start when it is accepted; `declined` for a host that has none and for a check that did not fail with a provider read.
+ */
+async function rancherStarted(
+  dependencies: PreflightDependencies,
+  ended: CheckAndStartOutcome | undefined,
+  check: (signal: AbortSignal) => Promise<CheckResult>,
+  cancellation: AbortSignal,
+): Promise<'started' | 'declined'> {
+  const {rancher, rancherOffer: offer} = dependencies;
+  if (
+    rancher === undefined ||
+    offer === undefined ||
+    ended?.kind !== 'failed' ||
+    ended.provider === undefined
+  ) {
+    return 'declined';
+  }
+  return rancherFlow(
+    {rancher, offer: {...offer, translate: dependencies.translate}},
+    ended.provider,
+    ended.errorText,
+    check,
+    cancellation,
+  );
 }
 
 /** Whether `podman` starts on this machine, which its `--version` tells; a Podman that is not there is no news. */

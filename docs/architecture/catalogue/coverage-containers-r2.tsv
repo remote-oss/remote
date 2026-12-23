@@ -249,10 +249,10 @@ F-0202.AC-60	todo
 F-0202.AC-61	acceptance	
 F-0202.AC-62	open	(c5607-podman-daemon), (c5622-podman-nodaemon)
 F-0202.AC-63	todo	
-F-0202.AC-64	open	(c5622-podman-in-use)
-F-0202.AC-65	todo	
-F-0202.AC-66	todo	
-F-0202.AC-67	todo	
+F-0202.AC-64	unit	
+F-0202.AC-65	unit	
+F-0202.AC-66	unit	
+F-0202.AC-67	unit	
 F-0202.AC-68	acceptance	
 F-0202.AC-69	acceptance	
 F-0202.AC-70	unit	
