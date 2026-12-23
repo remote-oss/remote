@@ -40,6 +40,7 @@ The extension host sees these variables:
 | `HARNESS_SSH_CONFIG` | The `ssh_config` with `Host harness`, also set as `remote.SSH.configFile` in the user settings. |
 | `HARNESS_CONTAINER` | The host container's id. |
 | `HARNESS_RUN_FOLDER` | The run's folder: keys, known hosts, user data, extensions. |
+| `HARNESS_PATH_EXTRA` | The run's folder of stand-in programs (`<run>/path-extra`), first on every launch's PATH and empty until a row writes a program into it, as `scriptProgram` does. |
 | `HARNESS_USER_DATA` | The launch's user-data folder, the one its editor starts on: `<run>/user-data-<label>` for a plain launch, `<run>/user-data` for the others. A test reads the editor's settings, state and logs there. |
 | `HARNESS_EXTENSIONS_FOLDER` | A plain launch's extensions folder, the one its editor runs with: `<run>/extensions-<label>` when the launch has extensions of its own or starts VS Code, `<run>/extensions` otherwise. A test reads it by this name, never by the launch's label, so a launch run in parts finds its own. |
 | `HARNESS_VSIX_FILES` | The VSIX files installed, separated by the platform's path delimiter. |

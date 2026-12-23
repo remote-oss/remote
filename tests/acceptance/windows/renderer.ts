@@ -5698,6 +5698,17 @@ export async function editorGroupLabels(name: string): Promise<string[][]> {
   );
 }
 
+/** The index of the editor group of window `name` that has the focus, in the order the groups are shown, or `undefined` when none is. */
+export async function focusedEditorGroup(
+  name: string,
+): Promise<number | undefined> {
+  const found = await evaluate<number>(
+    name,
+    `[...document.querySelectorAll('.editor-group-container')].findIndex(group => group.classList.contains('active'))`,
+  );
+  return found === -1 ? undefined : found;
+}
+
 /** The editor tabs of window `name`, in the order shown; read from the page, so it works while a modal dialog is open. */
 export async function editorTabs(name: string): Promise<EditorTab[]> {
   return (await editorGroups(name)).flat();
