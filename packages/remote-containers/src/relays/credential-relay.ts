@@ -1,8 +1,10 @@
 /**
- * @fileoverview The host end of the `ipc` relay kind for Git credentials: the container's helper sends one JSON line
- * `{operation, input}` and this end answers one JSON line `{stdout, stderr}` and closes. The operation runs on this machine as
- * the host's own `git credential` against its current Git configuration, so a request is answered as the host would
- * answer it. Payloads are never logged: the log names the operation and, for a failure, how it ended.
+ * @fileoverview The host end of the `ipc` relay kind: the container's helper sends one JSON line
+ * `{tool, operation, input}` and this end answers one JSON line `{stdout, stderr}` (and `status` for a Docker request)
+ * and closes. A request with no `tool` is Git's. A Git operation runs on this machine as the host's own `git credential`
+ * against its current Git configuration, so a request is answered as the host would answer it; a Docker operation is
+ * answered from the host's Docker configuration (`docker-credential-relay.ts`). Payloads are never logged: the log names
+ * the operation and, for a failure, how it ended.
  */
 
 import type {Logger} from 'lib-log';
@@ -14,6 +16,9 @@ export const IPC_VARIABLE = 'REMOTE_CONTAINERS_IPC';
 
 /** The operations of `git credential` the container may ask for. */
 export type CredentialOperation = 'fill' | 'approve' | 'reject';
+
+/** The subcommands of Docker's credential helper protocol the container may ask for. */
+export type DockerOperation = 'get' | 'store' | 'erase' | 'list';
 
 /** How the host's `git credential` ended: its exit status (none when it never started or was cut), and its streams. */
 export interface CredentialRun {
@@ -31,36 +36,62 @@ export interface CredentialRelayDependencies {
     input: string,
     cancellation: AbortSignal,
   ): Promise<CredentialRun>;
+  /** Answers Docker's credential helper protocol from the host's Docker configuration; it never rejects. */
+  runDockerCredential(
+    operation: DockerOperation,
+    input: string,
+    cancellation: AbortSignal,
+  ): Promise<CredentialRun>;
 }
 
 /** The most a request may hold before the stream is ended, 1 MiB. */
 export const MAX_REQUEST_BYTES = 1024 * 1024;
 
-/** The operations by name, which is the whole set a request may carry. */
-const OPERATIONS: ReadonlySet<string> = new Set<CredentialOperation>([
-  'fill',
-  'approve',
-  'reject',
+/** The operations of each tool by name, which is the whole set a request may carry. */
+const OPERATIONS: ReadonlyMap<string, ReadonlySet<string>> = new Map<
+  string,
+  ReadonlySet<string>
+>([
+  ['git-credential', new Set(['fill', 'approve', 'reject'])],
+  ['docker-credential', new Set(['get', 'store', 'erase', 'list'])],
 ]);
 
-/** The operation and input of a request line, or nothing for a line that isn't one. */
-function requestOf(
-  line: string,
-): {operation: CredentialOperation; input: string} | undefined {
+/** What a request line asks: Git's operation or Docker's, with the input of the helper's standard input. */
+type Request =
+  | {tool: 'git-credential'; operation: CredentialOperation; input: string}
+  | {tool: 'docker-credential'; operation: DockerOperation; input: string};
+
+/** The tool, operation and input of a request line, or nothing for a line that isn't one. */
+function requestOf(line: string): Request | undefined {
   try {
     const request: unknown = JSON.parse(line);
     if (typeof request !== 'object' || request === null) {
       return undefined;
     }
-    const {operation, input} = request as {
+    const {
+      tool = 'git-credential',
+      operation,
+      input,
+    } = request as {
+      tool?: unknown;
       operation?: unknown;
       input?: unknown;
     };
-    return typeof operation === 'string' &&
-      OPERATIONS.has(operation) &&
-      typeof input === 'string'
-      ? {operation: operation as CredentialOperation, input}
-      : undefined;
+    if (
+      typeof tool !== 'string' ||
+      typeof operation !== 'string' ||
+      typeof input !== 'string' ||
+      OPERATIONS.get(tool)?.has(operation) !== true
+    ) {
+      return undefined;
+    }
+    return tool === 'docker-credential'
+      ? {tool, operation: operation as DockerOperation, input}
+      : {
+          tool: 'git-credential',
+          operation: operation as CredentialOperation,
+          input,
+        };
   } catch {
     return undefined;
   }
@@ -88,19 +119,27 @@ function credentialEnd(dependencies: CredentialRelayDependencies): HostEnd {
       close();
       return;
     }
-    const result = await dependencies.runCredential(
-      request.operation,
-      request.input,
-      cancellation.signal,
-    );
+    const docker = request.tool === 'docker-credential';
+    const result =
+      request.tool === 'docker-credential'
+        ? await dependencies.runDockerCredential(
+            request.operation,
+            request.input,
+            cancellation.signal,
+          )
+        : await dependencies.runCredential(
+            request.operation,
+            request.input,
+            cancellation.signal,
+          );
     if (finished) {
       return;
     }
     dependencies.logger.info(
-      `a credential request (${request.operation}) ended with ${result.status === null ? 'no status' : `status ${String(result.status)}`}`,
+      `a ${docker ? 'Docker ' : ''}credential request (${request.operation}) ended with ${result.status === null ? 'no status' : `status ${String(result.status)}`}`,
     );
     const reply = Buffer.from(
-      `${JSON.stringify({stdout: result.stdout, stderr: result.stderr})}\n`,
+      `${JSON.stringify({stdout: result.stdout, stderr: result.stderr, ...(docker ? {status: result.status ?? 1} : {})})}\n`,
     );
     for (const listener of dataListeners) {
       listener(reply);

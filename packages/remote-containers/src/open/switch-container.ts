@@ -33,7 +33,7 @@ export interface SwitchContainerPorts extends Pick<
   | 'config'
   | 'settings'
   | 'engine'
-  | 'platform'
+  | 'platformOf'
   | 'dialogs'
   | 'progress'
   | 'clock'
@@ -179,6 +179,8 @@ export function switchContainer(
       await inLocalWindow();
     } else if (remote === 'dev-container') {
       await inContainerWindow();
+    } else if (remote === 'attached-container') {
+      await noOther();
     } else {
       logger.info(`${TITLE} does nothing in this window`);
     }

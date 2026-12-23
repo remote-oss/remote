@@ -107,9 +107,9 @@ describe('the relay’s client in the container (card containers-181)', function
         [requests.map((line): unknown => JSON.parse(line)), runs[0]],
         [
           [
-            {operation: 'fill', input: 'host=h\n'},
-            {operation: 'approve', input: 'host=h\n'},
-            {operation: 'reject', input: 'host=h\n'},
+            {tool: 'git-credential', operation: 'fill', input: 'host=h\n'},
+            {tool: 'git-credential', operation: 'approve', input: 'host=h\n'},
+            {tool: 'git-credential', operation: 'reject', input: 'host=h\n'},
           ],
           {
             stdout: 'username=u\npassword=p\n',
@@ -141,10 +141,102 @@ describe('the relay’s client in the container (card containers-181)', function
         await client(['git-credential', 'list'], '', socketPath),
         await client(['other', 'get'], '', socketPath),
         await client([], '', socketPath),
+        await client(['constructor', 'get'], '', socketPath),
+        await client(['git-credential', 'constructor'], '', socketPath),
       ];
       deepStrictEqual(
         [requests, runs],
-        [[], [0, 1, 2].map(() => ({stdout: '', stderr: '', status: 0}))],
+        [[], [0, 1, 2, 3, 4].map(() => ({stdout: '', stderr: '', status: 0}))],
+      );
+    });
+
+    it('F-1005 AC-15 (the Docker client): get, store, erase and list send the Docker subcommand and the standard input, and print the host’s answer and exit with its status', async () => {
+      const socketPath = await listening(
+        `${JSON.stringify({stdout: 'credentials not found in native keychain', stderr: 'note', status: 1})}\n`,
+      );
+      const runs = [];
+      for (const operation of ['get', 'store', 'erase', 'list']) {
+        runs.push(
+          await client(
+            ['docker-credential', operation],
+            'r.example',
+            socketPath,
+          ),
+        );
+      }
+      deepStrictEqual(
+        [requests.map((line): unknown => JSON.parse(line)), runs[0]],
+        [
+          ['get', 'store', 'erase', 'list'].map(operation => ({
+            tool: 'docker-credential',
+            operation,
+            input: 'r.example',
+          })),
+          {
+            stdout: 'credentials not found in native keychain',
+            stderr: 'note',
+            status: 1,
+          },
+        ],
+      );
+    });
+
+    it('F-1005 AC-15 (the Docker client): an answer that holds a status of 0 ends with 0, and one that holds none or a status that is no integer ends with 255', async () => {
+      const results = [];
+      for (const reply of [
+        '{"stdout":"{}","stderr":"","status":0}\n',
+        '{"stdout":"x","stderr":""}\n',
+        '{"stdout":"x","stderr":"","status":"1"}\n',
+      ]) {
+        const socketPath = await listening(reply);
+        results.push(
+          (await client(['docker-credential', 'get'], 'r', socketPath)).status,
+        );
+        server?.close();
+        rmSync(socketPath, {force: true});
+      }
+      deepStrictEqual(results, [0, 255, 255]);
+    });
+
+    it('F-1005 AC-15 and AC-44 (the Docker client): without the variable, with an empty one or one that names no listening socket, there is no output and the status is 255', async () => {
+      deepStrictEqual(
+        [
+          await client(['docker-credential', 'get'], 'r', undefined),
+          await client(['docker-credential', 'get'], 'r', ''),
+          await client(
+            ['docker-credential', 'get'],
+            'r',
+            path.join(folder, 'nobody.sock'),
+          ),
+        ],
+        [0, 1, 2].map(() => ({stdout: '', stderr: '', status: 255})),
+      );
+    });
+
+    it('F-1005 AC-44 (the Docker client): a subcommand the protocol does not have, none at all, or a name that only the Object prototype has, sends nothing and ends with 255', async () => {
+      const socketPath = await listening(
+        '{"stdout":"x","stderr":"","status":0}\n',
+      );
+      const runs = [];
+      for (const argv of [
+        ['docker-credential', 'version'],
+        ['docker-credential', 'fill'],
+        ['docker-credential', 'constructor'],
+        ['docker-credential'],
+      ]) {
+        runs.push(await client(argv, '', socketPath));
+      }
+      deepStrictEqual(
+        [requests, runs],
+        [[], runs.map(() => ({stdout: '', stderr: '', status: 255}))],
+      );
+    });
+
+    it('F-1005 AC-44 (the Docker client): an answer that is not a JSON line prints nothing and ends with 255', async () => {
+      const socketPath = await listening('garbage\n');
+      deepStrictEqual(
+        await client(['docker-credential', 'get'], 'r', socketPath),
+        {stdout: '', stderr: '', status: 255},
       );
     });
 

@@ -38,7 +38,18 @@ describe('Attach to Running Apple Container on a client that is not macOS (card 
     deepStrictEqual([shownOff, shownOn], [[], [`Dev Containers: ${TITLE}...`]]);
   });
 
-  it('F-0605 AC-6 (c3033-cancel): the attach warning comes first, and Cancel on it ends the command with no dialog and no picker', async () => {
+  it('F-0101 AC-17 (c-5775-palette-family): with the setting at its default, the Command Palette filtered by "Dev Containers" lists the family and not Attach to Running Apple Container', async () => {
+    const rows = await paletteRows('local', 'Dev Containers');
+    deepStrictEqual(
+      {
+        apple: rows.filter(entry => entry.includes(TITLE)),
+        some: rows.some(entry => entry.startsWith('Dev Containers:')),
+      },
+      {apple: [], some: true},
+    );
+  });
+
+  it('F-0605 AC-6, F-0101 AC-17 (c3033-cancel): the attach warning comes first, and Cancel on it ends the command with no dialog and no picker', async () => {
     await setUserSetting(SETTING, true);
     await startInWindow('local', COMMAND);
     const shown = await waitForDialog('local', 60_000);
@@ -47,12 +58,14 @@ describe('Attach to Running Apple Container on a client that is not macOS (card 
     deepStrictEqual(
       [
         shown.message,
+        shown.details,
         shown.buttons,
         await dialogOf('local'),
         await quickPickOf('local'),
       ],
       [
         'Attaching to a container may execute arbitrary code.',
+        'Only attach to a container if you trust its origin.',
         coreButtons(['Learn More', 'Cancel', 'Got It']),
         undefined,
         undefined,

@@ -36,7 +36,7 @@ const RANCHER_SOCKET_FOLDER = '/.rd/';
 const WINDOWS_PIPE = 'npipe:////./pipe/docker_engine';
 
 /** The context Docker Desktop for Linux makes current (step 1 (b2)). */
-const DESKTOP_LINUX_CONTEXT = 'desktop-linux';
+export const DESKTOP_LINUX_CONTEXT = 'desktop-linux';
 
 /** Whether the written program is Podman: its file name, without a folder or an `.exe`. */
 function namesPodman(dockerPath: unknown): boolean {

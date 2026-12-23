@@ -1,7 +1,7 @@
 # Area D interface contracts
 
-- Status: first version for the lead's review (deliverable 2). Marked **provisional**: anything that waits on F-6101,
-  F-6202, F-6501, F-6502, F-7902 to F-7904, or on the register's answers to dossier questions 2 and 3.
+- Status: first version for the lead's review (deliverable 2). Marked **provisional**: anything that waits on
+  F-7902 to F-7904, or on the register's answers to dossier questions 2 and 3.
 - Date: 2026-10-06
 - Author: `remote-architect-worker-4`; lead: `remote-architect`
 - Binds:
@@ -67,11 +67,12 @@ in D4f cover the variants the specs show.
 
 | Operation | Inputs | Output | Failures |
 |---|---|---|---|
-| `presence` | none | `absent` (no `wsl.exe` or the optional feature is off), `noDistro`, `present {wslVersion?, windowsBuild}` | none (absence is a value). The texts for absence are F-6101's, **provisional** |
+| `presence` | none | `absent` (no `wsl.exe` or the optional feature is off), `noDistro`, `present {wslVersion?, windowsBuild}` | none (absence is a value). The texts for absence are F-6101's |
 | `distros` | `{includeDockerDesktop: false}` | the rows of `parseList` in WSL's order, the distro named exactly `docker-desktop` (case-insensitive) removed unless asked (F-6101 BR-3, F-6202 BR-1, F-6701 BR-3) | the D1 failures |
 | `match` | the decoded distro (possibly empty) | `{registeredName, version, isDefault}`; the empty name gives the default distro (F-6201 Q2 (a)) | `distroUnknown {asTyped}`: STR:S053 with `{0}` = the name as typed (F-6201 7.E1); `noDistro` |
 | `multiDistroAllowed` | none | `true` when the Windows build is 18362 or newer, or unknown (F-6103 7.E3) | none |
 | `setDefault` | registered name | done (`wsl.exe --set-default`, or `wslconfig.exe /setdefault` below 18362, F-6103 5.0 step 7) | D1 failures |
+| `unregister` | registered name, after `validDistroName` | done (`wsl.exe --unregister <NAME>`, F-6502 6.3) | D1 failures, with WSL's exit status |
 | `onlineCatalogue` | none | rows sorted by friendly name, case-insensitive, digits compared as text (F-6102 BR-2) | `unavailable` (F-6102 Q5, **provisional**) |
 | `installCommandLine` | name | the exact line typed into the "WSL" terminal: `wsl.exe --install -d <NAME>` (F-6102 BR-3) | none |
 | `onDidChange` | listener | fires after any refresh whose rows differ | none |
@@ -84,7 +85,7 @@ Rules:
 - The Windows build comes from the OS release string. A seam for tests replaces it (F-6103 §16).
 
 Never: create, remove or change a distro without a user's choice. `setDefault` is called only after F-6103's modal or
-F-6502's action.
+F-6502's action, and `unregister` only after F-6502's confirmed delete.
 
 ### D3 path-mapper
 

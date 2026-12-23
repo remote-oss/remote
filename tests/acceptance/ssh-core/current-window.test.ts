@@ -1,5 +1,4 @@
 import {deepStrictEqual} from 'node:assert';
-import {execFile} from 'node:child_process';
 import {mkdirSync, readFileSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
 import {
@@ -45,7 +44,9 @@ import {
   statusBarText,
 } from '../windows/renderer.ts';
 import {PLATFORMS} from '../windows/tunnel-support.ts';
-import {coreButtons} from '../windows/platform-forms.ts';
+import {recordedButtons} from '../windows/platform-forms.ts';
+import {clientProcesses} from '../windows/host-processes.ts';
+import {commandArgumentsOf, runsProgram} from '../windows/process-table.ts';
 
 /** The command that reloads the window it runs in onto a picked host. */
 const SWITCH = 'opensshremotes.openEmptyWindowInCurrentWindow';
@@ -244,28 +245,23 @@ async function rowClean(
 }
 
 /** Whether the held window's ProxyCommand still runs on the runner: true while its `sleep 3600`, the child of an ssh, runs, and false when it is gone; a machine's own `sleep 3600` is not it. */
-async function stillHeld(): Promise<boolean> {
-  const listing = await new Promise<string>((resolve, reject) => {
-    execFile('ps', ['-axo', 'pid=,ppid=,args='], (error, stdout) => {
-      if (error === null) {
-        resolve(stdout);
-      } else {
-        reject(new Error(`the held check's ps failed: ${error.message}`));
-      }
-    });
-  });
-  const processes = listing.split('\n').flatMap(line => {
-    const [, processId = '', parent = '', command = ''] =
-      /^\s*(\d+)\s+(\d+)\s+(.*)$/u.exec(line) ?? [];
-    return processId === '' ? [] : [{processId, parent, command}];
-  });
-  // The machine may run a `sleep 3600` of its own (the lab's housekeeping does): the held one is the child of an ssh.
-  return processes.some(
-    each =>
-      each.command === 'sleep 3600' &&
-      /^ssh( |$)/u.test(
-        processes.find(other => other.processId === each.parent)?.command ?? '',
-      ),
+function stillHeld(): Promise<boolean> {
+  const processes = clientProcesses(['-ax']).map(each => ({
+    ...each,
+    argv: commandArgumentsOf(each.commandLine),
+  }));
+  // The machine may run a `sleep 3600` of its own (the housekeeping of a runner does): the held one is the child of an ssh.
+  return Promise.resolve(
+    processes.some(
+      each =>
+        runsProgram(each.argv[0] ?? '', 'sleep') &&
+        each.argv.slice(1).join(' ') === '3600' &&
+        runsProgram(
+          processes.find(other => other.processId === each.parentId)?.argv[0] ??
+            '',
+          'ssh',
+        ),
+    ),
   );
 }
 
@@ -491,7 +487,7 @@ describe('Connect Current Window to Host', function () {
       ],
       [
         true,
-        coreButtons(['Close Remote', 'Retry', 'More Actions...']),
+        recordedButtons(['Close Remote', 'Retry', 'More Actions...']),
         'Pick an action to help resolve the problem.',
       ],
     );

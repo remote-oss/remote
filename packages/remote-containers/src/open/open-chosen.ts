@@ -4,6 +4,7 @@
  */
 
 import {chooseOrAuthor} from './author-first.ts';
+import type {NoRecentHandoffs} from './no-recent-entry.ts';
 import {reloadIntoContainer} from './reload.ts';
 import type {ReopenPorts} from './reopen-ports.ts';
 
@@ -14,7 +15,7 @@ export interface OpenCommandPorts extends Pick<
   | 'config'
   | 'settings'
   | 'engine'
-  | 'platform'
+  | 'platformOf'
   | 'dialogs'
   | 'progress'
   | 'clock'
@@ -35,6 +36,10 @@ export interface OpenedPath {
   folder: string;
   workspaceFile?: string;
   dockerFile: string;
+  /** The window the container opens in; this one when absent. */
+  target?: 'current' | 'new';
+  /** Set to keep the opened folder out of the editor's recent entries. */
+  noRecentEntry?: {handoffs: NoRecentHandoffs};
 }
 
 /**
@@ -65,7 +70,10 @@ export async function reloadOnPath(
       return;
     }
     reloaded = await reloadIntoContainer(ports, {
-      target: 'current',
+      target: opened.target ?? 'current',
+      ...(opened.noRecentEntry === undefined
+        ? {}
+        : {noRecentEntry: opened.noRecentEntry}),
       title: opened.title,
       folder: opened.folder,
       ...(opened.workspaceFile === undefined

@@ -77,7 +77,11 @@ export const COPIED_FILES: Readonly<Record<string, CopiedFiles>> = {
     into: 'dist/devcontainers-cli',
     hashes: {
       into: 'dist/cli-hashes.json',
-      built: {'cli-preload.js': 'dist/cli-preload.js'},
+      built: {
+        'cli-preload.js': 'dist/cli-preload.js',
+        'helper-launcher.js': 'dist/helper-launcher.js',
+        'shutdown-helper.js': 'dist/shutdown-helper.js',
+      },
     },
   },
 };

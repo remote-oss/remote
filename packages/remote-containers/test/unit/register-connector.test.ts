@@ -56,6 +56,8 @@ async function registered(
     identity?: {name: string | undefined; context: string | undefined};
     /** What the connector says its latest attempt read from the configuration. */
     attemptIdentity?: {name: string | undefined; context: string | undefined};
+    /** The SSH host alias the window's engine was routed through. */
+    routedAlias?: string;
     /** The container the connector says its last connect found. */
     failedContainer?: FailedContainer;
     canonical?: (
@@ -72,6 +74,8 @@ async function registered(
     updateRejection?: unknown;
     /** The URI of the folder the window opened. */
     workspace?: string;
+    /** Whether the open that led to the connect asked for no Open Recent entry. */
+    noRecentEntry?: boolean;
   } = {},
 ) {
   const warned: string[] = [];
@@ -94,6 +98,8 @@ async function registered(
   const suffixesAtConnect: string[][] = [];
   const disposed: string[] = [];
   const recentAdded: string[] = [];
+  /** The payloads the connect asked the hand-off of an open with no entry for. */
+  const handoffAsked: string[] = [];
   /** What the recovery window was asked to do, in order. */
   const recoveryCalls: string[] = [];
   const commands = new Map<string, () => unknown>();
@@ -129,7 +135,7 @@ async function registered(
     handOverShutdown: () => Promise.resolve(),
     releaseHandOverShutdown: () => Promise.resolve(),
     attachedContainer: () => undefined,
-    routedAlias: () => undefined,
+    routedAlias: () => options.routedAlias,
     startAttachedContainer: () => Promise.resolve(false),
     failedContainer: () => options.failedContainer,
     heldIdentity: () => identity,
@@ -202,6 +208,10 @@ async function registered(
           memento[key] = value;
           return Promise.resolve();
         },
+      },
+      noRecentEntry: payload => {
+        handoffAsked.push(payload);
+        return options.noRecentEntry === true;
       },
       recentLabel: {
         homeFolder: () => '/home/al',
@@ -307,6 +317,7 @@ async function registered(
     memento,
     stored,
     recentAdded,
+    handoffAsked,
     recoveryCalls,
     identify: (next: typeof identity) => {
       identity = next;
@@ -975,6 +986,46 @@ describe('the registration of the container connector (card containers-08)', () 
     );
   });
 
+  /** The disconnected label's suffixes of a window whose connect failed with `options`. */
+  async function disconnectedSuffixes(
+    options: Parameters<typeof registered>[0],
+  ) {
+    const seen = await registered({
+      failure: containerSetupFailed(),
+      dialog: 'escape',
+      ...options,
+    });
+    await settledResolve(seen, 1, FOLDER_AUTHORITY);
+    return suffixesOf(seen);
+  }
+
+  it('F-0202 AC-63 (c5633-ssh-down): a known name with a routed SSH host gives the disconnected label the host after the name', async () => {
+    deepStrictEqual(
+      await disconnectedSuffixes({
+        known: KNOWN_PROJ,
+        routedAlias: 'engine-host',
+      }),
+      ['Dev Container: Proj @ engine-host'],
+    );
+  });
+
+  it('F-0202 AC-63 (c5633-ssh-down): a known name with no routed host keeps the disconnected label as it was', async () => {
+    deepStrictEqual(await disconnectedSuffixes({known: KNOWN_PROJ}), [
+      'Dev Container: Proj',
+    ]);
+  });
+
+  it('F-0202 AC-63 (c5633-ssh-down): the identity the failed attempt read is not changed by the routed host', async () => {
+    deepStrictEqual(
+      await disconnectedSuffixes({
+        known: KNOWN_PROJ,
+        routedAlias: 'engine-host',
+        attemptIdentity: {name: 'Old Glibc', context: undefined},
+      }),
+      ['Dev Container: Old Glibc'],
+    );
+  });
+
   it('F-0409 BR-9: a connect that settles connected records the folder’s identity, and a state that cannot be written is only logged', async () => {
     const recorded = await registered({
       identity: {name: 'Proj', context: undefined},
@@ -1145,6 +1196,23 @@ describe('the registration of the container connector (card containers-08)', () 
     await settledResolve(seen, 1, FOLDER_AUTHORITY);
     await settledResolve(seen, 2, FOLDER_AUTHORITY);
     deepStrictEqual(seen.recentAdded, ['/w [Dev Container]']);
+  });
+
+  it('F-0109 AC-31 (card #5718): a connect whose open asked for no entry stores none, asks for the hand-off once and by the authority’s own text, and a connect that is asked nothing stores its entry', async () => {
+    const asked = await registered({
+      identity: {name: 'Proj', context: undefined},
+      noRecentEntry: true,
+    });
+    await settledResolve(asked, 1, FOLDER_AUTHORITY);
+    await settledResolve(asked, 2, FOLDER_AUTHORITY);
+    const plain = await registered({
+      identity: {name: 'Proj', context: undefined},
+    });
+    await settledResolve(plain, 1, FOLDER_AUTHORITY);
+    deepStrictEqual(
+      [asked.recentAdded, asked.handoffAsked.length, plain.recentAdded],
+      [[], 1, ['/w [Dev Container]']],
+    );
   });
 
   it('F-0501 AC-1: an authority that names no folder stores no Open Recent entry', async () => {

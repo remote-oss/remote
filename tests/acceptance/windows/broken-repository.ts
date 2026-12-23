@@ -131,6 +131,13 @@ export interface BrokenRepository {
 /** The files of a repository the run serves, by their paths in it. */
 export type RepositoryFiles = Readonly<Record<string, string>>;
 
+/** A repository the run serves: its name on the daemon, its files, and the ones of them that have the executable bit. */
+export interface RepositorySpec {
+  name: string;
+  files: RepositoryFiles;
+  executable?: readonly string[];
+}
+
 /**
  * The files of a repository whose configuration asks for the account id update: a Node.js sample's image, whose remote
  * user is `node`, with `updateRemoteUserUID` true as its first member.
@@ -144,20 +151,19 @@ const UID_UPDATE_FILES: RepositoryFiles = {
  * What the container runs: each repository of `repositories`, by its name on the daemon, committed with `files` and
  * served read-only over `git://`. Each file's text travels in base64, so no quoting of the shell meets it.
  */
-function serveScript(
-  repositories: ReadonlyArray<{name: string; files: RepositoryFiles}>,
-): string {
+function serveScript(repositories: readonly RepositorySpec[]): string {
   return [
     'set -e',
-    ...repositories.flatMap(({name, files}) => [
+    ...repositories.flatMap(({name, files, executable = []}) => [
       `git init -q -b main /tmp/${name}`,
       `cd /tmp/${name}`,
       ...Object.entries(files).flatMap(([file, text]) => [
         `mkdir -p "$(dirname ${file})"`,
         `printf '%s' ${Buffer.from(text).toString('base64')} | base64 -d > ${file}`,
       ]),
+      ...executable.map(file => `chmod +x ${file}`),
       'git add -A',
-      `git commit -q -m ${name}`,
+      `git commit -q --allow-empty -m ${name}`,
       `git clone -q --bare /tmp/${name} /srv/${name}.git`,
     ]),
     'exec git daemon --base-path=/srv --export-all --reuseaddr --listen=0.0.0.0',
@@ -415,6 +421,25 @@ export async function startServedRepository(
     options.loopbackOnly,
   );
   return {url: `git://${address}/${repository}.git`, stop};
+}
+
+/** Several repositories served from one container of the run: the address each is cloned from, and the removal. */
+export interface ServedRepositories {
+  urlOf(name: string): string;
+  stop(): Promise<void>;
+}
+
+/** Starts serving `repositories` from one container of its own for `kind`, and returns them. */
+export async function startServedRepositories(
+  kind: string,
+  repositories: readonly RepositorySpec[],
+): Promise<ServedRepositories> {
+  const {address, stop} = await startServing(
+    kind,
+    serveScript(repositories),
+    repositories[0]?.name ?? '',
+  );
+  return {urlOf: name => `git://${address}/${name}.git`, stop};
 }
 
 /** Starts serving the repository whose configuration asks for the account id update, `uid-true`, and returns it. */

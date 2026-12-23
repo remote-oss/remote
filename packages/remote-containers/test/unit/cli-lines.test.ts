@@ -5,6 +5,7 @@ import {
   type CliEvent,
   cliDescriptionOf,
   daemonRefusalOf,
+  noNameFailure,
   parseLogLine,
   readConfigurationResult,
   readRunUserCommandsResult,
@@ -593,6 +594,34 @@ describe('the CLI’s own account of a failure (card containers-149)', () => {
         'configurationFailed, with no reason from the CLI',
         'noResult',
       ],
+    );
+  });
+});
+
+describe('noNameFailure (F-0304 AC-37)', () => {
+  it('holds for a configuration read the CLI refused for a bare `${name}` and for nothing else', () => {
+    function sentence(name: string): string {
+      return `Error: '\${${name}}' in devcontainer.json can not be resolved because no environment variable name is given.`;
+    }
+    deepStrictEqual(
+      [
+        noNameFailure({
+          kind: 'configurationFailed',
+          message: sentence('containerEnv'),
+        }),
+        noNameFailure({
+          kind: 'configurationFailed',
+          message: sentence('localEnv'),
+        }),
+        noNameFailure({
+          kind: 'configurationFailed',
+          message:
+            "'${containerEnv:A}' in devcontainer.json can not be resolved",
+        }),
+        noNameFailure({kind: 'configurationFailed', message: ''}),
+        noNameFailure({kind: 'buildFailed', message: sentence('containerEnv')}),
+      ],
+      [true, true, false, false, false],
     );
   });
 });

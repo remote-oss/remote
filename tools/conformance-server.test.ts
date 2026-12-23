@@ -129,12 +129,12 @@ describe("the conformance replay's server source", function () {
     );
   });
 
-  it('#3767: the editor commit pins the recorded editor, and both served archives are pinned', () => {
+  it('#3767, #5707: the editor commit pins the recorded editor, and each served archive is pinned, the arm64 one for SSH targets on an arm64 runner', () => {
     deepStrictEqual(
       [PINNED_SERVER.commit, Object.keys(PINNED_SERVER.sha256)],
       [
         '04c0d99f4fb0d8afe6ce4f0c58e31e183ac3e4b1',
-        ['linux-x64', 'linux-alpine'],
+        ['linux-x64', 'linux-alpine', 'linux-arm64'],
       ],
     );
   });

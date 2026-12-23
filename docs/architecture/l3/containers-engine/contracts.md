@@ -57,6 +57,23 @@ as the window's connection, and a connect that fails after phase E ends it.
 - **Kinds:** each personalization card adds its own, with its variable. The harness's `echo` (its host end writes back
   what it reads, variable `REMOTE_OSS_RELAY_ECHO_SOCK`) exists only while `REMOTE_OSS_ACCEPTANCE=1` and
   `REMOTE_OSS_ACCEPTANCE_RELAY_ECHO=1`.
+- **The `ipc` kind** (F-1002 BR-11, F-1005 BR-13, card #5712): one request line `{tool, operation, input}` from the
+  container's `relay-ipc.js <tool> <subcommand>`, one answer line, then the stream closes.
+
+  | `tool` | `operation` | Answered by | The answer |
+  |---|---|---|---|
+  | `git-credential`, or no `tool` | `fill`, `approve`, `reject` | the host's `git credential` | `{stdout, stderr}` |
+  | `docker-credential` | `get`, `store`, `erase`, `list` | the host's Docker configuration (F-1005 BR-13) | `{stdout, stderr, status}` |
+
+  A request whose `tool` is not a string or not in the table, or whose `operation` is not one of its tool's, is closed
+  with no answer and no run. The Docker end names a registry's `credHelpers` helper first, then `credsStore`, and runs
+  `docker-credential-<name>` from the host's `PATH` with the subcommand and the request on its standard input; with
+  neither, `get` and `list` are answered from `auths`, and `store` and `erase` fail with status 1 (the host's file is
+  only read, BR-8). A missing credential is `credentials not found in native keychain` on standard output with status 1;
+  a helper that is not on the `PATH` is `Docker credential helper 'docker-credential-<name>' not found: write EPIPE.` with
+  status 1. The client exits with `status`; with no variable, no answering socket or a subcommand the protocol lacks, it
+  prints nothing and exits 255, which is what a caller the window did not start gets (F-1005 BR-18). The log names the
+  tool's request, its operation and its status, and never the input or the answer (R-26).
 
 ## 2. C10 container connector (a lib-authority `Connector`)
 
