@@ -1539,7 +1539,9 @@ export function containerConnectorOf(
 
   /** The shutdown helper that holds this window's connections: the SSH host's for a connect over its engine, else this machine's. */
   function shutdownOf(): ShutdownMessenger {
-    return routeHost?.shutdown ?? dependencies.shutdown;
+    return routeHost === undefined
+      ? dependencies.shutdown
+      : {send: () => Promise.resolve()};
   }
 
   /** The part of the window's identity that names the SSH host, when the latest connect went through one. */
