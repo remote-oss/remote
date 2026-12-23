@@ -176,6 +176,13 @@ function linesOf(file: string): string[] {
     .filter(line => line !== '');
 }
 
+/** Skips the row on a Windows client: the criterion's Given is the shared local server, which a Windows client does not run (limitation #3943). */
+function skipWithoutSharedServer(context: Mocha.Context): void {
+  if (process.platform === 'win32') {
+    context.skip();
+  }
+}
+
 /** The pids of the processes whose command line holds `fragment`, other than the search itself: by `pgrep -f`, and on Windows, which has none, from the client's process list. */
 async function processesWith(fragment: string): Promise<string[]> {
   if (process.platform === 'win32') {
@@ -719,13 +726,17 @@ describe('jump hosts and proxy commands (card #2601)', function () {
       outcome => outcome.dialog,
       {file},
     );
+    // A Windows client always runs terminal mode, which names no reason for a changed key (F-2305 BR-6, AC-18).
     deepStrictEqual(
       result,
-      `Could not establish connection to "${alias}": Remote host key has changed, port forwarding is disabled.`,
+      process.platform === 'win32'
+        ? `Could not establish connection to "${alias}".`
+        : `Could not establish connection to "${alias}": Remote host key has changed, port forwarding is disabled.`,
     );
   });
 
-  it('F-2310 AC-20 (c2601-password-reload-part): a window connected through a password jump host reloads and connects with no input', async () => {
+  it('F-2310 AC-20 (c2601-password-reload-part): a window connected through a password jump host reloads and connects with no input', async function () {
+    skipWithoutSharedServer(this);
     const alias = 'c2601-pwreload';
     const file = passwordChain(alias, 1);
     const result = await connectWith(
@@ -1312,7 +1323,8 @@ describe('jump hosts and proxy commands (card #2601)', function () {
     ]);
   });
 
-  it('F-2310 AC-20 (c2601-password-new-window-part): New Window on Active Host through a password jump host connects with no input', async () => {
+  it('F-2310 AC-20 (c2601-password-new-window-part): New Window on Active Host through a password jump host connects with no input', async function () {
+    skipWithoutSharedServer(this);
     const alias = 'c2601-pwnew';
     const file = passwordChain(alias, 1);
     const result = await connectWith(
