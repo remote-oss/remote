@@ -4,7 +4,11 @@
  */
 
 import path from 'node:path';
-import {type DecodedTarget, decodeAuthority} from 'lib-authority';
+import {
+  type DecodedTarget,
+  decodeAuthority,
+  encodeAuthority,
+} from 'lib-authority';
 import type {PinnedEngine} from '../engine/effective-engine.ts';
 import {recordOf} from '../json-record.ts';
 
@@ -239,32 +243,46 @@ export function decodedFolderOf(
 }
 
 /** Where a dev container window's folder came from, as its payload names it. */
-export interface ReopenOrigin {
-  kind: 'local';
-  /** The host folder the container was opened from. */
-  folder: string;
-  /** The host file the window's workspace file maps to, when it lies under the folder's mount. */
-  workspaceFile?: string;
-}
+export type ReopenOrigin =
+  | {
+      kind: 'local';
+      /** The host folder the container was opened from. */
+      folder: string;
+      /** The host file the window's workspace file maps to, when it lies under the folder's mount. */
+      workspaceFile?: string;
+    }
+  | {
+      kind: 'remote';
+      /** The authority of the remote window the container was reached through, which is the window's own outer outerHop. */
+      authority: string;
+      /** The folder on that remote's host. */
+      folder: string;
+      /** The file on that host the window's workspace file maps to, when it lies under the folder's mount. */
+      workspaceFile?: string;
+    };
 
 /** The host side of a path, read with the client platform's separators: `path.win32` on a win32 client, `path.posix` on every other. */
 function hostPathsOf(platform: string): typeof path.posix {
   return platform === 'win32' ? path.win32 : path.posix;
 }
 
+/** The host side of a path on a remote host, read with the separators of its own form: a drive letter makes it a Windows path. */
+function remoteHostPathsOf(hostPath: string): typeof path.posix {
+  return /^[A-Za-z]:[\\/]/.test(hostPath) ? path.win32 : path.posix;
+}
+
 /**
  * The host file a workspace file under the folder's mount maps to, or none: the container path stays posix, the host
- * side takes the client platform's separators, and the containment test is case-insensitive on a win32 client.
+ * side takes the separators of `hostPaths`, and the containment test is case-insensitive for win32 paths.
  */
 function workspaceFileOf(
   hostPath: string,
-  platform: string,
+  hostPaths: typeof path.posix,
   workspaceFile: string | undefined,
 ): string | undefined {
   if (workspaceFile === undefined) {
     return undefined;
   }
-  const hostPaths = hostPathsOf(platform);
   const normalized = path.posix.normalize(workspaceFile);
   const mountTarget = `/workspaces/${hostPaths.basename(hostPath)}/`;
   if (normalized.startsWith('..') || !normalized.startsWith(mountTarget)) {
@@ -273,16 +291,30 @@ function workspaceFileOf(
   const mapped = hostPaths.join(hostPath, normalized.slice(mountTarget.length));
   const prefix = hostPath + hostPaths.sep;
   const staysUnder =
-    platform === 'win32'
+    hostPaths === path.win32
       ? mapped.toLowerCase().startsWith(prefix.toLowerCase())
       : mapped.startsWith(prefix);
   return staysUnder ? mapped : undefined;
 }
 
+/** The authority of a serialized `vscode-remote` URI, decoded from its external form; none for another scheme or a form that holds none. */
+function remoteAuthorityOf(uri: SerializedUri): string | undefined {
+  const match =
+    uri.scheme === 'vscode-remote'
+      ? /^vscode-remote:\/\/([^/?#]+)/.exec(uri.external ?? '')
+      : null;
+  try {
+    return match?.[1] === undefined ? undefined : decodeURIComponent(match[1]);
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * The origin a dev container window can be reopened at, on the client `platform`: the payload's host folder, whatever
  * folder the window shows now, plus the host file the window's workspace file maps to when it lies under the folder's
- * mount. None for a window that isn't a dev container, or whose payload names no folder on this machine.
+ * mount. A window reached through an outer outerHop has a remote origin only when its configuration's address is that outerHop's
+ * own. None for a window that isn't a dev container, or whose payload names no folder it can go back to.
  */
 export function windowOriginOf(
   authority: string | undefined,
@@ -301,14 +333,41 @@ export function windowOriginOf(
     return undefined;
   }
   const target = devContainerTargetOf(decoded.target.payload);
-  if (
-    'malformed' in target ||
-    (target.kind === 'folder' && target.configFile.scheme !== 'file')
-  ) {
+  if ('malformed' in target) {
+    return undefined;
+  }
+  const outer = decoded.target.outer;
+  if (outer !== undefined) {
+    const outerHop = encodeAuthority(outer);
+    if (
+      target.kind !== 'folder' ||
+      remoteAuthorityOf(target.configFile) !== outerHop
+    ) {
+      return undefined;
+    }
+    const remote: ReopenOrigin = {
+      kind: 'remote',
+      authority: outerHop,
+      folder: target.hostPath,
+    };
+    const remoteFile = workspaceFileOf(
+      target.hostPath,
+      remoteHostPathsOf(target.hostPath),
+      workspaceFile,
+    );
+    return remoteFile === undefined
+      ? remote
+      : {...remote, workspaceFile: remoteFile};
+  }
+  if (target.kind === 'folder' && target.configFile.scheme !== 'file') {
     return undefined;
   }
   const origin: ReopenOrigin = {kind: 'local', folder: target.hostPath};
-  const file = workspaceFileOf(target.hostPath, platform, workspaceFile);
+  const file = workspaceFileOf(
+    target.hostPath,
+    hostPathsOf(platform),
+    workspaceFile,
+  );
   return file === undefined ? origin : {...origin, workspaceFile: file};
 }
 

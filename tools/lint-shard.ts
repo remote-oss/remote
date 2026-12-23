@@ -1,7 +1,13 @@
 /**
- * @fileoverview lint-shard: one shard of `eslint .`, for the CI jobs that lint side by side (#4706).
+ * @fileoverview lint-shard: one shard of `eslint .`, for the CI jobs that lint side by side (#4706); or every shard of
+ * CI's lint job, one after another, for `pnpm lint` (#5513).
  *
  *     node tools/lint-shard.ts --shard <index>/<count>
+ *     node tools/lint-shard.ts --every     each shard ci.yml's lint job runs, in turn, each in a process of its own
+ *                                          with this one's node options (package.json's heap)
+ *
+ * One eslint process over the whole repository no longer fits the 4 GiB heap that a shard fits (#5513), so `pnpm lint`
+ * lints the shards CI lints, read from ci.yml's lint job, and never a list of its own.
  *
  * The files are the ones `eslint .` lints: each JavaScript and TypeScript file under the repository that the
  * configuration does not ignore, written with `/` on every platform, sorted, and every count-th of them from the
@@ -10,9 +16,12 @@
  * exits as eslint does: 1 when a file has an error.
  */
 
-import {readdirSync} from 'node:fs';
+import {spawnSync} from 'node:child_process';
+import {readdirSync, readFileSync} from 'node:fs';
 import path from 'node:path';
+import {fileURLToPath} from 'node:url';
 import {ESLint} from 'eslint';
+import {shardCountOf} from './check-ci-gate.ts';
 import {type Shard, shardArgument, shardOf} from './coverage.ts';
 import {isMainModule, REPOSITORY_ROOT} from './repository.ts';
 
@@ -72,18 +81,77 @@ export async function lintShard(
 
 /** The usage line. */
 export const LINT_SHARD_USAGE =
-  'usage: node tools/lint-shard.ts --shard <index>/<count>';
+  'usage: node tools/lint-shard.ts --shard <index>/<count> | --every';
+
+/** The shards of the lint job of ci.yml's text: 1 to the count its step names. Throws when it names no single count. */
+export function ciLintShards(workflowText: string): Shard[] {
+  const count = shardCountOf(workflowText, 'lint');
+  if (count === undefined) {
+    throw new Error(
+      "lint-shard: ci.yml's lint job names no single shard count",
+    );
+  }
+  return [...Array(count).keys()].map(index => ({index: index + 1, count}));
+}
+
+/** Lints `shard` in a process of its own and gives its exit code. */
+export type ShardRunner = (shard: Shard) => number;
 
 /**
- * The program with `commandArguments` in `root`: the shard's exit code, or 2 when the arguments are not the usage's,
- * whose line goes to `report`.
+ * The runner that lints a shard with `script` in a node process of its own, with this process's node options (the heap of
+ * package.json's lint:shard), and gives the exit code: 1 when a signal ends the process.
+ */
+export function shardSpawner(script: string): ShardRunner {
+  return shard =>
+    spawnSync(
+      process.execPath,
+      [
+        ...process.execArgv,
+        script,
+        '--shard',
+        `${String(shard.index)}/${String(shard.count)}`,
+      ],
+      {stdio: 'inherit'},
+    ).status ?? 1;
+}
+
+/**
+ * Lints every shard of the lint job of ci.yml's text, one after another, each the one before it failed or not, and
+ * prints a line for each; gives the first failed shard's exit code, or 0 when none failed.
+ */
+export function lintEveryShard(
+  workflowText: string,
+  runShard: ShardRunner,
+  print: (text: string) => void,
+): number {
+  const codes = ciLintShards(workflowText).map(shard => {
+    const code = runShard(shard);
+    print(
+      `lint-shard: shard ${String(shard.index)}/${String(shard.count)} exited ${String(code)}`,
+    );
+    return code;
+  });
+  return codes.find(code => code !== 0) ?? 0;
+}
+
+/**
+ * The program with `commandArguments` in `root`: the shard's exit code, every shard's with `--every`, or 2 when the
+ * arguments are not the usage's, whose line goes to `report`.
  */
 export async function lintShardProgram(
   commandArguments: readonly string[],
   root: string,
   print: (text: string) => void,
   report: (text: string) => void,
+  runShard: ShardRunner = shardSpawner(fileURLToPath(import.meta.url)),
 ): Promise<number> {
+  if (commandArguments.length === 1 && commandArguments[0] === '--every') {
+    return lintEveryShard(
+      readFileSync(path.join(root, '.github', 'workflows', 'ci.yml'), 'utf8'),
+      runShard,
+      print,
+    );
+  }
   let shard: Shard | undefined;
   try {
     shard =

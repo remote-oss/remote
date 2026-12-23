@@ -71,3 +71,6 @@ export const UNPACKING_PERCENT = 'Unpacking: {0}%';
 
 /** The stage while the distro downloads the archive itself; `{0}` is the percentage. */
 export const DOWNLOADING_PERCENT = 'Downloading: {0}%';
+
+/** The name of the terminal that shows the extension's log. */
+export const WSL_TERMINAL_NAME = 'WSL';

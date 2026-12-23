@@ -465,6 +465,15 @@ export function containersLog(): string[] {
   return logLinesOf('REMOTE_OSS_ACCEPTANCE_CONTAINERS_LOG');
 }
 
+/**
+ * What the WSL extension wrote to its terminal in this launch, as written, escapes and `\r\n` included; empty before
+ * the first write. The file is the launch's, not a window's: a row takes its length before the step it reads.
+ */
+export function wslTerminalText(): string {
+  const file = variable('REMOTE_OSS_ACCEPTANCE_WSL_TERMINAL');
+  return existsSync(file) ? readFileSync(file, 'utf8') : '';
+}
+
 /** The lines of the Dev Containers log after the first `mark` of them, `mark` being a count taken earlier. */
 export function containersLogSince(mark: number): string[] {
   return containersLog().slice(mark);

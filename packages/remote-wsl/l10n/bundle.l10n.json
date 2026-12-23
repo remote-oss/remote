@@ -15,5 +15,6 @@
   "Downloading server...": "Downloading server...",
   "Unpacking server...": "Unpacking server...",
   "Unpacking: {0}%": "Unpacking: {0}%",
-  "Downloading: {0}%": "Downloading: {0}%"
+  "Downloading: {0}%": "Downloading: {0}%",
+  "WSL": "WSL"
 }

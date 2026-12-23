@@ -28,7 +28,7 @@ const CREATE_FILE_TEMPLATES = {
 const TITLE = 'Add Dev Container Configuration Files';
 
 /** The configuration file among the written paths. */
-const CONFIGURATION_PATH = /(^|\/)\.?devcontainer\.json$/;
+const CONFIGURATION_PATH = /(^|[\\/])\.?devcontainer\.json$/;
 
 /** What the continuation needs: the wizard and the two things it shows afterwards. */
 export interface ContinuationPorts {
