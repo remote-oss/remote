@@ -157,6 +157,7 @@ export async function activate(
       appendFileSync,
     ),
     vscode.l10n.t(WSL_TERMINAL_NAME),
+    Date.now,
   );
   context.subscriptions.push(log);
   const {logger} = log;
