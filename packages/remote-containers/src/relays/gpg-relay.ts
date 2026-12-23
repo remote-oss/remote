@@ -96,7 +96,6 @@ export function gpgRelayKind(
           if (dependencies.launchHost === undefined || cancellation.aborted) {
             throw first;
           }
-          await dependencies.launchHost(cancellation);
           return await reach(path, cancellation);
         }
       } catch (error) {
