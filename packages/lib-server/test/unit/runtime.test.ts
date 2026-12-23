@@ -6,6 +6,7 @@ import {
   type ScriptAnswer,
 } from 'lib-host/testing/recording-channel';
 import {
+  type ExtraStartOption,
   type HostLockLoop,
   isAcceptedBindHost,
   isExtensionIdentifier,
@@ -103,9 +104,7 @@ function dependencies(loop: HostLockLoop = runOnce): {
 async function start(
   channel: RecordingChannel,
   options: Partial<RuntimeOptions> = {},
-  allowed: ReadonlyArray<
-    'fileWatcherPolling' | 'useHostProxy' | 'forceDisableUserEnv' | 'debug'
-  > = [],
+  allowed: readonly ExtraStartOption[] = [],
   loop?: HostLockLoop,
   requirementsCheck: RequirementsCheck = 'none',
   extensionEntries: 'identifiersOnly' | 'asWritten' = 'identifiersOnly',
