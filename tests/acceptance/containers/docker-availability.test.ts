@@ -30,6 +30,7 @@ import {
   primaryButtonOf,
   quickPickRows,
   statusItem,
+  statusItemIcons,
   waitForDialog,
   waitForQuickPick,
   windowTitle,
@@ -420,12 +421,14 @@ describe('Docker availability rows (card containers-200, part B)', function () {
           indicator,
           title: await windowTitle(name),
           after: await indicatorOf(name),
+          icons: await statusItemIcons(name, 'status.host'),
         },
         {
           pick: {placeholder: RECOVERY_PLACEHOLDER, rows: RECOVERY_ROWS},
           indicator: `Disconnected from Dev Container: ${label}`,
           title: `[${label} [Dev Container: ${label}]]`,
           after: `Disconnected from Dev Container: ${label}`,
+          icons: ['alert'],
         },
       );
     } finally {
@@ -513,41 +516,61 @@ describe('Docker availability rows (card containers-200, part B)', function () {
     }
   });
 
+  /** What window `name` shows once Edit devcontainer.json Locally has reloaded it to the local folder: its title, the tabs of its two editor groups and the group that has the focus. */
+  async function editedLocally(name: string) {
+    await waitFor(
+      `window ${name} to be local with two editor groups`,
+      async () =>
+        (await windowState(name)).remoteName === null &&
+        (await editorGroups(name)).length === 2,
+      120_000,
+    );
+    const groups = await editorGroups(name);
+    const names = (await editorTabNames(name)).map(entry => entry[0]);
+    return {
+      title: (await windowTitle(name)).includes('[Dev Container'),
+      groups: groups.map(group =>
+        group.map(entry => [entry.active, entry.preview]),
+      ),
+      names: names.map(label =>
+        label?.replace(/^dev-containers-attempt-\d{8}T\d{6}/, 'attempt'),
+      ),
+      focused: await focusedEditorGroup(name),
+    };
+  }
+
+  /** What `editedLocally` reads: a local window, the configuration in a preview tab of the focused first group, the attempt's log in a preview tab of the second. */
+  const EDITED_LOCALLY = {
+    title: false,
+    groups: [[[true, true]], [[true, true]]],
+    names: [
+      'devcontainer.json, preview',
+      'attempt.log, preview, Editor Group 2',
+    ],
+    focused: 0,
+  };
+
   it('F-0202 AC-12 (c5527-edit-locally): Edit devcontainer.json Locally on the dialog reloads the window to the local folder with devcontainer.json in a preview tab of the first editor group, which has the focus, and the failed attempt’s log in a preview tab of a second group', async function () {
     skipUntilEngineFakes(this);
     const {folder, name} = await downOnReload('c5527-edit-locally');
     try {
       await answerDialog(name, 'Edit devcontainer.json Locally');
-      await waitFor(
-        `window ${name} to be local with two editor groups`,
-        async () =>
-          (await windowState(name)).remoteName === null &&
-          (await editorGroups(name)).length === 2,
-        120_000,
-      );
-      const groups = await editorGroups(name);
-      const names = (await editorTabNames(name)).map(entry => entry[0]);
-      deepStrictEqual(
-        {
-          title: (await windowTitle(name)).includes('[Dev Container'),
-          groups: groups.map(group =>
-            group.map(entry => [entry.active, entry.preview]),
-          ),
-          names: names.map(label =>
-            label?.replace(/^dev-containers-attempt-\d{8}T\d{6}/, 'attempt'),
-          ),
-          focused: await focusedEditorGroup(name),
-        },
-        {
-          title: false,
-          groups: [[[true, true]], [[true, true]]],
-          names: [
-            'devcontainer.json, preview',
-            'attempt.log, preview, Editor Group 2',
-          ],
-          focused: 0,
-        },
-      );
+      deepStrictEqual(await editedLocally(name), EDITED_LOCALLY);
+    } finally {
+      docker.steer({});
+      await closeWindow(name);
+      await removeContainers(folder);
+    }
+  });
+
+  it('F-0202 AC-12 (c5527-edit-locally-pick): Edit devcontainer.json Locally on the recovery quick pick, reached through More Actions..., leaves the window as the dialog’s button does', async function () {
+    skipUntilEngineFakes(this);
+    const {folder, name} = await downOnReload('c5527-edit-pick');
+    try {
+      await answerDialog(name, 'More Actions...');
+      await waitForQuickPick(name, 30_000);
+      await chooseQuickPickRow(name, 'Edit devcontainer.json Locally');
+      deepStrictEqual(await editedLocally(name), EDITED_LOCALLY);
     } finally {
       docker.steer({});
       await closeWindow(name);
