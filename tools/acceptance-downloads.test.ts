@@ -54,6 +54,9 @@ import {
   startPinnedHost,
   standInCliArchiveOf,
   startRunDownloads,
+  DOWNLOADS_LOOPBACK_LINE,
+  downloadsNamePinCommand,
+  undoneOnFailure,
   updateServicePinCommand,
 } from './acceptance-downloads.ts';
 import {
@@ -2481,6 +2484,37 @@ describeHostScriptRuns(
         remove();
       }
     });
+
+    it('#5736: pinning twice adds the line once, in place, and unpinning takes it out and keeps the others', () => {
+      const {file, remove} = hostsFile('127.0.0.1 localhost\n10.0.0.1 other\n');
+      try {
+        const inode = statSync(file).ino;
+        const statuses = [
+          shell(downloadsNamePinCommand(true, file)),
+          shell(downloadsNamePinCommand(true, file)),
+        ];
+        const pinned = readFileSync(file, 'utf8');
+        statuses.push(shell(downloadsNamePinCommand(false, file)));
+        deepStrictEqual(
+          [
+            statuses,
+            pinned,
+            readFileSync(file, 'utf8'),
+            existsSync(`${file}.next`),
+            statSync(file).ino,
+          ],
+          [
+            [0, 0, 0],
+            `127.0.0.1 localhost\n10.0.0.1 other\n${DOWNLOADS_LOOPBACK_LINE}\n`,
+            '127.0.0.1 localhost\n10.0.0.1 other\n',
+            false,
+            inode,
+          ],
+        );
+      } finally {
+        remove();
+      }
+    });
   },
 );
 
@@ -2489,6 +2523,24 @@ describe('the update service pin text (card tooling-99)', () => {
     deepStrictEqual(
       updateServicePinCommand(true),
       'cat /etc/hosts.update-service >> /etc/hosts && rm /etc/hosts.update-service',
+    );
+  });
+});
+
+describe('the pin of the download host’s name on the runner (card #5736)', () => {
+  it('#5736: a failure of the body undoes the change before it is thrown again, and a body that succeeds leaves it', async () => {
+    const calls: string[] = [];
+    function undo(): Promise<void> {
+      calls.push('undo');
+      return Promise.resolve();
+    }
+    const result = await undoneOnFailure(undo, () => Promise.resolve('done'));
+    const failure = await undoneOnFailure(undo, () =>
+      Promise.reject(new Error('the sshd did not start')),
+    ).catch((error: unknown) => String(error));
+    deepStrictEqual(
+      [result, failure, calls],
+      ['done', 'Error: the sshd did not start', ['undo']],
     );
   });
 });
