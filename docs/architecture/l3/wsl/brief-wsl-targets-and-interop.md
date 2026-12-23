@@ -19,8 +19,9 @@ exec-spawner and D9b outer-context (D9, no longer provisional).
 - **The handlers** accept only a node of the current model; a string or a missing argument does nothing (BR-11, AC-19),
   and the out-of-context policy is `silent`. "Remove" changes core's list for every window of the user, so it runs only
   on the user's own action.
-- **Texts:** labels and tooltips are plain strings with `$(` escaped; STR:S004's `{0}` is the row's label, as F-6503 says,
-  escaped as brief-remote-wsl §2 item 4 says. The icon is the `folder-active` codicon. The menu groups are quoted verbatim
+- **Texts:** labels and tooltips are plain strings with controls dropped (`withoutControls`, brief-remote-wsl §2 item
+  4's tree rule); STR:S004's `{0}` is the row's label, as F-6503 says, under item 4's rule for the surface S004 is
+  shown in. The icon is the `folder-active` codicon. The menu groups are quoted verbatim
   (`2_folder@`, `inline@1`, `inline@2`).
 - **A deleted folder (AC-26), `reading-2348-deleted-folder`:** the extension doesn't stat folders (R-60), so the row goes
   only when core has removed the entry; a spec question asks which was meant.
@@ -57,12 +58,12 @@ row actions, through D2 and B's window opener.
   default distro keeps its name-order place (AC-5, F-6502 BR-3).
 - **Each distro item:**
   - **id:** `distro:<registered name>`, stable across reads, so the expanded state survives a Refresh;
-  - **label:** the registered name, with `$(` escaped (`neutralText`), as §1's folder rows do;
+  - **label:** the registered name, controls dropped (`withoutControls`), as §1's folder rows do;
   - **description:** the picker's function: `default distro` (STR:S066) on the default distro, else `wsl1` (STR:S067)
     on a WSL 1 distro, else none. A WSL 1 default shows `default distro` (BR-3 [inferred]);
   - **tooltip,** plain text (BR-4): `<name> (WSL <n>) Connected` (STR:S011) or `<name> (WSL <n>) Not Connected`
-    (STR:S035), with `<n>` = `1` or `2`. If D2's row has `version: 'unknown'`, our reading is `<name> Connected` or
-    `<name> Not Connected`: no version is invented, as F-6205 BR-10 rules for its tooltip;
+    (STR:S035), with `<n>` = `1` or `2`. If D2's row has `version: 'unknown'`, BR-4 gives `<name> Connected` or
+    `<name> Not Connected`: no version is invented. The name has its controls dropped (`withoutControls`);
   - **connected** (BR-5, AC-7, AC-8): only when this window's `env.remoteName` is `wsl` and its authority's distro part,
     through D2's `match`, gives this row's registered name. A connected row has icon `vm-active`, context value
     `activeDistro` and no inline buttons. Every other row has `vm` and `inactiveDistro`. The view never looks at other

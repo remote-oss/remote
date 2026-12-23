@@ -79,8 +79,26 @@ line.
 4. **Text from a distro, a link or a recent entry is neutralised where it is shown.**
    - **The log terminal:** the "WSL" terminal is lib-log's terminal sink, so ruling-2325 point 2 and its card #2329
      (controls as code points, our own line breaks, tabs and colour codes raw) cover it. No second rule.
-   - **Notifications, tooltips and quick picks:** a `{0}` that comes from a payload or a path (S053, S052, S004, S042)
-     has `[`, `]`, `(`, `)` and `$(` escaped and controls dropped, because core renders links and icons in those texts.
+   - **Everywhere else, by what core reads where the text lands** [oss]. A `{0}` from a payload, a path, a distro or the
+     online catalogue has its C0 and C1 controls dropped, and only the syntax of its surface escaped, so a name shows
+     as it is (`Rocky Linux Plus 10 (CIQ)`, F-6102 AC-2, F-6202 AC-24). The functions of the first three surfaces live
+     in `neutral-text.ts`:
+     - **Quick picks** (label, description, detail; `quickPickText`): core renders `$(name)` and `$(name~modifier)` as
+       an icon and `\$(name)` as that text, and reads nothing else
+       (src/vs/platform/quickinput/browser/quickInputList.ts:375, 386;
+       src/vs/base/browser/ui/iconLabel/iconLabels.ts:9, 22). A `\` goes before each `$` that starts icon syntax,
+       `/\$(?=\([A-Za-z0-9-]+(?:~[A-Za-z]+)?\))/u` (src/vs/base/common/themables.ts:34-35), and before nothing else.
+     - **Notifications** (the message: S053, S052): core renders `[text](https://…)`, `command:` and `file:` links and
+       the rest as text, with no icons and no escape (src/vs/base/common/linkedText.ts:26;
+       src/vs/workbench/api/browser/mainThreadMessageService.ts:100;
+       src/vs/workbench/browser/parts/notifications/notificationsViewer.ts:174-176). Each `](` becomes `]\(`, which
+       breaks every link and shows a backslash only in a text that held one. The first card that shows such a `{0}`
+       builds the function.
+     - **Tree labels, descriptions and plain-string tooltips** (`withoutControls`): core renders icons only in a
+       Markdown label and Markdown only in a Markdown tooltip
+       (src/vs/workbench/browser/parts/views/treeView.ts:1392-1393, 1410-1412), so nothing is escaped.
+     - **Markdown hovers** (the label formatter's tooltip, S042): F-6205 BR-2's list and the icon start
+       (`tooltipNameOf`, brief-wsl-commands §4).
 5. **Secrets never leave memory, `R-26`.** The connection token lives in the distro's token file, the helper's memory
    and the lease channel only: never in a claim record, a log line, a relay's or `wsl.exe`'s arguments, `WSLENV` or a
    trace. The `remote.WSL.debug` environment dump lists names only (F-6002 Q1 option (b)). D11's record holds the user's
