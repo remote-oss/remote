@@ -11,7 +11,7 @@ import type {ReopenPorts} from './reopen-ports.ts';
  * is not trusted); none when the check stopped the command, whose own dialog has shown.
  */
 export async function checkedProgramOf(
-  ports: Pick<ReopenPorts, 'engine' | 'dialogs' | 'settings' | 'platform'>,
+  ports: Pick<ReopenPorts, 'engine' | 'dialogs' | 'settings' | 'platformOf'>,
   base: string | undefined,
 ): Promise<string | undefined> {
   if ((await ports.engine.firstCheck(base, ports.dialogs)) === 'stopped') {
@@ -19,10 +19,11 @@ export async function checkedProgramOf(
   }
   // The passed check means the setting names a program, with the window's folder as base or none.
   return (
-    executableOf(ports.settings.dockerPath(), base, ports.platform) as Extract<
-      Executable,
-      {kind: 'spawn'}
-    >
+    executableOf(
+      ports.settings.dockerPath(),
+      base,
+      ports.platformOf(base),
+    ) as Extract<Executable, {kind: 'spawn'}>
   ).file;
 }
 
@@ -32,13 +33,13 @@ export async function checkedProgramOf(
  * one with no folder to resolve against) is passed as it is written.
  */
 export function programOf(
-  ports: Pick<ReopenPorts, 'settings' | 'platform'>,
+  ports: Pick<ReopenPorts, 'settings' | 'platformOf'>,
   base: string | undefined,
 ): string {
   const executable = executableOf(
     ports.settings.dockerPath(),
     base,
-    ports.platform,
+    ports.platformOf(base),
   );
   return executable.kind === 'spawn' ? executable.file : executable.written;
 }
