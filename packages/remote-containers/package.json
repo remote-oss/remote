@@ -1171,6 +1171,12 @@
           "deprecationMessage": "%setting.CopyGitConfig.deprecationMessage%",
           "markdownDeprecationMessage": "%setting.CopyGitConfig.markdownDeprecationMessage%"
         },
+        "dev.containers.dockerCredentialHelper": {
+          "type": "boolean",
+          "default": true,
+          "scope": "machine",
+          "description": "%setting.DockerCredentialHelper.description%"
+        },
         "dev.containers.gitCredentialHelperConfigLocation": {
           "type": "string",
           "default": "global",
