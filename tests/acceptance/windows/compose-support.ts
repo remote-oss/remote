@@ -62,8 +62,8 @@ const PLACES: Readonly<
   root: {folder: '.', reference: 'docker-compose.yml', workspace: '.'},
 };
 
-/** The labels that make the run's clean-up find a service's container. */
-function runLabels(): string {
+/** The labels that make the run's clean-up find a service's container, as the lines of a compose file's `labels:` list. */
+export function runLabels(): string {
   return [
     `remote-oss.acceptance.run=${variable('HARNESS_RUN_ID')}`,
     'remote-oss.acceptance.devcontainer=1',
