@@ -34,7 +34,7 @@ import {
   windowState,
 } from '../windows/harness.ts';
 import {closeAllButLocal, password} from '../windows/maintenance.ts';
-import {coreButtons} from '../windows/platform-forms.ts';
+import {coreButtons, editorUriOf} from '../windows/platform-forms.ts';
 import {
   answerDialog,
   answerFileDialog,
@@ -894,7 +894,7 @@ describe('opening folders, workspaces and links on an SSH host (card #2623, F-25
         shown: {
           title: '[c2623-local-folder]',
           indicator: '',
-          folders: [`file://${local}`],
+          folders: [editorUriOf(local)],
           workspaceFile: null,
         },
       },

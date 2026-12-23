@@ -9,6 +9,7 @@ import {
   sharedBindOf,
   engineSuffix,
   configFileUriOf,
+  editorUriOf,
   folderUriOf,
   ioPerformanceRows,
   isPreReloadNotice,
@@ -79,6 +80,24 @@ describe('the forms of a value on the platform of the run (card #2828)', () => {
         'file:///c%3A/Users/RUNNER~1/AppData/Local/Temp/run/.devcontainer/devcontainer.json',
         'file:///tmp/run/.devcontainer/devcontainer.json',
         'file:///tmp/run/.devcontainer/devcontainer.json',
+      ],
+    );
+  });
+
+  it('#5197: a local folder’s URI as the window agent reports it has a lower-case drive letter with its colon written %3A and forward slashes on Windows, and the path as it is elsewhere', () => {
+    deepStrictEqual(
+      [
+        editorUriOf(
+          'C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\run\\c2623-local-folder',
+          'win32',
+        ),
+        editorUriOf('/tmp/run/c2623-local-folder', 'linux'),
+        editorUriOf('/tmp/run/c2623-local-folder', 'darwin'),
+      ],
+      [
+        'file:///c%3A/Users/RUNNER~1/AppData/Local/Temp/run/c2623-local-folder',
+        'file:///tmp/run/c2623-local-folder',
+        'file:///tmp/run/c2623-local-folder',
       ],
     );
   });
