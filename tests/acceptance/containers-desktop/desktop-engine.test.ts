@@ -219,6 +219,17 @@ describe('Dev Containers on Docker Desktop for Windows: the engine and the progr
       const starting = watched.toasts.find(sample =>
         sample.messages.includes(STARTING),
       );
+      process.stdout.write(
+        `c4111-pipe-missing: ${JSON.stringify({
+          begin,
+          dialogAt: watched.dialogAt,
+          checks,
+          gaps,
+          calls: standIn
+            .calls()
+            .map(call => [call.millis, call.text.slice(0, 60)]),
+        })}\n`,
+      );
       deepStrictEqual(
         {
           desktopRunning: processesBefore > 0,
@@ -308,6 +319,115 @@ describe('Dev Containers on Docker Desktop for Windows: the engine and the progr
         },
       );
     } finally {
+      await answerDialog(name, 'Cancel').catch(() => undefined);
+      await closeWindow(name).catch(() => undefined);
+      await setUserSetting(DOCKER_PATH, undefined);
+      await removeContainers(folder).catch(() => undefined);
+      standIn.remove();
+    }
+  });
+
+  it('F-0202 AC-59 (c5699-reload-recovers): a reload whose engine answers again during the re-checks goes straight on, with no dialog and no Starting Docker, and the window connects to the same container, its indicator starting with Dev Container', async () => {
+    const standIn = dockerExeStandIn(
+      path.join(variable('HARNESS_RUN_FOLDER'), 'c5699-recovers'),
+    );
+    await setUserSetting(DOCKER_PATH, standIn.program);
+    const folder = devContainerFolder('c5699-recovers', {
+      name: 'c5699-recovers',
+    });
+    let name = '';
+    let reloadedAt = 0;
+    let steeredAt = 0;
+    let surfaces: ReturnType<typeof sampling> | undefined;
+    let taken:
+      Awaited<ReturnType<ReturnType<typeof sampling>['stop']>> | undefined;
+    try {
+      name = await openFolderWindow(folder);
+      await reopenInContainer(name);
+      const before = await devContainersOf(folder);
+      standIn.steer({host: MISSING_PIPE});
+      reloadedAt = Date.now();
+      surfaces = sampling(name);
+      reloadWindow(name).catch(() => undefined);
+      function callsSinceReload(): string[] {
+        return standIn
+          .calls()
+          .filter(call => call.millis >= reloadedAt)
+          .map(call => call.text);
+      }
+      function rechecks(): number {
+        return callsSinceReload().filter(
+          text => text.split(' ')[0] === 'version',
+        ).length;
+      }
+      await waitFor(
+        'two re-checks after the reload',
+        () => rechecks() >= 2,
+        30_000,
+      ).catch((caught: unknown) => {
+        throw new Error(
+          `${(caught as Error).message}; the calls since the reload: ${JSON.stringify(callsSinceReload())}`,
+        );
+      });
+      standIn.steer({});
+      steeredAt = Date.now();
+      let dialogText = '';
+      await waitFor(
+        'the window to connect to its container or a dialog to show',
+        async () => {
+          const shown = await dialogOf(name);
+          if (shown !== undefined) {
+            dialogText = `${shown.message} | ${shown.details} | ${shown.buttons.join(', ')}`;
+          }
+          return dialogText !== '' || (await containerConnectionHeld(name));
+        },
+        120_000,
+      );
+      taken = await surfaces.stop();
+      const after = await devContainersOf(folder);
+      deepStrictEqual(
+        {
+          dialogSeen: dialogText !== '',
+          dialogText,
+          startingSeen: taken.some(sample =>
+            sample.toasts.some(toast =>
+              toast.message.startsWith('Starting Docker'),
+            ),
+          ),
+          connected: await containerConnectionHeld(name),
+          sameContainer: before.length === 1 && after.join() === before.join(),
+          indicatorStarts: (
+            await statusBarText(name, 'status.host')
+          ).startsWith('Dev Container: c5699-recovers'),
+          withinSixRechecks: rechecks() <= 6,
+        },
+        {
+          dialogSeen: false,
+          dialogText: '',
+          startingSeen: false,
+          connected: true,
+          sameContainer: true,
+          indicatorStarts: true,
+          withinSixRechecks: true,
+        },
+      );
+    } finally {
+      const hosts = standIn.hosts();
+      process.stdout.write(
+        `c5699-reload-recovers trace (milliseconds after the reload; steer({}) at ${String(steeredAt - reloadedAt)}): ${JSON.stringify(
+          standIn
+            .calls()
+            .filter(call => call.millis >= reloadedAt - 2000)
+            .map(call => [
+              call.millis - reloadedAt,
+              call.text,
+              hosts.find(each => each.millis === call.millis)?.text,
+            ]),
+        )}\n`,
+      );
+      if (taken === undefined) {
+        await surfaces?.stop().catch(() => undefined);
+      }
       await answerDialog(name, 'Cancel').catch(() => undefined);
       await closeWindow(name).catch(() => undefined);
       await setUserSetting(DOCKER_PATH, undefined);
