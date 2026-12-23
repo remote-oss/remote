@@ -28,6 +28,7 @@ function hostAnswering(outcome: EngineRunOutcome) {
       };
     },
     pathExists: () => Promise.resolve(true),
+    dockerConfiguration: () => Promise.resolve(undefined),
     cliFor: () => {
       throw new Error('no CLI in these rows');
     },
