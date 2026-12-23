@@ -17,6 +17,7 @@ function windowOf(
   origin: ReopenOrigin | undefined,
   folderOpen: boolean,
   onVolume = false,
+  onSSHVolume = false,
 ): {ports: ReopenOriginPorts; calls: unknown[][]; texts: string[]} {
   const calls: unknown[][] = [];
   const texts: string[] = [];
@@ -31,6 +32,7 @@ function windowOf(
     origin: () => origin,
     folderOpen: () => folderOpen,
     onVolume: () => onVolume,
+    onSSHVolume: () => onSSHVolume,
     opener: host,
     inform: text => {
       texts.push(text);
@@ -118,10 +120,10 @@ describe('the four Reopen Folder commands over the window origin (card container
     deepStrictEqual(texts, []);
   });
 
-  it('F-0406 AC-32: each in-remote command shows its own refusal, once, in a window whose origin is local', () => {
+  it('F-0406 AC-32: each in-remote command shows its own refusal, once, in a window whose origin is local', async () => {
     const {ports, calls, texts} = windowOf(LOCAL, true);
     const handlers = reopenOriginHandlersOf(ports);
-    handlers.reopenInSSH();
+    await handlers.reopenInSSH();
     handlers.reopenInWSL();
     handlers.reopenInTunnel();
     deepStrictEqual(
@@ -137,10 +139,10 @@ describe('the four Reopen Folder commands over the window origin (card container
     );
   });
 
-  it('F-0406 AC-32: the refusal shows with a local origin and no folder open', () => {
+  it('F-0406 AC-32: the refusal shows with a local origin and no folder open', async () => {
     const {ports, texts} = windowOf(LOCAL, false);
     const handlers = reopenOriginHandlersOf(ports);
-    handlers.reopenInSSH();
+    await handlers.reopenInSSH();
     handlers.reopenInWSL();
     handlers.reopenInTunnel();
     deepStrictEqual(texts, [
@@ -150,10 +152,10 @@ describe('the four Reopen Folder commands over the window origin (card container
     ]);
   });
 
-  it('F-0406 AC-33: the in-remote commands do nothing in a window with no origin', () => {
+  it('F-0406 AC-33: the in-remote commands do nothing in a window with no origin', async () => {
     const {ports, calls, texts} = windowOf(undefined, true);
     const handlers = reopenOriginHandlersOf(ports);
-    handlers.reopenInSSH();
+    await handlers.reopenInSSH();
     handlers.reopenInWSL();
     handlers.reopenInTunnel();
     deepStrictEqual([calls, texts], [[], []]);
@@ -190,5 +192,88 @@ describe('the four Reopen Folder commands over the window origin (card container
         [[], []],
       ],
     );
+  });
+
+  describe('Reopen Folder in SSH (card #5613, F-0406 AC-4, AC-35)', () => {
+    const SSH_HOP = 'ssh-remote+host';
+    const REMOTE: ReopenOrigin = {
+      kind: 'remote',
+      authority: SSH_HOP,
+      folder: '/home/u/project',
+    };
+
+    it('F-0406 AC-4: a container-on-SSH window reopens the folder on the SSH host in the same window, with no question of ours', async () => {
+      const {ports, calls, texts} = windowOf(REMOTE, true);
+      await reopenOriginHandlersOf(ports).reopenInSSH();
+      deepStrictEqual(
+        [calls, texts],
+        [
+          [
+            [
+              'vscode.openFolder',
+              {
+                scheme: 'vscode-remote',
+                authority: SSH_HOP,
+                path: '/home/u/project',
+              },
+              {forceNewWindow: false, forceReuseWindow: true},
+            ],
+          ],
+          [],
+        ],
+      );
+    });
+
+    it('F-0406 AC-4, AC-31: a workspace window reopens as its workspace file on the SSH host', async () => {
+      const {ports, calls} = windowOf(
+        {...REMOTE, workspaceFile: '/home/u/project/proj.code-workspace'},
+        true,
+      );
+      await reopenOriginHandlersOf(ports).reopenInSSH();
+      deepStrictEqual(calls, [
+        [
+          'vscode.openFolder',
+          {
+            scheme: 'vscode-remote',
+            authority: SSH_HOP,
+            path: '/home/u/project/proj.code-workspace',
+          },
+          {forceNewWindow: false, forceReuseWindow: true},
+        ],
+      ]);
+    });
+
+    it('F-0406 AC-4: a remote origin that is not an SSH window opens nothing and says nothing', async () => {
+      const {ports, calls, texts} = windowOf(
+        {...REMOTE, authority: 'tunnel+host'},
+        true,
+      );
+      await reopenOriginHandlersOf(ports).reopenInSSH();
+      deepStrictEqual([calls, texts], [[], []]);
+    });
+
+    it('F-0406 AC-35: a window on a volume that lives on an SSH host says S010 and opens nothing, whatever origin it reads', async () => {
+      const windows = [
+        windowOf(undefined, true, true, true),
+        windowOf(REMOTE, true, true, true),
+      ];
+      for (const {ports} of windows) {
+        await reopenOriginHandlersOf(ports).reopenInSSH();
+      }
+      deepStrictEqual(
+        windows.map(({calls, texts}) => [calls, texts]),
+        Array.from({length: 2}, () => [
+          [],
+          ["'Reopen in SSH' not possible in current context."],
+        ]),
+      );
+    });
+
+    it('F-0406 AC-4: Reopen Locally does nothing in a window whose origin is remote', async () => {
+      const {ports, calls, texts} = windowOf(REMOTE, true);
+      await reopenOriginHandlersOf(ports).reopenLocally();
+      await settled();
+      deepStrictEqual([calls, texts], [[], []]);
+    });
   });
 });

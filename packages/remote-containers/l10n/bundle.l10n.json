@@ -282,7 +282,6 @@
   "Failed to parse scheme of URI": "Failed to parse scheme of URI",
   "Invalid URI": "Invalid URI",
   "Select the volume to inspect with Visual Studio Code": "Select the volume to inspect with Visual Studio Code",
-  "created at {0}": "created at {0}",
   "Error while attaching to Kubernetes container.": "Error while attaching to Kubernetes container.",
   "No pods found.": "No pods found.",
   "Apple Containerization is only available on macOS.": "Apple Containerization is only available on macOS.",
@@ -395,5 +394,8 @@
   "Additional Options...": "Additional Options...",
   "Create Dev Container": "Create Dev Container",
   "Dev container name": "Dev container name",
-  "Select Dev Container Configuration": "Select Dev Container Configuration"
+  "Select Dev Container Configuration": "Select Dev Container Configuration",
+  "Docker isn't available, but Podman is installed. Use Podman for dev containers? This sets `dev.containers.dockerPath` to `podman` in your user settings.": "Docker isn't available, but Podman is installed. Use Podman for dev containers? This sets `dev.containers.dockerPath` to `podman` in your user settings.",
+  "Use Podman": "Use Podman",
+  "Don't Ask Again": "Don't Ask Again"
 }
