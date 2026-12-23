@@ -35,6 +35,7 @@ import {
   OVERRIDE_POLICIES,
   type OverridePolicy,
   type ProductProfile,
+  serverDataFolderNameOrDefault,
 } from 'lib-product';
 import {
   type AcceptanceState,
@@ -378,6 +379,7 @@ export function wiringPortsOf(
     runtime: machine.bundles.runtime,
     runtimeFolder: machine.folders.runtime,
     homeFolder: machine.homeFolder,
+    serverDataFolderName: serverDataFolderNameOrDefault(machine.profile),
     platform: machine.platform,
     processEnvironment: machine.processEnvironment,
   };

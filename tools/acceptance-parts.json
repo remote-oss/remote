@@ -346,6 +346,7 @@
     "containers-first-clone": {"clone-warning.test.ts": 1.2},
     "containers-first-pr": {"clone-pull-request-warning.test.ts": 0.5},
     "containers-volume-trust": {
+      "clone-restricted.test.ts": 0.5,
       "explore-volume.test.ts": 12.3,
       "try-sample.test.ts": 3
     },
@@ -362,7 +363,8 @@
       "host-list-failure.test.ts": 0.1,
       "launch.test.ts": 0,
       "recent-folders.test.ts": 72,
-      "renderer.test.ts": 1.1
+      "renderer.test.ts": 1.1,
+      "report-issue.test.ts": 0.1
     },
     "explorer-alone": {
       "active-folders-key.test.ts": 0.5,
@@ -638,7 +640,7 @@
       "unparsable.test.ts": 0.1,
       "x11.test.ts": 10.2,
       "help-commands.test.ts": 4.0,
-      "host-key.test.ts": 1,
+      "host-key.test.ts": 1.6,
       "askpass-absent.test.ts": 0.2,
       "control-persist.test.ts": 2.3,
       "first-label.test.ts": 0.1,

@@ -1,5 +1,5 @@
 /**
- * @fileoverview The opening of a session whose host's platform is unknown: four lines written to the host's own shell,
+ * @fileoverview The opening of a session whose host's platform is unknown: five lines written to the host's own shell,
  * of which only cmd and PowerShell on Windows expand the second and third to one of the Windows answers, and the
  * reader of the answers. The first names no platform: when a LocalCommand's last words with no line end reach the
  * output after it, they join that line, so its answer counts at the end of a line. A POSIX shell that never answers it
@@ -32,6 +32,11 @@ function homeMark(nonce: string): string {
   return `REMOTE-OSS-HOME-${nonce}-`;
 }
 
+/** The start of the shell line of the connection whose nonce is `nonce`, whose rest is the expanded `$SHELL`. */
+function shellMark(nonce: string): string {
+  return `REMOTE-OSS-SHELL-${nonce}-`;
+}
+
 /** What follows the home line's start when PowerShell expanded `$HOME` on Windows: a drive path. */
 const WINDOWS_HOME = /^[A-Za-z]:\\/;
 
@@ -41,6 +46,7 @@ export function platformProbeInput(nonce: string): string {
     `echo ${startAnswer(nonce)}`,
     `echo ${probeMark(nonce)}%OS%`,
     `echo ${homeMark(nonce)}$HOME`,
+    `echo ${shellMark(nonce)}$SHELL`,
     `echo ${probeMark(nonce)}DONE`,
     '',
   ].join('\n');
@@ -67,6 +73,7 @@ export class PlatformProbeReader {
   private readonly nonce: string;
   private windows = false;
   private started = false;
+  private shell = '';
 
   /** A reader of the answers to the probe of the connection whose nonce is `nonce`. */
   constructor(nonce: string) {
@@ -82,8 +89,14 @@ export class PlatformProbeReader {
     const bare = bareLine(line);
     return (
       bare.includes(probeMark(this.nonce)) ||
-      bare.includes(homeMark(this.nonce))
+      bare.includes(homeMark(this.nonce)) ||
+      bare.includes(shellMark(this.nonce))
     );
+  }
+
+  /** Whether the session's login shell answered that it is a bash: the account's shell that sshd started, by its path. */
+  get isBash(): boolean {
+    return /(^|\/)bash$/.test(this.shell);
   }
 
   /** One output line; the outcome once the answers ended, nothing before. */
@@ -99,6 +112,8 @@ export class PlatformProbeReader {
       WINDOWS_HOME.test(bare.slice(home.length))
     ) {
       this.windows = true;
+    } else if (bare.startsWith(shellMark(this.nonce))) {
+      this.shell = bare.slice(shellMark(this.nonce).length);
     } else if (bare === `${probeMark(this.nonce)}DONE`) {
       if (this.windows) {
         return 'windows';
@@ -115,7 +130,11 @@ export class PlatformProbeReader {
  */
 export function isProbeAnswer(line: string, nonce: string): boolean {
   const bare = bareLine(line);
-  return bare.startsWith(probeMark(nonce)) || bare.startsWith(homeMark(nonce));
+  return (
+    bare.startsWith(probeMark(nonce)) ||
+    bare.startsWith(homeMark(nonce)) ||
+    bare.startsWith(shellMark(nonce))
+  );
 }
 
 /** Whether `line` is the one a POSIX shell prints right before it gives the session to the bootstrap's reader. */

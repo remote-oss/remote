@@ -117,20 +117,6 @@ const STEP_BUTTONS = [
   'Learn More',
 ];
 
-/**
- * The progress of the attempt (S087). F-0408 ends it when a failure dialog appears, and it stays behind the dialog until
- * card #5473: a known difference from the spec, tolerated here in AC-12 alone and removed with that card.
- */
-const ATTEMPT_PROGRESS = 'Connecting to Dev Container (show log)';
-
-/** What the Notification Center holds besides the attempt's own progress, at most one entry of which is dropped. */
-function centreWithoutProgress(centre: readonly string[]): string[] {
-  const index = centre.indexOf(ATTEMPT_PROGRESS);
-  return centre.filter(
-    (entry, place) => entry !== ATTEMPT_PROGRESS || place !== index,
-  );
-}
-
 /** How long a build with Features may take before its dialog, in milliseconds. */
 const DIALOG_MILLISECONDS = 600_000;
 
@@ -226,7 +212,7 @@ describe('what a failed build with Features says (card containers-94)', function
   > {
     const seen = await failed(name, {features: {[key]: {}}});
     const left = await leftBy(seen.folder, name);
-    const centre = centreWithoutProgress(await notificationCentre(seen.window));
+    const centre = await notificationCentre(seen.window);
     windows.splice(windows.indexOf(seen.window), 1);
     await release(seen.window);
     return {...seen, left, centre};

@@ -57,6 +57,8 @@ export interface ConnectionRequestEnvironment {
   /** The user's runtime folder. */
   runtimeFolder: string;
   homeFolder: string;
+  /** The product's server data folder in the host's home. */
+  serverDataFolderName: string;
   platform: ClientPlatform;
   /** The editor's environment, where the user's own askpass is named. */
   processEnvironment: Readonly<Record<string, string | undefined>>;
@@ -157,6 +159,7 @@ export function connectionRequestOf(
           externalAskpass: settings.externalAskpass && userAskpass !== '',
           askpassFirstMessageMilliseconds: DEFAULT_FIRST_MESSAGE_MILLISECONDS,
           hostPlatform: terms.platform,
+          serverDataFolderName: environment.serverDataFolderName,
         },
       };
     },

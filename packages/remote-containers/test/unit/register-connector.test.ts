@@ -537,7 +537,7 @@ describe('the registration of the container connector (card containers-08)', () 
     await seen.recording.registered()?.resolve(AUTHORITY, {resolveAttempt: 1});
     deepStrictEqual(
       seen.events.filter(event => event.startsWith('timer')),
-      ['timer 500', 'timer 300', 'timer 2000'],
+      ['timer 500', 'timer 1000', 'timer 300', 'timer 2000'],
     );
   });
 
