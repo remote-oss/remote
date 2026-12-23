@@ -7,7 +7,7 @@ import {
   closeWindow,
   inWindow,
   readUserSettings,
-  terminalNames,
+  startInWindow,
   variable,
   waitFor,
   wslInstallText,
@@ -19,12 +19,12 @@ import {
   allQuickPickRows,
   chooseQuickPickItem,
   panelShown,
+  panelTerminalsOf,
   pressEscape,
   quickPickFacts,
   quickPickValue,
   terminalFocused,
   notifications,
-  titleAction,
   titleActions,
   typeInQuickPick,
   unwatchView,
@@ -33,6 +33,7 @@ import {
   watchView,
 } from '../windows/renderer.ts';
 import {paletteItems} from '../windows/palette.ts';
+import {pressTitleUntilPick} from '../windows/title-pick.ts';
 import {cleanedUp, runFolder} from './wsl-support.ts';
 
 /** The view whose title carries the button, the button's title and the Store entry's text. */
@@ -85,8 +86,7 @@ function sortedFriendly(list: readonly OnlineDistro[]): string[] {
 /** Opens the Remote Explorer in window `name` and presses the Add a Distro button; resolves once the picker lists "Browse Store...". */
 async function pressAddDistro(name: string): Promise<void> {
   await inWindow(name, 'workbench.view.remote');
-  await titleAction(name, TARGETS_VIEW, BUTTON);
-  await waitForQuickPick(name, 60_000);
+  await pressTitleUntilPick(name, TARGETS_VIEW, BUTTON);
   await waitFor(
     'the install picker to list Browse Store...',
     async () =>
@@ -163,11 +163,15 @@ function recordedSince(mark: number): string[] {
 async function installTerminals(
   name: string,
 ): Promise<{count: number; active: boolean}> {
+  const tabs = await panelTerminalsOf(name);
+  const wslTabs = tabs.filter(each => each.startsWith(TERMINAL));
+  // A panel with one terminal hides the tab list, so that terminal is the active one.
+  const activeTab = tabs.length === 1 ? tabs[0] : await activeTerminalTab(name);
   return {
-    count: (await terminalNames(name)).filter(each => each === TERMINAL).length,
+    count: wslTabs.length,
     active:
       (await panelShown(name)) &&
-      ((await activeTerminalTab(name)) ?? '').startsWith(TERMINAL) &&
+      (activeTab ?? '').startsWith(TERMINAL) &&
       (await terminalFocused(name)),
   };
 }
@@ -299,14 +303,14 @@ describe('Add a Distro in a Windows window with WSL (card #5666, F-6102)', funct
     let bodyFailed = false;
     try {
       const mark = wslInstallText().length;
-      const before = (await terminalNames(name)).length;
+      const before = (await panelTerminalsOf(name)).length;
       await pressAddDistro(name);
       await pressEscape(name);
       await new Promise(resolve => setTimeout(resolve, 2000));
       deepStrictEqual(
         {
           recorded: recordedSince(mark),
-          terminals: (await terminalNames(name)).length,
+          terminals: (await panelTerminalsOf(name)).length,
         },
         {recorded: [], terminals: before},
       );
@@ -323,7 +327,7 @@ describe('Add a Distro in a Windows window with WSL (card #5666, F-6102)', funct
     let bodyFailed = false;
     try {
       const mark = wslInstallText().length;
-      const before = (await terminalNames(name)).length;
+      const before = (await panelTerminalsOf(name)).length;
       await pressAddDistro(name);
       await chooseQuickPickItem(name, STORE);
       await waitFor(
@@ -335,7 +339,7 @@ describe('Add a Distro in a Windows window with WSL (card #5666, F-6102)', funct
       deepStrictEqual(
         {
           recorded: recordedSince(mark),
-          terminals: (await terminalNames(name)).length,
+          terminals: (await panelTerminalsOf(name)).length,
         },
         {
           recorded: ['open ms-windows-store://search/?query=Linux'],
@@ -424,7 +428,8 @@ describe('Add a Distro in a Windows window with WSL (card #5666, F-6102)', funct
     try {
       const mark = wslInstallText().length;
       const settings = readUserSettings();
-      await inWindow(name, ADD_DISTRO_COMMAND);
+      // The command ends with its pick, so the row starts it and does not wait for its end.
+      await startInWindow(name, ADD_DISTRO_COMMAND);
       await waitForQuickPick(name, 60_000);
       await waitFor(
         'the install picker to list Browse Store...',
@@ -442,7 +447,7 @@ describe('Add a Distro in a Windows window with WSL (card #5666, F-6102)', funct
           opened,
           recorded: recordedSince(mark),
           settings: readUserSettings() === settings,
-          answering: (await terminalNames(name)).length >= 0,
+          answering: (await panelTerminalsOf(name)).length >= 0,
         },
         {
           opened: 'Select the WSL distro to install',
