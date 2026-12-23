@@ -346,6 +346,7 @@
     "containers-first-clone": {"clone-warning.test.ts": 1.2},
     "containers-first-pr": {"clone-pull-request-warning.test.ts": 0.5},
     "containers-volume-trust": {
+      "clone-restricted.test.ts": 0.5,
       "explore-volume.test.ts": 12.3,
       "try-sample.test.ts": 3
     },
