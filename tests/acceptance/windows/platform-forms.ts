@@ -414,8 +414,12 @@ export function proxyCommandOf(
   platform: string = process.platform,
   node: string = process.execPath,
 ): string {
-  const quoted = (file: string): string => `"${file.split('\\').join('/')}"`;
   return platform === 'win32'
-    ? `ProxyCommand ${quoted(node)} ${quoted(relay)} %h %p`
+    ? `ProxyCommand ${quotedWithSlashes(node)} ${quotedWithSlashes(relay)} %h %p`
     : 'ProxyCommand nc %h %p';
+}
+
+/** A file path in double quotes with `/` between its segments, as a ProxyCommand line of a Windows client takes it. */
+function quotedWithSlashes(file: string): string {
+  return `"${file.split('\\').join('/')}"`;
 }
