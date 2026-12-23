@@ -83,6 +83,9 @@ function sceneOf(
         revealLog: () => {
           calls.push('log');
         },
+        inform: text => {
+          calls.push(`inform ${text}`);
+        },
       },
       addFiles: () => {
         calls.push('addFiles');
@@ -104,6 +107,24 @@ async function runCommand(scene: Scene): Promise<FeaturesOutcome | undefined> {
 }
 
 const MAIN = '/w/p/.devcontainer/devcontainer.json';
+
+describe('the Configure Container Features command in an attached window (card #5718, F-0109 AC-39)', () => {
+  it('F-0109 AC-39: a window attached to a container is told that Features cannot be added, and no pick, write or modal follows', async () => {
+    const scene = sceneOf(
+      [LOCAL],
+      {[MAIN]: '{"image":"x"}'},
+      {remoteName: 'attached-container'},
+    );
+    deepStrictEqual(
+      [await runCommand(scene), scene.calls, scene.chosen],
+      [
+        {kind: 'refused'},
+        ['inform Features cannot be added to an attached container.'],
+        [],
+      ],
+    );
+  });
+});
 
 describe('the Configure Container Features command: its file (card containers-150, F-0807)', () => {
   it('tells roots on a disk from virtual ones, and gives a folder’s path in its own file system', () => {

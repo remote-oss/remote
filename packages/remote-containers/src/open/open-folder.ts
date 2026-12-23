@@ -9,14 +9,19 @@ import {checkedProgramOf} from './engine-program.ts';
 import {openPathAllowed} from './open-gate.ts';
 import {hostFolderOfAuthority} from './window-folder.ts';
 import {type OpenCommandPorts, reloadOnPath} from './open-chosen.ts';
+import type {NoRecentHandoffs} from './no-recent-entry.ts';
+import {folderArgumentsOf} from './open-folder-arguments.ts';
 import type {ReopenPorts} from './reopen-ports.ts';
+import {ENGINE_TEMPLATES} from '../surfaces/engine-dialogs.ts';
+import {failureText} from '../surfaces/failure-strings.ts';
+import {CONTAINERS_DOCUMENTATION} from '../surfaces/recovery-presenter.ts';
 
 /** The title of the command, which the log names. */
 const TITLE = 'Open Folder in Container';
 
 /** What the command reads of the window and the editor, beside what Reopen in Container already uses. */
 export interface OpenFolderPorts
-  extends OpenCommandPorts, Pick<ReopenPorts, 'distroRefusal'> {
+  extends OpenCommandPorts, Pick<ReopenPorts, 'distroRefusal' | 'translate'> {
   window: {
     remoteName(): string | undefined;
     /** The window's `vscode-remote` authority, when it has one. */
@@ -31,12 +36,24 @@ export interface OpenFolderPorts
   pickFolder(
     start: string,
   ): Promise<{scheme: string; fsPath: string} | undefined>;
+  /** Where an open that asks for no Open Recent entry leaves its hand-off for the connect. */
+  noRecentHandoffs: NoRecentHandoffs;
+  /** Whether a local path is a folder, a file, or nothing. */
+  kindOf(fsPath: string): Promise<'folder' | 'file' | undefined>;
+  /** The quick pick of `labels`; the chosen label, or undefined. */
+  pick(
+    placeholder: string,
+    labels: readonly string[],
+  ): PromiseLike<string | undefined>;
 }
 
-/** The handler of the command over `ports`. A call made while another runs returns at once. */
+/**
+ * The handler of the command over `ports`: its arguments are the folder to open, which skips the folder dialog, and the
+ * options. A call made while another runs returns at once.
+ */
 export function openFolderInContainer(
   ports: OpenFolderPorts,
-): () => Promise<void> {
+): (folder?: unknown, options?: unknown) => Promise<void> {
   const {window, logger} = ports;
   const guard = invocationGuardOf(logger);
 
@@ -53,7 +70,30 @@ export function openFolderInContainer(
       : undefined;
   }
 
-  async function attempt(pass: () => boolean): Promise<void> {
+  /** Tells that the path cannot be opened: the generic error with OK, then the pick with Open Documentation. */
+  async function refused(): Promise<void> {
+    const {translate} = ports;
+    await ports.dialogs.showModal(
+      'error',
+      '',
+      failureText('S034', [], translate),
+      [{title: translate(ENGINE_TEMPLATES.S247), isCloseAffordance: true}],
+    );
+    const documentation = failureText('S256', [], translate);
+    const chosen = await ports.pick(failureText('S272', [], translate), [
+      documentation,
+    ]);
+    if (chosen === documentation) {
+      await ports.dialogs.openExternal(CONTAINERS_DOCUMENTATION);
+    }
+  }
+
+  async function attempt(
+    pass: () => boolean,
+    given: unknown,
+    asked: unknown,
+  ): Promise<void> {
+    const {folder: named, options} = folderArgumentsOf(given, asked);
     if (!(await openPathAllowed(ports.gate, TITLE))) {
       return;
     }
@@ -73,7 +113,8 @@ export function openFolderInContainer(
     if (dockerFile === undefined || !pass()) {
       return;
     }
-    const picked = await ports.pickFolder(own ?? window.homeFolder());
+    const picked =
+      named ?? (await ports.pickFolder(own ?? window.homeFolder()));
     if (picked === undefined) {
       logger.info(`${TITLE} was cancelled`);
       return;
@@ -82,7 +123,19 @@ export function openFolderInContainer(
       logger.info(`${TITLE} needs a local folder`);
       return;
     }
-    if (picked.fsPath === own && window.remoteName() === 'dev-container') {
+    if (
+      named !== undefined &&
+      (await ports.kindOf(named.fsPath)) !== 'folder'
+    ) {
+      logger.info(`${TITLE} was given a path that is not a folder`);
+      await refused();
+      return;
+    }
+    if (
+      picked.fsPath === own &&
+      window.remoteName() === 'dev-container' &&
+      options.target === 'current'
+    ) {
       logger.info('the folder is already open in this container');
       return;
     }
@@ -90,8 +143,13 @@ export function openFolderInContainer(
       title: TITLE,
       folder: picked.fsPath,
       dockerFile,
+      target: options.target,
+      ...(options.noRecentEntry
+        ? {noRecentEntry: {handoffs: ports.noRecentHandoffs}}
+        : {}),
     });
   }
 
-  return () => guard.invoke(TITLE, attempt);
+  return (given, asked) =>
+    guard.invoke(TITLE, pass => attempt(pass, given, asked));
 }

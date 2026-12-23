@@ -476,6 +476,11 @@ import {
 import type {RecoveryWindowPorts} from './volumes/recovery-window.ts';
 import {openFolderInContainer} from './open/open-folder.ts';
 import {
+  isNoRecentValue,
+  NO_RECENT_ENTRIES_KEY,
+  takeNoRecentEntry,
+} from './open/no-recent-entry.ts';
+import {
   inspectArguments,
   listedContainersOf,
 } from './explorer/listed-containers.ts';
@@ -1383,6 +1388,17 @@ export async function activate(
       now: Date.now,
     }),
     hostId: randomUUID(),
+  };
+  const noRecentHandoffs = {
+    ...handoffKindOf({
+      storageFolder: context.globalStorageUri.fsPath,
+      name: 'no-recent-entry',
+      earlier: context.globalState,
+      earlierKey: NO_RECENT_ENTRIES_KEY,
+      isValue: isNoRecentValue,
+      now: Date.now,
+    }),
+    hostId: rebuildHandoffs.hostId,
   };
   const attachPickHandoffs = handoffKindOf({
     storageFolder: context.globalStorageUri.fsPath,
@@ -3463,6 +3479,18 @@ export async function activate(
             ? undefined
             : {scheme: picked.scheme, fsPath: picked.fsPath};
         },
+        noRecentHandoffs,
+        kindOf: async fsPath => {
+          try {
+            const {type} = await vscode.workspace.fs.stat(
+              vscode.Uri.file(fsPath),
+            );
+            return type & vscode.FileType.Directory ? 'folder' : 'file';
+          } catch {
+            return undefined;
+          }
+        },
+        pick: reshownPickOf(vscode.window),
       });
       const openWorkspace = openWorkspaceInContainer({
         ...reopenPorts,
@@ -3509,6 +3537,7 @@ export async function activate(
                 vscode.workspace.workspaceFile?.path,
               ),
         folderOpen: () => (vscode.workspace.workspaceFolders ?? []).length > 0,
+        attached: () => vscode.env.remoteName === 'attached-container',
         onVolume: () => windowOnVolume(vscode.env.remoteAuthority),
         onSSHVolume: () => volumeOnSSHOf(vscode.env.remoteAuthority),
         opener: reopenPorts.opener,
@@ -3609,6 +3638,9 @@ export async function activate(
             configSurfaces.dialogs.showError(message, detail, items),
           revealLog: () => {
             configSurfaces.dialogs.revealLog();
+          },
+          inform: text => {
+            void vscode.window.showInformationMessage(text);
           },
         },
         addFiles: () =>
@@ -5116,6 +5148,8 @@ export async function activate(
       },
       commands: host,
       recentLabel: recentLabelPortsOf(vscode, () => os.homedir()),
+      noRecentEntry: (payload: string) =>
+        takeNoRecentEntry(noRecentHandoffs, payload),
       knownNames: context.globalState,
       recovery: recoveryWindow,
       presenter: recoveryPortsOf(vscode, {
