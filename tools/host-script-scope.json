@@ -24,7 +24,7 @@
     "packages/remote-containers/test/unit/exec-server-cli-host.test.ts": 1,
     "packages/remote-containers/test/unit/docker-credentials.test.ts": 8,
     "packages/remote-containers/test/unit/extension-cache.test.ts": 18,
-    "packages/remote-containers/test/unit/git-config-copy.test.ts": 17,
+    "packages/remote-containers/test/unit/git-config-copy.test.ts": 18,
     "packages/remote-containers/test/unit/git-config-sources.test.ts": 4,
     "packages/remote-containers/test/unit/git-credentials.test.ts": 13,
     "packages/remote-containers/test/unit/git-global-helper.test.ts": 6,

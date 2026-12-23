@@ -127,6 +127,9 @@ function probeOf(lines: readonly string[]): Probe | undefined {
   };
 }
 
+/** What a connection logs when the container already holds a Git configuration file and nothing is written over it. */
+const KEPT_LINE = "the container's Git configuration was kept";
+
 /** The base64 of `bytes`, as one line. */
 function lineOf(name: string, bytes: Buffer): string {
   return `${name} ${bytes.toString('base64')}\n`;
@@ -166,6 +169,7 @@ export async function copyGitConfig(
     return {helperAllowed: false};
   }
   if (found.hasMain && found.hasXdgFile) {
+    logger.info(KEPT_LINE);
     return {helperAllowed: true};
   }
   const sources = await host.sources();
@@ -222,6 +226,8 @@ export async function copyGitConfig(
       logger.info(
         `the Git configuration was copied: ${copied.map(line => line.replace('wrote ', '')).join(', ')}`,
       );
+    } else if (found.hasMain || found.hasXdgFile) {
+      logger.info(KEPT_LINE);
     }
     for (const line of written.lines) {
       if (line.startsWith('skipped allowList ')) {
