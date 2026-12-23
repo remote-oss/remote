@@ -8,6 +8,7 @@ import {
   closeWindow,
   connectedToContainer,
   inWindow,
+  startInWindow,
   waitFor,
   windowNames,
   windowState,
@@ -23,6 +24,7 @@ import {
   answerInputBox,
   cancelFolderDialog,
   chooseQuickPickItem,
+  detailedQuickPickRows,
   folderDialogOpen,
   inputBoxOf,
   notifications,
@@ -35,6 +37,7 @@ import {
   windowTitle,
   withoutAdministratorMark,
   waitForDialog,
+  waitForQuickPick,
 } from '../windows/renderer.ts';
 import {coreButtons} from '../windows/platform-forms.ts';
 import {
@@ -317,6 +320,18 @@ async function leaveUntitled(
   rmSync(folder, {recursive: true, force: true});
 }
 
+/** The labels File > Open Recent lists in `window`, first to last. */
+async function recentLabels(window: string): Promise<string[]> {
+  await startInWindow(window, 'workbench.action.openRecent');
+  await waitForQuickPick(window, 30_000);
+  await new Promise(resolve => setTimeout(resolve, 2000));
+  const labels = (await detailedQuickPickRows(window)).map(
+    entry => entry.label,
+  );
+  await pressEscape(window);
+  return labels;
+}
+
 /**
  * The longest the row that builds the Python sample's image waits for its window: the macOS runner's engine pulls that
  * image in about eight minutes and takes a minute for each step of its Dockerfile, and the build was measured at 29.7
@@ -327,6 +342,45 @@ const BUILD_MILLISECONDS = 2_400_000;
 describe('Clone Repository in Named Container Volume (card containers-152)', function () {
   this.timeout(3_000_000);
   beforeEach(closeStrayWindows);
+
+  it('F-0504 AC-10 (c-5769-recent-named): a clone into a named volume it creates has the recents entry <repository> in <volume> [Dev Container]', async () => {
+    const window = await openMemoryWindow();
+    try {
+      await cloneThroughFolderBox(window, 'c5769-named');
+      const recents = await recentLabels('vscode-remote-try-node');
+      await closeWindow('vscode-remote-try-node');
+      deepStrictEqual(
+        recents[0],
+        'vscode-remote-try-node in c5769-named [Dev Container]',
+      );
+    } finally {
+      await removeContainers('c5769-named');
+      await removeVolume('c5769-named');
+    }
+  });
+
+  it('F-0504 AC-11 (c-5769-recent-existing): a clone into a named volume that was there has the plain recents entry <repository> [Dev Container]', async () => {
+    await createVolume('c5769-existing', {
+      'vsch.local.repository': REPOSITORY,
+      'vsch.local.repository.unique': 'false',
+    });
+    const window = await openMemoryWindow();
+    try {
+      await start(window);
+      await pickSource(window, REPOSITORY);
+      await volumePick(window);
+      await chooseQuickPickItem(window, 'c5769-existing');
+      const folderBox = await boxOf(window, FOLDER_NAME_PROMPT);
+      await answerInputBox(window, folderBox.value);
+      await connectedToContainer('vscode-remote-try-node', 900_000);
+      const recents = await recentLabels('vscode-remote-try-node');
+      await closeWindow('vscode-remote-try-node');
+      deepStrictEqual(recents[0], 'vscode-remote-try-node [Dev Container]');
+    } finally {
+      await removeContainers('c5769-existing');
+      await removeVolume('c5769-existing');
+    }
+  });
 
   it('F-0702 AC-2, AC-3, AC-4, AC-22 (c152-picker): after the source is picked, a pick opens in the same, still-unreloaded window with the placeholder S318, the create row first and focused, the eligible volumes below it in character-code order with their creation dates, and unique or unlabeled volumes absent; Escape leaves nothing behind', async () => {
     await createVolume('1-x', {

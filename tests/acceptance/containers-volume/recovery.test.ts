@@ -57,6 +57,7 @@ import {
   underDevContainers,
   VIEW,
 } from '../windows/dev-containers-view.ts';
+import {indicatorRows, ownMenuPartOf} from '../windows/authoring-support.ts';
 import {runFromPalette} from '../windows/palette.ts';
 import {installBrowser, openedUrls} from '../windows/web-ui-support.ts';
 import {
@@ -838,6 +839,33 @@ describe('The recovery container (card containers-160, part A)', function () {
       logAlone: 1,
       logPreview: true,
     });
+  });
+
+  it('F-0504 AC-14 (c-5769-recovery-menu): the Recovery Container window reads exactly Recovery Container in the status bar, and its remote indicator menu has the same Dev Containers group as a connected clone', async () => {
+    await removeClone(repository.url);
+    await reachRecovery(repository.url, FIRST);
+    await shownNotice(FIRST);
+    const status = await connectedIndicator(FIRST);
+    const rows = await indicatorRows(FIRST);
+    await closeWindow(FIRST);
+    // The Install section and the total are core's (remoteIndicator.ts:745-763, #5811), and so is the Git item.
+    deepStrictEqual(
+      {status: status.replace(/^[^A-Za-z]+/u, ''), own: ownMenuPartOf(rows)},
+      {
+        status: 'Recovery Container',
+        own: {
+          group: [
+            'Open Container Configuration File',
+            'New Dev Container...',
+            'Attach to Running Container...',
+            'Configure Container Features...',
+            'Rebuild Container',
+            'Reopen Folder Locally',
+          ],
+          elsewhere: [],
+        },
+      },
+    );
   });
 
   it('F-0410 AC-17, AC-31 (c4403-dont-show): Don’t Show Again stops the notice for a reload of the window, and a new clone of the same volume shows it again; the reload keeps the container', async () => {
