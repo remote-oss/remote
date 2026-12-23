@@ -82,6 +82,7 @@ describe('the window side of the shared connection (S9)', () => {
             externalAskpass: false,
             askpassFirstMessageMilliseconds: 5000,
             hostPlatform: 'linux',
+            serverDataFolderName: '.remote-oss-server',
           },
         }),
       policy: {kind: 'graceAfterLastLease', milliseconds: 3000},

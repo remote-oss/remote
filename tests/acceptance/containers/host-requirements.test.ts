@@ -6,6 +6,7 @@ import path from 'node:path';
 import {promisify} from 'node:util';
 import {
   closeWindow,
+  containersLog,
   devContainerFolder,
   devContainersOf,
   inWindow,
@@ -15,6 +16,8 @@ import {
 } from '../windows/harness.ts';
 import {
   answerDialog,
+  dialogOf,
+  notificationCentre,
   pressEscape,
   type ShownDialog,
   waitForDialog,
@@ -50,6 +53,58 @@ async function waitForContainer(name: string, folder: string): Promise<void> {
       (await devContainersOf(folder)).length === 1,
     300_000,
   );
+}
+
+/** What a reopen of a folder with `requirements` shows: the dialogs seen while it connects, the host-requirements notices, its log lines that name the requirements, and its containers. */
+async function quietReopen(
+  label: string,
+  requirements: Record<string, unknown>,
+): Promise<unknown[]> {
+  const folder = devContainerFolder(label, {
+    name: label,
+    hostRequirements: requirements,
+  });
+  try {
+    const mark = containersLog().length;
+    const name = await openFolderWindow(folder);
+    const running = inWindow(name, 'remote-containers.reopenInContainer');
+    running.catch(() => undefined);
+    const dialogs: string[] = [];
+    const progress = {settled: false};
+    const connecting = waitForContainer(name, folder);
+    connecting.then(
+      () => {
+        progress.settled = true;
+      },
+      () => {
+        progress.settled = true;
+      },
+    );
+    while (!progress.settled && dialogs.length === 0) {
+      const shown = await dialogOf(name);
+      if (shown !== undefined) {
+        dialogs.push(shown.message);
+        await pressEscape(name);
+      } else {
+        await new Promise(resolve => setTimeout(resolve, 500));
+      }
+    }
+    if (dialogs.length === 0) {
+      await connecting;
+    }
+    await running.catch(() => undefined);
+    const notices = (await notificationCentre(name)).filter(text =>
+      text.includes('host requirements'),
+    );
+    const lines = containersLog()
+      .slice(mark)
+      .filter(line => /host ?requirement|\bstorage\b/i.test(line));
+    const containers = (await devContainersOf(folder)).length;
+    await closeWindow(name);
+    return [dialogs, notices, lines, containers];
+  } finally {
+    await removeContainers(folder);
+  }
 }
 
 /** The limits a container's host configuration holds, as the engine reports them. */
@@ -315,5 +370,56 @@ describe('Host requirements rows (card containers-202, F-0206)', function () {
     } finally {
       await removeContainers(folder);
     }
+  });
+
+  it('F-0206 AC-1 (c5525-met): requirements the daemon meets show no dialog or notice, and the container is created', async () => {
+    deepStrictEqual(await quietReopen('c5525-met', {cpus: 1, memory: '1gb'}), [
+      [],
+      [],
+      [],
+      1,
+    ]);
+  });
+
+  it('F-0206 AC-14 (c5525-storage): a storage requirement alone shows no dialog, notice or log line, and the container is created', async () => {
+    deepStrictEqual(await quietReopen('c5525-storage', {storage: '999gb'}), [
+      [],
+      [],
+      [],
+      1,
+    ]);
+  });
+
+  it('F-0206 AC-45 (c5525-unparsed-memory): a memory the format does not read, in four forms, shows no dialog or notice, and the container is created', async () => {
+    const results: unknown[][] = [];
+    for (const [index, memory] of [
+      '512GB',
+      '512g',
+      '1.5tb',
+      '512 gb',
+    ].entries()) {
+      const [dialogs, notices, , containers] = await quietReopen(
+        `c5525-memory-${String(index)}`,
+        {memory},
+      );
+      results.push([dialogs, notices, containers]);
+    }
+    const {stdout} = await execFileAsync('docker', [
+      'info',
+      '--format',
+      '{{.MemTotal}}',
+    ]);
+    deepStrictEqual(
+      {smaller: Number(stdout) < 512 * 1024 ** 3, results},
+      {
+        smaller: true,
+        results: [
+          [[], [], 1],
+          [[], [], 1],
+          [[], [], 1],
+          [[], [], 1],
+        ],
+      },
+    );
   });
 });
