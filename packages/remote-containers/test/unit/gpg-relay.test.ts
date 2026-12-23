@@ -65,11 +65,16 @@ function sceneOf(options: {
   hostPath?: string | undefined;
   file?: Buffer;
   connectRejects?: boolean;
+  /** The first connect is refused and the next ones are not. */
+  refuseFirst?: boolean;
+  /** Whether starting the host's agent started one: the host has a home folder. */
+  launches?: boolean;
 }) {
   const sink = new MemorySink();
   const asked: string[] = [];
   const told: string[] = [];
   const end = fakeEnd();
+  let refused = false;
   const dependencies: GpgRelayDependencies = {
     logger: createLogger(sink, {minimumLevel: () => 'info'}),
     platform: options.platform ?? 'linux',
@@ -88,9 +93,17 @@ function sceneOf(options: {
     },
     connectUnix: file => {
       asked.push(`unix ${file}`);
+      if (options.refuseFirst === true && !refused) {
+        refused = true;
+        return Promise.reject(new Error('refused'));
+      }
       return options.connectRejects === true
         ? Promise.reject(new Error('refused'))
         : Promise.resolve(end.end);
+    },
+    launchHost: () => {
+      asked.push('launch');
+      return Promise.resolve(options.launches === true);
     },
     connectTcp: port => {
       asked.push(`tcp ${String(port)}`);
@@ -224,6 +237,59 @@ describe('the gpg relay kind (F-1004, brief-personalization §2)', () => {
     );
     deepStrictEqual([outcome, scene.told], ['rejected', []]);
   });
+
+  it('F-1004 AC-17: a stream whose first connect is refused, when the host has a home folder, has the agent started once and connects again, and tells the user nothing', async () => {
+    const scene = sceneOf({refuseFirst: true, launches: true});
+    await gpgRelayKind(scene.dependencies, SOCKET).connect(
+      new AbortController().signal,
+    );
+    deepStrictEqual(
+      [scene.asked, scene.told],
+      [
+        [
+          'path',
+          'unix /run/user/1000/gnupg/S.gpg-agent.extra',
+          'launch',
+          'unix /run/user/1000/gnupg/S.gpg-agent.extra',
+        ],
+        [],
+      ],
+    );
+  });
+
+  it('F-1004 AC-17: with no home folder on the host the first refusal fails at once, with no second connect, and tells the user once', async () => {
+    const scene = sceneOf({refuseFirst: true});
+    const outcome = await outcomeOf(
+      gpgRelayKind(scene.dependencies, SOCKET).connect(
+        new AbortController().signal,
+      ),
+    );
+    deepStrictEqual(
+      [outcome, scene.asked, scene.told],
+      [
+        'rejected',
+        ['path', 'unix /run/user/1000/gnupg/S.gpg-agent.extra', 'launch'],
+        ['/run/user/1000/gnupg/S.gpg-agent.extra'],
+      ],
+    );
+  });
+
+  it('F-1004 AC-17: a connect that is refused again after the agent was started fails and tells the user once', async () => {
+    const scene = sceneOf({connectRejects: true, launches: true});
+    const outcome = await outcomeOf(
+      gpgRelayKind(scene.dependencies, SOCKET).connect(
+        new AbortController().signal,
+      ),
+    );
+    deepStrictEqual(
+      [
+        outcome,
+        scene.asked.filter(each => each === 'launch').length,
+        scene.told,
+      ],
+      ['rejected', 1, ['/run/user/1000/gnupg/S.gpg-agent.extra']],
+    );
+  });
 });
 
 describe('the keyboxd relay kind (F-1004 6.5, brief-personalization §3a.4)', () => {
@@ -240,7 +306,7 @@ describe('the keyboxd relay kind (F-1004 6.5, brief-personalization §3a.4)', ()
     };
     scene.dependencies.launchHost = () => {
       launches.count += 1;
-      return Promise.resolve();
+      return Promise.resolve(true);
     };
     return scene;
   }
@@ -281,8 +347,9 @@ describe('the keyboxd relay kind (F-1004 6.5, brief-personalization §3a.4)', ()
     );
   });
 
-  it('F-1004 AC-1: a kind with no start to run, as the agent’s, fails on the first refusal without one', async () => {
+  it('F-1004 AC-1: a kind with no start to run fails on the first refusal without one', async () => {
     const scene = sceneOf({connectRejects: true});
+    delete scene.dependencies.launchHost;
     const kind = gpgRelayKind(scene.dependencies, SOCKET);
     deepStrictEqual(
       [kind.kind, await outcomeOf(kind.connect(new AbortController().signal))],

@@ -331,11 +331,13 @@ import {
   hostGnupg,
   hostKeyboxdSocket,
   launchHostKeyboxd,
+  launchedHostAgent,
 } from './relays/host-gpg.ts';
 import {mountWaylandSocketOf, waylandMountOf} from './relays/wayland.ts';
 import {credentialRelayKind} from './relays/credential-relay.ts';
 import {answerDockerCredential} from './relays/docker-credential-relay.ts';
 import {
+  dockerHomeOf,
   readHostDockerConfiguration,
   runHostDockerHelper,
 } from './relays/host-docker-credential.ts';
@@ -1140,6 +1142,14 @@ function effectiveSetting(entry: SettingEntry): unknown {
     },
     entry,
   );
+}
+
+/** The home folder of the host's Docker configuration: the user's profile on Windows, else the home of the editor's user. */
+function dockerHome(): string {
+  return dockerHomeOf(process.platform, {
+    environment: () => os.homedir(),
+    profile: () => os.userInfo().homedir,
+  });
 }
 
 /** The value `entry` holds in the user's settings, as its pair says; none when unset, never a declared default. */
@@ -5025,7 +5035,7 @@ export async function activate(
             answerDockerCredential(
               {
                 readConfiguration: () =>
-                  readHostDockerConfiguration(os.homedir()),
+                  readHostDockerConfiguration(dockerHome()),
                 runHelper: (
                   name,
                   helperOperation,
@@ -5048,21 +5058,26 @@ export async function activate(
       randomUuid: () => randomUUID(),
       gpgRelayKind: socketPath =>
         gpgRelayKind(
-          gnupgRelayDependencies(
-            served.logger,
-            cancellation =>
-              hostAgentExtraSocket(hostGnupgPorts(), cancellation),
-            file => {
-              void vscode.window.showInformationMessage(
-                displayText('S097', translate, [
-                  displayText('gpgAgent', translate),
-                  displayText('localHost', translate),
-                  file,
-                ]),
-                displayText('S122', translate),
-              );
-            },
-          ),
+          {
+            ...gnupgRelayDependencies(
+              served.logger,
+              cancellation =>
+                hostAgentExtraSocket(hostGnupgPorts(), cancellation),
+              file => {
+                void vscode.window.showInformationMessage(
+                  displayText('S097', translate, [
+                    displayText('gpgAgent', translate),
+                    displayText('localHost', translate),
+                    file,
+                  ]),
+                  displayText('S122', translate),
+                );
+              },
+            ),
+            launchHost: async cancellation =>
+              (await launchedHostAgent(hostGnupgPorts(), cancellation)).kind ===
+              'launched',
+          },
           socketPath,
         ),
       keyboxdRelayKind: socketPath =>
@@ -5073,15 +5088,19 @@ export async function activate(
               cancellation => hostKeyboxdSocket(hostGnupgPorts(), cancellation),
               () => undefined,
             ),
-            launchHost: cancellation =>
-              launchHostKeyboxd(hostGnupgPorts(), cancellation),
+            launchHost: async cancellation => {
+              await launchHostKeyboxd(hostGnupgPorts(), cancellation);
+              return true;
+            },
           },
           socketPath,
           'keyboxd',
         ),
       hostKeyring: cancellation => hostGnupg(hostGnupgPorts(), cancellation),
+      launchGpgAgent: cancellation =>
+        launchedHostAgent(hostGnupgPorts(), cancellation),
       hostKeys: cancellation => exportHostKeys(hostGnupgPorts(), cancellation),
-      hostDockerConfiguration: () => readHostDockerConfiguration(os.homedir()),
+      hostDockerConfiguration: () => readHostDockerConfiguration(dockerHome()),
       hostGitConfig: () =>
         hostGitConfigOf({
           home: os.homedir(),

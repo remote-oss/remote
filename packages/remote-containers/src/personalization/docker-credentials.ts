@@ -100,6 +100,27 @@ function failureOf(
   };
 }
 
+/**
+ * The text of `.docker/config.json` in the home of the user `channel` runs as, none when the file is not there or a step
+ * of reading it failed; the host check of a window that works on an SSH host reads the host's file this way.
+ */
+export async function readDockerFile(
+  channel: HostChannel,
+  cancellation: AbortSignal,
+): Promise<string | undefined> {
+  const home = await homeOf(channel, cancellation);
+  if (home.kind === 'failed') {
+    return undefined;
+  }
+  const read = await readMarkedFile(
+    channel,
+    `${home.value}/.docker/config.json`,
+    undefined,
+    cancellation,
+  );
+  return read.kind === 'read' && read.present ? read.text : undefined;
+}
+
 /** What the step did for a connection. */
 export type DockerCredentialsOutcome =
   /** The file holds another tool's `credsStore`: nothing was made. */
