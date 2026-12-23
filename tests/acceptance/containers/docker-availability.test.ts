@@ -1,6 +1,8 @@
 import {deepStrictEqual} from 'node:assert';
-import {mkdirSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
+import {execFile} from 'node:child_process';
 import path from 'node:path';
+import {pathToFileURL} from 'node:url';
+import {promisify} from 'node:util';
 import {
   closeWindow,
   devContainerFolder,
@@ -10,12 +12,12 @@ import {
   reopenInContainer,
   settingDefaultIn,
   settingIn,
-  variable,
   waitFor,
   windowState,
 } from '../windows/harness.ts';
 import {
   answerDialog,
+  allQuickPickRows,
   answerNotification,
   chooseQuickPickRow,
   dialogHasMessageLine,
@@ -28,9 +30,9 @@ import {
   notificationLinks,
   notifications,
   paletteRun,
-  paletteRunRow,
   pressEscape,
   primaryButtonOf,
+  quickPickOf,
   quickPickRows,
   statusItem,
   statusItemIcons,
@@ -47,11 +49,16 @@ import {sampling} from '../windows/sampling.ts';
 import {coreButtons, skipUntilEngineFakes} from '../windows/platform-forms.ts';
 import {installBrowser, openedUrls} from '../windows/web-ui-support.ts';
 import {NOTICE_START, showsNotice} from './resolve-support.ts';
-import {scriptProgram, shellPath} from '../windows/script-program.ts';
+import {type DockerStandIn, standInDocker} from '../windows/docker-stand-in.ts';
+import {
+  ENGINE_DIALOG,
+  ENGINE_ERROR,
+  engineDialogOf,
+  reopenFromPalette,
+} from './engine-dialog-support.ts';
 
 const STARTING = 'Starting Docker (show log)';
 const READING = 'Reading Dev Container Configuration (show log)';
-const ENGINE_ERROR = 'Docker returned an error.';
 
 /** The detail of the dialog a reloaded window shows when its resolve-time check fails (S144). */
 const RESOLVE_DETAIL =
@@ -72,86 +79,6 @@ const RECOVERY_ROWS = [
 const DOCUMENTATION =
   'https://github.com/remote-oss/remote/blob/main/docs/remote-containers/README.md#when-the-dev-container-cant-be-set-up';
 
-/** What `engineDialogOf` reads for F-0202's dialog: its texts and buttons, and a window that is the one it was, with no dialog left. */
-const ENGINE_DIALOG = {
-  message: ENGINE_ERROR,
-  details: 'Make sure the Docker daemon is running.',
-  buttons: coreButtons(['Cancel', 'Show Log']),
-  primary: 'Show Log',
-  sameRemote: true,
-  sameTitle: true,
-  sameWindows: true,
-  dialogAfter: undefined,
-};
-
-/** The folder of the stand-in docker and the files that steer it. */
-const STATE = path.join(variable('HARNESS_RUN_FOLDER'), 'availability');
-
-/**
- * A `docker` for `dev.containers.dockerPath` whose version queries answer as the files of {@link STATE} say: after the
- * seconds `delay` holds, and with the daemon's error when `down` exists (every version query) or `down-resolve` exists
- * (the plain `docker version` of the resolve-time check alone). Each version query is counted in `calls`. Every other
- * call goes to the real docker.
- */
-function standInDocker(): {
-  program: string;
-  steer(files: Readonly<Record<string, string | undefined>>): void;
-  versionCalls(): number;
-  remove(): void;
-} {
-  mkdirSync(STATE, {recursive: true});
-  const error =
-    'failed to connect to the docker API at unix:///var/run/remote-oss-none.sock';
-  const program = scriptProgram(
-    STATE,
-    'docker',
-    `state=${shellPath(STATE)}
-if [ "$1" = version ]; then
-  echo version >> "$state/calls"
-  if [ -f "$state/delay" ]; then sleep "$(cat "$state/delay")"; fi
-  if [ -f "$state/down" ] || { [ -f "$state/down-resolve" ] && [ $# -eq 1 ]; }; then
-    echo '${error}' >&2
-    exit 1
-  fi
-fi
-exec docker "$@"`,
-  );
-  return {
-    program,
-    steer: files => {
-      for (const file of ['calls', 'delay', 'down', 'down-resolve']) {
-        const text = files[file];
-        if (text === undefined) {
-          rmSync(path.join(STATE, file), {force: true});
-        } else {
-          writeFileSync(path.join(STATE, file), text);
-        }
-      }
-    },
-    versionCalls: () => {
-      try {
-        return readFileSync(path.join(STATE, 'calls'), 'utf8')
-          .split('\n')
-          .filter(line => line !== '').length;
-      } catch {
-        return 0;
-      }
-    },
-    remove: () => {
-      rmSync(STATE, {recursive: true, force: true});
-    },
-  };
-}
-
-/** Runs the palette's row Dev Containers: Reopen in Container, which the fuzzy match lists after the rows that rebuild. */
-function reopenFromPalette(name: string): Promise<void> {
-  return paletteRunRow(
-    name,
-    'Dev Containers: Reopen in Container',
-    'Dev Containers: Reopen in Container',
-  );
-}
-
 /** Waits for the notification that starts with `message` to show in window `name`. */
 async function toastShown(name: string, message: string): Promise<void> {
   await waitFor(
@@ -167,13 +94,15 @@ async function toastShown(name: string, message: string): Promise<void> {
   );
 }
 
+const execFileAsync = promisify(execFile);
+
 describe('Docker availability rows (card containers-200, part B)', function () {
   this.timeout(600_000);
 
-  let docker: ReturnType<typeof standInDocker>;
+  let docker: DockerStandIn;
 
   beforeEach(async () => {
-    docker = standInDocker();
+    docker = standInDocker('availability');
     docker.steer({});
     await setUserSetting('dev.containers.dockerPath', docker.program);
   });
@@ -615,47 +544,45 @@ describe('Docker availability rows (card containers-200, part B)', function () {
     }
   });
 
-  /** The dialog a trigger shows with the daemon down: its message, details and buttons, then what Cancel or Escape leaves. */
-  async function engineDialogOf(
-    name: string,
-    trigger: () => Promise<unknown>,
-    close: 'Cancel' | 'Escape',
-  ) {
-    const remoteBefore = (await windowState(name)).remoteName;
-    const titleBefore = await windowTitle(name);
-    const windowsBefore = openWindowNames().join();
-    const running = trigger();
-    running.catch(() => undefined);
-    let dialog = await waitForDialog(name);
-    if (dialog.buttons.includes('Got It')) {
-      const warning = dialog.message;
-      await answerDialog(name, 'Got It');
-      await waitFor(
-        'the attach warning to close',
-        async () => (await dialogOf(name))?.message !== warning,
-        30_000,
+  it('F-0202 AC-22 (c5635-cannot-reconnect-first): a connected dev container window whose container goes away shows core\u2019s Cannot reconnect, with Cancel and Reload Window (primary), before the resolve-time check runs, and Reload Window then shows the dialog of S144', async function () {
+    skipUntilEngineFakes(this);
+    const folder = devContainerFolder('c5635-cannot-reconnect', {
+      name: 'c5635-cannot-reconnect',
+    });
+    const name = await openFolderWindow(folder);
+    try {
+      await reopenInContainer(name);
+      docker.steer({'down-resolve': ''});
+      const before = docker.versionCalls();
+      const [containerId = ''] = await devContainersOf(folder);
+      await execFileAsync('docker', ['kill', containerId]);
+      const dialog = await waitForDialog(name, 120_000);
+      const primary = await primaryButtonOf(name);
+      const callsAtDialog = docker.versionCalls() - before;
+      await answerDialog(name, 'Reload Window');
+      const second = await waitForDialog(name, 300_000);
+      deepStrictEqual(
+        {
+          details: dialog.details,
+          buttons: dialog.buttons,
+          primary,
+          callsAtDialog,
+          secondDetails: second.details,
+        },
+        {
+          details: 'Cannot reconnect. Please reload the window.',
+          buttons: coreButtons(['Cancel', 'Reload Window']),
+          primary: 'Reload Window',
+          callsAtDialog: 0,
+          secondDetails: RESOLVE_DETAIL,
+        },
       );
-      dialog = await waitForDialog(name);
+    } finally {
+      docker.steer({});
+      await closeWindow(name).catch(() => undefined);
+      await removeContainers(folder);
     }
-    const primary = await primaryButtonOf(name);
-    if (close === 'Cancel') {
-      await answerDialog(name, 'Cancel');
-    } else {
-      await pressEscape(name);
-    }
-    await running.catch(() => undefined);
-    await new Promise(resolve => setTimeout(resolve, 3000));
-    return {
-      message: dialog.message,
-      details: dialog.details,
-      buttons: [...dialog.buttons],
-      primary,
-      sameRemote: (await windowState(name)).remoteName === remoteBefore,
-      sameTitle: (await windowTitle(name)) === titleBefore,
-      sameWindows: openWindowNames().join() === windowsBefore,
-      dialogAfter: await dialogOf(name),
-    };
-  }
+  });
 
   it('F-0202 AC-1, AC-5 (c5524-notice-reopen): Reopen in Container on the folder notification with the daemon unreachable shows the dialog of Docker’s error with Cancel and Show Log, and Cancel closes it and leaves the window local and unchanged', async function () {
     skipUntilEngineFakes(this);
@@ -781,6 +708,97 @@ describe('Docker availability rows (card containers-200, part B)', function () {
     } finally {
       docker.steer({});
       await closeWindow(name);
+    }
+  });
+
+  /** The window and folder of a reloaded dev container whose recovery quick pick has had Open Recent... chosen on it. */
+  async function openedRecent(label: string) {
+    const {folder, name} = await downOnReload(label);
+    await answerDialog(name, 'More Actions...');
+    await recoveryPick(name);
+    await chooseQuickPickRow(name, 'Open Recent...');
+    return {folder, name};
+  }
+
+  /** Waits until window `name` shows a quick pick that is no longer the recovery one, and returns it: core's recently opened picker. */
+  async function recentPick(name: string) {
+    let found: Awaited<ReturnType<typeof quickPickOf>>;
+    await waitFor(
+      `the recently opened picker to replace the recovery pick in window ${name}`,
+      async () => {
+        found = await quickPickOf(name);
+        return (
+          found !== undefined && found.placeholder !== RECOVERY_PLACEHOLDER
+        );
+      },
+      60_000,
+    );
+    return found;
+  }
+
+  it('F-0202 AC-19 (c5621-open-recent): Open Recent... on the recovery quick pick replaces it with core’s recently opened picker, which lists the folder with and without [Dev Container], and Escape there leaves the window disconnected without bringing the recovery pick back', async function () {
+    skipUntilEngineFakes(this);
+    const {folder, name} = await openedRecent('c5621-recent');
+    try {
+      const pick = await recentPick(name);
+      const rows = await allQuickPickRows(name);
+      await pressEscape(name);
+      await new Promise(resolve => setTimeout(resolve, 3000));
+      deepStrictEqual(
+        {
+          replaced: pick?.placeholder !== RECOVERY_PLACEHOLDER,
+          container: rows.some(entry =>
+            entry.label.startsWith(`${path.basename(folder)} [Dev Container`),
+          ),
+          local: rows.some(entry => entry.label === path.basename(folder)),
+          afterEscape: await quickPickOf(name),
+          indicator: (await indicatorOf(name)).startsWith(
+            'Disconnected from Dev Container',
+          ),
+        },
+        {
+          replaced: true,
+          container: true,
+          local: true,
+          afterEscape: undefined,
+          indicator: true,
+        },
+      );
+    } finally {
+      docker.steer({});
+      await closeWindow(name).catch(() => undefined);
+      await removeContainers(folder);
+    }
+  });
+
+  it('F-0202 AC-41 (c5621-open-recent-local): choosing the plain local folder in the recently opened picker reopens the same window on the local folder and shows the folder notification', async function () {
+    skipUntilEngineFakes(this);
+    const {folder, name} = await openedRecent('c5621-recent-local');
+    try {
+      await recentPick(name);
+      await chooseQuickPickRow(name, path.basename(folder));
+      await waitFor(
+        `window ${name} to be local on ${folder}`,
+        async () => {
+          const state = await windowState(name);
+          return state.remoteName === null && state.folders.length > 0;
+        },
+        120_000,
+      );
+      const state = await windowState(name);
+      deepStrictEqual(
+        {
+          remoteName: state.remoteName,
+          folder: pathToFileURL(folder).toString() === state.folders[0],
+          windows: openWindowNames().filter(each => each === name).length,
+          notice: await showsNotice(name, 60_000),
+        },
+        {remoteName: null, folder: true, windows: 1, notice: true},
+      );
+    } finally {
+      docker.steer({});
+      await closeWindow(name).catch(() => undefined);
+      await removeContainers(folder);
     }
   });
 });

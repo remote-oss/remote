@@ -210,6 +210,7 @@ import {
   workspaceDialogOptions,
 } from './open/folder-dialog.ts';
 import {openWorkspaceInContainer} from './open/open-workspace.ts';
+import {canReopenInSSHOf, volumeOnSSHOf} from './open/reopen-in-ssh-key.ts';
 import {canReopenLocallyOf} from './open/reopen-locally-key.ts';
 import {reopenOriginHandlersOf} from './open/reopen-origin.ts';
 import {
@@ -221,7 +222,7 @@ import {
   withEnvironment,
 } from './engine/effective-engine.ts';
 import {configWatchOf} from './config-watch/config-watch.ts';
-import {engineBaseOf, executableOf} from './engine/executable.ts';
+import {engineBaseOf, executableOf, fileOf} from './engine/executable.ts';
 import {
   type FirstCheckHost,
   firstCheckHostOf,
@@ -2473,16 +2474,23 @@ export async function activate(
             ),
         };
       }
+      /** The Docker program of `dev.containers.dockerPath` as this machine starts it. */
+      function configuredDockerFile(): string {
+        return fileOf(
+          executableOf(
+            vscode.workspace.getConfiguration().get(settings.dockerPath.id),
+            undefined,
+            process.platform,
+          ),
+        );
+      }
       /** Clone Repository in Named Container Volume's command, over the editor and this machine. */
       function namedCloneCommand(): CommandHandler {
         let engine: PinnedEngine = {};
         return {
           execute: async () => {
             engine = await windowPinnedEngine();
-            const configured = vscode.workspace
-              .getConfiguration()
-              .get(settings.dockerPath.id);
-            const dockerPath = (configured as string | undefined) ?? 'docker';
+            const dockerPath = configuredDockerFile();
             const host = withEnvironment(nodeEngineHost(dockerPath), () =>
               engineEnvironment(engineSources()),
             );
@@ -2565,10 +2573,7 @@ export async function activate(
         return {
           execute: async () => {
             const engine = await windowPinnedEngine();
-            const configured = vscode.workspace
-              .getConfiguration()
-              .get(settings.dockerPath.id);
-            const dockerPath = (configured as string | undefined) ?? 'docker';
+            const dockerPath = configuredDockerFile();
             const stepPorts = {
               engine: withEnvironment(nodeEngineHost(dockerPath), () =>
                 engineEnvironment(engineSources()),
@@ -3432,6 +3437,7 @@ export async function activate(
               ),
         folderOpen: () => (vscode.workspace.workspaceFolders ?? []).length > 0,
         onVolume: () => windowOnVolume(vscode.env.remoteAuthority),
+        onSSHVolume: () => volumeOnSSHOf(vscode.env.remoteAuthority),
         opener: reopenPorts.opener,
         inform: text => {
           void vscode.window.showInformationMessage(text);
@@ -4940,6 +4946,13 @@ export async function activate(
       served.missing.includes('resolvers')
         ? false
         : canReopenLocallyOf(vscode.env.remoteAuthority, process.platform),
+    );
+    void vscode.commands.executeCommand(
+      'setContext',
+      contextKeys.canReopenInSSH.id,
+      served.missing.includes('resolvers')
+        ? false
+        : canReopenInSSHOf(vscode.env.remoteAuthority, process.platform),
     );
     if (served.missing.length === 0) {
       // The window that Edit devcontainer.json in SSH opened shows no notification.

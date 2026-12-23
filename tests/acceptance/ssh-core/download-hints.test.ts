@@ -16,6 +16,11 @@ import {
   freshHost,
 } from '../windows/maintenance.ts';
 import {keepingSettings, PLATFORMS} from '../windows/tunnel-support.ts';
+import {
+  cellsOf,
+  firstRowOf,
+  wholeTableOf,
+} from '../windows/troubleshooting-support.ts';
 
 /** STR:S049 and STR:S050 with the setting's name filled in. */
 const LOCALLY =
@@ -111,6 +116,65 @@ describe('the hints of a host download that fails with the local download off (c
         for (const each of moved) {
           await onHostAs('root', 'mv', `${each}.off`, each);
         }
+      }
+    });
+  });
+
+  it('F-2403 AC-28 (c5606-download-failed-table): the troubleshooting table of a failed host download has the row ServerDownloadFailed with the message of STR:S003 and STR:S043 and the five mitigations in order, and the dialog is unchanged', async () => {
+    await keepingSettings(async () => {
+      const name = 'c5606-table';
+      await freshHost();
+      await userSettings({
+        ...PLATFORMS,
+        'remote.SSH.serverDownloadUrlTemplate': `${variable('HARNESS_DOWNLOADS_HTTP')}/missing/\${os}-\${arch}/\${commit}`,
+        'remote.SSH.localServerDownload': 'off',
+        'remote.SSH.experimental.enhancedSessionLogs': true,
+        'terminal.integrated.tabs.hideCondition': 'never',
+        'terminal.integrated.fontSize': 6,
+      });
+      appendScript(dismissals(name));
+      await openWindow('harness', name);
+      try {
+        await waitFor(
+          'the failure dialog',
+          () => recordLines('failureDialog', name).length > 0,
+          180_000,
+        );
+        const dialog = recordLines('failureDialog', name).at(-1)?.question;
+        const table = await wholeTableOf(name);
+        const [status, message, mitigations] = firstRowOf(table);
+        deepStrictEqual(
+          {
+            dialog,
+            header: cellsOf(table[1]),
+            status,
+            message,
+            mitigations: (mitigations ?? '')
+              .split('•')
+              .map(each => each.trim())
+              .filter(each => each !== ''),
+          },
+          {
+            dialog:
+              'Could not establish connection to "harness": Downloading VS Code Server failed. Please try again later.',
+            header: ['Status', 'Message', 'Mitigations', 'Resources'],
+            status: 'ServerDownloadFailed',
+            message:
+              'A VS Code Server matching your local installation could not be downloaded from the internet. (Downloading VS Code Server failed. Please try again later.)',
+            mitigations: [
+              'Ensure that the remote server has internet access and has access to the VS Code CDN',
+              'If your remote server is behind a firewall, ask your IT department to allow access to the VS Code CDN',
+              LOCALLY,
+              "If your remote server is behind a proxy, provide the proxy URL with setting 'remote.SSH.httpProxy' or 'remote.SSH.httpsProxy'",
+              'Update VS Code and try again later',
+            ],
+          },
+        );
+      } finally {
+        await userSettings({
+          'remote.SSH.experimental.enhancedSessionLogs': undefined,
+        }).catch(() => undefined);
+        await closeWindow(name).catch(() => undefined);
       }
     });
   });
