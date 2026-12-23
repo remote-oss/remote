@@ -461,6 +461,7 @@ import {
   type NotificationVariant,
   offerReopen,
   resetReopenNotification,
+  workspaceKindOf,
 } from './open/reopen-notification.ts';
 import {markdownOfText} from './explorer/markdown-text.ts';
 import {
@@ -1780,12 +1781,7 @@ export async function activate(
       {
         window: {
           remoteName: vscode.env.remoteName,
-          workspace:
-            vscode.workspace.workspaceFile === undefined
-              ? 'none'
-              : vscode.workspace.workspaceFile.scheme === 'file'
-                ? 'saved'
-                : 'untitled',
+          workspace: workspaceKindOf(vscode.workspace.workspaceFile),
           folders: windowFolders(),
         },
         global: context.globalState,
@@ -3029,6 +3025,7 @@ export async function activate(
           'hostRoute' | 'distroRoute' | 'distroRefusal'
         > = {
           platformOf: programPlatformOf,
+          clientPath: path,
           requirements: {
             daemonFigures: (base, cancellation) =>
               daemonFigures(over.preflight, base, cancellation),
@@ -3065,7 +3062,7 @@ export async function activate(
               const file = vscode.workspace.workspaceFile;
               return file === undefined
                 ? undefined
-                : {scheme: file.scheme, fsPath: file.fsPath};
+                : {scheme: file.scheme, fsPath: file.fsPath, path: file.path};
             },
             serializedFile: over.serializedFile,
           },

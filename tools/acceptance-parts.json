@@ -166,6 +166,7 @@
       "label.test.ts": 0.3,
       "lifecycle-substitution.test.ts": 0.2,
       "substitution.test.ts": 0.2,
+      "substitution-setups.test.ts": 6,
       "no-name-errors.test.ts": 3.5,
       "relay-host.test.ts": 0.2
     },
@@ -605,6 +606,7 @@
       "missing-docker.test.ts": 0.6,
       "recovery.test.ts": 5,
       "reopen-in-ssh.test.ts": 3,
+      "reopen-workspace.test.ts": 1,
       "tag-hash.test.ts": 4,
       "volume-clone.test.ts": 3
     },
@@ -780,6 +782,7 @@
     "ssh-containers-exec": {
       "recovery.test.ts": "the daemon-down row of card #5633 (F-0202 AC-63) adds one container start and two reloads to the failed build's 0.8, like tag-hash.test.ts, with no hosted measurement yet",
       "reopen-in-ssh.test.ts": "the four Reopen Folder in SSH rows of cards #5613 and #5614 (F-0406 AC-4, AC-15, AC-19 part, AC-37 part), four container starts and a reload like tag-hash.test.ts, measured on a hosted run at 4febb018f: 4 passing in 2 minutes (job 158383839703)",
+      "reopen-workspace.test.ts": "the two Reopen in Container and Reopen Folder in SSH rows of a saved workspace over SSH (card #5690, F-0401 AC-16, F-0406 AC-31 part), each opening a workspace window and starting a container, measured on a hosted run at 121206e1f: 2 passing in 1 minute (job 158404018702)",
       "volume-clone.test.ts": "the SSH volume clone row of card #5514 (F-0406 AC-35), one clone and a build like first-clone.test.ts, with no hosted measurement yet"
     },
     "containers-user-cli": {

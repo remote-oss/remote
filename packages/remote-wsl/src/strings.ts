@@ -56,3 +56,9 @@ export const RUNNING_FROM_DEV_UNSUPPORTED =
 
 /** The name of the terminal that shows the extension's log. */
 export const WSL_TERMINAL_NAME = 'WSL';
+
+/** STR:S044, the placeholder of the install picker. */
+export const ADD_DISTRO_PLACEHOLDER = 'Select the WSL distro to install';
+
+/** STR:S068, the install picker's last entry; `{0}` is the globe icon. */
+export const BROWSE_STORE_TEMPLATE = '{0} Browse Store...';
