@@ -184,10 +184,10 @@ export async function pickDistro(
 }
 
 /** Opens `registeredName` in `target`, once its name passes `validDistroName`; a refusal writes one line. */
-async function openDistro(
+export async function openDistro(
   registeredName: string,
   target: OpenTarget,
-  ports: ConnectPorts,
+  ports: Pick<ConnectPorts, 'openRemote' | 'logger'>,
 ): Promise<void> {
   if (!validDistroName(registeredName)) {
     ports.logger.info(

@@ -207,6 +207,14 @@ describe('D1: the management verbs', () => {
     ]);
   });
 
+  it('F-6502 manage: unregister names the distro', async () => {
+    const {fake} = await managed('unregister', ['Debian']);
+    deepStrictEqual(fake.started[0]?.programArguments, [
+      '--unregister',
+      'Debian',
+    ]);
+  });
+
   it('cw01 manage: setDefault names the distro', async () => {
     const {fake} = await managed('setDefault', ['Debian']);
     deepStrictEqual(fake.started[0]?.programArguments, [

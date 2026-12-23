@@ -28,6 +28,7 @@ export {
   type DistrosResult,
   type Presence,
   type SetDefaultResult,
+  type UnregisterResult,
 } from './distro-inventory.ts';
 export {
   multiDistroAllowed,

@@ -2,6 +2,7 @@ import type {HostChannel, ScriptOutcome, ScriptRequest} from 'lib-host';
 import type {Logger} from 'lib-log';
 import type {ProductProfile} from 'lib-product';
 import type {ProbedHost} from 'lib-server';
+import type {DistroRow} from 'lib-wsl';
 
 /** A product of its own, so that no row reads a real product's names. */
 export const PROFILE: ProductProfile = {
@@ -23,6 +24,19 @@ export const PROFILE: ProductProfile = {
   serverLicense: [],
   serverLicenseUrl: '',
 };
+
+/** A row of the distro list: version 2 and stopped unless the row says otherwise. */
+export function distroRow(
+  name: string,
+  options: {isDefault?: boolean; version?: DistroRow['version']} = {},
+): DistroRow {
+  return {
+    name,
+    isDefault: options.isDefault ?? false,
+    state: 'stopped',
+    version: options.version ?? 2,
+  };
+}
 
 /** A logger that keeps its info lines in `lines`. */
 export function loggerInto(lines: string[]): Logger {

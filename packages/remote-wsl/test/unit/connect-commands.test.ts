@@ -1,6 +1,5 @@
 import {deepStrictEqual} from 'node:assert';
 import type {OpenOutcome, OpenTarget} from 'lib-authority';
-import {createLogger, type LogLine} from 'lib-log';
 import type {DistroRow, DistrosResult} from 'lib-wsl';
 import {
   byDistroName,
@@ -12,6 +11,7 @@ import {
   type PickItem,
 } from '../../src/commands/connect-commands.ts';
 import {commands} from '../../src/identifiers.generated.ts';
+import {distroRow, loggerInto} from './connect-fixtures.ts';
 
 const TEXTS = {
   placeholder: 'Select WSL distro',
@@ -21,19 +21,6 @@ const TEXTS = {
   noDistro: 'No WSL distros found.',
   addDistro: 'Add Distro',
 };
-
-/** A row of the list: version 2 and stopped unless the row says otherwise. */
-function distroRow(
-  name: string,
-  options: {isDefault?: boolean; version?: DistroRow['version']} = {},
-): DistroRow {
-  return {
-    name,
-    isDefault: options.isDefault ?? false,
-    state: 'stopped',
-    version: options.version ?? 2,
-  };
-}
 
 /** What the commands did in a scene. */
 interface Scene {
@@ -94,14 +81,7 @@ function sceneOf(
           Promise.reject(options.addFailure);
     },
     texts: TEXTS,
-    logger: createLogger(
-      {
-        write: (line: LogLine) => {
-          scene.lines.push(line.message);
-        },
-      },
-      {minimumLevel: () => 'trace'},
-    ),
+    logger: loggerInto(scene.lines),
     cancellation: new AbortController().signal,
     inWslWindow: () => options.inWslWindow ?? false,
   };

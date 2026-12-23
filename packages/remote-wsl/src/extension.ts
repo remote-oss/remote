@@ -16,7 +16,11 @@ import {
   resolverEditorOf,
   WSL_RESOLVER_OPTIONS,
 } from 'lib-authority';
-import {type CommandManifest, identifierHost} from 'lib-identifiers';
+import {
+  type CommandHandler,
+  type CommandManifest,
+  identifierHost,
+} from 'lib-identifiers';
 import {acceptanceTerminalPortFor, type EditorLogPort} from 'lib-log';
 import {profileOf} from 'lib-product';
 import {
@@ -73,14 +77,33 @@ import {
 import {RUNTIME_COMMAND_IDS} from './commands/runtime-commands.ts';
 import {addDistro, type InstallPickItem} from './commands/add-distro.ts';
 import {acceptanceInstallEffectsFor} from './commands/install-effects.ts';
-import {pendingHandler, pendingHandlers} from './commands/pending-handlers.ts';
+import {
+  pendingHandler,
+  pendingHandlers,
+  type TARGETS_COMMANDS,
+} from './commands/pending-handlers.ts';
 import {withPresenceGate} from './commands/presence-gate.ts';
 import {presenceBoundMilliseconds} from './defaults.ts';
-import {commands, runtimeCommands, standDown} from './identifiers.generated.ts';
+import {
+  commands,
+  runtimeCommands,
+  standDown,
+  views,
+} from './identifiers.generated.ts';
+import {
+  createTargetsView,
+  type DistroNode,
+  type TargetsPorts,
+  type TargetsView,
+} from './targets/targets-view.ts';
 import {wslLogOf} from './log/wsl-log.ts';
 import {
   ADD_DISTRO_BUTTON,
+  CONNECTED_HOVER,
   DEFAULT_DISTRO_DESCRIPTION,
+  DELETE_DISTRO_BUTTON,
+  DELETE_DISTRO_QUESTION,
+  NOT_CONNECTED_HOVER,
   ADD_DISTRO_PLACEHOLDER,
   BROWSE_STORE_TEMPLATE,
   DOCUMENTATION_BUTTON,
@@ -270,6 +293,28 @@ export async function activate(
     available,
     connectPortsOf(inventory, logger, closing.signal),
   );
+  const targets = createTargetsView(
+    targetsPortsOf(inventory, logger, closing.signal),
+  );
+  const targeting: Record<(typeof TARGETS_COMMANDS)[number], CommandHandler> = {
+    openDistroInCurrentWindow: {
+      isAvailable: available,
+      execute: (node: unknown) => targets.openInCurrentWindow(node),
+    },
+    openDistroInNewWindow: {
+      isAvailable: available,
+      execute: (node: unknown) => targets.openInNewWindow(node),
+    },
+    setDefaultDistro: {
+      isAvailable: available,
+      execute: (node: unknown) => targets.setDefault(node),
+    },
+    deleteDistro: {
+      isAvailable: available,
+      execute: (node: unknown) => targets.deleteDistro(node),
+    },
+    refresh: {isAvailable: available, execute: () => targets.refresh()},
+  };
   const result = await activateWsl({
     table: {
       commands,
@@ -284,7 +329,7 @@ export async function activate(
     commands: host,
     handlers: {
       ...withPresenceGate(
-        {...pendingHandlers(available), ...connecting},
+        {...pendingHandlers(available), ...connecting, ...targeting},
         {
           gated: onWindows,
           presence: cancellation => inventory.presence(cancellation),
@@ -349,6 +394,7 @@ export async function activate(
     return;
   }
   context.subscriptions.push({dispose: result.dispose});
+  context.subscriptions.push(registerTargetsView(targets));
   await registerConnect(context, {runner, inventory, logger, onWindows});
 }
 
@@ -526,12 +572,6 @@ function connectPortsOf(
   logger: ConnectPorts['logger'],
   cancellation: AbortSignal,
 ): ConnectPorts {
-  const opener = {
-    executeCommand: (command: string, ...parameters: unknown[]) =>
-      vscode.commands.executeCommand(command, ...parameters),
-    addressOf: (parts: {scheme: string; authority?: string; path: string}) =>
-      vscode.Uri.from(parts),
-  };
   return {
     inventory,
     showQuickPick: async (items, placeholder) => {
@@ -543,7 +583,7 @@ function connectPortsOf(
     showInformation: (message, buttons) =>
       vscode.window.showInformationMessage(message, ...buttons),
     openRemote: (authority, target) =>
-      openRemote(opener, authority, {pathKind: 'folder', target}),
+      openRemote(editorOpener(), authority, {pathKind: 'folder', target}),
     addDistro: () => vscode.commands.executeCommand(commands.addDistro.id),
     texts: {
       placeholder: vscode.l10n.t(PICKER_PLACEHOLDER),
@@ -556,5 +596,76 @@ function connectPortsOf(
     logger,
     cancellation,
     inWslWindow: () => vscode.env.remoteName === 'wsl',
+  };
+}
+
+/** The view's ports from the editor. */
+function targetsPortsOf(
+  inventory: TargetsPorts['inventory'],
+  logger: TargetsPorts['logger'],
+  cancellation: AbortSignal,
+): TargetsPorts {
+  return {
+    inventory,
+    windowOf: () => ({
+      remoteName: vscode.env.remoteName,
+      authority: vscode.env.remoteAuthority,
+    }),
+    confirmDelete: async (question, deleteButton) =>
+      (await vscode.window.showInformationMessage(
+        '',
+        {modal: true, detail: question},
+        deleteButton,
+      )) === deleteButton,
+    openRemote: (authority, target) =>
+      openRemote(editorOpener(), authority, {pathKind: 'folder', target}),
+    texts: {
+      defaultDistro: vscode.l10n.t(DEFAULT_DISTRO_DESCRIPTION),
+      wslOne: vscode.l10n.t(WSL_ONE_DESCRIPTION),
+      connected: vscode.l10n.t(CONNECTED_HOVER),
+      notConnected: vscode.l10n.t(NOT_CONNECTED_HOVER),
+      deleteQuestion: name => vscode.l10n.t(DELETE_DISTRO_QUESTION, name),
+      deleteButton: vscode.l10n.t(DELETE_DISTRO_BUTTON),
+    },
+    logger,
+    cancellation,
+  };
+}
+
+/** Registers the WSL Targets view over `targets`. */
+function registerTargetsView(targets: TargetsView): vscode.Disposable {
+  const changed = new vscode.EventEmitter<undefined>();
+  const subscription = targets.onDidChange(() => {
+    changed.fire(undefined);
+  });
+  const treeView = vscode.window.createTreeView<DistroNode>(views.targetsWsl, {
+    treeDataProvider: {
+      onDidChangeTreeData: changed.event,
+      getChildren: async element =>
+        element === undefined ? [...(await targets.children())] : [],
+      getTreeItem: node => {
+        const item = new vscode.TreeItem(
+          node.label,
+          vscode.TreeItemCollapsibleState.None,
+        );
+        item.id = node.id;
+        item.description = node.description ?? false;
+        item.tooltip = node.tooltip;
+        item.iconPath = new vscode.ThemeIcon(node.icon);
+        item.contextValue = node.contextValue;
+        return item;
+      },
+    },
+  });
+  return vscode.Disposable.from(treeView, changed, subscription);
+}
+
+/** The editor's side of opening a window on a remote authority. */
+function editorOpener(): Parameters<typeof openRemote>[0] {
+  return {
+    executeCommand: (command: string, ...parameters: unknown[]) =>
+      vscode.commands.executeCommand(command, ...parameters),
+    addressOf: (parts: {scheme: string; authority?: string; path: string}) =>
+      vscode.Uri.from(parts),
   };
 }
