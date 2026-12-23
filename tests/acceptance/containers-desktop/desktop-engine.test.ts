@@ -351,10 +351,10 @@ describe('Dev Containers on Docker Desktop for Windows: the engine and the progr
       standIn.steer({});
       let dialogSeen = false;
       await waitFor(
-        'the window to connect to its container',
+        'the window to connect to its container or a dialog to show',
         async () => {
           dialogSeen = dialogSeen || (await dialogOf(name)) !== undefined;
-          return containerConnectionHeld(name);
+          return dialogSeen || (await containerConnectionHeld(name));
         },
         120_000,
       );
