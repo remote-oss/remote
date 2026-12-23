@@ -217,13 +217,23 @@ async function dialogsOfCommands(
   const results: Record<string, unknown> = {};
   for (const label of labels) {
     const mark = await watchQuickInput(name);
-    const dialog = await engineDialogOf(
-      name,
-      () => paletteRunRow(name, label, label),
-      'Cancel',
-    );
+    let shown: Record<string, unknown>;
+    try {
+      shown = await engineDialogOf(
+        name,
+        () => paletteRunRow(name, label, label),
+        'Cancel',
+      );
+    } catch (caught) {
+      shown = {
+        failed: String(caught).split('\n')[0],
+        dialog: await dialogOf(name),
+      };
+      await pressEscape(name).catch(() => undefined);
+      await pressEscape(name).catch(() => undefined);
+    }
     results[label] = {
-      ...dialog,
+      ...shown,
       inputs: (await quickInputsSince(name, mark)).filter(
         placeholder => placeholder !== PALETTE_PLACEHOLDER,
       ),
