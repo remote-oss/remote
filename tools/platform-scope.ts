@@ -14,9 +14,6 @@ export const HOST_SCRIPT_SUFFIX = ' [host script: POSIX clients only, #4120]';
 /** What the title of a suite of POSIX client paths skipped on a Windows client ends with. */
 export const POSIX_CLIENT_PATH_SUFFIX = ' [POSIX client path, #4120]';
 
-/** What the title of a suite for a Windows client criterion, skipped on any other client, ends with. */
-export const WINDOWS_CLIENT_SUFFIX = ' [Windows client only, F-2102 BR-14]';
-
 /** Whether the client's file system keeps POSIX modes; Windows expresses access as access lists instead. */
 export const KEEPS_MODES: boolean = process.platform !== 'win32';
 
@@ -71,20 +68,4 @@ export function describePosixClientPaths(
   platform: string = process.platform,
 ): void {
   describeOffWindows(title, body, POSIX_CLIENT_PATH_SUFFIX, platform);
-}
-
-/**
- * Registers the suite `title`, whose criterion is given a Windows client, for Windows clients only: on any other client
- * it registers the suite as skipped, under its title and `WINDOWS_CLIENT_SUFFIX`. `platform` is the client's.
- */
-export function describeWindowsClientOnly(
-  title: string,
-  body: (this: Mocha.Suite) => void,
-  platform: string = process.platform,
-): void {
-  if (platform === 'win32') {
-    describe(title, body);
-  } else {
-    describe.skip(`${title}${WINDOWS_CLIENT_SUFFIX}`, body);
-  }
 }

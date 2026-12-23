@@ -7,7 +7,6 @@
 import {deepStrictEqual} from 'node:assert';
 import {readdirSync, readFileSync} from 'node:fs';
 import path from 'node:path';
-import {describeWindowsClientOnly} from '../../../tools/platform-scope.ts';
 import {
   connectWith,
   hostBlock,
@@ -51,48 +50,56 @@ async function connected(
   );
 }
 
-describeWindowsClientOnly(
-  'a Windows client turns off the connection sharing (F-2102 BR-14)',
-  function () {
-    this.timeout(300_000);
+/** Skips the suite off a Windows client: F-2102 BR-14 is a Windows client criterion. */
+function skipOffWindows(context: Mocha.Context): void {
+  if (process.platform !== 'win32') {
+    context.skip();
+  }
+}
 
-    it('F-2102 AC-41 (c-5798-sharing-off): a host with ControlMaster auto, a ControlPath and ControlPersist 600 connects with the same prompts as without them, creates no socket, shows no notice about them, leaves its file as it was, and the log names the keywords turned off', async () => {
-      const folder = variable('HARNESS_RUN_FOLDER');
-      const plain = await connected(PLAIN, []);
-      const shared = await connected(SHARED, [
-        'ControlMaster auto',
-        `ControlPath ${path.win32.join(folder, 'cm-%r@%h-%p')}`,
-        'ControlPersist 600',
-      ]);
-      const sockets = readdirSync(folder).filter(entry =>
-        entry.startsWith('cm-'),
-      );
-      deepStrictEqual(
-        {
-          prompts: shared.prompts,
-          sockets,
-          notices: shared.toasts.filter(toast =>
-            /ControlMaster|ControlPath|sharing/iu.test(toast),
-          ),
-          unchanged: shared.fileBefore === shared.fileAfter,
-          plainLines: plain.connectLog.filter(line =>
-            line.includes('turned off'),
-          ),
-          sharedLines: shared.connectLog.filter(line =>
-            line.includes('turned off'),
-          ),
-        },
-        {
-          prompts: plain.prompts.map(prompt => prompt.replace(PLAIN, SHARED)),
-          sockets: [],
-          notices: [],
-          unchanged: true,
-          plainLines: [],
-          sharedLines: [
-            `the configuration's ControlMaster and ControlPath were turned off for ${SHARED}: the Windows OpenSSH client has no connection sharing`,
-          ],
-        },
-      );
-    });
-  },
-);
+describe('a Windows client turns off the connection sharing (F-2102 BR-14)', function () {
+  this.timeout(300_000);
+
+  before(function () {
+    skipOffWindows(this);
+  });
+
+  it('F-2102 AC-41 (c-5798-sharing-off): a host with ControlMaster auto, a ControlPath and ControlPersist 600 connects with the same prompts as without them, creates no socket, shows no notice about them, leaves its file as it was, and the log names the keywords turned off', async () => {
+    const folder = variable('HARNESS_RUN_FOLDER');
+    const plain = await connected(PLAIN, []);
+    const shared = await connected(SHARED, [
+      'ControlMaster auto',
+      `ControlPath ${path.win32.join(folder, 'cm-%r@%h-%p')}`,
+      'ControlPersist 600',
+    ]);
+    const sockets = readdirSync(folder).filter(entry =>
+      entry.startsWith('cm-'),
+    );
+    deepStrictEqual(
+      {
+        prompts: shared.prompts,
+        sockets,
+        notices: shared.toasts.filter(toast =>
+          /ControlMaster|ControlPath|sharing/iu.test(toast),
+        ),
+        unchanged: shared.fileBefore === shared.fileAfter,
+        plainLines: plain.connectLog.filter(line =>
+          line.includes('turned off'),
+        ),
+        sharedLines: shared.connectLog.filter(line =>
+          line.includes('turned off'),
+        ),
+      },
+      {
+        prompts: plain.prompts.map(prompt => prompt.replace(PLAIN, SHARED)),
+        sockets: [],
+        notices: [],
+        unchanged: true,
+        plainLines: [],
+        sharedLines: [
+          `the configuration's ControlMaster and ControlPath were turned off for ${SHARED}: the Windows OpenSSH client has no connection sharing`,
+        ],
+      },
+    );
+  });
+});
