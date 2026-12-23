@@ -24,6 +24,7 @@ export function channelBase(): SshHostChannelOptions {
         port: '22',
         localForwards: [],
         clearAllForwardings: false,
+        proxied: false,
       },
       programs: {sshProgram: '/usr/bin/ssh', scpProgram: '/usr/bin/scp'},
       homeFolder: '/home/user',
