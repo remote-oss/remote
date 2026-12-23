@@ -150,7 +150,7 @@ describe('GnuPG agent forwarding for a window of an SSH host (card #5878, F-1004
             `command -v gpg >/dev/null && echo gpg; ls -A /root/.gnupg 2>/dev/null | grep -Ec '${FILES}'; true`,
           ),
         ],
-        [[], ['running'], 'gpg\n0'],
+        [[], ['running'], 'gpg\n0\n'],
       );
     } finally {
       await closeWindow(NO_HOME).catch(() => undefined);
