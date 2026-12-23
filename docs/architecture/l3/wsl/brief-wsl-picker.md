@@ -117,19 +117,19 @@ F-6701's card's work. This brief fixes only that the picker, its order and its t
 
 | AC | Row, launch | Note |
 |---|---|---|
-| 1, 2, 12, 22 | the palette and remote-menu reads, `wsl-win` | 22 sets the key with `setContext` |
-| 3, 4, 13, 16 | the picker's reads, `wsl-win`, over fixture distros registered by `wsl --import` under names that differ in case and in WSL's order, with a default that's not first by name | 16 from a connected WSL window |
+| 1, 2, 12, 22 | the palette and remote-menu reads, `wsl` | 22 sets the key with `setContext` |
+| 3, 4, 13, 16 | the picker's reads, `wsl`, over fixture distros registered by `wsl --import` under names that differ in case and in WSL's order, with a default that's not first by name | 16 from a connected WSL window |
 | 5 | as 3, with `tools/acceptance-wsl.ts`'s WSL 1 fixture (`acceptance-<run>-wsl1`, `runDistros(runId).wsl1`) | |
 | 6 | a fixture registered under the name `docker-desktop` with `wsl --import` | the picker reads names only, so an imported stand-in is the case |
 | 7 | open, `wsl --unregister` a fixture outside VS Code, open again | |
-| 8, 9, 10, 11, 14 | the connect reads, `wsl-win`, after #5454 | 14 with the fixture stopped by `wsl --terminate` |
+| 8, 9, 10, 11, 14 | the connect reads, `wsl`, after #5454 | 14 with the fixture stopped by `wsl --terminate` |
 | 15 | 8 and 9 from a Restricted Mode window, on the `wsl-trust` launch | no trust prompt in the dialog log. AC-1's "also in Restricted Mode" clause is read there too |
 | 17 | a fixture whose server can't start (an Alpine rootfs without its libraries) | F-6208's dialog belongs to #5454's line. If the rootfs can't be fetched on the runner, a limitation issue |
 | 18 | a Windows client with WSL absent, on the `wsl-absent` launch (its job runs `wsl --uninstall` first) | |
 | 19 | no distro, on the `wsl-nodistro` launch (the hosted image with no distro installed) | |
-| 20, 21 | F-6001 §19's rows on Linux and in the web build; 21 on `wsl-win` | |
+| 20, 21 | F-6001 §19's rows on Linux and in the web build; 21 on `wsl` | |
 | 23 | a read of `wsl --list --verbose` and the settings files before and after 8 | |
-| 24, 25 | from a connected WSL window, `wsl-win`, after #5454: a pick of another fixture and of the window's own; then "Connect to WSL" shows the picker and Escape leaves the window connected | |
+| 24, 25 | from a connected WSL window, `wsl`, after #5454: a pick of another fixture and of the window's own; then "Connect to WSL" shows the picker and Escape leaves the window connected | |
 
 **The launches:** `wsl` (fixture distros), `wsl-absent`, `wsl-nodistro`, and a new namedOnly `wsl-trust` (`TRUST_LAUNCH`,
 `wslDistros: true`, `security.workspace.trust.startupPrompt: never`) for the Restricted Mode reads.

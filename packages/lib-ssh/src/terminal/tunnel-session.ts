@@ -6,7 +6,10 @@
  */
 
 import {type Invocation, TUNNEL_SUCCESS_LINE} from '../arguments/invocation.ts';
-import {setupMarkerOf} from '../diagnostics/setup-report.ts';
+import {
+  type LoginTarget,
+  targetAuthenticated,
+} from '../diagnostics/setup-report.ts';
 import {LineSplitter} from '../process/line-splitter.ts';
 import type {LoginTerminals, TerminalEnd} from './login-terminal.ts';
 
@@ -49,12 +52,13 @@ function isForwardFailureFor(line: string, localPort: number): boolean {
 }
 
 /**
- * Starts `invocation`, the tunnel run, in an `SSH Tunnel` terminal for the window's `localPort`; `input` is written to
- * the terminal once ssh reports it is authenticated, when the tunnel's command goes in on its input.
+ * Starts `invocation`, the tunnel run to `target`, in an `SSH Tunnel` terminal for the window's `localPort`; `input` is
+ * written to the terminal once ssh reports the target is authenticated, when the tunnel's command goes in on its input.
  */
 export function openTunnelSession(
   terminals: LoginTerminals,
   invocation: Invocation,
+  target: LoginTarget,
   localPort: number,
   reveal: boolean,
   input?: string,
@@ -75,7 +79,7 @@ export function openTunnelSession(
     if (
       !inputSent &&
       input !== undefined &&
-      setupMarkerOf(line) === 'authenticated'
+      targetAuthenticated(line, target)
     ) {
       inputSent = true;
       terminal.send(input);

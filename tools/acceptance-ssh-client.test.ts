@@ -1,6 +1,6 @@
 import {deepStrictEqual} from 'node:assert';
 import path from 'node:path';
-import {pinnedSshClient} from './acceptance-ssh-client.ts';
+import {pinnedSshClient, pinnedSshServer} from './acceptance-ssh-client.ts';
 import type {CommandResult, CommandRunner} from './command-runner.ts';
 
 const CLIENT = '/cache/remote-oss/openssh-10.6p2-9ae44872090c/bin/ssh';
@@ -95,6 +95,39 @@ describe('the pinned OpenSSH client of the ssh-newclient launch (card #2600)', (
     deepStrictEqual(
       refused,
       'the ssh-newclient launch needs the pinned OpenSSH client, and tools/install-openssh failed (0): nothing built',
+    );
+  });
+
+  it('#5736: the server is the sshd path that the install script prints last for --server, and nothing else runs', () => {
+    const script = path.join('/repo', 'tools', 'install-openssh');
+    const sshd = '/cache/remote-oss/openssh-10.6p2-9ae44872090c/bin/sshd';
+    const world = recording({
+      [script]: {status: 0, stdout: `${sshd}\n`, stderr: 'built\n'},
+    });
+    deepStrictEqual(
+      [pinnedSshServer(world.command, '/repo'), world.calls],
+      [sshd, [[script, '--server']]],
+    );
+  });
+
+  it('#5736: a server build that fails refuses the row with its last lines', () => {
+    const script = path.join('/repo', 'tools', 'install-openssh');
+    const world = recording({
+      [script]: {
+        status: 1,
+        stdout: '',
+        stderr: 'make: *** [sshd] Error 1\n',
+      },
+    });
+    let refused = 'not refused';
+    try {
+      pinnedSshServer(world.command, '/repo');
+    } catch (error) {
+      refused = error instanceof Error ? error.message : 'other';
+    }
+    deepStrictEqual(
+      refused,
+      'a row whose SSH host is the machine of the run needs the pinned OpenSSH server, and tools/install-openssh failed (1): make: *** [sshd] Error 1',
     );
   });
 });

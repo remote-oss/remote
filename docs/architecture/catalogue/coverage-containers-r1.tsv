@@ -794,7 +794,7 @@ F-0417.AC-25	acceptance
 F-0417.AC-26	acceptance	
 F-0417.AC-27	acceptance	
 F-0417.AC-28	acceptance	
-F-0417.AC-29	todo	
+F-0417.AC-29	acceptance	
 F-0417.AC-30	todo	
 F-0417.AC-31	acceptance	
 F-0417.AC-32	acceptance	
@@ -1018,7 +1018,7 @@ F-0504.AC-12	todo
 F-0504.AC-13	todo	
 F-0504.AC-14	todo	
 F-0504.AC-15	acceptance	
-F-0504.AC-16	todo	
+F-0504.AC-16	open	(c5826-explore-palette), (c5826-explore-row)
 F-0504.AC-17	core	core: the status bar truncates the label and its aria-label
 F-0504.AC-18	todo	
 F-0504.AC-19	acceptance	

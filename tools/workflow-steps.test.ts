@@ -1,5 +1,6 @@
 import {deepStrictEqual} from 'node:assert';
 import {
+  nonEmptyLines,
   runPowerShellStepScript,
   runStepScript,
   stepScript,
@@ -40,6 +41,16 @@ describe("a workflow step's script, read by its name", () => {
   it('reads a workflow file under .github/workflows by its name', () => {
     deepStrictEqual(workflowText('platform.yml').split('\n', 1), [
       "# The acceptance suite with a Windows and a macOS client, on GitHub's hosted runners. On a schedule and by dispatch only,",
+    ]);
+  });
+});
+
+describe('the non-empty lines of a text', () => {
+  it('splits on LF and on CR LF, as pwsh writes its lines on Windows, and drops the empty lines', () => {
+    deepStrictEqual(nonEmptyLines('one\r\ntwo\n\r\nthree\n'), [
+      'one',
+      'two',
+      'three',
     ]);
   });
 });
