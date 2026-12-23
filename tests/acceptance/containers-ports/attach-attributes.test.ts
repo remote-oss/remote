@@ -207,7 +207,7 @@ describe('the port attributes of an attach file act as the configuration’s (ca
     );
   });
 
-  it('F-0602 AC-23 (c4348-require-local): a manually forwarded port whose local port is taken shows the core could-not-be-used modal with OK only, and the row takes the fallback local port', async () => {
+  it('F-0602 AC-23 (c4348-require-local-1): a manually forwarded port whose local port is taken shows the core could-not-be-used modal with OK only, and the row takes the fallback local port', async () => {
     const port = await freePort();
     const release = await occupy(port);
     try {
@@ -240,6 +240,449 @@ describe('the port attributes of an attach file act as the configuration’s (ca
             await answerDialog(window, 'OK');
           }
           const local = await localPortOf(window, port);
+          console.log(
+            `c4348-times-1 ${JSON.stringify({
+              connected: afterwards(connected, began),
+              restoredByForward: afterwards(restoredByForward, began),
+              restoredByNow: afterwards(restoredAt(began), began),
+              restoredStampByNow:
+                restoredAt(began) === undefined
+                  ? undefined
+                  : new Date(restoredAt(began) ?? 0).toISOString(),
+              windowValue: afterwards(own.time, began),
+              windowValueRead: own.value,
+              forwarded: forwarded - began,
+              dialogShown: dialog !== undefined,
+            })}`,
+          );
+          const entry = (
+            await rowsWhen(window, shown =>
+              shown.some(each => each.port === String(port)),
+            )
+          ).find(each => each.port === String(port));
+          const message =
+            dialog === undefined ? undefined : dialog.message + dialog.details;
+          // The spec (6.3 step 3) records the rendering with or without the spaces between the three sentences.
+          const expected =
+            `Local port ${String(port)} could not be used for forwarding to remote port ${String(port)}` +
+            `.This usually happens when there is already another process using local port ${String(port)}` +
+            `.Port number ${String(local)} has been used instead.`;
+          try {
+            deepStrictEqual(
+              {
+                attributes,
+                buttons: dialog?.buttons ?? [],
+                message:
+                  message === undefined
+                    ? undefined
+                    : message.replace(/\. /g, '.'),
+                fallbackTaken: local !== port,
+                origin: entry?.origin,
+              },
+              {
+                attributes: {requireLocalPort: true},
+                buttons: ['OK'],
+                message: expected,
+                fallbackTaken: true,
+                origin: 'User Forwarded',
+              },
+            );
+          } catch (error) {
+            throw new Error(
+              `${String(error)}; counted from the window's start: ${JSON.stringify(
+                {
+                  connected:
+                    connected === undefined ? undefined : connected - began,
+                  restoredByForward:
+                    restoredByForward === undefined
+                      ? undefined
+                      : restoredByForward - began,
+                  restoredByNow: afterwards(restoredAt(began), began),
+                  windowValue:
+                    own.time === undefined ? undefined : own.time - began,
+                  windowValueRead: own.value,
+                  forwarded: forwarded - began,
+                },
+              )}`,
+              {cause: error},
+            );
+          }
+        },
+      );
+    } finally {
+      await release();
+    }
+  });
+
+  it('F-0602 AC-23 (c4348-require-local-2): a manually forwarded port whose local port is taken shows the core could-not-be-used modal with OK only, and the row takes the fallback local port', async () => {
+    const port = await freePort();
+    const release = await occupy(port);
+    try {
+      await attached(
+        {otherPortsAttributes: {requireLocalPort: true}},
+        async ({window}) => {
+          const attributes = await machineSettingOf(
+            NAME,
+            OTHER_SETTING,
+            value => JSON.stringify(value) === '{"requireLocalPort":true}',
+          );
+          // Core shows this dialog at most once in 10 s, counted from when the window's tunnel model began, so a forward
+          // made in the first seconds of the window gets the fallback port and no dialog.
+          const began = windowStartOf(window);
+          const own = await otherPortsValueIn(window);
+          await new Promise(resolve =>
+            setTimeout(
+              resolve,
+              Math.max(0, began + MISMATCH_COOLDOWN_MILLISECONDS - Date.now()),
+            ),
+          );
+          const forwarded = Date.now();
+          const connected = connectedAt(began);
+          const restoredByForward = restoredAt(began);
+          await forwardByHand(window, port);
+          const dialog = await waitForDialog(window, 30_000).catch(
+            () => undefined,
+          );
+          if (dialog !== undefined) {
+            await answerDialog(window, 'OK');
+          }
+          const local = await localPortOf(window, port);
+          console.log(
+            `c4348-times-2 ${JSON.stringify({
+              connected: afterwards(connected, began),
+              restoredByForward: afterwards(restoredByForward, began),
+              restoredByNow: afterwards(restoredAt(began), began),
+              restoredStampByNow:
+                restoredAt(began) === undefined
+                  ? undefined
+                  : new Date(restoredAt(began) ?? 0).toISOString(),
+              windowValue: afterwards(own.time, began),
+              windowValueRead: own.value,
+              forwarded: forwarded - began,
+              dialogShown: dialog !== undefined,
+            })}`,
+          );
+          const entry = (
+            await rowsWhen(window, shown =>
+              shown.some(each => each.port === String(port)),
+            )
+          ).find(each => each.port === String(port));
+          const message =
+            dialog === undefined ? undefined : dialog.message + dialog.details;
+          // The spec (6.3 step 3) records the rendering with or without the spaces between the three sentences.
+          const expected =
+            `Local port ${String(port)} could not be used for forwarding to remote port ${String(port)}` +
+            `.This usually happens when there is already another process using local port ${String(port)}` +
+            `.Port number ${String(local)} has been used instead.`;
+          try {
+            deepStrictEqual(
+              {
+                attributes,
+                buttons: dialog?.buttons ?? [],
+                message:
+                  message === undefined
+                    ? undefined
+                    : message.replace(/\. /g, '.'),
+                fallbackTaken: local !== port,
+                origin: entry?.origin,
+              },
+              {
+                attributes: {requireLocalPort: true},
+                buttons: ['OK'],
+                message: expected,
+                fallbackTaken: true,
+                origin: 'User Forwarded',
+              },
+            );
+          } catch (error) {
+            throw new Error(
+              `${String(error)}; counted from the window's start: ${JSON.stringify(
+                {
+                  connected:
+                    connected === undefined ? undefined : connected - began,
+                  restoredByForward:
+                    restoredByForward === undefined
+                      ? undefined
+                      : restoredByForward - began,
+                  restoredByNow: afterwards(restoredAt(began), began),
+                  windowValue:
+                    own.time === undefined ? undefined : own.time - began,
+                  windowValueRead: own.value,
+                  forwarded: forwarded - began,
+                },
+              )}`,
+              {cause: error},
+            );
+          }
+        },
+      );
+    } finally {
+      await release();
+    }
+  });
+
+  it('F-0602 AC-23 (c4348-require-local-3): a manually forwarded port whose local port is taken shows the core could-not-be-used modal with OK only, and the row takes the fallback local port', async () => {
+    const port = await freePort();
+    const release = await occupy(port);
+    try {
+      await attached(
+        {otherPortsAttributes: {requireLocalPort: true}},
+        async ({window}) => {
+          const attributes = await machineSettingOf(
+            NAME,
+            OTHER_SETTING,
+            value => JSON.stringify(value) === '{"requireLocalPort":true}',
+          );
+          // Core shows this dialog at most once in 10 s, counted from when the window's tunnel model began, so a forward
+          // made in the first seconds of the window gets the fallback port and no dialog.
+          const began = windowStartOf(window);
+          const own = await otherPortsValueIn(window);
+          await new Promise(resolve =>
+            setTimeout(
+              resolve,
+              Math.max(0, began + MISMATCH_COOLDOWN_MILLISECONDS - Date.now()),
+            ),
+          );
+          const forwarded = Date.now();
+          const connected = connectedAt(began);
+          const restoredByForward = restoredAt(began);
+          await forwardByHand(window, port);
+          const dialog = await waitForDialog(window, 30_000).catch(
+            () => undefined,
+          );
+          if (dialog !== undefined) {
+            await answerDialog(window, 'OK');
+          }
+          const local = await localPortOf(window, port);
+          console.log(
+            `c4348-times-3 ${JSON.stringify({
+              connected: afterwards(connected, began),
+              restoredByForward: afterwards(restoredByForward, began),
+              restoredByNow: afterwards(restoredAt(began), began),
+              restoredStampByNow:
+                restoredAt(began) === undefined
+                  ? undefined
+                  : new Date(restoredAt(began) ?? 0).toISOString(),
+              windowValue: afterwards(own.time, began),
+              windowValueRead: own.value,
+              forwarded: forwarded - began,
+              dialogShown: dialog !== undefined,
+            })}`,
+          );
+          const entry = (
+            await rowsWhen(window, shown =>
+              shown.some(each => each.port === String(port)),
+            )
+          ).find(each => each.port === String(port));
+          const message =
+            dialog === undefined ? undefined : dialog.message + dialog.details;
+          // The spec (6.3 step 3) records the rendering with or without the spaces between the three sentences.
+          const expected =
+            `Local port ${String(port)} could not be used for forwarding to remote port ${String(port)}` +
+            `.This usually happens when there is already another process using local port ${String(port)}` +
+            `.Port number ${String(local)} has been used instead.`;
+          try {
+            deepStrictEqual(
+              {
+                attributes,
+                buttons: dialog?.buttons ?? [],
+                message:
+                  message === undefined
+                    ? undefined
+                    : message.replace(/\. /g, '.'),
+                fallbackTaken: local !== port,
+                origin: entry?.origin,
+              },
+              {
+                attributes: {requireLocalPort: true},
+                buttons: ['OK'],
+                message: expected,
+                fallbackTaken: true,
+                origin: 'User Forwarded',
+              },
+            );
+          } catch (error) {
+            throw new Error(
+              `${String(error)}; counted from the window's start: ${JSON.stringify(
+                {
+                  connected:
+                    connected === undefined ? undefined : connected - began,
+                  restoredByForward:
+                    restoredByForward === undefined
+                      ? undefined
+                      : restoredByForward - began,
+                  restoredByNow: afterwards(restoredAt(began), began),
+                  windowValue:
+                    own.time === undefined ? undefined : own.time - began,
+                  windowValueRead: own.value,
+                  forwarded: forwarded - began,
+                },
+              )}`,
+              {cause: error},
+            );
+          }
+        },
+      );
+    } finally {
+      await release();
+    }
+  });
+
+  it('F-0602 AC-23 (c4348-require-local-4): a manually forwarded port whose local port is taken shows the core could-not-be-used modal with OK only, and the row takes the fallback local port', async () => {
+    const port = await freePort();
+    const release = await occupy(port);
+    try {
+      await attached(
+        {otherPortsAttributes: {requireLocalPort: true}},
+        async ({window}) => {
+          const attributes = await machineSettingOf(
+            NAME,
+            OTHER_SETTING,
+            value => JSON.stringify(value) === '{"requireLocalPort":true}',
+          );
+          // Core shows this dialog at most once in 10 s, counted from when the window's tunnel model began, so a forward
+          // made in the first seconds of the window gets the fallback port and no dialog.
+          const began = windowStartOf(window);
+          const own = await otherPortsValueIn(window);
+          await new Promise(resolve =>
+            setTimeout(
+              resolve,
+              Math.max(0, began + MISMATCH_COOLDOWN_MILLISECONDS - Date.now()),
+            ),
+          );
+          const forwarded = Date.now();
+          const connected = connectedAt(began);
+          const restoredByForward = restoredAt(began);
+          await forwardByHand(window, port);
+          const dialog = await waitForDialog(window, 30_000).catch(
+            () => undefined,
+          );
+          if (dialog !== undefined) {
+            await answerDialog(window, 'OK');
+          }
+          const local = await localPortOf(window, port);
+          console.log(
+            `c4348-times-4 ${JSON.stringify({
+              connected: afterwards(connected, began),
+              restoredByForward: afterwards(restoredByForward, began),
+              restoredByNow: afterwards(restoredAt(began), began),
+              restoredStampByNow:
+                restoredAt(began) === undefined
+                  ? undefined
+                  : new Date(restoredAt(began) ?? 0).toISOString(),
+              windowValue: afterwards(own.time, began),
+              windowValueRead: own.value,
+              forwarded: forwarded - began,
+              dialogShown: dialog !== undefined,
+            })}`,
+          );
+          const entry = (
+            await rowsWhen(window, shown =>
+              shown.some(each => each.port === String(port)),
+            )
+          ).find(each => each.port === String(port));
+          const message =
+            dialog === undefined ? undefined : dialog.message + dialog.details;
+          // The spec (6.3 step 3) records the rendering with or without the spaces between the three sentences.
+          const expected =
+            `Local port ${String(port)} could not be used for forwarding to remote port ${String(port)}` +
+            `.This usually happens when there is already another process using local port ${String(port)}` +
+            `.Port number ${String(local)} has been used instead.`;
+          try {
+            deepStrictEqual(
+              {
+                attributes,
+                buttons: dialog?.buttons ?? [],
+                message:
+                  message === undefined
+                    ? undefined
+                    : message.replace(/\. /g, '.'),
+                fallbackTaken: local !== port,
+                origin: entry?.origin,
+              },
+              {
+                attributes: {requireLocalPort: true},
+                buttons: ['OK'],
+                message: expected,
+                fallbackTaken: true,
+                origin: 'User Forwarded',
+              },
+            );
+          } catch (error) {
+            throw new Error(
+              `${String(error)}; counted from the window's start: ${JSON.stringify(
+                {
+                  connected:
+                    connected === undefined ? undefined : connected - began,
+                  restoredByForward:
+                    restoredByForward === undefined
+                      ? undefined
+                      : restoredByForward - began,
+                  restoredByNow: afterwards(restoredAt(began), began),
+                  windowValue:
+                    own.time === undefined ? undefined : own.time - began,
+                  windowValueRead: own.value,
+                  forwarded: forwarded - began,
+                },
+              )}`,
+              {cause: error},
+            );
+          }
+        },
+      );
+    } finally {
+      await release();
+    }
+  });
+
+  it('F-0602 AC-23 (c4348-require-local-5): a manually forwarded port whose local port is taken shows the core could-not-be-used modal with OK only, and the row takes the fallback local port', async () => {
+    const port = await freePort();
+    const release = await occupy(port);
+    try {
+      await attached(
+        {otherPortsAttributes: {requireLocalPort: true}},
+        async ({window}) => {
+          const attributes = await machineSettingOf(
+            NAME,
+            OTHER_SETTING,
+            value => JSON.stringify(value) === '{"requireLocalPort":true}',
+          );
+          // Core shows this dialog at most once in 10 s, counted from when the window's tunnel model began, so a forward
+          // made in the first seconds of the window gets the fallback port and no dialog.
+          const began = windowStartOf(window);
+          const own = await otherPortsValueIn(window);
+          await new Promise(resolve =>
+            setTimeout(
+              resolve,
+              Math.max(0, began + MISMATCH_COOLDOWN_MILLISECONDS - Date.now()),
+            ),
+          );
+          const forwarded = Date.now();
+          const connected = connectedAt(began);
+          const restoredByForward = restoredAt(began);
+          await forwardByHand(window, port);
+          const dialog = await waitForDialog(window, 30_000).catch(
+            () => undefined,
+          );
+          if (dialog !== undefined) {
+            await answerDialog(window, 'OK');
+          }
+          const local = await localPortOf(window, port);
+          console.log(
+            `c4348-times-5 ${JSON.stringify({
+              connected: afterwards(connected, began),
+              restoredByForward: afterwards(restoredByForward, began),
+              restoredByNow: afterwards(restoredAt(began), began),
+              restoredStampByNow:
+                restoredAt(began) === undefined
+                  ? undefined
+                  : new Date(restoredAt(began) ?? 0).toISOString(),
+              windowValue: afterwards(own.time, began),
+              windowValueRead: own.value,
+              forwarded: forwarded - began,
+              dialogShown: dialog !== undefined,
+            })}`,
+          );
           const entry = (
             await rowsWhen(window, shown =>
               shown.some(each => each.port === String(port)),
