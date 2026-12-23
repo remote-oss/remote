@@ -195,7 +195,7 @@ function labelsFromExplorer(): string[] {
     'containers-wsl',
     'containers-distro-only',
     'containers-desktop',
-    'containers-desktop-trust',
+    'containers-desktop-tr',
     'wsl-linux-standdown',
     'explorer',
     'explorer-alone',
@@ -835,7 +835,7 @@ describe('the launches of the VSCodium run', () => {
           undefined,
         ],
         [
-          'containers-desktop-trust',
+          'containers-desktop-tr',
           ['remote-oss.remote-containers'],
           true,
           undefined,
@@ -1162,7 +1162,7 @@ describe('the launches of the VSCodium run', () => {
           undefined,
         ],
         [
-          'containers-desktop-trust',
+          'containers-desktop-tr',
           'containers-desktop-trust',
           {...shared, 'security.workspace.trust.startupPrompt': 'never'},
           undefined,
@@ -1518,7 +1518,7 @@ describe('the launches of the VSCodium run', () => {
         'containers-wsl',
         'containers-distro-only',
         'containers-desktop',
-        'containers-desktop-trust',
+        'containers-desktop-tr',
         ...CONTAINERS_LAUNCHES,
         'extensionpack',
         'extensionpack-german',
@@ -1568,7 +1568,7 @@ describe('the launches of the VSCodium run', () => {
           },
         ],
         [
-          'containers-desktop-trust',
+          'containers-desktop-tr',
           true,
           {
             'window.title': '[${rootName}]',
@@ -1970,7 +1970,7 @@ describe('the launches of the VSCodium run', () => {
         'containers-wsl',
         'containers-distro-only',
         'containers-desktop',
-        'containers-desktop-trust',
+        'containers-desktop-tr',
         'containers-podman',
         'ports-reuse-prime',
         'install-install-present-prime',
@@ -3610,7 +3610,7 @@ describe('the platform cases (card coverage-12)', () => {
           },
         ],
         [
-          'containers-desktop-trust',
+          'containers-desktop-tr',
           {
             PATH: 'C:\\Program Files\\Docker\\Docker\\resources\\bin<pathsep><path>',
           },
