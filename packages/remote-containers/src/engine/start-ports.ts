@@ -6,7 +6,7 @@
 import type {DesktopData} from './docker-desktop.ts';
 
 /** How a started provider is waited for: how often a failed check is repeated, and for how long. */
-export type RecheckSchedule = Pick<
+type RecheckSchedule = Pick<
   DesktopData,
   'recheckIntervalMilliseconds' | 'rechecks'
 >;

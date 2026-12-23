@@ -4,10 +4,10 @@
  * `rancher.ts` alone, and the only commands run are `rdctl list-settings` and `rdctl start`.
  */
 
-import {execFile, spawn} from 'node:child_process';
+import {execFile} from 'node:child_process';
 import {access, readFile} from 'node:fs/promises';
 import path from 'node:path';
-import {SYSTEM_TIMING} from './desktop-host.ts';
+import {startDetached, SYSTEM_TIMING} from './desktop-host.ts';
 import {desktopDataOf} from './docker-desktop.ts';
 import {
   RDCTL_LIST_SETTINGS,
@@ -16,7 +16,7 @@ import {
   type RancherPorts,
   rancherModeOf,
   rancherSettingsFileOf,
-  rdctlPlaceOf,
+  rdctlPlacesOf,
   type RdctlArguments,
 } from './rancher.ts';
 
@@ -39,7 +39,7 @@ export interface RancherHost {
   startDetached(file: string, parameters: RdctlArguments): Promise<void>;
 }
 
-/** The first folder of `searchPath` that holds `rdctl`, else the installer's place when it holds one. */
+/** The first folder of `searchPath` that holds `rdctl`, else the first of the installer's places that does. */
 async function rdctlFileOf(host: RancherHost): Promise<string | undefined> {
   const paths = host.platform === 'win32' ? path.win32 : path.posix;
   const name =
@@ -49,10 +49,10 @@ async function rdctlFileOf(host: RancherHost): Promise<string | undefined> {
     .filter(folder => folder !== '');
   const candidates = [
     ...folders.map(folder => paths.join(folder, name)),
-    rdctlPlaceOf(host.platform, host.environment),
+    ...rdctlPlacesOf(host.platform, host.environment),
   ];
   for (const candidate of candidates) {
-    if (candidate !== undefined && (await host.exists(candidate))) {
+    if (await host.exists(candidate)) {
       return candidate;
     }
   }
@@ -130,22 +130,7 @@ export function systemRancherHost(
           },
         );
       }),
-    startDetached: (file, parameters) =>
-      new Promise(resolve => {
-        const child = spawn(file, [...parameters], {
-          shell: false,
-          detached: true,
-          stdio: 'ignore',
-          windowsHide: true,
-        });
-        child.once('error', () => {
-          resolve();
-        });
-        child.once('spawn', () => {
-          child.unref();
-          resolve();
-        });
-      }),
+    startDetached,
   };
 }
 

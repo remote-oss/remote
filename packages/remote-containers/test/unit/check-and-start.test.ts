@@ -126,6 +126,20 @@ const LINUX_DATA = dataOf(
   {kind: 'time', limit: 300_000},
 );
 
+/** A script of checks that fail twice, the second time with another text. */
+function stillDown(): Setup['results'] {
+  return [
+    {passed: false, errorText: DOWN},
+    {passed: false, errorText: 'still down'},
+  ];
+}
+
+/** How the step ends over `setup`, and what the ports were asked, in order. */
+async function endedOf(setup: Setup) {
+  const {ports, calls, signal} = portsOf(setup);
+  return [await checkAndStart(ports, signal), calls];
+}
+
 describe('check and start (card containers-200, §2)', () => {
   it('F-0202 AC-24, BR-13: a passing check ends the step at once', async () => {
     const {ports, calls, signal} = portsOf({results: [{passed: true}]});
@@ -236,17 +250,12 @@ describe('check and start (card containers-200, §2)', () => {
   }
 
   it('F-0202 AC-44, BR-13: an application already running is not started again and uses the running bound', async () => {
-    const {ports, calls, signal} = portsOf({
-      data: dataOf({kind: 'count', limit: 1}, {kind: 'count', limit: 5}),
-      running: true,
-      results: [
-        {passed: false, errorText: DOWN},
-        {passed: false, errorText: 'still down'},
-      ],
-    });
-    const outcome = await checkAndStart(ports, signal);
     deepStrictEqual(
-      [outcome, calls],
+      await endedOf({
+        data: dataOf({kind: 'count', limit: 1}, {kind: 'count', limit: 5}),
+        running: true,
+        results: stillDown(),
+      }),
       [{kind: 'failed', errorText: 'still down'}, ['check', 'wait', 'check']],
     );
   });
@@ -300,18 +309,13 @@ describe('check and start (card containers-200, §2)', () => {
   });
 
   it('F-0202 AC-65: a Rancher Desktop that already runs is not started again and its re-checks run out with the last failure', async () => {
-    const {ports, calls, signal} = portsOf({
-      data: dataOf({kind: 'count', limit: 2}, {kind: 'count', limit: 3}),
-      provider: 'rancher',
-      rancher: {mode: 'moby', running: true},
-      results: [
-        {passed: false, errorText: DOWN},
-        {passed: false, errorText: 'still down'},
-      ],
-    });
-    const outcome = await checkAndStart(ports, signal);
     deepStrictEqual(
-      [outcome, calls],
+      await endedOf({
+        data: dataOf({kind: 'count', limit: 2}, {kind: 'count', limit: 3}),
+        provider: 'rancher',
+        rancher: {mode: 'moby', running: true},
+        results: stillDown(),
+      }),
       [
         {kind: 'failed', errorText: 'still down'},
         ['check', 'mode', 'wait', 'check'],

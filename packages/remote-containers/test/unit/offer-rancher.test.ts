@@ -5,6 +5,7 @@ import {
   RANCHER_ENGINE_DOCUMENTATION,
   rancherOffer,
 } from '../../src/engine/offer-rancher.ts';
+import {offerFakesOf} from './fake-offer-ports.ts';
 import type {RancherMode} from '../../src/engine/rancher.ts';
 
 /** The offer for `mode` with the user's `answer`, the flags it starts with, and a record of what it showed, stored and opened. */
@@ -13,24 +14,14 @@ async function offeredWith(
   answer: string | undefined,
   flagSet?: string,
 ) {
-  const shown: Array<[string, readonly string[]]> = [];
-  const flags = new Map<string, unknown>(
+  const {ports, flags, shown} = offerFakesOf(
+    () => answer,
     flagSet === undefined ? [] : [[flagSet, true]],
   );
   const opened: string[] = [];
   const outcome = await rancherOffer(
     {
-      global: {
-        get: key => flags.get(key),
-        update: (key, value) => {
-          flags.set(key, value);
-          return Promise.resolve();
-        },
-      },
-      show: (message, buttons) => {
-        shown.push([message, buttons]);
-        return Promise.resolve(answer);
-      },
+      ...ports,
       openDocumentation: () => {
         opened.push(RANCHER_ENGINE_DOCUMENTATION);
         return Promise.resolve(true);

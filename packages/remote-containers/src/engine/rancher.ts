@@ -23,30 +23,40 @@ export const RDCTL_START = ['start'] as const;
 /** The only argument lists of `rdctl` the extension ever runs. */
 export type RdctlArguments = typeof RDCTL_LIST_SETTINGS | typeof RDCTL_START;
 
-/** Where the installer puts `rdctl` on each platform (Rancher Desktop's documentation); none when its folder is unknown. */
-export function rdctlPlaceOf(
+/** Where the installer puts `rdctl` on each platform (Rancher Desktop's documentation), the folders of the machine-wide and the per-user install on Windows. */
+export function rdctlPlacesOf(
   platform: string,
   environment: Readonly<Record<string, string | undefined>>,
-): string | undefined {
+): string[] {
   if (platform === 'darwin') {
-    return '/Applications/Rancher Desktop.app/Contents/Resources/resources/darwin/bin/rdctl';
+    return [
+      '/Applications/Rancher Desktop.app/Contents/Resources/resources/darwin/bin/rdctl',
+    ];
   }
   if (platform === 'win32') {
-    const base = environment.LOCALAPPDATA;
-    return base === undefined || base === ''
-      ? undefined
-      : path.win32.join(
-          base,
-          'Programs',
-          'Rancher Desktop',
-          'resources',
-          'resources',
-          'win32',
-          'bin',
-          'rdctl.exe',
-        );
+    return [
+      {base: environment.ProgramFiles, folders: ['Rancher Desktop']},
+      {
+        base: environment.LOCALAPPDATA,
+        folders: ['Programs', 'Rancher Desktop'],
+      },
+    ].flatMap(({base, folders}) =>
+      base === undefined || base === ''
+        ? []
+        : [
+            path.win32.join(
+              base,
+              ...folders,
+              'resources',
+              'resources',
+              'win32',
+              'bin',
+              'rdctl.exe',
+            ),
+          ],
+    );
   }
-  return '/opt/rancher-desktop/resources/resources/linux/bin/rdctl';
+  return ['/opt/rancher-desktop/resources/resources/linux/bin/rdctl'];
 }
 
 /** Where Rancher Desktop keeps its `settings.json`, whether it runs or not (its configuration folder, per platform). */

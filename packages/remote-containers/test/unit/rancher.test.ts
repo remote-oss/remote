@@ -5,7 +5,7 @@ import {
   RDCTL_START,
   rancherModeOf,
   rancherSettingsFileOf,
-  rdctlPlaceOf,
+  rdctlPlacesOf,
   type RancherSources,
 } from '../../src/engine/rancher.ts';
 
@@ -38,21 +38,27 @@ describe('what C2 knows of Rancher Desktop (card #5624, F-0202 6.4)', () => {
     );
   });
 
-  it('F-0202 AC-65: rdctl is where the installer puts it on each platform, and on Windows where the user’s local folder is', () => {
+  it('F-0202 AC-65: rdctl is where the installer puts it on each platform, and on Windows in the machine-wide folder and in the user’s local one', () => {
     deepStrictEqual(
       [
-        rdctlPlaceOf('darwin', {}),
-        rdctlPlaceOf('linux', {}),
-        rdctlPlaceOf('win32', {LOCALAPPDATA: 'C:\\Users\\u\\AppData\\Local'}),
-        rdctlPlaceOf('win32', {}),
-        rdctlPlaceOf('win32', {LOCALAPPDATA: ''}),
+        rdctlPlacesOf('darwin', {}),
+        rdctlPlacesOf('linux', {}),
+        rdctlPlacesOf('win32', {
+          ProgramFiles: 'C:\\Program Files',
+          LOCALAPPDATA: 'C:\\Users\\u\\AppData\\Local',
+        }),
+        rdctlPlacesOf('win32', {LOCALAPPDATA: ''}),
       ],
       [
-        '/Applications/Rancher Desktop.app/Contents/Resources/resources/darwin/bin/rdctl',
-        '/opt/rancher-desktop/resources/resources/linux/bin/rdctl',
-        'C:\\Users\\u\\AppData\\Local\\Programs\\Rancher Desktop\\resources\\resources\\win32\\bin\\rdctl.exe',
-        undefined,
-        undefined,
+        [
+          '/Applications/Rancher Desktop.app/Contents/Resources/resources/darwin/bin/rdctl',
+        ],
+        ['/opt/rancher-desktop/resources/resources/linux/bin/rdctl'],
+        [
+          'C:\\Program Files\\Rancher Desktop\\resources\\resources\\win32\\bin\\rdctl.exe',
+          'C:\\Users\\u\\AppData\\Local\\Programs\\Rancher Desktop\\resources\\resources\\win32\\bin\\rdctl.exe',
+        ],
+        [],
       ],
     );
   });

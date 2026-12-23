@@ -1,3 +1,4 @@
+import {offerFakesOf} from './fake-offer-ports.ts';
 import {deepStrictEqual} from 'node:assert';
 import {createLogger} from 'lib-log';
 import {MemorySink} from 'lib-log/testing/memory-sink';
@@ -2601,9 +2602,8 @@ describe('the first check with Rancher Desktop (card #5624, F-0202 6.4)', () => 
     };
     const scene = sceneOf(answers, {values: [options.dockerPath ?? 'docker']});
     const record: string[] = [];
-    const shown: Array<[string, readonly string[]]> = [];
-    const flags = new Map<string, unknown>();
     const offered = [...(options.answers ?? [])];
+    const {ports, flags, shown} = offerFakesOf(() => offered.shift());
     scene.dependencies.platform = 'darwin';
     scene.dependencies.desktop = {
       ...desktopOf(() => {
@@ -2631,17 +2631,7 @@ describe('the first check with Rancher Desktop (card #5624, F-0202 6.4)', () => 
       now: () => 0,
     };
     scene.dependencies.rancherOffer = {
-      global: {
-        get: key => flags.get(key),
-        update: (key, value) => {
-          flags.set(key, value);
-          return Promise.resolve();
-        },
-      },
-      show: (message, buttons) => {
-        shown.push([message, buttons]);
-        return Promise.resolve(offered.shift());
-      },
+      ...ports,
       openDocumentation: () => {
         record.push('documentation');
         return Promise.resolve(true);
