@@ -300,10 +300,10 @@ describe('Connect to Host... opens a new window (audit #3861, F-2301)', function
 
   // AC-31's other host, a port over 65535, reaches no failure dialog yet (#3949), so only this half has a row.
   it('F-2301 AC-31 (c3861-bracket-part): a typed bracketed address with a user and a port opens a new window whose dialog names the address and gives no reason', async () => {
-    const failed = await failingWindowOf('harness@[fe80::1]:22');
+    const failed = await failingWindowOf('harness@[::1]:9');
     deepStrictEqual(
       failed.question,
-      'Could not establish connection to "fe80::1".',
+      'Could not establish connection to "::1".',
     );
   });
 
