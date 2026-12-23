@@ -14,7 +14,7 @@ export interface OpenCommandPorts extends Pick<
   | 'config'
   | 'settings'
   | 'engine'
-  | 'platform'
+  | 'platformOf'
   | 'dialogs'
   | 'progress'
   | 'clock'

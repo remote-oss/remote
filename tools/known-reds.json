@@ -18,5 +18,15 @@
     "owner": "hestia",
     "evidence": 51202907254,
     "added": "2026-12-23"
+  },
+  {
+    "launch": "containers-context",
+    "file": "containers-context/attach-merge.test.ts",
+    "title": "F-0602 AC-50 (c3829-lifecycle-markers-part): a container never attached and a file with a post-attach command gets the four markers, a reload changes none, and Start Container after a stop changes the post-start marker alone",
+    "platform": "macos",
+    "card": 5702,
+    "owner": "triton",
+    "evidence": 51198552664,
+    "added": "2026-12-23"
   }
 ]

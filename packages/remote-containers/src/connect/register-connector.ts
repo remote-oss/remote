@@ -190,11 +190,17 @@ export async function registerContainerResolver(
       return;
     }
     const folder = decodedFolderOf(target);
-    const identity =
-      connector.attemptIdentity() ??
-      (folder === undefined
+    const attempt = connector.attemptIdentity();
+    const known =
+      folder === undefined
         ? undefined
-        : knownName(host.knownNames, folder.hostPath, configFileOf(folder)));
+        : knownName(host.knownNames, folder.hostPath, configFileOf(folder));
+    const alias = connector.routedAlias();
+    const identity =
+      attempt ??
+      (known === undefined || alias === undefined
+        ? known
+        : {...known, sshHost: alias});
     if (
       (identity?.name === undefined || identity.name === '') &&
       identity?.context === undefined

@@ -30,7 +30,7 @@ import {
   statusItem,
   waitForDialog,
 } from '../windows/renderer.ts';
-import {coreButtons} from '../windows/platform-forms.ts';
+import {coreButtons, recordedButtons} from '../windows/platform-forms.ts';
 
 /** The buttons of core's trust request, in the order the page holds them (measured on the run's build). */
 const REQUEST_BUTTONS = ['Manage', 'Cancel', 'Trust Folder & Continue'];
@@ -151,7 +151,7 @@ describe('the connect of a folder that is not trusted, with the server on a sock
         ],
         [
           `Could not establish connection to "${alias}": Got bad result from install script.`,
-          coreButtons(['Close Remote', 'Retry', 'More Actions...']),
+          recordedButtons(['Close Remote', 'Retry', 'More Actions...']),
           0,
           true,
         ],
