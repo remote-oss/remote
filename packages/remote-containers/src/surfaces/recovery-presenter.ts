@@ -237,7 +237,9 @@ export function recoveryPresenterOf(
       );
       if (button?.action === 'retry') {
         await keepPausedRetry();
-        return 'reload';
+        ports.disconnected();
+        ports.later(() => void showQuickPick());
+        return 'handled';
       }
       if (button?.action === 'editLocally') {
         await editLocally(button.folder);
