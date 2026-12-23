@@ -265,7 +265,7 @@ export async function connectWsl(
       return engineFailure('distroUnknown', {text});
     }
     ports.unknownDistro(typed);
-    return engineFailure('distroUnknown', {text, userAlreadyNotified: true});
+    return engineFailure('distroUnknown', {text});
   }
   const registered = matched.registeredName;
   const rejoined = await ports.proxy.rejoin({
