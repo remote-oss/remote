@@ -67,7 +67,7 @@ async function proofFacts(): Promise<string> {
   const facts: string[] = [`the Dev Containers log ends ${JSON.stringify(containersLog().slice(-60))}`];
   for (const id of ids) {
     facts.push(
-      `container ${id}: ${(await run('inspect', '--format', '{{.Name}} {{.State.Status}} {{.Config.Image}}', id)).trim()} processes ${JSON.stringify((await run('exec', id, 'ps', '-ef')).split('\n').slice(0, 80))}; the server's logs ${JSON.stringify(await run('exec', id, 'sh', '-c', 'for f in $(find /root/.vscodium-server-insiders -name "*.log" -size +0 2>/dev/null | head -12); do echo "== $f"; tail -n 12 "$f"; done'))}`,
+      `container ${id}: ${(await run('inspect', '--format', '{{.Name}} {{.State.Status}} {{.Config.Image}}', id)).trim()} processes ${JSON.stringify((await run('exec', id, 'ps', '-ef')).split('\n').slice(0, 80))}; the server's logs ${JSON.stringify(await run('exec', id, 'sh', '-c', 'for f in $(find /root /vscode /tmp -name "*.log" 2>/dev/null | head -16); do echo "== $f"; tail -n 14 "$f"; done'))}`,
     );
   }
   return facts.join('; ');
