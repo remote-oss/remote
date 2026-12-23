@@ -1732,6 +1732,7 @@ export function launchesOf(root: string): Launch[] {
         'recovery.test.ts',
         'tag-hash.test.ts',
         'reopen-in-ssh.test.ts',
+        'reopen-workspace.test.ts',
         'volume-clone.test.ts',
       ],
     },
