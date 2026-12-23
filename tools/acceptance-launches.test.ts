@@ -672,6 +672,20 @@ describe('the launches of the VSCodium run', () => {
     );
   });
 
+  it('F-1004 (#5878): the ssh-containers-exec launch gives the editor the run’s GnuPG home on top of the ssh-engine environment, so that no keyring of the machine’s user is copied into a container', () => {
+    deepStrictEqual(
+      launches.find(launch => launch.label === 'ssh-containers-exec')
+        ?.environment,
+      {
+        PATH: '<run>/ssh-only-bin<powershell-path>',
+        HARNESS_RUN_PATH: '<path>',
+        DOCKER_HOST: '',
+        VSCODE_CLI: '1',
+        GNUPGHOME: '<run>/gnupg',
+      },
+    );
+  });
+
   it('#4927: on Windows the ssh-containers-engine editor’s PATH adds the folder of Windows PowerShell, which the login terminal runs ssh through by its bare name, and elsewhere it stays the ssh-only folder alone', () => {
     const environment = launches.find(
       launch => launch.label === 'ssh-containers-engine',
