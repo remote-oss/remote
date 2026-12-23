@@ -77,6 +77,8 @@ export interface ClientCli {
   cliFolder: string;
   /** The preload's file on the client; it is placed as `cli-preload.js`. */
   preload: string;
+  /** The other programs of the extension that are placed beside the CLI, by the name each goes by, with their files on the client. */
+  programs: Readonly<Record<string, string>>;
   /**
    * The sha256 of every file to place, by its path under the version's folder, as the extension was packaged: the one
    * list of what is placed, and of what a host's copy must hold.
@@ -86,6 +88,9 @@ export interface ClientCli {
 
 /** The name the preload goes by in the hashes and on the host. */
 const PRELOAD_NAME = 'cli-preload.js';
+
+/** The names the shutdown helper's launcher and script go by in the hashes and on the host. */
+const PROGRAM_NAMES = ['helper-launcher.js', 'shutdown-helper.js'] as const;
 
 /** A sha256 as hexadecimal text. */
 const SHA256 = /^[0-9a-f]{64}$/;
@@ -147,6 +152,9 @@ export async function packagedClientCli(
     : {
         cliFolder: path.join(dist, 'devcontainers-cli'),
         preload: path.join(dist, PRELOAD_NAME),
+        programs: Object.fromEntries(
+          PROGRAM_NAMES.map(name => [name, path.join(dist, name)]),
+        ),
         hashes,
       };
 }
@@ -226,7 +234,7 @@ function filesOf(
     localFile:
       relative === PRELOAD_NAME
         ? client.preload
-        : path.join(client.cliFolder, relative),
+        : (client.programs[relative] ?? path.join(client.cliFolder, relative)),
   }));
 }
 

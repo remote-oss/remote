@@ -1730,6 +1730,7 @@ export function launchesOf(root: string): Launch[] {
         'clone.test.ts',
         'explore-volume.test.ts',
         'host-requirements-ssh.test.ts',
+        'host-shutdown.test.ts',
         'missing-docker.test.ts',
         'recovery.test.ts',
         'tag-hash.test.ts',
