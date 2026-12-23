@@ -16,14 +16,18 @@ export interface PickItem {
   readonly description?: string;
 }
 
-/** The texts of the picker and the no-distro notice, in the user's language. */
-interface ConnectTexts {
-  /** STR:S043, the picker's placeholder. */
-  placeholder: string;
+/** The descriptions a distro's row can carry, in the user's language. */
+export interface DistroDescriptionTexts {
   /** STR:S066, the default distro's description. */
   defaultDistro: string;
   /** STR:S067, a WSL 1 distro's description. */
   wslOne: string;
+}
+
+/** The texts of the picker and the no-distro notice, in the user's language. */
+interface ConnectTexts extends DistroDescriptionTexts {
+  /** STR:S043, the picker's placeholder. */
+  placeholder: string;
   /** STR:S069 with its icon, the picker's last item. */
   installNew: string;
   /** STR:S033, the no-distro notice. */
@@ -77,31 +81,39 @@ function byCodeUnits(left: string, right: string): number {
   return left < right ? -1 : 1;
 }
 
-/**
- * `rows` in the picker's order (BR-2): WSL's default first, then the others by the code units of their lower-cased
- * names, ties by the code units of the names as registered.
- */
+/** -1, 0 or 1 as distro `left` sorts before, with or after `right`: by the code units of the lower-cased names, ties by the names as registered. */
+export function byDistroName(
+  left: Pick<DistroRow, 'name'>,
+  right: Pick<DistroRow, 'name'>,
+): number {
+  return (
+    byCodeUnits(left.name.toLowerCase(), right.name.toLowerCase()) ||
+    byCodeUnits(left.name, right.name)
+  );
+}
+
+/** `rows` in the picker's order (BR-2): WSL's default first, then the others in `byDistroName` order. */
 export function pickerOrder(rows: readonly DistroRow[]): DistroRow[] {
-  const others = rows
-    .filter(entry => !entry.isDefault)
-    .sort(
-      (left, right) =>
-        byCodeUnits(left.name.toLowerCase(), right.name.toLowerCase()) ||
-        byCodeUnits(left.name, right.name),
-    );
+  const others = rows.filter(entry => !entry.isDefault).sort(byDistroName);
   return [...rows.filter(entry => entry.isDefault), ...others];
 }
 
-/** The picker's item for `entry`: its name, and `default distro` or else `wsl1` as its description. */
+/** The description of `entry`'s row: `default distro`, else `wsl1` for a WSL 1 distro, else none. */
+export function distroDescriptionOf(
+  entry: Pick<DistroRow, 'isDefault' | 'version'>,
+  texts: DistroDescriptionTexts,
+): string | undefined {
+  if (entry.isDefault) {
+    return texts.defaultDistro;
+  }
+  return entry.version === 1 ? texts.wslOne : undefined;
+}
+
+/** The picker's item for `entry`: its name, and its description when it has one. */
 function itemOf(entry: DistroRow, texts: ConnectTexts): PickItem {
   const label = quickPickText(entry.name);
-  if (entry.isDefault) {
-    return {label, description: texts.defaultDistro};
-  }
-  if (entry.version === 1) {
-    return {label, description: texts.wslOne};
-  }
-  return {label};
+  const description = distroDescriptionOf(entry, texts);
+  return description === undefined ? {label} : {label, description};
 }
 
 /** The installed distros, read afresh; a read that fails writes one line. */
