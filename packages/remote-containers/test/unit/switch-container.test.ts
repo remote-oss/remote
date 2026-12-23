@@ -241,6 +241,24 @@ describe('Switch Container (card containers-166, F-0407)', () => {
     ]);
   });
 
+  it('F-0109 AC-38 (card #5718): in a window attached to a running container the modal S240 shows with Open Folder in Container...; Cancel leaves the window as it is, and the button opens the folder command', async () => {
+    const rows = [];
+    for (const buttonPressed of [false, true]) {
+      const state = setup();
+      state.remoteName = 'attached-container';
+      const {handler, seen} = commandOf(state, {
+        authority: undefined,
+        buttonPressed,
+      });
+      await handler();
+      rows.push([seen.modals, seen.opened, state.commands.length]);
+    }
+    deepStrictEqual(rows, [
+      [[[NO_OTHER, 'Open Folder in Container...']], 0, 0],
+      [[[NO_OTHER, 'Open Folder in Container...']], 1, 0],
+    ]);
+  });
+
   it('F-0407 AC-1: the command does nothing in a window of another kind, in a local window of several folders and in a container window without a folder payload', async () => {
     const results = [];
     for (const change of [

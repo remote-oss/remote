@@ -15,6 +15,7 @@ import type {
   AttachedCliTarget,
   CliTarget,
 } from '../../src/cli/cli-arguments.ts';
+import type {KeyringFile} from '../../src/personalization/gpg-agent.ts';
 import type {BootstrapCli} from '../../src/cli/bootstrap-cli.ts';
 import type {NodeCliPorts} from '../../src/cli/node-cli-ports.ts';
 import type {ContainerEnvironment} from '../../src/relays/container-environment.ts';
@@ -266,6 +267,17 @@ export interface Scene {
   dockerFileStatus: number;
   /** Those two scripts, in order, each with its docker exec command line and environment. */
   dockerScripts: string[];
+  /** The exit status of the script that asks the container for its GnuPG (3: none there), and the agent socket and home it names. */
+  gpgStatus: number;
+  gpgSocket: string;
+  gpgHome: string;
+  /** How many times the container was asked, the exit status of each copy of a keyring file, and those scripts with their command line and environment. */
+  gpgAsks: number;
+  gpgCopyStatus: number;
+  gpgCopies: string[];
+  /** The files of the machine's keyring, and the paths the `gpg` kind was made for. */
+  hostKeyring: KeyringFile[];
+  gpgKindsAsked: string[];
   /** The `containerEnv` of each ask for the relay kinds, in order. */
   relayKindsAsked: ContainerEnvironment[];
   /** The display mounts a container the connector creates gets; none by default. */
@@ -637,6 +649,14 @@ export function sceneOf(
     dockerHelperStatus: 0,
     dockerFileStatus: 0,
     dockerScripts: [],
+    gpgStatus: 3,
+    gpgSocket: '/home/node/.gnupg/S.gpg-agent',
+    gpgHome: '/home/node/.gnupg',
+    gpgAsks: 0,
+    gpgCopyStatus: 0,
+    gpgCopies: [],
+    hostKeyring: [],
+    gpgKindsAsked: [],
     relayKindsAsked: [],
     displayMounts: [],
     displayMountsAsked: [],
@@ -644,7 +664,7 @@ export function sceneOf(
     relayHostRequests: [],
     relayHostStart: {
       kind: 'started',
-      host: {variables: {}, dispose: () => undefined},
+      host: {variables: {}, kinds: [], dispose: () => undefined},
     },
     relayHostsEnded: 0,
     relayHostHold: undefined,
@@ -822,6 +842,21 @@ export function sceneOf(
       if (script.includes('git config --system')) {
         scene.helperScripts.push(script);
         process.exit(scene.systemHelperStatus);
+        return;
+      }
+      if (script.includes('gpgconf --list-dirs agent-socket')) {
+        scene.gpgAsks += 1;
+        if (scene.gpgStatus === 0) {
+          process.print(`socket ${scene.gpgSocket}\nhome ${scene.gpgHome}\n`);
+        }
+        process.exit(scene.gpgStatus);
+        return;
+      }
+      if (script.includes('REMOTE_OSS_GPG_HOME')) {
+        scene.gpgCopies.push(
+          `${process.argv.join(' ')} ${JSON.stringify(process.environment)}\n${script}`,
+        );
+        process.exit(scene.gpgCopyStatus);
         return;
       }
       if (script.trim() === 'command -v docker >/dev/null 2>&1') {
@@ -1319,6 +1354,16 @@ export function sceneOf(
     randomUuid: () => scene.uuid,
     hostDockerConfiguration: () =>
       Promise.resolve(scene.hostDockerConfiguration),
+    gpgRelayKind: socketPath => {
+      scene.gpgKindsAsked.push(socketPath);
+      return {
+        kind: 'gpg',
+        variables: () => ({}),
+        exactPath: socketPath,
+        connect: () => Promise.reject(new Error('no host agent in a row')),
+      };
+    },
+    hostKeyring: () => Promise.resolve(scene.hostKeyring),
     hostGitConfig: () => {
       scene.hostConfigAsked += 1;
       return {
@@ -1365,6 +1410,7 @@ export function sceneOf(
               kind: 'started',
               host: {
                 variables: start.host.variables,
+                kinds: start.host.kinds,
                 dispose: () => {
                   scene.relayHostsEnded += 1;
                 },
@@ -1480,4 +1526,11 @@ export async function connected(scene: Scene) {
     throw new Error(`the connect failed: ${JSON.stringify(result)}`);
   }
   return result;
+}
+
+/** The lines the connector logged at `level`, as their messages. */
+export function loggedAt(scene: Scene, level: string): string[] {
+  return scene.sink.lines
+    .filter(line => line.level === level)
+    .map(line => line.message);
 }

@@ -85,6 +85,7 @@ describe('Kill Current VS Code Server with unsaved work (card coverage-100)', fu
     // Read before anything that can fail: after() also runs when this hook fails, and with nothing read it would
     // remove the launch's settings file, its remote.SSH.configFile with it, for every later file of the launch.
     settingsBefore = readUserSettings();
+    await closeAllButLocal();
     await rememberPage('local');
     // The launch draws core's dialogs natively, which the renderer cannot read.
     await userSettings({'window.dialogStyle': 'custom'});

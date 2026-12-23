@@ -3,9 +3,7 @@
  * listener's greeting, and the programs that open the connections to a port of the host.
  */
 
-import {execFile} from 'node:child_process';
 import {connect, createConnection} from 'node:net';
-import {promisify} from 'node:util';
 import {
   type ForwardedTunnel,
   inWindow,
@@ -25,8 +23,7 @@ import {
   answerSettled,
   describedBox,
 } from './settled-answer.ts';
-
-const execFileAsync = promisify(execFile);
+import {socketsReadout} from './client-sockets.ts';
 
 /** The command that shows core's Ports view. */
 const FOCUS_PORTS = '~remote.forwardedPorts.focus';
@@ -81,16 +78,14 @@ export function holdOpen(port: number, request?: string): Promise<Held> {
   });
 }
 
-/** The lines of this machine's listening sockets that name `port`, with their processes. */
-export async function listenersOf(port: number): Promise<string> {
-  const listing = await execFileAsync('ss', ['-ltnp']).then(
-    ({stdout}) => stdout,
-    (caught: unknown) => String(caught),
+/** The lines of this machine's listening sockets on `port`, with their processes, from the client's sockets on every platform. */
+export function listenersOf(port: number): Promise<string> {
+  return Promise.resolve(
+    socketsReadout(
+      socket => socket.state === 'listen' && socket.localPort === port,
+      ' | ',
+    ),
   );
-  return listing
-    .split('\n')
-    .filter(line => line.includes(`:${String(port)} `))
-    .join(' | ');
 }
 
 /** The program column of each host connection to the listener's port, from the side that opened it. */

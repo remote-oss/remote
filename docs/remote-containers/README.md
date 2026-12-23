@@ -115,6 +115,10 @@ headline. Its detail says why, and it has three buttons.
 - **More Actions...**, or pressing Escape, opens a list: **Reload Window**, **Edit devcontainer.json Locally**,
   **Open Recent...** and **Open Documentation**, which opens this page and shows the list again.
 
+### The base image uses Debian 8
+
+When a Dockerfile build fails and its output shows that `apt-get update` could not fetch `deb.debian.org/debian/dists/jessie-updates`, the dialog's detail reads "The base image references the obsolete Debian 8 update repository." Debian 8 (jessie) has been archived, so its `jessie-updates` repository is gone and an image built on it cannot refresh its package lists. Use a base image that Debian still supports, or point `apt` at the archive in the Dockerfile before the step that updates it. **Learn More** opens this section; **Retry** builds again.
+
 ### Where the log is
 
 Run **Dev Containers: Show Log** from the Command Palette. It holds the output of the dev container CLI and of each

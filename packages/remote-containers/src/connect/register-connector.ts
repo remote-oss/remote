@@ -99,6 +99,8 @@ export interface ConnectorRegistrationHost {
   presenter: Omit<RecoveryPorts, 'disconnected'>;
   /** The Open Recent entry of the window, which gets its label once the window first connects. */
   recentLabel: RecentLabelPorts;
+  /** Whether the open that led to this connect, named by its authority's payload, asked for no Open Recent entry; taken once. */
+  noRecentEntry(payload: string): boolean;
   /** The profile's global state, which keeps the names of the folders it connected. */
   knownNames: IntentMemento;
   translate: Translate;
@@ -355,13 +357,15 @@ export async function registerContainerResolver(
         }
         if (folder !== undefined && !recentLabelStored) {
           recentLabelStored = true;
-          void storeRecentLabel(
-            host.recentLabel,
-            translate,
-            served.logger,
-            folder,
-            connector.heldIdentity()?.context,
-          );
+          if (!host.noRecentEntry(connection.decodedTarget.rawHostString)) {
+            void storeRecentLabel(
+              host.recentLabel,
+              translate,
+              served.logger,
+              folder,
+              connector.heldIdentity()?.context,
+            );
+          }
         }
       } else {
         queueMicrotask(() => {
