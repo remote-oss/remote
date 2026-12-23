@@ -202,13 +202,14 @@ describe('the write of the Docker credentials helper into the container (card #5
     prepareCredentialsLaunch();
   });
 
-  /** Writes the host's Docker configuration, which AC-10 reads again at the end of the row. */
+  /** Writes the host's Docker configuration, which AC-10 reads again once the connection has ended. */
   function hostWrites(text: string | undefined, title: string): void {
     current = {title, written: text};
     writeHostConfig(text);
   }
 
-  afterEach(async () => {
+  /** Records what the host's Docker configuration holds now against what the last `hostWrites` wrote: after every connection, before the next write. */
+  function settled(): void {
     if (current !== undefined) {
       hostConfigs.push({
         ...current,
@@ -216,6 +217,10 @@ describe('the write of the Docker credentials helper into the container (card #5
       });
       current = undefined;
     }
+  }
+
+  afterEach(async () => {
+    settled();
     writeHostConfig(undefined);
     writeDockerConfigFolder(undefined);
     await setUserSetting(SETTING, undefined);
@@ -248,6 +253,7 @@ describe('the write of the Docker credentials helper into the container (card #5
         ),
       120_000,
     );
+    settled();
     return containerId;
   }
 
@@ -282,7 +288,7 @@ describe('the write of the Docker credentials helper into the container (card #5
     };
   }
 
-  /** The `.docker` folders anywhere under the container's home folders and its root, and the helpers: what a connection that wrote nothing leaves. */
+  /** The `.docker` folders anywhere in the container's file system, but its `/proc`, `/sys` and `/dev`, and the helpers: what a connection that wrote nothing leaves. */
   async function leftBy(
     containerId: string,
   ): Promise<{folders: string; helpers: number}> {
@@ -291,7 +297,7 @@ describe('the write of the Docker credentials helper into the container (card #5
       containerId,
       'sh',
       '-c',
-      'find /root /home -maxdepth 2 -name .docker 2>/dev/null; true',
+      'find / \\( -path /proc -o -path /sys -o -path /dev \\) -prune -o -name .docker -type d -print 2>/dev/null; true',
     ]);
     return {
       folders: stdout.trim(),
