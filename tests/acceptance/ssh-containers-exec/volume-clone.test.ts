@@ -28,6 +28,7 @@ import {
   runLabelArguments,
   variable,
   waitFor,
+  windowState,
 } from '../windows/harness.ts';
 import {startCloneIn} from '../windows/clone-start.ts';
 import {
@@ -144,14 +145,21 @@ describe('The reopen commands of a volume clone made from a window on an SSH hos
         () => undefined,
       );
       const text = "'Reopen in SSH' not possible in current context.";
-      await waitFor(
-        'the notice of Reopen in SSH',
-        async () =>
-          (await notificationCentre(REPOSITORY)).some(each =>
-            each.includes(text),
-          ),
-        30_000,
-      );
+      try {
+        await waitFor(
+          'the notice of Reopen in SSH',
+          async () =>
+            (await notificationCentre(REPOSITORY)).some(each =>
+              each.includes(text),
+            ),
+          30_000,
+        );
+      } catch (caught) {
+        throw new Error(
+          `${caught instanceof Error ? caught.message : String(caught)}; the notifications are ${JSON.stringify(await notificationCentre(REPOSITORY))}, the window is ${JSON.stringify((await windowState(REPOSITORY)).remoteName)}, and the reads before the command were ${JSON.stringify({palette, indicator, rowMenu})}`,
+          {cause: caught},
+        );
+      }
       await new Promise(resolve => setTimeout(resolve, 10_000));
       deepStrictEqual(
         {
