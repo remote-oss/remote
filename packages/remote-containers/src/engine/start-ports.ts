@@ -3,7 +3,13 @@
  * things it does with the provider: asks whether it runs, starts it, and repeats a failed check on its schedule.
  */
 
-import type {RecheckSchedule} from './docker-desktop.ts';
+import type {DesktopData} from './docker-desktop.ts';
+
+/** How a started provider is waited for: how often a failed check is repeated, and for how long. */
+export type RecheckSchedule = Pick<
+  DesktopData,
+  'recheckIntervalMilliseconds' | 'rechecks'
+>;
 
 /** The waits between the re-checks, and the time they are counted in. */
 export interface Timing {

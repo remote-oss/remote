@@ -224,6 +224,8 @@ import {
 import {configWatchOf} from './config-watch/config-watch.ts';
 import {engineBaseOf, executableOf, fileOf} from './engine/executable.ts';
 import {PODMAN_PROGRAM} from './engine/offer-podman.ts';
+import {RANCHER_ENGINE_DOCUMENTATION} from './engine/offer-rancher.ts';
+import {rancherPortsOf} from './engine/rancher-host.ts';
 import {
   type FirstCheckHost,
   firstCheckHostOf,
@@ -1882,6 +1884,7 @@ export async function activate(
         logFailure,
       }),
     preflight: (logger, mode) => {
+      const rancher = rancherPortsOf(process.platform, process.env);
       const dependencies: PreflightDependencies = {
         platform: process.platform,
         ...(process.platform === 'win32'
@@ -1946,6 +1949,20 @@ export async function activate(
                 vscode.ConfigurationTarget.Global,
               ),
         },
+        ...(rancher === undefined
+          ? {}
+          : {
+              rancher,
+              rancherOffer: {
+                global: context.globalState,
+                show: (message, buttons) =>
+                  vscode.window.showInformationMessage(message, ...buttons),
+                openDocumentation: () =>
+                  vscode.env.openExternal(
+                    vscode.Uri.parse(RANCHER_ENGINE_DOCUMENTATION),
+                  ),
+              },
+            }),
         remote: {
           remoteName: () => vscode.env.remoteName,
           showError: async (message, detail, buttons) =>

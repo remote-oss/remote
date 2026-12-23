@@ -6,6 +6,7 @@ import {
 } from '../../src/engine/check-and-start.ts';
 import type {DesktopData} from '../../src/engine/docker-desktop.ts';
 import type {EngineProvider} from '../../src/engine/providers.ts';
+import type {RancherMode} from '../../src/engine/rancher.ts';
 
 const DOWN = 'failed to connect to the docker API at npipe';
 
@@ -34,6 +35,8 @@ interface Setup {
   provider?: EngineProvider;
   running?: boolean;
   abortOnWait?: boolean;
+  /** Rancher Desktop's ports: the mode it is in, and whether it runs. */
+  rancher?: {mode: RancherMode | undefined; running?: boolean};
 }
 
 /** Ports over a script of check results; `calls` records what happened, and the clock moves by each wait. */
@@ -67,6 +70,35 @@ function portsOf(setup: Setup) {
       return Promise.resolve();
     },
     now: () => clock,
+    ...(setup.rancher === undefined
+      ? {}
+      : {
+          rancher: {
+            schedule: {
+              recheckIntervalMilliseconds: 10,
+              rechecks: {
+                running: {kind: 'count' as const, limit: 1},
+                started: {kind: 'count' as const, limit: 2},
+              },
+            },
+            installed: () => Promise.resolve(true),
+            mode: () => {
+              calls.push('mode');
+              return Promise.resolve(setup.rancher?.mode);
+            },
+            running: () => Promise.resolve(setup.rancher?.running ?? false),
+            start: () => {
+              calls.push('rancher start');
+              return Promise.resolve();
+            },
+            wait: (milliseconds: number) => {
+              calls.push('wait');
+              clock += milliseconds;
+              return Promise.resolve();
+            },
+            now: () => clock,
+          },
+        }),
   };
   return {ports, calls, signal: controller.signal};
 }
@@ -97,9 +129,14 @@ describe('check and start (card containers-200, §2)', () => {
     ]);
   });
 
-  for (const [reason, installed, errorText] of [
-    ['an application that is not installed', false, DOWN],
-    ['an error that is not the daemon being down', true, 'denied'],
+  for (const [reason, installed, errorText, provider] of [
+    ['an application that is not installed', false, DOWN, 'none'],
+    [
+      'an error that is not the daemon being down',
+      true,
+      'denied',
+      'dockerDesktop',
+    ],
   ] as const) {
     it(`F-0202 AC-57, BR-12: ${reason} keeps the failure`, async () => {
       deepStrictEqual(
@@ -110,7 +147,7 @@ describe('check and start (card containers-200, §2)', () => {
           },
           errorText,
         ),
-        [{kind: 'failed', errorText}, ['check']],
+        [{kind: 'failed', errorText, provider}, ['check']],
       );
     });
   }
@@ -147,7 +184,7 @@ describe('check and start (card containers-200, §2)', () => {
           },
           DOWN,
         ),
-        [{kind: 'failed', errorText: DOWN}, ['check']],
+        [{kind: 'failed', errorText: DOWN, provider}, ['check']],
       );
     });
   }
@@ -193,6 +230,90 @@ describe('check and start (card containers-200, §2)', () => {
     deepStrictEqual(
       [outcome, calls],
       [{kind: 'stopped'}, ['check', 'start', 'wait']],
+    );
+  });
+
+  it('F-0202 AC-65: with Rancher Desktop in use, in its dockerd mode, and the daemon down, it is started without a question and the repeated check passes, and Docker Desktop is not started', async () => {
+    const {ports, calls, signal} = portsOf({
+      data: dataOf({kind: 'count', limit: 2}, {kind: 'count', limit: 3}),
+      installed: true,
+      provider: 'rancher',
+      rancher: {mode: 'moby'},
+      results: [
+        {passed: false, errorText: DOWN},
+        {passed: false, errorText: DOWN},
+        {passed: true},
+      ],
+    });
+    const outcome = await checkAndStart(ports, signal);
+    deepStrictEqual(
+      [outcome, calls],
+      [
+        {kind: 'ok'},
+        ['check', 'mode', 'rancher start', 'wait', 'check', 'wait', 'check'],
+      ],
+    );
+  });
+
+  it('F-0202 AC-65: a Rancher Desktop that already runs is not started again and its re-checks run out with the last failure', async () => {
+    const {ports, calls, signal} = portsOf({
+      data: dataOf({kind: 'count', limit: 2}, {kind: 'count', limit: 3}),
+      provider: 'rancher',
+      rancher: {mode: 'moby', running: true},
+      results: [
+        {passed: false, errorText: DOWN},
+        {passed: false, errorText: 'still down'},
+      ],
+    });
+    const outcome = await checkAndStart(ports, signal);
+    deepStrictEqual(
+      [outcome, calls],
+      [
+        {kind: 'failed', errorText: 'still down'},
+        ['check', 'mode', 'wait', 'check'],
+      ],
+    );
+  });
+
+  it('F-0202 AC-67: with Rancher Desktop in use in containerd mode, or in a mode that is not known, or with an error that is not the daemon being down, nothing is started and the failure and the provider are told', async () => {
+    const seen: unknown[] = [];
+    for (const [mode, errorText] of [
+      ['containerd', DOWN],
+      [undefined, DOWN],
+      ['moby', 'denied'],
+    ] as const) {
+      const {ports, calls, signal} = portsOf({
+        data: dataOf({kind: 'count', limit: 2}, {kind: 'count', limit: 3}),
+        provider: 'rancher',
+        rancher: {mode},
+        results: [{passed: false, errorText}],
+      });
+      seen.push([await checkAndStart(ports, signal), calls]);
+    }
+    deepStrictEqual(seen, [
+      [
+        {kind: 'failed', errorText: DOWN, provider: 'rancher'},
+        ['check', 'mode'],
+      ],
+      [
+        {kind: 'failed', errorText: DOWN, provider: 'rancher'},
+        ['check', 'mode'],
+      ],
+      [{kind: 'failed', errorText: 'denied', provider: 'rancher'}, ['check']],
+    ]);
+  });
+
+  it('F-0202 AC-64, AC-65: with another provider in use, Rancher Desktop is not started whatever its mode', async () => {
+    const {ports, calls, signal} = portsOf({
+      data: dataOf({kind: 'count', limit: 2}, {kind: 'count', limit: 3}),
+      installed: false,
+      provider: 'podman',
+      rancher: {mode: 'moby'},
+      results: [{passed: false, errorText: DOWN}],
+    });
+    deepStrictEqual(
+      [await checkAndStart(ports, signal), calls],
+      [{kind: 'failed', errorText: DOWN, provider: 'podman'}, ['check']],
     );
   });
 });

@@ -11,16 +11,8 @@ import type {EngineProvider} from './providers.ts';
 export type RecheckBound =
   {kind: 'count'; limit: number} | {kind: 'time'; limit: number};
 
-/** How a started provider is waited for: how often a failed check is repeated, and for how long. */
-export interface RecheckSchedule {
-  /** How often a failed check is repeated, in milliseconds. */
-  recheckIntervalMilliseconds: number;
-  /** The bound of the re-checks when the application was already running, and when this check started it. */
-  rechecks: {running: RecheckBound; started: RecheckBound};
-}
-
 /** What one host's Docker Desktop is started, found and waited for with. */
-export interface DesktopData extends RecheckSchedule {
+export interface DesktopData {
   /** Where the application is installed. */
   application: string;
   /** The program that starts it in the background, and its arguments. */
@@ -31,6 +23,10 @@ export interface DesktopData extends RecheckSchedule {
     parameters: readonly string[];
     processName: string;
   };
+  /** How often a failed check is repeated, in milliseconds. */
+  recheckIntervalMilliseconds: number;
+  /** The bound of the re-checks when the application was already running, and when this check started it. */
+  rechecks: {running: RecheckBound; started: RecheckBound};
 }
 
 /** The words of the CLI's errors that mean the daemon is not up, in lower case. */
@@ -42,15 +38,6 @@ const DAEMON_DOWN_TEXTS: readonly string[] = [
 const INTERVAL = 5000;
 const SIX_CHECKS: RecheckBound = {kind: 'count', limit: 6};
 const FIVE_MINUTES: RecheckBound = {kind: 'time', limit: 5 * 60 * 1000};
-
-const MACOS_SCHEDULE: RecheckSchedule = {
-  recheckIntervalMilliseconds: INTERVAL,
-  rechecks: {running: SIX_CHECKS, started: SIX_CHECKS},
-};
-const WINDOWS_SCHEDULE: RecheckSchedule = {
-  recheckIntervalMilliseconds: INTERVAL,
-  rechecks: {running: SIX_CHECKS, started: FIVE_MINUTES},
-};
 
 /** The table: macOS starts the application in the background, Windows runs the installed program; Linux has none. */
 const DESKTOP_DATA: Readonly<Record<string, DesktopData>> = {
@@ -65,7 +52,8 @@ const DESKTOP_DATA: Readonly<Record<string, DesktopData>> = {
       parameters: ['-lx', 'Docker Desktop'],
       processName: 'Docker Desktop',
     },
-    ...MACOS_SCHEDULE,
+    recheckIntervalMilliseconds: INTERVAL,
+    rechecks: {running: SIX_CHECKS, started: SIX_CHECKS},
   },
   win32: {
     application: 'C:\\Program Files\\Docker\\Docker\\Docker Desktop.exe',
@@ -84,17 +72,10 @@ const DESKTOP_DATA: Readonly<Record<string, DesktopData>> = {
       ],
       processName: 'Docker Desktop.exe',
     },
-    ...WINDOWS_SCHEDULE,
+    recheckIntervalMilliseconds: INTERVAL,
+    rechecks: {running: SIX_CHECKS, started: FIVE_MINUTES},
   },
 };
-
-/**
- * The re-checks of a provider that is started the way Docker Desktop is (F-0202 6.2 steps 3 to 7, 6.4 step 2): the
- * table's for the host, and macOS's on a host the table does not have, which is Linux.
- */
-export function recheckScheduleOf(platform: string): RecheckSchedule {
-  return platform === 'win32' ? WINDOWS_SCHEDULE : MACOS_SCHEDULE;
-}
 
 /** The data of the host `platform` (a value of `process.platform`); none for a host with no automatic start. */
 export function desktopDataOf(platform: string): DesktopData | undefined {
@@ -127,7 +108,7 @@ export function shouldStartDesktop(
 
 /** The bound of the re-checks: the one for an application already running, or the one for an application this check started. */
 export function recheckBoundOf(
-  data: RecheckSchedule,
+  data: Pick<DesktopData, 'rechecks'>,
   startedByThisCheck: boolean,
 ): RecheckBound {
   return startedByThisCheck ? data.rechecks.started : data.rechecks.running;

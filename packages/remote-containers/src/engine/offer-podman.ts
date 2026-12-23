@@ -4,7 +4,9 @@
  * stores nothing; "Don't Ask Again" is remembered per user, and the message is then never shown.
  */
 
-import {type OfferKind, type OfferPorts, offerAccepted} from './offers.ts';
+import type {Logger} from 'lib-log';
+import type {Translate} from '../surfaces/engine-dialogs.ts';
+import type {IntentMemento} from '../state/timed-store.ts';
 
 /** The global-state flag that remembers "Don't Ask Again" for this message. */
 export const OFFER_PODMAN_FLAG =
@@ -13,18 +15,28 @@ export const OFFER_PODMAN_FLAG =
 /** The program the setting is set to. */
 export const PODMAN_PROGRAM = 'podman';
 
-/** The English templates of the message and of its button that accepts. */
-const OFFER_PODMAN: OfferKind = {
-  flag: OFFER_PODMAN_FLAG,
+/** The English templates of the message and its buttons. */
+const OFFER_TEMPLATES = {
   message:
     "Docker isn't available, but Podman is installed. Use Podman for dev containers? This sets `dev.containers.dockerPath` to `podman` in your user settings.",
-  accept: 'Use Podman',
-};
+  useButton: 'Use Podman',
+  notNow: 'Not Now',
+  dontAsk: "Don't Ask Again",
+} as const;
 
 /** What the offer needs of the editor. */
-export interface PodmanOfferPorts extends OfferPorts {
+export interface PodmanOfferPorts {
+  /** The profile's global state. */
+  global: IntentMemento;
+  /** Shows the information message with its buttons; the chosen one, or none for a dismissal. */
+  show(
+    message: string,
+    buttons: readonly string[],
+  ): PromiseLike<string | undefined>;
   /** Sets `dev.containers.dockerPath` to `podman` in the user's settings, and in no other scope. */
   setPodman(): PromiseLike<void>;
+  translate: Translate;
+  logger: Logger;
 }
 
 /**
@@ -36,7 +48,20 @@ export async function podmanOffer(
   ports: PodmanOfferPorts,
   podmanRuns: () => Promise<boolean>,
 ): Promise<'usePodman' | 'declined'> {
-  if (!(await offerAccepted(ports, OFFER_PODMAN, podmanRuns))) {
+  if (ports.global.get(OFFER_PODMAN_FLAG) === true || !(await podmanRuns())) {
+    return 'declined';
+  }
+  const useButton = ports.translate(OFFER_TEMPLATES.useButton);
+  const dontAsk = ports.translate(OFFER_TEMPLATES.dontAsk);
+  const answer = await ports.show(ports.translate(OFFER_TEMPLATES.message), [
+    useButton,
+    ports.translate(OFFER_TEMPLATES.notNow),
+    dontAsk,
+  ]);
+  if (answer === dontAsk) {
+    await ports.global.update(OFFER_PODMAN_FLAG, true);
+  }
+  if (answer !== useButton) {
     return 'declined';
   }
   try {

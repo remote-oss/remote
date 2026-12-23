@@ -73,9 +73,14 @@ export function rancherSettingsFileOf(
   return path.posix.join(home, '.config', 'rancher-desktop', 'settings.json');
 }
 
+/** Whether a parsed value is an object that has properties. */
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null;
+}
+
 /**
- * The mode a settings document names: `containerEngine.name`, which is `moby` when the document has none (Rancher
- * Desktop's default), and nothing when the text is not JSON or names another engine.
+ * The mode a settings document names: `containerEngine.name`, `moby` for dockerd and `containerd`; nothing when the text
+ * is not JSON, has no such name or names another engine. Nothing else of the document is read.
  */
 export function modeOfSettings(text: string): RancherMode | undefined {
   let parsed: unknown;
@@ -84,11 +89,8 @@ export function modeOfSettings(text: string): RancherMode | undefined {
   } catch {
     return undefined;
   }
-  const name = (parsed as {containerEngine?: {name?: unknown}} | null)
-    ?.containerEngine?.name;
-  if (name === undefined) {
-    return 'moby';
-  }
+  const engine = isRecord(parsed) ? parsed.containerEngine : undefined;
+  const name = isRecord(engine) ? engine.name : undefined;
   return name === 'moby' || name === 'containerd' ? name : undefined;
 }
 

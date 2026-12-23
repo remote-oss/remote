@@ -6,7 +6,7 @@
  */
 
 import type {RancherMode} from './rancher.ts';
-import {type OfferKind, type OfferPorts, offerAccepted} from './offers.ts';
+import {accepted, type OfferPorts, type OfferTexts} from './provider-offer.ts';
 
 /** The global-state flags that remember "Don't Ask Again", one per message. */
 export const OFFER_RANCHER_FLAG =
@@ -19,14 +19,12 @@ export const RANCHER_ENGINE_DOCUMENTATION =
   'https://docs.rancherdesktop.io/ui/preferences/container-engine/general';
 
 /** The English templates of the two messages (3.4a) and of their buttons that accept. */
-const OFFER_RANCHER: OfferKind = {
-  flag: OFFER_RANCHER_FLAG,
+const OFFER_RANCHER: OfferTexts = {
   message:
     "Docker isn't running, and Docker Desktop isn't installed. Rancher Desktop is installed. Start it for dev containers?",
   accept: 'Start Rancher Desktop',
 };
-const RANCHER_CONTAINERD: OfferKind = {
-  flag: RANCHER_CONTAINERD_FLAG,
+const RANCHER_CONTAINERD: OfferTexts = {
   message:
     "Rancher Desktop is set to use containerd. Dev Containers needs its dockerd (moby) engine; you can switch it in Rancher Desktop's preferences.",
   accept: 'Learn More',
@@ -53,11 +51,13 @@ export async function rancherOffer(
   mode: RancherMode,
 ): Promise<'startRancher' | 'declined'> {
   if (mode === 'moby') {
-    return (await offerAccepted(ports, OFFER_RANCHER, always))
+    return (await accepted(ports, OFFER_RANCHER_FLAG, OFFER_RANCHER, always))
       ? 'startRancher'
       : 'declined';
   }
-  if (await offerAccepted(ports, RANCHER_CONTAINERD, always)) {
+  if (
+    await accepted(ports, RANCHER_CONTAINERD_FLAG, RANCHER_CONTAINERD, always)
+  ) {
     await ports.openDocumentation();
   }
   return 'declined';

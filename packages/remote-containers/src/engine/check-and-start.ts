@@ -32,14 +32,12 @@ export interface DesktopPorts extends Timing {
 }
 
 /** What the step needs of its surroundings. */
-export interface CheckAndStartPorts {
+export interface CheckAndStartPorts extends DesktopPorts {
   /** Runs the check once. */
   check(cancellation: AbortSignal): Promise<CheckResult>;
   /** The provider in use, decided when a check has failed and before anything is started. */
   provider(cancellation: AbortSignal): Promise<EngineProvider>;
-  /** Docker Desktop, on a host that starts it. */
-  desktop?: DesktopPorts;
-  /** Rancher Desktop. */
+  /** Rancher Desktop, on a host that has it. */
   rancher?: RancherPorts;
 }
 
@@ -111,30 +109,24 @@ export async function checkAndStart(
   if (first.passed) {
     return {kind: 'ok'};
   }
-  const {desktop, rancher} = ports;
-  if (desktop?.data === undefined && rancher === undefined) {
+  const {data, rancher} = ports;
+  if (data === undefined) {
     return {kind: 'failed', errorText: first.errorText};
   }
   const provider = await ports.provider(cancellation);
-  const failed = {
-    kind: 'failed',
-    errorText: first.errorText,
-    provider,
-  } as const;
-  if (provider === 'rancher' && rancher !== undefined) {
-    return daemonDownText(first.errorText) &&
-      (await rancher.mode(cancellation)) === 'moby'
-      ? startRancher(rancher, ports.check, first.errorText, cancellation)
-      : failed;
-  }
   if (
-    desktop?.data === undefined ||
-    !shouldStartDesktop(desktop.data, provider, first.errorText)
+    provider === 'rancher' &&
+    rancher !== undefined &&
+    daemonDownText(first.errorText) &&
+    (await rancher.mode(cancellation)) === 'moby'
   ) {
-    return failed;
+    return startRancher(rancher, ports.check, first.errorText, cancellation);
+  }
+  if (!shouldStartDesktop(data, provider, first.errorText)) {
+    return {kind: 'failed', errorText: first.errorText, provider};
   }
   return startAndRecheck(
-    {...desktop, schedule: desktop.data},
+    {...ports, schedule: data},
     ports.check,
     first.errorText,
     cancellation,

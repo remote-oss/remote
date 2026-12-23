@@ -259,7 +259,7 @@ async function shown(
 /** The provider in use, read from the setting, the Docker CLI's context and endpoint, and the machine. */
 async function providerOf(
   dependencies: PreflightDependencies,
-  desktop: DesktopPorts | undefined,
+  desktop: DesktopPorts,
   base: string | undefined,
   cancellation: AbortSignal,
 ): Promise<EngineProvider> {
@@ -269,7 +269,7 @@ async function providerOf(
     endpoint: await dependencies.endpoint?.(base, cancellation),
     dockerHost: dependencies.dockerHost?.(),
     platform: dependencies.platform,
-    desktopInstalled: (await desktop?.installed()) === true,
+    desktopInstalled: await desktop.installed(),
   });
 }
 
@@ -284,15 +284,15 @@ async function checkedOrStarted(
   cancellation: AbortSignal,
 ): Promise<CheckAndStartOutcome | undefined> {
   const {desktop, rancher} = dependencies;
-  if (desktop === undefined && rancher === undefined) {
+  if (desktop === undefined) {
     await check(cancellation);
     return undefined;
   }
   return checkAndStart(
     {
+      ...desktop,
       check,
       provider: signal => providerOf(dependencies, desktop, base, signal),
-      ...(desktop === undefined ? {} : {desktop}),
       ...(rancher === undefined ? {} : {rancher}),
     },
     cancellation,
@@ -521,7 +521,6 @@ export async function firstCheckEnd(
   if (
     seen.outcome === 'engineError' &&
     executable.written === DEFAULT_PROGRAM &&
-    remoteName === undefined &&
     (await rancherStarted(dependencies, ended, check, cancellation)) ===
       'started'
   ) {
@@ -536,26 +535,8 @@ export async function firstCheckEnd(
   return afterDialog(await shown(dependencies, dialog));
 }
 
-/** The offers in flight, by the ports they are made through: a check that runs beside another waits for its answer. */
+/** The offers of Podman in flight, by the ports they are made through: a check that runs beside another waits for its answer. */
 const OFFERS = new WeakMap<object, Promise<'usePodman' | 'declined'>>();
-const RANCHER_FLOWS = new WeakMap<object, Promise<'started' | 'declined'>>();
-
-/** What `make` gives, which is made once while it is in flight for `key` and shared by every caller meanwhile. */
-function shared<Value>(
-  inFlight: WeakMap<object, Promise<Value>>,
-  key: object,
-  make: () => Promise<Value>,
-): Promise<Value> {
-  const known = inFlight.get(key);
-  if (known !== undefined) {
-    return known;
-  }
-  const running = make().finally(() => {
-    inFlight.delete(key);
-  });
-  inFlight.set(key, running);
-  return running;
-}
 
 /** The answer to the offer of Podman, which is one message however many checks find Docker missing at once; none for a host with no offer. */
 async function podmanOffered(
@@ -566,16 +547,18 @@ async function podmanOffered(
   if (ports === undefined) {
     return 'declined';
   }
-  return shared(OFFERS, ports, () =>
-    podmanOffer(
-      {
-        ...ports,
-        translate: dependencies.translate,
-        logger: dependencies.logger,
-      },
-      () => podmanRuns(dependencies, cancellation),
-    ),
-  );
+  const known = OFFERS.get(ports);
+  if (known !== undefined) {
+    return known;
+  }
+  const offer = podmanOffer(
+    {...ports, translate: dependencies.translate, logger: dependencies.logger},
+    () => podmanRuns(dependencies, cancellation),
+  ).finally(() => {
+    OFFERS.delete(ports);
+  });
+  OFFERS.set(ports, offer);
+  return offer;
 }
 
 /**
@@ -597,22 +580,12 @@ async function rancherStarted(
   ) {
     return 'declined';
   }
-  const {provider, errorText} = ended;
-  return shared(RANCHER_FLOWS, offer, () =>
-    rancherFlow(
-      {
-        rancher,
-        offer: {
-          ...offer,
-          translate: dependencies.translate,
-          logger: dependencies.logger,
-        },
-      },
-      provider,
-      errorText,
-      check,
-      cancellation,
-    ),
+  return rancherFlow(
+    {rancher, offer: {...offer, translate: dependencies.translate}},
+    ended.provider,
+    ended.errorText,
+    check,
+    cancellation,
   );
 }
 

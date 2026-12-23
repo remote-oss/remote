@@ -17,11 +17,38 @@ export interface RancherFlowPorts {
   offer: RancherOfferPorts;
 }
 
+/** The flows in flight, by the offer's ports: a check that fails beside another waits for its answer instead of asking again. */
+const FLIGHTS = new WeakMap<object, Promise<'started' | 'declined'>>();
+
 /**
  * The flow after a check that failed with `errorText` while `provider` was in use: `started` when Rancher Desktop was
  * started and the check passed, `declined` for every other end.
  */
-export async function rancherFlow(
+export function rancherFlow(
+  ports: RancherFlowPorts,
+  provider: EngineProvider,
+  errorText: string,
+  check: (cancellation: AbortSignal) => Promise<CheckResult>,
+  cancellation: AbortSignal,
+): Promise<'started' | 'declined'> {
+  const known = FLIGHTS.get(ports.offer.global);
+  if (known !== undefined) {
+    return known;
+  }
+  const flight = rancherFlowOnce(
+    ports,
+    provider,
+    errorText,
+    check,
+    cancellation,
+  ).finally(() => {
+    FLIGHTS.delete(ports.offer.global);
+  });
+  FLIGHTS.set(ports.offer.global, flight);
+  return flight;
+}
+
+async function rancherFlowOnce(
   ports: RancherFlowPorts,
   provider: EngineProvider,
   errorText: string,

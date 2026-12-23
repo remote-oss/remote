@@ -9,7 +9,7 @@ import {access, readFile} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {SYSTEM_TIMING} from './desktop-host.ts';
-import {recheckScheduleOf} from './docker-desktop.ts';
+import {desktopDataOf} from './docker-desktop.ts';
 import {
   RDCTL_LIST_SETTINGS,
   RDCTL_PROGRAM,
@@ -60,8 +60,12 @@ async function rdctlFileOf(host: RancherHost): Promise<string | undefined> {
   return undefined;
 }
 
-/** The ports of Rancher Desktop over `host`. */
-export function rancherPortsOver(host: RancherHost): RancherPorts {
+/** The ports of Rancher Desktop over `host`, which waits as the host's Docker Desktop does; none for a host with no table. */
+export function rancherPortsOver(host: RancherHost): RancherPorts | undefined {
+  const data = desktopDataOf(host.platform);
+  if (data === undefined) {
+    return undefined;
+  }
   async function listed(
     cancellation: AbortSignal,
   ): Promise<string | undefined> {
@@ -71,7 +75,7 @@ export function rancherPortsOver(host: RancherHost): RancherPorts {
       : host.run(file, RDCTL_LIST_SETTINGS, cancellation);
   }
   return {
-    schedule: recheckScheduleOf(host.platform),
+    schedule: data,
     installed: async () => (await rdctlFileOf(host)) !== undefined,
     mode: cancellation =>
       rancherModeOf(
@@ -145,10 +149,10 @@ export function systemRancherHost(
   };
 }
 
-/** The ports of Rancher Desktop on this machine. */
+/** The ports of Rancher Desktop on this machine; none for a host with no table. */
 export function rancherPortsOf(
   platform: string,
   environment: Readonly<Record<string, string | undefined>>,
-): RancherPorts {
+): RancherPorts | undefined {
   return rancherPortsOver(systemRancherHost(platform, environment));
 }
