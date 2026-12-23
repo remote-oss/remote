@@ -113,7 +113,7 @@ function userFiles(): string[] {
 describe('the WSL log in a local window (card #5631, F-6002)', function () {
   this.timeout(300_000);
 
-  it('F-6002 AC-1 (c5631-palette-local): in a window with a folder and in one without, the palette lists WSL: Show Log, which has no key binding', async () => {
+  it('F-6002 AC-1 (c5631-palette-local-part): in a window with a folder and in one without, the palette lists WSL: Show Log, which has no key binding', async () => {
     const name = await openFolderWindow(runFolder('c5631-palette'));
     try {
       const rows = await keybindingRows(name, SHOW_LOG);
@@ -272,7 +272,7 @@ describe('the WSL log in a local window (card #5631, F-6002)', function () {
     }
   });
 
-  it('F-6002 AC-10 (c5631-after-kill): after the WSL terminal is killed, WSL: Show Log adds a new WSL terminal at the end of the list, with the keyboard focus and nothing replayed into it', async () => {
+  it('F-6002 AC-10 (c5631-after-kill-part): after the WSL terminal is killed, WSL: Show Log adds a new WSL terminal at the end of the list, with the keyboard focus and nothing replayed into it', async () => {
     const name = await openFolderWindow(runFolder('c5631-kill'));
     try {
       await inWindow(name, 'workbench.action.terminal.new');
