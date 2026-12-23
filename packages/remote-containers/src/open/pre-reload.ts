@@ -4,6 +4,7 @@
  * engine's outcome is the first the user sees.
  */
 
+import * as vscode from 'vscode';
 import {
   type ConfigSurfaces,
   type ConfigurationChoice,
@@ -129,6 +130,13 @@ function startingDockerPortsOf(
     setTimer: (callback, milliseconds) =>
       progress.setTimer(milliseconds, callback),
     show: (ended, cancel) => {
+      if (
+        vscode.workspace
+          .getConfiguration()
+          .get('dev.containers.optimisticallyLaunchDocker') === false
+      ) {
+        return;
+      }
       progress.showProgress(
         startingDockerTitleOf(progress.translate),
         ended,
