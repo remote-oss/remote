@@ -67,7 +67,7 @@
       "authoring-where.test.ts": 3,
       "authoring.test.ts": 3.9,
       "cache-volume.test.ts": 7,
-      "compose-checks.test.ts": 0.6,
+      "compose-checks.test.ts": 2.5,
       "compose-engine.test.ts": 1.4,
       "compose-lifecycle.test.ts": 1.1,
       "compose-names.test.ts": 2.2,

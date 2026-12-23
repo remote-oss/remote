@@ -164,7 +164,7 @@ export function composeFolder(options: ComposeFolderOptions): string {
 }
 
 /** What `docker` printed for `parameters`, trimmed. */
-async function docker(...parameters: string[]): Promise<string> {
+export async function docker(...parameters: string[]): Promise<string> {
   const {stdout} = await execFileAsync('docker', parameters);
   return stdout.trim();
 }
