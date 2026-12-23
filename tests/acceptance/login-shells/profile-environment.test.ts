@@ -60,7 +60,7 @@ async function connectAgain(
   await waitFor(
     `the SSH sessions of ${user} to end`,
     () => sessionsEnded(user),
-    60_000,
+    30_000,
   );
   await open();
 }
