@@ -245,7 +245,7 @@
   "label": "spec:reviewed",
   "title": "GPG agent forwarding",
   "epic": "E10",
-  "acCount": 31,
+  "acCount": 33,
   "surfaces": {
    "commands": [],
    "settings": [
