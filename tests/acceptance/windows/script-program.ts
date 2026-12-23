@@ -1,8 +1,10 @@
 import {
   chmodSync,
+  closeSync,
   copyFileSync,
   existsSync,
   mkdirSync,
+  openSync,
   writeFileSync,
 } from 'node:fs';
 import {tmpdir} from 'node:os';
@@ -152,8 +154,24 @@ export function scriptProgram(
   }
   writeFileSync(`${program}.sh`, text);
   writeFileSync(`${program}.shell`, host.shell());
-  copyFileSync(host.launcher(), `${program}.exe`);
-  return `${program}.exe`;
+  const launcher = host.launcher();
+  const target = `${program}.exe`;
+  try {
+    copyFileSync(launcher, target);
+  } catch (error) {
+    const opens = (file: string, flags: string): string => {
+      try {
+        closeSync(openSync(file, flags));
+        return 'opens';
+      } catch (failure) {
+        return String((failure as NodeJS.ErrnoException).code);
+      }
+    };
+    const facts = `c5742 ${(error as NodeJS.ErrnoException).code}: source ${launcher} read ${opens(launcher, 'r')} write ${opens(launcher, 'r+')}; destination ${target} exists ${existsSync(target)} read ${opens(target, 'r')} write ${opens(target, 'r+')}`;
+    console.log(facts);
+    throw new Error(`${(error as Error).message} ${facts}`);
+  }
+  return target;
 }
 
 /**
