@@ -142,9 +142,7 @@ export function networkRules(mode: ConnectionMode): readonly NetworkRule[] {
       pattern: offlineForm(
         mode,
         'Connection timed out',
-        new RegExp(
-          `${connectError('Connection timed out').source}|${OWN_TIMEOUT_LINE.source}`,
-        ),
+        connectError('Connection timed out'),
       ),
       kind: 'timeout',
       reason: 'S137',
