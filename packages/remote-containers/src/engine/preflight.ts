@@ -318,12 +318,14 @@ async function checkedOrStarted(
   );
 }
 
-/** The Podman machine of the program the check runs, when the host has one. */
+/** The Podman machine of the program the check runs, when the check runs on this machine: a check in a distro or on a remote host has no machine of this client's to start. */
 function machineOf(
   dependencies: PreflightDependencies,
   executable: Executable,
 ): PodmanPorts | undefined {
-  return executable.kind === 'spawn'
+  const host =
+    dependencies.checkHost ?? checkHostOf(dependencies.remote?.remoteName());
+  return executable.kind === 'spawn' && host === 'local'
     ? dependencies.podmanMachine?.(executable.file)
     : undefined;
 }

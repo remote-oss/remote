@@ -2861,4 +2861,32 @@ describe('the first check with a Podman machine (card #5640, F-0202 6.4 step 2)'
     await firstCheck(scene.dependencies, undefined, NEVER_ABORTED);
     deepStrictEqual([record, scene.dialogs.length], [[], 1]);
   });
+
+  it('F-0202 AC-72: a check that runs in a distro or on a remote host, by the route or by the window, lists and starts no machine of this client', async () => {
+    const seen: unknown[] = [];
+    for (const route of [
+      {checkHost: 'settingsDistro' as const},
+      {checkHost: 'distro' as const},
+      {checkHost: 'remote' as const},
+    ]) {
+      const {scene, record} = podmanSceneOf({
+        platform: 'darwin',
+        state: 'stopped',
+      });
+      scene.dependencies.checkHost = route.checkHost;
+      await firstCheck(scene.dependencies, undefined, NEVER_ABORTED);
+      seen.push(record);
+    }
+    const inWsl = podmanSceneOf({platform: 'darwin', state: 'stopped'});
+    inWsl.scene.dependencies.remote = {
+      remoteName: () => 'wsl',
+      showError: () => Promise.resolve(undefined),
+      closeRemote: () => Promise.resolve(),
+      openRecent: () => Promise.resolve(),
+      pick: () => Promise.resolve(undefined),
+    };
+    await firstCheck(inWsl.scene.dependencies, undefined, NEVER_ABORTED);
+    seen.push(inWsl.record);
+    deepStrictEqual(seen, [[], [], [], []]);
+  });
 });
