@@ -485,7 +485,7 @@ F-0304.AC-26	todo
 F-0304.AC-27	todo	
 F-0304.AC-28	acceptance	
 F-0304.AC-29	todo	
-F-0304.AC-30	todo	
+F-0304.AC-30	acceptance	
 F-0304.AC-31	todo	
 F-0304.AC-32	core	core: the resolver hands the editor remoteEnv as the extension host's environment (F-0306 AC-27's row shows it in a terminal); the editor alone applies that environment to tasks, new terminals and debug sessions, whatever terminal.integrated.inheritEnv says
 F-0304.AC-33	todo	
@@ -512,7 +512,7 @@ F-0304.AC-53	todo
 F-0304.AC-54	todo	
 F-0304.AC-55	todo	
 F-0304.AC-56	todo	
-F-0304.AC-57	todo	
+F-0304.AC-57	acceptance	
 F-0304.AC-58	todo	
 F-0304.AC-59	acceptance	
 F-0304.AC-60	core	core: the editor resolves its own shell environment from the login-shell profile before any extension runs, and the substitution reads that environment
