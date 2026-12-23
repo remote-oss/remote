@@ -388,6 +388,23 @@ describe('F-0304 no-name references met once the container exists (card #5647)',
     );
   });
 
+  it('F-0304 AC-37 (c5647-setup-retry): Retry on the setup dialog shows the same dialog again, with still one container for the folder', async () => {
+    const folder = bareFolder('c5647-retry');
+    const shown = await reopenToDialog(folder);
+    await answerDialog(shown.window, 'Retry');
+    const again = await waitForDialog(shown.window, 180_000);
+    const containers = await devContainersOf(folder);
+    await pressEscape(shown.window);
+    await shown.running.catch(() => undefined);
+    deepStrictEqual(
+      {
+        dialogs: [sayingOf(shown.dialog), sayingOf(again)],
+        containers: containers.length,
+      },
+      {dialogs: [FAILED_SETUP, FAILED_SETUP], containers: 1},
+    );
+  });
+
   it('F-0304 AC-38 (c5647-setup-edit): Edit devcontainer.json Locally on the setup dialog leaves the window local with the configuration in one group and the log in a second, and the container running', async () => {
     const folder = bareFolder('c5647-edit');
     const shown = await reopenToDialog(folder);
