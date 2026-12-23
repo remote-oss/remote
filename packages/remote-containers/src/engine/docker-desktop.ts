@@ -5,6 +5,8 @@
  * argument list and no shell.
  */
 
+import type {EngineProvider} from './providers.ts';
+
 /** How many times, or for how long, a failed check is repeated. */
 export type RecheckBound =
   {kind: 'count'; limit: number} | {kind: 'time'; limit: number};
@@ -89,15 +91,19 @@ export function daemonDownText(errorText: string): boolean {
 }
 
 /**
- * Whether a failed check starts Docker Desktop: the host has start data, the application is installed, and the error
- * says the daemon is not up.
+ * Whether a failed check starts Docker Desktop: the host has start data, Docker Desktop is the provider in use (installed,
+ * and no other provider named first), and the error says the daemon is not up.
  */
 export function shouldStartDesktop(
   data: DesktopData | undefined,
-  installed: boolean,
+  provider: EngineProvider,
   errorText: string,
 ): boolean {
-  return data !== undefined && installed && daemonDownText(errorText);
+  return (
+    data !== undefined &&
+    provider === 'dockerDesktop' &&
+    daemonDownText(errorText)
+  );
 }
 
 /** The bound of the re-checks: the one for an application already running, or the one for an application this check started. */
