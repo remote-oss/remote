@@ -11,7 +11,10 @@ import {
   windowNames,
   windowState,
 } from '../windows/harness.ts';
-import {openFolderWindow} from '../windows/folder-windows.ts';
+import {
+  openFolderWindow,
+  reopenedThroughPick,
+} from '../windows/folder-windows.ts';
 import {
   dialogOf,
   dialogsOfPages,
@@ -26,7 +29,9 @@ import {
   composeFolder,
   dockerRun,
   openedCompose,
+  projectOf,
   removeComposeContainers,
+  runningServicesOf,
   serviceContainerOf,
 } from '../windows/compose-support.ts';
 import {
@@ -52,22 +57,37 @@ const QUIET_SECONDS = 42;
 /** How long a close that stops something is watched, in seconds. */
 const STOP_SECONDS = 20;
 
+/** Where the two windows' configurations lie: in a folder each, or in one folder, in a directory each below `.devcontainer`. */
+type Layout = 'two folders' | 'one folder';
+
 /**
- * Writes a Compose project `project` whose services all mount both windows' folders, and the two folders
- * `<project>-first` and `<project>-second`, each with a configuration of its own service, and gives the folders.
+ * Writes a Compose project `project` whose services all mount both windows' folders, and the configuration of each
+ * window's own service: in the two folders `<project>-first` and `<project>-second`, or both in the one folder
+ * `<project>-one`, where the window picks its configuration (named `<project>-first` or `<project>-second`). Gives
+ * the folder each window opens.
  */
 function sharedProject(
   project: string,
   extra: (service: string) => Readonly<Record<string, unknown>>,
+  layout: Layout = 'two folders',
 ): Record<WindowName, string> {
   const root = path.join(variable('HARNESS_RUN_FOLDER'), project);
-  const folders = {
-    first: path.join(root, `${project}-first`),
-    second: path.join(root, `${project}-second`),
-  };
+  const oneFolder = path.join(root, `${project}-one`);
+  const folders =
+    layout === 'one folder'
+      ? {first: oneFolder, second: oneFolder}
+      : {
+          first: path.join(root, `${project}-first`),
+          second: path.join(root, `${project}-second`),
+        };
+  function workspaceOf(window: WindowName): string {
+    return `/workspaces/${layout === 'one folder' ? `${project}-one` : `${project}-${window}`}`;
+  }
   mkdirSync(root, {recursive: true});
-  const mounts = WINDOWS.map(
-    window => `      - "${folders[window]}:/workspaces/${project}-${window}"`,
+  const mounted: readonly WindowName[] =
+    layout === 'one folder' ? ['first'] : WINDOWS;
+  const mounts = mounted.map(
+    window => `      - "${folders[window]}:${workspaceOf(window)}"`,
   );
   const labels = [
     '    labels:',
@@ -92,18 +112,19 @@ function sharedProject(
     ].join('\n'),
   );
   WINDOWS.forEach((window, position) => {
-    const folder = folders[window];
-    mkdirSync(path.join(folder, '.devcontainer'), {recursive: true});
+    const configurationFolder = path.join(
+      folders[window],
+      '.devcontainer',
+      layout === 'one folder' ? window : '',
+    );
+    mkdirSync(configurationFolder, {recursive: true});
     writeFileSync(
-      path.join(folder, '.devcontainer', 'devcontainer.json'),
+      path.join(configurationFolder, 'devcontainer.json'),
       JSON.stringify({
         name: `${project}-${window}`,
-        dockerComposeFile: path.relative(
-          path.join(folder, '.devcontainer'),
-          composeFile,
-        ),
+        dockerComposeFile: path.relative(configurationFolder, composeFile),
         service: SERVICES[position],
-        workspaceFolder: `/workspaces/${project}-${window}`,
+        workspaceFolder: workspaceOf(window),
         ...extra(SERVICES[position] ?? 'app'),
       }),
     );
@@ -165,6 +186,33 @@ async function attachedTo(containerId: string): Promise<string> {
   return attached;
 }
 
+/** The containers of the Compose project `project`, running or not, each as its id and the time it was last started, sorted. */
+async function projectContainers(project: string): Promise<string[]> {
+  const containers = await dockerRun(
+    'ps',
+    '--all',
+    '--quiet',
+    '--no-trunc',
+    '--filter',
+    `label=com.docker.compose.project=${project}`,
+  );
+  return (
+    await Promise.all(
+      containers
+        .split('\n')
+        .filter(line => line !== '')
+        .map(containerId =>
+          dockerRun(
+            'inspect',
+            '-f',
+            '{{.Id}} {{.State.StartedAt}}',
+            containerId,
+          ),
+        ),
+    )
+  ).sort();
+}
+
 /** What two windows of one project show after they close in an order. */
 interface TwoWindows {
   /** After the first close, per service: the outcome of its container over the watch. */
@@ -177,6 +225,39 @@ interface TwoWindows {
   events: string[][];
 }
 
+/** Connects window `name`, the `window` of project `project`, to its container: through the configuration pick where the windows share a folder. */
+async function connectWindow(
+  project: string,
+  layout: Layout,
+  window: WindowName,
+  name: string,
+): Promise<void> {
+  if (layout === 'one folder') {
+    await reopenedThroughPick(name, `${project}-${window}`);
+  } else {
+    await reopenInContainer(name);
+  }
+}
+
+/**
+ * Opens and connects the first window, runs `afterFirst`, then opens and connects the second. The second opens once
+ * the first is connected in its container: while the first still has the local folder open, an open of that folder
+ * focuses it, and with the first on the container's own address the same local folder opens a second window.
+ */
+async function connectedWindows(
+  project: string,
+  folders: Record<WindowName, string>,
+  layout: Layout,
+  afterFirst: () => Promise<void> = () => Promise.resolve(),
+): Promise<Record<WindowName, string>> {
+  const first = await openFolderWindow(folders.first);
+  await connectWindow(project, layout, 'first', first);
+  await afterFirst();
+  const second = await openFolderWindow(folders.second);
+  await connectWindow(project, layout, 'second', second);
+  return {first, second};
+}
+
 /**
  * Opens both windows of project `project` (the second one on a project the first one started), closes the one named
  * `first`, watches the containers for `firstSeconds`, then closes the other and watches for `STOP_SECONDS`.
@@ -186,14 +267,13 @@ async function twoWindowsClosed(
   extra: (service: string) => Readonly<Record<string, unknown>>,
   first: WindowName,
   firstSeconds: number,
+  layout: Layout = 'two folders',
 ): Promise<TwoWindows> {
-  const folders = sharedProject(project, extra);
-  const names = {
-    first: await openFolderWindow(folders.first),
-    second: await openFolderWindow(folders.second),
-  };
-  await reopenInContainer(names.first);
-  await reopenInContainer(names.second);
+  const names = await connectedWindows(
+    project,
+    sharedProject(project, extra, layout),
+    layout,
+  );
   const containers = await Promise.all(
     SERVICES.map(service => serviceContainerOf(project, service)),
   );
@@ -241,12 +321,17 @@ describe('what closing one of two windows of a Compose project does (card contai
   });
 
   /** Closing `first` stops nothing for 40 seconds and leaves the other window connected; the last close kills everything. */
-  async function quietThenKilled(first: WindowName): Promise<void> {
+  async function quietThenKilled(
+    project: string,
+    first: WindowName,
+    layout: Layout = 'two folders',
+  ): Promise<void> {
     const result = await twoWindowsClosed(
-      `c144-two-${first}`,
+      project,
       () => ({}),
       first,
       QUIET_SECONDS,
+      layout,
     );
     deepStrictEqual(
       {
@@ -342,10 +427,10 @@ describe('what closing one of two windows of a Compose project does (card contai
     attachedClose('c144-attach-primary', 'app'));
 
   it('F-0417 AC-38 (c144-two-first-first): closing the first window stops nothing for 40 seconds and leaves the second window connected, and the last close kills every container 11 to 17 seconds later', () =>
-    quietThenKilled('first'));
+    quietThenKilled('c144-two-first', 'first'));
 
   it('F-0417 AC-16 (c144-two-second-first): closing the second window stops nothing for 40 seconds and leaves the first window connected, and the last close kills every container 11 to 17 seconds later', () =>
-    quietThenKilled('second'));
+    quietThenKilled('c144-two-second', 'second'));
 
   it('F-0417 AC-39 (c144-own-first-first): with runServices naming only its own service, closing the first window kills only its container, and the second window’s close kills the other', () =>
     ownKilled('first'));
@@ -353,12 +438,18 @@ describe('what closing one of two windows of a Compose project does (card contai
   it('F-0417 AC-40 (c144-own-second-first): with runServices naming only its own service, closing the second window kills only its container, and the first window’s close kills the other', () =>
     ownKilled('second'));
 
-  it('F-0417 AC-18 (c144-two-none): with shutdownAction none in both configurations no container stops through either close, and Docker shows no kill or stop', async () => {
+  /** With `shutdownAction` none in both configurations no container stops through either close, and Docker shows no kill or stop. */
+  async function noneStays(
+    project: string,
+    first: WindowName,
+    layout: Layout = 'two folders',
+  ): Promise<void> {
     const result = await twoWindowsClosed(
-      'c144-two-none',
+      project,
       () => ({shutdownAction: 'none'}),
-      'first',
+      first,
       QUIET_SECONDS,
+      layout,
     );
     deepStrictEqual(
       {
@@ -372,6 +463,70 @@ describe('what closing one of two windows of a Compose project does (card contai
         otherConnected: true,
         stillUp: [true, true],
         events: [[], []],
+      },
+    );
+  }
+
+  it('F-0417 AC-18 (c144-two-none): with shutdownAction none in both configurations no container stops through either close, and Docker shows no kill or stop', () =>
+    noneStays('c144-two-none', 'first'));
+
+  it('F-0413 AC-31 (c5871-two-none-first): with two configurations of one folder, both with shutdownAction none, closing the first window stops nothing and leaves the second connected, and the second close stops nothing either', () =>
+    noneStays('c5871-two-none-first', 'first', 'one folder'));
+
+  it('F-0413 AC-31 (c5871-two-none-second): with two configurations of one folder, both with shutdownAction none, closing the second window stops nothing and leaves the first connected, and the first close stops nothing either', () =>
+    noneStays('c5871-two-none-second', 'second', 'one folder'));
+
+  it('F-0413 AC-31 (c5871-two-default-first): with two configurations of one folder and shutdownAction at its default, closing the first window stops nothing for 40 seconds and leaves the second connected with no dialog, and the last close ends both containers with exit code 137 within 17 seconds', () =>
+    quietThenKilled('c5871-two-default-first', 'first', 'one folder'));
+
+  it('F-0413 AC-31 (c5871-two-default-second): with two configurations of one folder and shutdownAction at its default, closing the second window stops nothing for 40 seconds and leaves the first connected with no dialog, and the last close ends both containers with exit code 137 within 17 seconds', () =>
+    quietThenKilled('c5871-two-default-second', 'second', 'one folder'));
+
+  it('F-0413 AC-30 (c5871-two-files): two configurations of one folder that share a compose file and name different services, opened in two windows, resolve one project, run both services, and the second window’s connect creates and starts nothing', async () => {
+    const project = 'c5871-two-files';
+    const layout: Layout = 'one folder';
+    let afterFirst: string[] = [];
+    const names = await connectedWindows(
+      project,
+      sharedProject(project, () => ({}), layout),
+      layout,
+      async () => {
+        afterFirst = await projectContainers(project);
+      },
+    );
+    const afterSecond = await projectContainers(project);
+    const projects = await Promise.all(
+      SERVICES.map(async service =>
+        projectOf(await serviceContainerOf(project, service)),
+      ),
+    );
+    const indicators = await Promise.all(
+      WINDOWS.map(
+        async window => (await statusItem(names[window], 'status.host')).text,
+      ),
+    );
+    const connected = await Promise.all(
+      WINDOWS.map(window => stillConnected(names[window])),
+    );
+    deepStrictEqual(
+      {
+        projects,
+        running: await runningServicesOf(project),
+        started:
+          afterSecond.length === 2 && afterSecond.join() === afterFirst.join(),
+        indicators: indicators.map(
+          (text, position) =>
+            text.startsWith(`Dev Container: ${project}-`) &&
+            text.includes(WINDOWS[position] ?? ''),
+        ),
+        connected,
+      },
+      {
+        projects: [project, project],
+        running: ['app', 'db'],
+        started: true,
+        indicators: [true, true],
+        connected: [true, true],
       },
     );
   });

@@ -18,6 +18,8 @@ describe('public-surface terms: words of the process, wherever they appear', () 
     'It reimplements the extension.',
     'The reimplementation is ours.',
     "Microsoft's extension.",
+    'Built by Microsoft.',
+    'Visit the Microsoft Storefront.',
     'Replaces ms-vscode-remote.remote-ssh.',
     'The orchestrator decides.',
   ];
@@ -34,6 +36,7 @@ describe('public-surface terms: words of the process, wherever they appear', () 
   }
 
   const ALLOWED = [
+    'New distros can be installed from the Microsoft Store.',
     'ADR-0003 sets the style.',
     'Uses SHA-256 and UTF-8.',
     'Install a wildcard label for the headroom.',
