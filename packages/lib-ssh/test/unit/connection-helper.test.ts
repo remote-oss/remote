@@ -91,6 +91,7 @@ describe('connection helper', () => {
       externalAskpass: false,
       askpassFirstMessageMilliseconds: 5000,
       hostPlatform: 'linux',
+      serverDataFolderName: '.remote-oss-server',
       ...changes,
     };
     return runConnectionHelper({
@@ -531,6 +532,7 @@ describe('connection helper', () => {
             externalAskpass: false,
             askpassFirstMessageMilliseconds: 5000,
             hostPlatform: 'linux',
+            serverDataFolderName: '.remote-oss-server',
           },
         },
         port,

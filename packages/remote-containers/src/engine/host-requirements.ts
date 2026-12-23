@@ -84,6 +84,15 @@ export function requirementsOf(value: unknown): HostRequirements {
   };
 }
 
+/**
+ * The requirements the dev container CLI's merged configuration states: the merge always writes `cpus` and defaults it
+ * to 0, so a `cpus` of 0 there is the merge's own default and counts as absent.
+ */
+export function requirementsOfMerged(value: unknown): HostRequirements {
+  const {cpus, ...rest} = requirementsOf(value);
+  return cpus === 0 ? rest : {...rest, ...(cpus === undefined ? {} : {cpus})};
+}
+
 /** The requirements a configuration file's own text states. */
 export function requirementsOfText(text: string): HostRequirements {
   return requirementsOf(parseConfiguration(text)?.hostRequirements);

@@ -45,9 +45,10 @@ Each editor keeps its own `argv.json`, in its data folder under your home folder
 ## Good to know
 
 - Remote Explorer collects no telemetry.
-- Running it beside another publisher's Remote Explorer extension isn't supported: when that one is enabled, this one
-  steps aside and shows a warning.
-- Extension packs that list another Remote Explorer extension don't install this one. Install it directly.
+- Running it next to another Remote Explorer extension with the same identifiers isn't supported: this one stays
+  inactive and shows one warning.
+- An extension pack or an extension that lists another publisher's Remote Explorer installs that one, not this one.
+  Install this extension directly.
 
 ## License
 

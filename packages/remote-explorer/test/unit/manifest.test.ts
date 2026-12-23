@@ -585,14 +585,14 @@ describe('the manifest of the Remote Explorer package', () => {
     );
   });
 
-  it("F-5901 AC-14 (ruling-737-readme): the README says it collects no telemetry, that it stands down beside another Remote Explorer, and to install it directly, naming no other publisher's id", () => {
+  it("F-5901 AC-14 (ruling-737-readme): the README says it collects no telemetry, that it stays inactive with one warning beside an extension with the same identifiers, that a pack or an extension listing another publisher's Remote Explorer installs that one, and to install it directly, naming no other publisher's id", () => {
     const readme = readFileSync(path.join(PACKAGE, 'README.md'), 'utf8')
       .replace(/\s+/g, ' ')
       .toLowerCase();
     const bullets = [
       '- Remote Explorer collects no telemetry.',
-      "- Running it beside another publisher's Remote Explorer extension isn't supported: when that one is enabled, this one steps aside and shows a warning.",
-      "- Extension packs that list another Remote Explorer extension don't install this one. Install it directly.",
+      "- Running it next to another Remote Explorer extension with the same identifiers isn't supported: this one stays inactive and shows one warning.",
+      "- An extension pack or an extension that lists another publisher's Remote Explorer installs that one, not this one. Install this extension directly.",
     ];
     deepStrictEqual(
       [

@@ -57,6 +57,7 @@ const ENVIRONMENT: ConnectionRequestEnvironment = {
   runtime: '/editor/node',
   runtimeFolder: '/run/user/1000',
   homeFolder: '/home/alex',
+  serverDataFolderName: '.remote-oss-server',
   platform: 'linux',
   processEnvironment: {},
 };
@@ -197,6 +198,7 @@ describe("the shared connection's acquire request", () => {
           externalAskpass: false,
           askpassFirstMessageMilliseconds: 5000,
           hostPlatform: TERMS.platform,
+          serverDataFolderName: '.remote-oss-server',
         },
       },
     );
