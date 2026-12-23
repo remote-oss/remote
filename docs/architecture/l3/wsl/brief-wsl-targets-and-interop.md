@@ -20,8 +20,8 @@ exec-spawner and D9b outer-context (D9, no longer provisional).
   and the out-of-context policy is `silent`. "Remove" changes core's list for every window of the user, so it runs only
   on the user's own action.
 - **Texts:** labels and tooltips are plain strings with controls dropped (`withoutControls`, brief-remote-wsl §2 item
-  4's tree rule); STR:S004's `{0}` is the row's label, as F-6503 says, under item 4's rule for the surface S004 is
-  shown in. The icon is the `folder-active` codicon. The menu groups are quoted verbatim
+  4's tree rule); STR:S004, the active folder row's tooltip, takes the row's label as its `{0}`, as F-6503 says,
+  under the same rule. The icon is the `folder-active` codicon. The menu groups are quoted verbatim
   (`2_folder@`, `inline@1`, `inline@2`).
 - **A deleted folder (AC-26), `reading-2348-deleted-folder`:** the extension doesn't stat folders (R-60), so the row goes
   only when core has removed the entry; a spec question asks which was meant.

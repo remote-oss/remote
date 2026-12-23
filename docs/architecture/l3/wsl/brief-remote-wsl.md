@@ -81,8 +81,8 @@ line.
      (controls as code points, our own line breaks, tabs and colour codes raw) cover it. No second rule.
    - **Everywhere else, by what core reads where the text lands** [oss]. A `{0}` from a payload, a path, a distro or the
      online catalogue has its C0 and C1 controls dropped, and only the syntax of its surface escaped, so a name shows
-     as it is (`Rocky Linux Plus 10 (CIQ)`, F-6102 AC-2, F-6202 AC-24). The functions of the first three surfaces live
-     in `neutral-text.ts`:
+     as it is (`Rocky Linux Plus 10 (CIQ)`, F-6102 BR-1 and AC-3). The functions of the first three surfaces live in
+     `neutral-text.ts`:
      - **Quick picks** (label, description, detail; `quickPickText`): core renders `$(name)` and `$(name~modifier)` as
        an icon and `\$(name)` as that text, and reads nothing else
        (src/vs/platform/quickinput/browser/quickInputList.ts:375, 386;
@@ -92,9 +92,9 @@ line.
        the rest as text, with no icons and no escape (src/vs/base/common/linkedText.ts:26;
        src/vs/workbench/api/browser/mainThreadMessageService.ts:100;
        src/vs/workbench/browser/parts/notifications/notificationsViewer.ts:174-176). Each `](` becomes `]\(`, which
-       breaks every link and shows a backslash only in a text that held one. The first card that shows such a `{0}`
-       builds the function.
-     - **Tree labels, descriptions and plain-string tooltips** (`withoutControls`): core renders icons only in a
+       breaks every link and shows a backslash only in a text that held one (`notificationText`; its first caller is
+       S053, the connect's "Unknown distro: {0}").
+     - **Tree labels, descriptions and plain-string tooltips** (S004; `withoutControls`): core renders icons only in a
        Markdown label and Markdown only in a Markdown tooltip
        (src/vs/workbench/browser/parts/views/treeView.ts:1392-1393, 1410-1412), so nothing is escaped.
      - **Markdown hovers** (the label formatter's tooltip, S042): F-6205 BR-2's list and the icon start
