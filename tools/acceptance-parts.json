@@ -72,8 +72,9 @@
       "compose-engine.test.ts": 1.4,
       "compose-foreign.test.ts": 0.7,
       "compose-images.test.ts": 2,
-      "compose-lifecycle.test.ts": 1.1,
+      "compose-lifecycle.test.ts": 8,
       "compose-names.test.ts": 2.2,
+      "compose-start.test.ts": 4,
       "compose-view.test.ts": 0.7,
       "compose-volume.test.ts": 0.6,
       "config-watch-compose.test.ts": 2.3,
@@ -177,6 +178,9 @@
       "substitution-setups.test.ts": 6,
       "no-name-errors.test.ts": 3.5,
       "relay-host.test.ts": 0.2
+    },
+    "containers-a-composename": {
+      "compose-name-process.test.ts": 2
     },
     "containers-context": {
       "attach-apply.test.ts": 17.4,
@@ -291,7 +295,7 @@
     "containers-shutdown": {
       "closes.test.ts": 2.7,
       "compose-closes.test.ts": 6,
-      "compose-windows.test.ts": 6.6,
+      "compose-windows.test.ts": 22,
       "ends-more.test.ts": 15.5,
       "ends.test.ts": 5.6,
       "helper-program.test.ts": 0.4,

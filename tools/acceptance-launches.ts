@@ -570,6 +570,7 @@ const CONTAINERS_A_FILES: readonly string[] = [
   'compose-images.test.ts',
   'compose-lifecycle.test.ts',
   'compose-names.test.ts',
+  'compose-start.test.ts',
   'compose-view.test.ts',
   'compose-volume.test.ts',
   'config-watch-compose.test.ts',
@@ -2375,6 +2376,16 @@ export function launchesOf(root: string): Launch[] {
       files: ['agent-dead.test.ts'],
       environment: {SSH_AUTH_SOCK: `${RUN_FOLDER_TOKEN}/dead-agent.sock`},
     },
+    // The editor's own process environment names the Compose project, which only the row of AC-9's second half reads.
+    {
+      ...CONTAINERS_LAUNCH,
+      label: 'containers-a-composename',
+      suite: 'containers-config',
+      files: ['compose-name-process.test.ts'],
+      environment: {COMPOSE_PROJECT_NAME: 'c5850-process'},
+      // The launch's label would put the editor's socket past the length the editor warns at.
+      userDataFolder: 'user-data-cname',
+    },
     {
       ...CONTAINERS_LAUNCH,
       label: 'containers-volume',
@@ -2439,6 +2450,17 @@ export function launchesOf(root: string): Launch[] {
       ...CONTAINERS_LAUNCH,
       label: 'containers-config',
       suite: 'containers-config',
+      // Its own file, below, runs in a launch whose editor environment names a Compose project.
+      files: [
+        'failures.test.ts',
+        'image-label.test.ts',
+        'label.test.ts',
+        'lifecycle-substitution.test.ts',
+        'no-name-errors.test.ts',
+        'relay-host.test.ts',
+        'substitution-setups.test.ts',
+        'substitution.test.ts',
+      ],
       // The harness's echo relay is on only here, so the relay host runs only for this launch's connects.
       environment: {
         C112_SET: 'from-host',
