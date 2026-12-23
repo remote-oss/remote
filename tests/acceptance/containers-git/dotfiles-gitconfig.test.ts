@@ -59,24 +59,20 @@ describe('the Git configuration an install script writes (card #5713, F-1007 AC-
       image,
     });
     const text = (await fileIn(containerId, '/root/.gitconfig')) ?? '';
+    // The credential helper's own entry is the one thing added to the script's file; its value is masked.
+    const masked = text.replace(/(\thelper = ).*/u, '$1<set>');
     deepStrictEqual(
-      {
-        script: text.startsWith('[user]\n\tname = c1007-script\n'),
-        hostName: text.includes('c5713-host'),
-        hostSections: text.includes('[alias]'),
-        helper: text.includes('[credential]\n\thelper = '),
-        kept: mentions(log, "the container's Git configuration was kept"),
-        copied: mentions(log, 'the Git configuration was copied'),
-      },
-      {
-        script: true,
-        hostName: false,
-        hostSections: false,
-        helper: true,
-        kept: true,
-        copied: false,
-      },
-      text,
+      [
+        masked,
+        mentions(log, "the container's Git configuration was kept"),
+        mentions(log, 'the Git configuration was copied'),
+      ],
+      [
+        '[user]\n\tname = c1007-script\n[credential]\n\thelper = <set>\n',
+        true,
+        false,
+      ],
+      `the container’s .gitconfig: ${JSON.stringify(text)}`,
     );
   });
 });
