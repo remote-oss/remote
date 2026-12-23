@@ -184,16 +184,14 @@ describe('remote-wsl connect assembly (card #5226)', () => {
     deepStrictEqual(seen.lists, [{includeDockerDesktop: true}]);
   });
 
-  it('F-6201 AC-13 (S053): the unknown name is shown as written, its link and icon syntax escaped', () => {
+  it('F-6201 AC-13 (S053): the unknown name is shown as written, with a backslash only between a link’s bracket and parenthesis', () => {
     const {runtime, seen} = runtimeOf();
     enginePortsOf(
       runtime,
       {sessions: new Map(), logged: new Set()},
       () => undefined,
     ).unknownDistro('no-such[x](command:y)');
-    deepStrictEqual(seen.notices, [
-      'Unknown distro: no-such\\[x\\]\\(command:y\\)',
-    ]);
+    deepStrictEqual(seen.notices, ['Unknown distro: no-such[x]\\(command:y)']);
   });
 
   it('F-6103: the old-build hook lets every connect go on', async () => {

@@ -102,3 +102,9 @@ export const DISTRO_TOOLTIP = 'Running in {0} (WSL {1})';
 
 /** The remote indicator's hover for a distro whose WSL version the list does not give; `{0}` is its name. */
 export const DISTRO_TOOLTIP_NO_VERSION = 'Running in {0}';
+
+/** STR:S044, the placeholder of the install picker. */
+export const ADD_DISTRO_PLACEHOLDER = 'Select the WSL distro to install';
+
+/** STR:S068, the install picker's last entry; `{0}` is the globe icon. */
+export const BROWSE_STORE_TEMPLATE = '{0} Browse Store...';

@@ -49,7 +49,9 @@
     "tools/browser-stand-in.test.ts": 1,
     "tools/sample-forks/sync.test.ts": 4,
     "tools/free-disk.test.ts": 5,
-    "tools/start-display.test.ts": 17
+    "tools/start-display.test.ts": 17,
+    "packages/remote-containers/test/unit/host-helper-ports.test.ts": 8,
+    "packages/remote-containers/test/unit/host-socket-folder.test.ts": 9
   },
   "posixClientPaths": {
     "packages/remote-containers/test/unit/cli-launchers.test.ts": {

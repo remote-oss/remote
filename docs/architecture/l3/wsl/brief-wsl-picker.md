@@ -25,7 +25,7 @@ commands, F-6204's "Reopen Folder in WSL" (a drive path) and, through F-6701's b
   - **A unit row pins it:** `Alpine`, `debian`, `Ubuntu`, `Ubuntu-20.04`, `ubuntu-22.04`, `Ubuntu-x`, `Ubuntu.2`,
     `Ubuntu2`, `Ubuntu_x`, in that order, with none of them the default.
 - **The items:**
-  - **label:** the registered spelling, with `$(` escaped as everywhere else (item 4);
+  - **label:** the registered spelling, through `quickPickText` (item 4's quick-pick rule);
   - **description:** `default distro` (STR:S066) on the default distro, else `wsl1` (STR:S067) on a WSL 1 distro,
     else none. A WSL 1 default shows `default distro` only, as BR-3 reads and F-6501 BR-3 does for the view (AC-5);
   - **no detail line,** and no running or stopped mark;

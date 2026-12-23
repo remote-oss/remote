@@ -1,11 +1,11 @@
 /**
  * @fileoverview The conformance replay workflow's scripts: the case names of a recorded suite that are valid on the
- * runners' platform, split into shards; the shards' summaries merged into one verdict; and the check that the VS Code
- * the workflow pins is the one the suite was recorded on.
+ * platform of the machine that lists them, split into shards; the shards' summaries merged into one verdict; and the
+ * check that the VS Code the workflow pins is the one the suite was recorded on.
  *
  * usage: node tools/conformance-shards.ts list <suite tests/conformance> <shards> <pinned VS Code version> <feature>...
- *          prints {"shards": [[names], ...], "count": n} as JSON (the replay matrix), and writes to stderr a line for
- *          each key a case repeats within one mapping
+ *          prints {"shards": [[names], ...], "count": n, "platform": p} as JSON (the replay matrix), where p is this
+ *          machine's platform, and writes to stderr a line for each key a case repeats within one mapping
  *        node tools/conformance-shards.ts merge <folder holding one results folder per shard>
  *          prints the merged table as Markdown; exit 1 when any case failed or was not comparable, or a shard was cut
  */
@@ -14,8 +14,16 @@ import {join, relative} from 'node:path';
 import {isMap, parse, parseDocument, visit} from 'yaml';
 import {isMainModule} from './repository.ts';
 
-/** The platform the replay runners are. */
-export const RUNNER_PLATFORM = 'linux/x86_64';
+/** The platforms of Linux machines by Node's name of their architecture, as the runner names them by `uname -m`. */
+const PLATFORM_OF_ARCH: ReadonlyMap<string, string> = new Map([
+  ['x64', 'linux/x86_64'],
+  ['arm64', 'linux/arm64'],
+]);
+
+/** The platform of a Linux machine of architecture `arch` (Node's name): a recorded case counts on it only for it. */
+export function platformOfArch(arch: string): string {
+  return PLATFORM_OF_ARCH.get(arch) ?? `linux/${arch}`;
+}
 
 /** What the workflow reads of a recorded case. */
 export interface SuiteCase {
@@ -101,7 +109,7 @@ export function readCases(
 /** The names the runners replay: recorded or flaky cases valid on `platform`; the others are not-applicable. */
 export function replayable(
   cases: readonly SuiteCase[],
-  platform = RUNNER_PLATFORM,
+  platform: string,
 ): string[] {
   return cases
     .filter(
@@ -400,6 +408,7 @@ export function main(
   argv: readonly string[],
   write: (text: string) => void,
   warn: (text: string) => void,
+  arch: string,
 ): number {
   const [command, ...rest] = argv;
   if (command === 'list') {
@@ -415,10 +424,11 @@ export function main(
       );
     }
     const cases = features.flatMap(feature => readCases(suite, feature, warn));
-    const names = replayable(cases);
+    const platform = platformOfArch(arch);
+    const names = replayable(cases, platform);
     checkVscodePin(cases, names, pinned);
     write(
-      `${JSON.stringify({shards: shard(names, Number(shards)), count: names.length})}\n`,
+      `${JSON.stringify({shards: shard(names, Number(shards)), count: names.length, platform})}\n`,
     );
     return 0;
   }
@@ -435,5 +445,6 @@ if (isMainModule(import.meta.url)) {
     process.argv.slice(2),
     text => process.stdout.write(text),
     text => process.stderr.write(text),
+    process.arch,
   );
 }

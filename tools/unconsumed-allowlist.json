@@ -325,6 +325,22 @@
       "key": "src/server/background-download.ts",
       "card": "#5227",
       "slice": "wsl connect (D7b)"
+    },
+    {
+      "package": "remote-containers",
+      "kind": "module",
+      "key": "src/shutdown/host-helper-ports.ts",
+      "card": "#5665",
+      "slice": "containers release 1",
+      "decision": "brief-remote-ssh-engines item 6: the shutdown helper client's ports over an SSH host's exec server; #5665's wiring PR (parts 3 and 4) consumes them in registerWithShutdown"
+    },
+    {
+      "package": "remote-containers",
+      "kind": "module",
+      "key": "src/shutdown/host-socket-folder.ts",
+      "card": "#5665",
+      "slice": "containers release 1",
+      "decision": "brief-remote-ssh-engines item 6: the socket folder's check script and verdict; #5665's wiring PR (parts 3 and 4) runs it before the bind and before every lease"
     }
   ]
 }

@@ -203,12 +203,12 @@ describe('D12 the distro picker (brief-wsl-picker §1)', () => {
     });
   });
 
-  it('a name with icon or link syntax is shown escaped, and the pick gives the name as registered', async () => {
+  it('a name with icon syntax shows the icon escaped and its brackets as typed, and the pick gives the name as registered', async () => {
     const scene = sceneOf(SEVERAL, {index: 0});
     const outcome = await pickDistro([distroRow('$(x)[y]')], scene.ports);
     deepStrictEqual(
       [scene.picks[0]?.items[0]?.label, outcome],
-      ['\\$\\(x\\)\\[y\\]', {kind: 'picked', registeredName: '$(x)[y]'}],
+      ['\\$(x)[y]', {kind: 'picked', registeredName: '$(x)[y]'}],
     );
   });
 

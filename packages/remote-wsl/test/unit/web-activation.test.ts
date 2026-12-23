@@ -130,7 +130,7 @@ describe('the pending commands (wsl.package)', () => {
         elsewhere.openFolder.isAvailable?.(),
         onWindows.showLog.execute(),
       ],
-      [19, true, false, undefined],
+      [18, true, false, undefined],
     );
   });
 

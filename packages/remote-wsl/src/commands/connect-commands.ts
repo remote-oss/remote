@@ -8,7 +8,7 @@ import type {CommandHandler} from 'lib-identifiers';
 import type {Logger} from 'lib-log';
 import type {OpenOutcome, OpenTarget} from 'lib-authority';
 import {type DistroInventory, type DistroRow, validDistroName} from 'lib-wsl';
-import {neutralText} from '../text/neutral-text.ts';
+import {quickPickText} from '../text/neutral-text.ts';
 
 /** One item of a quick pick. */
 export interface PickItem {
@@ -94,7 +94,7 @@ export function pickerOrder(rows: readonly DistroRow[]): DistroRow[] {
 
 /** The picker's item for `entry`: its name, and `default distro` or else `wsl1` as its description. */
 function itemOf(entry: DistroRow, texts: ConnectTexts): PickItem {
-  const label = neutralText(entry.name);
+  const label = quickPickText(entry.name);
   if (entry.isDefault) {
     return {label, description: texts.defaultDistro};
   }

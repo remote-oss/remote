@@ -26,7 +26,6 @@ export const PENDING_COMMANDS = [
   'setDefaultDistro',
   'deleteDistro',
   'refresh',
-  'addDistro',
 ] as const satisfies ReadonlyArray<keyof typeof commands>;
 
 /** A handler that does nothing, available when `available` says so. */

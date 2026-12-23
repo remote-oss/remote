@@ -13,7 +13,7 @@ import {
 } from 'lib-wsl';
 import type {WslServerSettings} from '../server/server-policy.ts';
 import {UNKNOWN_DISTRO} from '../strings.ts';
-import {neutralText} from '../text/neutral-text.ts';
+import {notificationText} from '../text/neutral-text.ts';
 import {
   type ConnectEnginePorts,
   type HeldSession,
@@ -107,7 +107,7 @@ export function enginePortsOf(
       runtime.inventory.distros({includeDockerDesktop: true}, cancellation),
     unknownDistro: asTyped => {
       runtime.notifyError(
-        runtime.translate(UNKNOWN_DISTRO, neutralText(asTyped)),
+        runtime.translate(UNKNOWN_DISTRO, notificationText(asTyped)),
       );
     },
     registerLabels: runtime.registerLabels,
