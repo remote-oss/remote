@@ -117,8 +117,9 @@ import {
 } from '../engine/effective-engine.ts';
 import {
   engineBaseOf,
-  type Executable,
   executableOf,
+  fileOf,
+  type ProgramSearch,
 } from '../engine/executable.ts';
 import {effectiveAction} from '../shutdown/effective-action.ts';
 import type {
@@ -623,6 +624,8 @@ export interface ContainerConnectorDependencies {
   noEngineProgram: string;
   /** The client's platform, as `process.platform` names it. */
   clientPlatform: string;
+  /** Where a bare program name is looked up on a Windows client; the editor's own `PATH` when absent. */
+  programSearch?: ProgramSearch;
   /** The configuration files of a folder, in the order of the picker. */
   discoverConfigurations(
     folder: string,
@@ -1613,20 +1616,22 @@ export function containerConnectorOf(
     });
   }
 
-  /** What the shutdown helper is told of `folder`: its settings, the Docker program it runs and the configuration file. */
+  /** What the shutdown helper is told of `folder`: its settings, the Docker program it runs (a distro's own, found by its shell) and the configuration file. */
   function shutdownToolsOf(
     folder: DevContainerFolder,
+    inDistro = false,
   ): Pick<Tools, 'settings' | 'dockerPath' | 'configFile'> {
     const settings = dependencies.settings();
-    // With the folder as base, the setting always names a program: a relative value is the folder's file.
     const executable = executableOf(
       settings.dockerPath,
       folder.hostPath,
-      dependencies.clientPlatform,
-    ) as Extract<Executable, {kind: 'spawn'}>;
+      inDistro ? 'linux' : dependencies.clientPlatform,
+      undefined,
+      dependencies.programSearch,
+    );
     return {
       settings,
-      dockerPath: executable.file,
+      dockerPath: fileOf(executable),
       configFile: folder.configFile.fsPath ?? folder.configFile.path,
     };
   }
@@ -1741,7 +1746,10 @@ export function containerConnectorOf(
     if ('withheld' in host) {
       return host;
     }
-    const {settings, dockerPath, configFile} = shutdownToolsOf(folder);
+    const {settings, dockerPath, configFile} = shutdownToolsOf(
+      folder,
+      host.kind === 'distro',
+    );
     const environment = {
       ...dependencies.editorEnvironment,
       ...environmentOfPinned(folder),
@@ -1813,12 +1821,15 @@ export function containerConnectorOf(
    * machine, with its own paths, whichever host the command's engine is on.
    */
   function readToolsOf(tools: Tools, folder: DevContainerFolder): Tools {
+    const unresolved = executableOf(
+      tools.settings.dockerPath,
+      undefined,
+      dependencies.clientPlatform,
+      undefined,
+      dependencies.programSearch,
+    );
     const relative =
-      executableOf(
-        tools.settings.dockerPath,
-        undefined,
-        dependencies.clientPlatform,
-      ).kind === 'notFound';
+      unresolved.kind === 'notFound' && unresolved.relative === true;
     return relative &&
       executableOf(
         tools.settings.dockerPath,
@@ -1827,6 +1838,8 @@ export function containerConnectorOf(
           trusted: dependencies.trust.isTrusted(),
         }),
         dependencies.clientPlatform,
+        undefined,
+        dependencies.programSearch,
       ).kind === 'notFound'
       ? {
           ...tools,
@@ -3244,7 +3257,9 @@ export function containerConnectorOf(
     const executable = executableOf(
       settings.dockerPath,
       undefined,
-      dependencies.clientPlatform,
+      route === undefined ? dependencies.clientPlatform : 'linux',
+      undefined,
+      dependencies.programSearch,
     );
     if (executable.kind !== 'spawn') {
       logger.info('dev.containers.dockerPath names no program');

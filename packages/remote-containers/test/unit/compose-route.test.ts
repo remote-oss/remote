@@ -5,10 +5,20 @@ import type {
   EngineHost,
   EngineRunOutcome,
 } from '../../src/engine/engine-host.ts';
+import type {ProgramSearch} from '../../src/engine/executable.ts';
 import {
   type ComposeRoute,
   composeRouteOf,
 } from '../../src/engine/compose-route.ts';
+
+/** A Windows client whose `PATH` is the one folder `C:\D`, which holds `docker-compose.exe`. */
+const WINDOWS_SEARCH: ProgramSearch = {
+  environment: {PATH: 'C:\\D'},
+  lookup: {
+    windows: true,
+    isFile: file => file === 'C:\\D\\docker-compose.exe',
+  },
+};
 
 /** An engine that answers every run with `outcome`, and records the arguments. */
 function answering(outcome: EngineRunOutcome, seen: string[][]): EngineHost {
@@ -32,12 +42,14 @@ async function resolve(options: {
   composePath?: unknown;
   program?: EngineRunOutcome;
   base?: string | null;
+  windows?: boolean;
 }): Promise<{route: ComposeRoute; files: string[]; lines: string[]}> {
   const sink = new MemorySink();
   const files: string[] = [];
   const route = await composeRouteOf(
     {
-      platform: 'linux',
+      platform: options.windows === true ? 'win32' : 'linux',
+      programSearch: WINDOWS_SEARCH,
       docker:
         options.plugin === undefined
           ? undefined
@@ -154,6 +166,36 @@ describe('the Compose that a configuration runs with (F-0201 BR-4)', () => {
       results.map(route => route.kind === 'missing' && route.written),
       ['~/bin/dc', '$HOME/bin/dc', 'tools/dc'],
     );
+  });
+
+  it('F-0201 AC-51 (windows-compose): on Windows a bare compose program is the file the PATH holds, an absolute one is as given, a relative one names no program and the log names the setting, and a program not on the PATH names no setting', async () => {
+    const outcomes = [];
+    for (const composePath of [
+      undefined,
+      'C:\\X\\dc.exe',
+      '.\\dc.exe',
+      'other',
+    ]) {
+      const {route, files, lines} = await resolve({
+        plugin: ended(1),
+        composePath,
+        base: null,
+        windows: true,
+      });
+      outcomes.push([route.kind, files, lines]);
+    }
+    deepStrictEqual(outcomes, [
+      ['standalone', ['C:\\D\\docker-compose.exe'], []],
+      ['standalone', ['C:\\X\\dc.exe'], []],
+      [
+        'missing',
+        [],
+        [
+          'dev.containers.dockerComposePath is not an absolute path: ".\\dc.exe"',
+        ],
+      ],
+      ['missing', [], ['other was not found']],
+    ]);
   });
 
   it('F-0201 AC-51: a relative path is resolved against the folder', async () => {
