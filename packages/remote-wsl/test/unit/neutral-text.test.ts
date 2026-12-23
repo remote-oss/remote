@@ -1,5 +1,5 @@
 import {deepStrictEqual} from 'node:assert';
-import {quickPickText} from '../../src/text/neutral-text.ts';
+import {notificationText, quickPickText} from '../../src/text/neutral-text.ts';
 
 describe('the quick pick text rule (wsl.package)', () => {
   it('leaves brackets, parentheses and backslashes as they are', () => {
@@ -38,6 +38,29 @@ describe('the quick pick text rule (wsl.package)', () => {
     deepStrictEqual(
       quickPickText('Ubuntu-24.04 /home/user'),
       'Ubuntu-24.04 /home/user',
+    );
+  });
+});
+
+describe('the notification text rule (wsl.package)', () => {
+  it('puts a backslash between the bracket and the parenthesis of a link, each time', () => {
+    deepStrictEqual(
+      ['[x](command:y)', 'a [b](c) [d](e)'].map(notificationText),
+      ['[x]\\(command:y)', 'a [b]\\(c) [d]\\(e)'],
+    );
+  });
+
+  it('leaves every other bracket, parenthesis, backslash and icon as it is', () => {
+    deepStrictEqual(
+      ['Ubuntu (dev)', 'a]b(c', '$(gear)', 'a\\b', '] ('].map(notificationText),
+      ['Ubuntu (dev)', 'a]b(c', '$(gear)', 'a\\b', '] ('],
+    );
+  });
+
+  it('drops C0 and C1 control characters, and keeps the characters around them', () => {
+    deepStrictEqual(
+      ['a\u0000b', 'line\nbreak', 'c1\u0085x\u009fy'].map(notificationText),
+      ['ab', 'linebreak', 'c1xy'],
     );
   });
 });

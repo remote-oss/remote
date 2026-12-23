@@ -67,6 +67,7 @@ import {
   acceptanceStoreOf,
   downloadPortOf,
   type ExecServer,
+  keptArchiveHashesOf,
   nodeClientFiles,
   nodeCredentialsPort,
 } from 'lib-server';
@@ -451,7 +452,6 @@ import {
   NODE_CACHE_FOLDER_FILES,
 } from './connect/client-cache-folder.ts';
 import {nodeOwnFile} from './connect/own-file.ts';
-import {keptArchiveHashesOf} from './connect/kept-archive-hashes.ts';
 import {isIntentValue, REBUILD_INTENTS_KEY} from './open/rebuild-intent.ts';
 import {handoffKindOf} from './state/handoffs.ts';
 import {rebuildContainer} from './open/rebuild.ts';
@@ -4414,7 +4414,10 @@ export async function activate(
         temporaryFolder: os.tmpdir(),
         defaultCacheFolder,
         ownFile: nodeOwnFile(process.platform, process.getuid?.()),
-        archiveHashes: keptArchiveHashesOf(context.globalState),
+        archiveHashes: keptArchiveHashesOf(
+          context.globalState,
+          'remote-oss.remote-containers.keptArchiveHashes',
+        ),
         store: acceptances,
         modal,
         download,

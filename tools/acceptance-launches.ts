@@ -1789,6 +1789,7 @@ export function launchesOf(root: string): Launch[] {
       suite: 'wsl',
       files: [
         'activation.test.ts',
+        'connect-linux.test.ts',
         'show-log-local.test.ts',
         'add-distro-local.test.ts',
       ],
@@ -1813,6 +1814,7 @@ export function launchesOf(root: string): Launch[] {
       files: [
         'add-distro.test.ts',
         'channel-contract.test.ts',
+        'connect.test.ts',
         'detached-readout.test.ts',
         'distros.test.ts',
         'quiet-start.test.ts',
