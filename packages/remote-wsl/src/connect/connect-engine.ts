@@ -264,7 +264,6 @@ export async function connectWsl(
       // A distro removed under a held session: core's own "Cannot reconnect" shows, and its reload reaches the notice.
       return engineFailure('distroUnknown', {text});
     }
-    ports.unknownDistro(typed);
     return engineFailure('distroUnknown', {text, userAlreadyNotified: true});
   }
   const registered = matched.registeredName;
