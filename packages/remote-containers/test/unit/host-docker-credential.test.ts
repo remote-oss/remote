@@ -1,4 +1,5 @@
 import {deepStrictEqual} from 'node:assert';
+import {spawnSync} from 'node:child_process';
 import {
   existsSync,
   mkdirSync,
@@ -6,7 +7,7 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs';
-import {tmpdir} from 'node:os';
+import {tmpdir, userInfo} from 'node:os';
 import path from 'node:path';
 import {localChannel} from 'lib-host';
 import {describeHostScriptRuns} from '../../../../tools/platform-scope.ts';
@@ -168,6 +169,33 @@ describe('the home of the host’s Docker configuration (F-1005 BR-16, BR-17, ca
       ),
       ['/profile-home', '/environment-home', '/environment-home'],
     );
+  });
+
+  it('F-1005 BR-17: in a process whose USERPROFILE and HOME name a scratch folder, the Windows rule with the account’s own home gives the real profile', () => {
+    const scratch = mkdtempSync(path.join(tmpdir(), 'host-docker-profile-'));
+    try {
+      const child = spawnSync(
+        process.execPath,
+        [
+          '--input-type=module',
+          '--eval',
+          `import os from 'node:os';
+import {dockerHomeOf} from ${JSON.stringify(new URL('../../src/relays/host-docker-credential.ts', import.meta.url).href)};
+process.stdout.write(dockerHomeOf('win32', {environment: () => os.homedir(), profile: () => os.userInfo().homedir}));`,
+        ],
+        {
+          encoding: 'utf8',
+          env: {...process.env, USERPROFILE: scratch, HOME: scratch},
+        },
+      );
+      deepStrictEqual(
+        [child.status, child.stdout, child.stdout === scratch],
+        [0, userInfo().homedir, false],
+        child.stderr,
+      );
+    } finally {
+      rmSync(scratch, {recursive: true, force: true});
+    }
   });
 
   it('F-1005 BR-17: a platform other than Windows never asks for the profile, which a host with no passwd entry would refuse', () => {
