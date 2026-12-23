@@ -37,6 +37,7 @@ import {
   x11Window,
 } from '../windows/x11-support.ts';
 import {skipWhereNoLocalServer} from '../windows/client-skips.ts';
+import {connectTerminals} from '../windows/platform-forms.ts';
 
 /** The first line the probe prints, a display of the forwarded kind. */
 const DISPLAY_LINE = /^DISPLAY=localhost:\d+\.0\n/;
@@ -283,7 +284,7 @@ describe('F-2312: X11 forwarding into the remote environment', function () {
           ].flatMap(surface => recordLines(surface, 'c84-quiet')),
           await terminalsOf('c84-quiet'),
         ],
-        [[], []],
+        [[], connectTerminals()],
       );
       await x11Close('c84-quiet');
     });

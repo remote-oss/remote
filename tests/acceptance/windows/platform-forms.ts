@@ -10,6 +10,7 @@ import path from 'node:path';
 
 import {distroPathOf, longPath} from '../../../tools/engine-paths.ts';
 import {editorFolderOf} from './editor-folder.ts';
+import {usesLocalServer} from './client-skips.ts';
 
 /**
  * `relative`, a path under a folder as the platform writes it, in the one form the rows write: segments joined by `/`,
@@ -384,6 +385,17 @@ export function cliReadsImageWithoutPull(
   platform: string = process.platform,
 ): boolean {
   return platform === 'linux';
+}
+
+/**
+ * The terminals a window connected in the default mode lists before it opens one: none where the extension uses the
+ * local connection server, and the login terminal of the terminal mode, `install` (connect-ports.ts), on a Windows
+ * client, which never uses that server (#3943).
+ */
+export function connectTerminals(
+  platform: string = process.platform,
+): string[] {
+  return usesLocalServer(platform) ? [] : ['install'];
 }
 
 /**

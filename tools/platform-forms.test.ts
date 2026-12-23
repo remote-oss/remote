@@ -24,6 +24,7 @@ import {
   skipUntilEngineFakes,
   userIdSyncs,
   isUriAddress,
+  connectTerminals,
 } from '../tests/acceptance/windows/platform-forms.ts';
 import {editorFolderOf} from '../tests/acceptance/windows/editor-folder.ts';
 
@@ -463,6 +464,13 @@ describe('userIdSyncs (#2828)', () => {
         'second',
       ].map(address => isUriAddress(address)),
       [true, true, false, false, false, false],
+    );
+  });
+
+  it('#3943: a connected window lists the login terminal of the terminal mode on a Windows client alone', () => {
+    deepStrictEqual(
+      ['linux', 'darwin', 'win32'].map(platform => connectTerminals(platform)),
+      [[], [], ['install']],
     );
   });
 });
