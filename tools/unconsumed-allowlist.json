@@ -427,6 +427,22 @@
       "card": "#5228",
       "slice": "wsl slice 1",
       "decision": "D7 policy; con-6 (#5226) consumes it"
+    },
+    {
+      "package": "remote-containers",
+      "kind": "module",
+      "key": "src/shutdown/host-helper-ports.ts",
+      "card": "#5665",
+      "slice": "containers release 1",
+      "decision": "brief-remote-ssh-engines item 6: the shutdown helper client's ports over an SSH host's exec server; #5665's wiring PR (parts 3 and 4) consumes them in registerWithShutdown"
+    },
+    {
+      "package": "remote-containers",
+      "kind": "module",
+      "key": "src/shutdown/host-socket-folder.ts",
+      "card": "#5665",
+      "slice": "containers release 1",
+      "decision": "brief-remote-ssh-engines item 6: the socket folder's check script and verdict; #5665's wiring PR (parts 3 and 4) runs it before the bind and before every lease"
     }
   ]
 }

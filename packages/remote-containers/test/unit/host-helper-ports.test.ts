@@ -43,10 +43,14 @@ function realProcess(
   commandArguments: string[],
   environment?: Record<string, string>,
 ): ExecSpawnedCommand {
-  const child = spawn(command, commandArguments, {
-    env: environment ?? process.env,
-    stdio: ['pipe', 'ignore', 'ignore'],
-  });
+  const child = spawn(
+    'sh',
+    ['-c', 'exec "$0" "$@"', command, ...commandArguments],
+    {
+      env: environment ?? process.env,
+      stdio: ['pipe', 'ignore', 'ignore'],
+    },
+  );
   return {
     stdin: {
       write: data => {

@@ -112,8 +112,11 @@ describe('the folder of the shutdown helper on an SSH host (card #5665)', () => 
       temporary: string,
     ): ReturnType<typeof socketFolderVerdictOf> {
       const result = spawnSync(
-        shell,
+        'sh',
         [
+          '-c',
+          'exec "$0" "$@"',
+          shell,
           '-c',
           SOCKET_FOLDER_SCRIPT,
           'remote-oss-shutdown',
