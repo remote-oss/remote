@@ -747,6 +747,7 @@ describe('the files of a launch', () => {
       record: path.join('/run', 'windows-record.jsonl'),
       logFile: path.join('/run', 'windows-log.txt'),
       containersLogFile: path.join('/run', 'windows-containers-log.txt'),
+      wslTerminalFile: path.join('/run', 'windows-wsl-terminal.txt'),
     });
   });
 });
@@ -1343,6 +1344,20 @@ describe('runPlainLaunch', () => {
       [
         path.join(runFolder, 'windows-containers-log.txt'),
         path.join(runFolder, 'windows-containers-log.txt'),
+      ],
+    );
+  });
+
+  it('card #5631: every launch gets a file of its own for what the WSL extension writes to its terminal, the same for its editor and its tests', async () => {
+    const {steps, programs} = recordingSteps('pass');
+    await runPlainLaunch('/repo', plainRun, LAUNCH, steps);
+    deepStrictEqual(
+      programs.map(
+        program => program.environment.REMOTE_OSS_ACCEPTANCE_WSL_TERMINAL,
+      ),
+      [
+        path.join(runFolder, 'windows-wsl-terminal.txt'),
+        path.join(runFolder, 'windows-wsl-terminal.txt'),
       ],
     );
   });
