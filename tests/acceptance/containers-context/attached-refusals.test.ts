@@ -76,6 +76,7 @@ describe('Commands that are out of context in a window attached to a running con
   });
 
   after(async () => {
+    await setUserSetting('dev.containers.dockerPath', undefined);
     await closedWindowsBut(known);
     await removeGroup(GROUP);
   });
