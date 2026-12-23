@@ -38,6 +38,7 @@ import {
   windowTitle,
 } from '../windows/renderer.ts';
 import {registryRequests} from '../windows/registry-log.ts';
+import {editorFolderOf} from '../windows/editor-folder.ts';
 import {openDialogs} from './open-dialogs.ts';
 
 const execFileAsync = promisify(execFile);
@@ -244,6 +245,26 @@ async function labelledReference(repository: string): Promise<string> {
   return reference;
 }
 
+/**
+ * Makes a container, not started, as the folder's own would be labelled, whose `devcontainer.metadata` label records
+ * `cpus` of 4096: the container an earlier open of the folder left. The folder's file names the run's image and no
+ * requirement.
+ */
+async function labelledContainerFor(folder: string): Promise<void> {
+  await execFileAsync('docker', [
+    'create',
+    '--label',
+    `devcontainer.local_folder=${editorFolderOf(folder)}`,
+    '--label',
+    `devcontainer.config_file=${editorFolderOf(path.join(folder, '.devcontainer', 'devcontainer.json'))}`,
+    '--label',
+    `remote-oss.acceptance.run=${variable('HARNESS_RUN_ID')}`,
+    '--label',
+    'devcontainer.metadata=[{"hostRequirements":{"cpus":4096}}]',
+    variable('HARNESS_DEVCONTAINER_IMAGE'),
+  ]);
+}
+
 /** The pulls of `reference` the engine reported from `since` (seconds) to now. */
 async function pullsOf(reference: string, since: number): Promise<string[]> {
   const {stdout} = await execFileAsync('docker', [
@@ -356,7 +377,7 @@ describe('Host requirements in untrusted windows (card #5549, F-0206 AC-42, AC-4
     }
   });
 
-  it('F-0206 AC-53 (c5549-label-not-local): onto a folder, or a workspace file in it, whose not-local image alone records more CPUs than the daemon has, no registry lookup and no pull comes before the trust dialog and no requirements dialog shows; with the requirement in the folder’s own file the dialog shows in the calling window before it switches', async () => {
+  it('F-0206 AC-53 (c5549-label-not-local): onto a folder, or a workspace file in it, whose not-local image alone records more CPUs than the daemon has, no registry lookup and no pull comes before the trust dialog and no requirements dialog shows; with the requirement in the folder’s own file, or in the label of an existing container for the folder, the dialog shows in the calling window before it switches', async () => {
     const repository = 'c5549-label-not-local';
     const reference = await labelledReference(repository);
     const labelOnly = devContainerFolder('c5549-ln-c', {
@@ -371,6 +392,7 @@ describe('Host requirements in untrusted windows (card #5549, F-0206 AC-42, AC-4
       image: reference,
       hostRequirements: {cpus: 4096},
     });
+    const ownContainer = devContainerFolder('c5549-ln-f', {name: 'c5549-ln-f'});
     const windows = new Set<string>();
 
     /** Runs `open` from a fresh untrusted window and gives the record, the pulls and the registry's requests, up to the first dialog the record holds. */
@@ -429,21 +451,33 @@ describe('Host requirements in untrusted windows (card #5549, F-0206 AC-42, AC-4
         dialog.message,
       ]);
       await answerDialog(ownCase.from, 'Cancel');
+      await closeAll(windows);
+      await labelledContainerFor(ownContainer);
+      const containerCase = await opened('c5549-ln-a4', from =>
+        openFolderFrom(from, ownContainer),
+      );
+      const containerAsked = (await openDialogs()).map(dialog => [
+        dialog.name === containerCase.from,
+        dialog.message,
+      ]);
+      await answerDialog(containerCase.from, 'Cancel');
       deepStrictEqual(
         [
           [folderCase.order, folderCase.pulls, folderCase.requests],
           [workspaceCase.order, workspaceCase.pulls, workspaceCase.requests],
           [ownCase.order, ownAsked],
+          [containerCase.order, containerAsked],
         ],
         [
           [['switched', 'trust'], 0, 0],
           [['switched', 'trust'], 0, 0],
           [['requirements'], [[true, REQUIREMENTS]]],
+          [['requirements'], [[true, REQUIREMENTS]]],
         ],
       );
     } finally {
       await closeAll(windows);
-      for (const folder of [labelOnly, workspaceOnly, ownFile]) {
+      for (const folder of [labelOnly, workspaceOnly, ownFile, ownContainer]) {
         await removeContainers(folder);
       }
       await execFileAsync('docker', [
