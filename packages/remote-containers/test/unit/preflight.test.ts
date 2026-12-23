@@ -903,6 +903,26 @@ describe('the first check, when Docker Desktop is started (card containers-200)'
     ]);
   });
 
+  it('F-0202 AC-48 (one lookup): a check that fails on a host that can start Docker Desktop looks the endpoint up once, and the provider decision uses that answer: a tcp endpoint starts nothing', async () => {
+    const scene = sceneOf({...PASSING, [STRUCTURED.join(' ')]: DOWN});
+    const lookups: Array<string | undefined> = [];
+    let starts = 0;
+    scene.dependencies.platform = 'win32';
+    scene.dependencies.endpoint = () => {
+      lookups.push('looked up');
+      return Promise.resolve('tcp://127.0.0.1:1');
+    };
+    scene.dependencies.desktop = desktopOf(
+      () => {
+        starts += 1;
+      },
+      [],
+      {limit: 0},
+    );
+    await firstCheck(scene.dependencies, undefined, NEVER_ABORTED);
+    deepStrictEqual({lookups: lookups.length, starts}, {lookups: 1, starts: 0});
+  });
+
   it('F-0202 AC-24: a daemon that stays down after the re-checks shows the check’s own dialog once', async () => {
     const scene = sceneOf({...PASSING, [STRUCTURED.join(' ')]: DOWN});
     const waits: number[] = [];
