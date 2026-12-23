@@ -362,15 +362,24 @@ describe('Attach to Running Container (card containers-162)', function () {
     );
   }
 
-  it('F-0601 AC-41 (c5717-env-dead): a dead DOCKER_HOST in containers.environment, and as well in docker.environment, gives the Docker error dialog and no picker, and Cancel leaves no dialog, no picker and the same windows', async () => {
+  it('F-0601 AC-41 (c5717-env-dead): a dead DOCKER_HOST in containers.environment, and as well in docker.environment, gives the Docker error dialog and no picker, and Cancel, or Escape, leaves no dialog, no picker and the same windows', async () => {
     const found: unknown[] = [];
     try {
-      for (const key of ['containers.environment', 'docker.environment']) {
+      for (const [key, dismiss] of [
+        ['containers.environment', 'Cancel'],
+        ['containers.environment', 'Escape'],
+        ['docker.environment', 'Cancel'],
+        ['docker.environment', 'Escape'],
+      ] as const) {
         await engineSettingsAre(saved, {[key]: {DOCKER_HOST: DEAD}});
         const before = windowNames();
         const dialog = await engineErrorOf();
         const pickerOk = noneOrEmpty(await quickPickOf('local'));
-        await answerDialog('local', 'Cancel');
+        if (dismiss === 'Cancel') {
+          await answerDialog('local', 'Cancel');
+        } else {
+          await pressEscape('local');
+        }
         await new Promise(resolve => setTimeout(resolve, 2000));
         found.push({
           dialog,
@@ -390,7 +399,7 @@ describe('Attach to Running Container (card containers-162)', function () {
       pickerOk: true,
       afterCancel: [undefined, undefined, true],
     };
-    deepStrictEqual(found, [expected, expected]);
+    deepStrictEqual(found, [expected, expected, expected, expected]);
   });
 
   it('F-0601 AC-54 (c5717-daemon-down): a default Docker endpoint that refuses connections gives the Docker error dialog, not the no-containers one, and Cancel leaves no picker', async function () {
