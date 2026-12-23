@@ -736,7 +736,7 @@ F-2403.AC-19	unit
 F-2403.AC-21	acceptance	
 F-2403.AC-22	acceptance	
 F-2403.AC-23	acceptance	
-F-2403.AC-24	open	(c3868-hang): the connect is held a minute and a half; the ten minutes are read by the half-hour bound's unit row, SERVER_BOUNDS in packages/remote-ssh/test/unit/bounds.test.ts
+F-2403.AC-24	open	(c3868-hang), (server-bounds)
 F-2403.AC-25	acceptance	
 F-2403.AC-26	acceptance	
 F-2403.AC-27	acceptance	
