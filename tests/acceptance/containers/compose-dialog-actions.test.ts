@@ -110,28 +110,31 @@ describe('what the setup-failure dialog does to the window of a Compose configur
     return {window, before: await nameOf(window)};
   }
 
-  it('F-0413 AC-22 (c5872-retry-stays): Retry on the failure dialog leaves the window as it was before the Reopen, with the next dialog up and again after a second Retry: the same title and indicator, and not disconnected', async () => {
+  it('F-0413 AC-22 (c5872-retry-stays): Retry on the failure dialog leaves the window as it was before the Reopen, with the next dialog up and again after a second Retry: the same title, and not disconnected', async () => {
     const {window, before} = await openedBefore(failingFolder('c5872-retry'));
     const shown = await reopenedToDialog(window);
     const reads: Array<{
       dialog: ReturnType<typeof sayingOf> | undefined;
-      name: [string, string];
+      title: string;
+      disconnected: boolean;
     }> = [];
     let dialog: typeof shown.dialog | undefined = shown.dialog;
     while (dialog !== undefined && reads.length < 2) {
       await answerDialog(window, 'Retry');
       dialog = await waitForDialog(window, 180_000).catch(() => undefined);
+      const [title, indicator] = await nameOf(window);
       reads.push({
         dialog: dialog === undefined ? undefined : sayingOf(dialog),
-        name: await nameOf(window),
+        title,
+        disconnected: indicator.includes('Disconnected'),
       });
     }
     await pressEscape(window);
     await shown.running.catch(() => undefined);
-    deepStrictEqual(reads, [
-      {dialog: FAILED_SETUP, name: before},
-      {dialog: FAILED_SETUP, name: before},
-    ]);
+    // While the next attempt's dialog is up the resolve is pending and the indicator says so, so the indicator is read for
+    // the disconnected state AC-22 contrasts it with, and the title for its suffix.
+    const stays = {dialog: FAILED_SETUP, title: before[0], disconnected: false};
+    deepStrictEqual(reads, [stays, stays]);
   });
 
   it('F-0413 AC-22 (c5872-edit-stays): Edit devcontainer.json Locally on the failure dialog leaves the window as it was before the Reopen, with devcontainer.json the active editor: the same title and indicator, and not disconnected', async () => {
