@@ -88,28 +88,27 @@ function composeTextOf(
   ].join('\n');
 }
 
-/** The lines of `service`'s `environment:` list in the override file the log shows, without their indentation; none when the log has no such file. */
+/**
+ * The lines of `service`'s `environment:` list in the override file the log shows, without their indentation; none when
+ * the log has no such file. The service's entry ends at the next service's or the next top-level key; the entrypoint's
+ * script runs over lines of its own at no indentation, so indentation alone does not end it.
+ */
 function overrideEnvironmentOf(log: string[], service: string): string[] {
   const start = log.findIndex(line =>
     line.includes('Docker Compose override file for creating container:'),
   );
-  if (start < 0) {
+  const own = log.indexOf(`  '${service}':`, start + 1);
+  if (start < 0 || own < 0) {
     return [];
   }
-  const own = log
-    .slice(start + 1)
-    .findIndex(line => line === `  '${service}':`);
-  if (own < 0) {
-    return [];
-  }
-  const block = log.slice(start + 1 + own + 1);
-  const end = block.findIndex(line => /^ {0,2}\S/u.test(line));
-  const lines = end < 0 ? block : block.slice(0, end);
-  const list = lines.findIndex(line => line === '    environment:');
+  const after = log.slice(own + 1);
+  const end = after.findIndex(line => /^(?: {2}'[^']+'|[a-z]+):$/u.test(line));
+  const entry = end < 0 ? after : after.slice(0, end);
+  const list = entry.indexOf('    environment:');
   if (list < 0) {
     return [];
   }
-  const entries = lines.slice(list + 1);
+  const entries = entry.slice(list + 1);
   const stop = entries.findIndex(line => !line.startsWith('      - '));
   return (stop < 0 ? entries : entries.slice(0, stop)).map(line => line.trim());
 }
