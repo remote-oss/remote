@@ -603,7 +603,7 @@
       "host-requirements-ssh.test.ts": 6,
       "missing-docker.test.ts": 0.6,
       "recovery.test.ts": 0.8,
-      "reopen-in-ssh.test.ts": 12,
+      "reopen-in-ssh.test.ts": 10,
       "tag-hash.test.ts": 4,
       "volume-clone.test.ts": 3
     },

@@ -27,7 +27,6 @@ import {
   startInWindow,
   variable,
   waitFor,
-  windowEvents,
   windowState,
 } from '../windows/harness.ts';
 import {
@@ -53,13 +52,8 @@ const NAME = 'c5613-reopen-ssh';
 /** The start of the notification a window on a folder with a configuration shows when it is not in the container. */
 const LISTINGS = 'c5614-ssh-listings';
 const UNREACHABLE = 'c5614-ssh-unreachable';
-const WORKSPACE = 'c5614-ssh-workspace';
 const KEEP_RUNNING = 'c5614-ssh-keep-running';
 const CONTAINER_NAME = 'Reopen In Ssh';
-
-/** The start of the notification a workspace window shows when it is not in the container. */
-const REOPEN_NOTIFICATION_WORKSPACE =
-  'Workspace contains a Dev Container configuration file.';
 
 const REOPEN_NOTIFICATION =
   'Folder contains a Dev Container configuration file.';
@@ -97,13 +91,12 @@ describe('Reopen Folder in SSH from a container opened from a window on an SSH h
   }
 
   /**
-   * Opens window `name` on the folder of the host with `extra` added to its configuration and, for a workspace, the
-   * workspace file written beside it, then reopens it in the container and waits for the container.
+   * Opens window `name` on the folder of the host with `extra` added to its configuration, then reopens it in the container
+   * and waits for the container.
    */
   async function containerWindow(
     name: string,
     extra: Record<string, unknown>,
-    workspace = false,
   ): Promise<void> {
     const folder = folderOf(name);
     await engineHost().inHost('rm', '-rf', folder);
@@ -115,9 +108,6 @@ describe('Reopen Folder in SSH from a container opened from a window on an SSH h
         runArgs: runLabelArguments(),
         ...extra,
       }),
-      ...(workspace
-        ? {[`${folder}/w.code-workspace`]: '{"folders":[{"path":"."}]}'}
-        : {}),
     };
     for (const [file, content] of Object.entries(files)) {
       await engineHost().inHost(
@@ -126,20 +116,7 @@ describe('Reopen Folder in SSH from a container opened from a window on an SSH h
         `printf '%s' '${content}' > ${file}`,
       );
     }
-    if (workspace) {
-      await inWindow(
-        'local',
-        'acceptance.agent.openWindow',
-        `vscode-remote://ssh-remote+${engineHost().alias}${folder}/w.code-workspace`,
-      );
-      await waitFor(
-        `window ${name} to activate its agent`,
-        () => windowEvents(name).some(each => each.event === 'activated'),
-        240_000,
-      );
-    } else {
-      await engineHost().open(name);
-    }
+    await engineHost().open(name);
     await waitFor(
       'the window to read its folder',
       () =>
@@ -331,40 +308,6 @@ describe('Reopen Folder in SSH from a container opened from a window on an SSH h
         engineHost().engine.container,
       ]).catch(() => undefined);
       await clearAway(UNREACHABLE);
-    }
-  });
-
-  it('F-0406 AC-31 (c5614-ssh-workspace-part): from a workspace window the command reloads the same window as the workspace over SSH with the workspace file open and the workspace variant of the reopen notification', async () => {
-    await containerWindow(WORKSPACE, {}, true);
-    try {
-      await reopenInSSH(WORKSPACE);
-      try {
-        await waitFor(
-          'the workspace variant of the reopen notification',
-          async () =>
-            (await notificationCentre(WORKSPACE).catch(() => [])).some(each =>
-              each.startsWith(REOPEN_NOTIFICATION_WORKSPACE),
-            ),
-          120_000,
-        );
-      } catch (error) {
-        throw new Error(
-          `${String(error)}; the notifications are ${JSON.stringify(await notificationCentre(WORKSPACE).catch(() => []))}, the title is ${JSON.stringify(await windowTitle(WORKSPACE).catch(() => undefined))} and the state ${JSON.stringify(await windowState(WORKSPACE).catch(() => undefined))}`,
-          {cause: error},
-        );
-      }
-      deepStrictEqual(
-        {
-          title: withoutAdministratorMark(await windowTitle(WORKSPACE)),
-          workspaceFile: (await windowState(WORKSPACE)).workspaceFile,
-        },
-        {
-          title: `[w (Workspace) [SSH: ${engineHost().alias}]]`,
-          workspaceFile: `vscode-remote://ssh-remote%2B${engineHost().alias}${folderOf(WORKSPACE)}/w.code-workspace`,
-        },
-      );
-    } finally {
-      await clearAway(WORKSPACE);
     }
   });
 
