@@ -167,11 +167,12 @@ the socket and the copy. keyboxd resolves the same way. There is one exception, 
    - Linux's rules apply unchanged (6.9): the socket is made whenever `gpg` is in the container (BR-3).
    - `dev.containers.forwardWSLServices` isn't read (AC-23, AC-24).
 3. **A local Windows window** (BR-11) takes the first of:
-   1. **The Windows-side agent.** All three must hold:
+   1. **The Windows-side agent.** All four must hold:
       - a `gpgconf.exe` on the extension host's `PATH` answers `--list-dirs`;
       - its `homedir` is a drive path (`^[A-Za-z]:[\\/]`);
       - that `homedir` isn't `%USERPROFILE%\.gnupg`, compared case-insensitively with `/` read as `\`;
-      - and its `agent-extra-socket` file exists.
+      - and its `agent-extra-socket` file exists once `gpgconf --launch gpg-agent` has run (bounded at 10 s), since
+        Gpg4win starts its agent on demand.
 
       Git Bash's home is never a source (AC-28, 6.11 step 5). Git's GnuPG isn't on `PATH` in a standard install, and
       the two `homedir` checks refuse it when it is.
@@ -191,11 +192,17 @@ One `GnupgHost` adapter per kind of host:
 |---|---|---|---|
 | `dirs()`: `gpgconf --list-dirs`, giving `homedir`, `agent-extra-socket`, `keyboxd-socket` (values percent-unescaped) | a local spawn | `execServer.spawn('gpgconf', ['--list-dirs'])` | D1 `exec(distro, '~', 'gpgconf', ['--list-dirs'])` |
 | `read(name)`: a file in `homedir`, or absent | the local file system | `fs_read` | D4 `runScript` (`cat`, absence by status) |
+| `launch(component)`: `gpgconf --launch <component>`, bounded at 10 s | a local spawn | `execServer.spawn('gpgconf', ['--launch', component])` | D1 `exec(distro, '~', 'gpgconf', ['--launch', component])` |
 | `connect(path)`: one duplex stream for a relay stream | the CLI's socket primitive, with the Gpg4win/Cygwin handshake on Windows (§2) | `fs_connect` | D1 `start(distro, '~', <server node>, ['relay-connect.js', path])`, one `wsl.exe` per stream |
 
 - **`relay-connect.js`** is ours. It connects the Unix socket named in its argument and pipes it to its stdio. It's
-  shipped as text and copied beside the distro's server, which lib-server installs there with no start
-  (`brief-wsl-engine.md` §2.3's probe, idempotent).
+  shipped as text and copied beside the distro's server.
+- **The distro's server `node`:** when the distro isn't the engine host (3a.1 case 3.2, a local window on Docker
+  Desktop), nothing else has put a server there. So the distro adapter's first `connect` of a connection runs
+  lib-server's probe, plan and transfer with no start over D4, as `brief-wsl-engine.md` §2.3 does. It's idempotent,
+  so a server that remote-wsl or §2.3 already installed is found. A failed install closes the stream with one log
+  line, as a dead host path does (§2).
+- **The cost:** one `wsl.exe` and one `node` start per stream. No row times a burst of streams through a distro.
 - **`connect` keeps §2's rules:** it's lazy (on the stream's open) and bounded at 10 s.
 - **The copies** are read with `read` and written into the container through C11's exec channel, as before. Keyring
   files are small.
@@ -236,7 +243,7 @@ One `GnupgHost` adapter per kind of host:
   - **Why we build it anyway:** the spec requires the live relay (6.5 step 4, AC-16), and the reference relays the
     socket whole.
   - **No filter:** a filter of keyboxd's protocol would be ours to invent, beyond the spec (R-60).
-  - **Where it's tracked:** the exposure is on the release-risk list (#3368).
+  - **Where it's tracked:** the exposure is on the next release's risk list (`decisions.md`, 2026-12-23).
 
 ### 3a.5 Fixtures and rows
 
@@ -245,6 +252,8 @@ One `GnupgHost` adapter per kind of host:
     `gpg-keyboxd.test.ts`, with the environment `GNUPGHOME: ${RUN_FOLDER_TOKEN}/gnupg-keyboxd`. The fixture writes
     `use-keyboxd\n` to that home's `common.conf` before its first key. AC-16, AC-18 and AC-22 run there; AC-20 has a
     classic host, so it stays in `gpg-agent.test.ts`.
+  - **The images' own `common.conf`** (AC-20, AC-22) differs from ours, for example
+    `# baked by the image\nuse-keyboxd\n`. The rows compare its bytes before and after, so an overwrite is red.
   - **The tools:** the host needs GnuPG 2.4.1 or later and the `keyboxd` program on the runner (on Ubuntu, the
     `keyboxd` package; proteus-b confirms the hosted image). The images need GnuPG 2.4 or later, and AC-20's image the
     `keyboxd` program too.
