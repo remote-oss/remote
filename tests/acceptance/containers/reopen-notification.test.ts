@@ -412,7 +412,17 @@ describe('the reopen notification (card containers-23, F-0402)', function () {
         },
         15_000,
       );
-      await paletteRun(name, 'Dev Containers: Settings');
+      await paletteRun(name, 'Dev Containers: Settings').catch(
+        async (error: unknown) => {
+          throw new Error(
+            `${String(error)}; the window then showed ${JSON.stringify([
+              await dialogOf(name ?? ''),
+              await quickPickFacts(name ?? ''),
+              stampedCalls(log),
+            ])}`,
+          );
+        },
+      );
       await waitFor(
         'the Settings editor',
         async () => (await settingsTabs(name ?? '')).length > 0,
