@@ -10,13 +10,14 @@ import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {
   callsIn,
+  endsIn,
   realDockerExe,
   steerFolder,
 } from '../tests/acceptance/windows/docker-exe-stand-in.ts';
 
-/** Whether each steering file exists in `folder`, in the order delay, host, config. */
+/** Whether each steering file exists in `folder`, in the order delay, host, config, silent, timed. */
 function present(folder: string): boolean[] {
-  return ['delay', 'host', 'config'].map(name =>
+  return ['delay', 'host', 'config', 'silent', 'timed'].map(name =>
     existsSync(path.join(folder, name)),
   );
 }
@@ -36,6 +37,8 @@ describe('the Windows docker stand-in of the Dev Containers rows (card #4111)', 
       delay: '4',
       host: 'npipe:////./pipe/none',
       config: 'C:\\config',
+      silent: '',
+      timed: '',
     });
     seen.push(present(folder));
     steerFolder(folder, {host: undefined, delay: '2'});
@@ -43,9 +46,9 @@ describe('the Windows docker stand-in of the Dev Containers rows (card #4111)', 
     steerFolder(folder, {});
     seen.push(present(folder));
     deepStrictEqual(seen, [
-      [true, true, true],
-      [true, false, false],
-      [false, false, false],
+      [true, true, true, true, true],
+      [true, false, false, false, false],
+      [false, false, false, false, false],
     ]);
   });
 
@@ -62,6 +65,21 @@ describe('the Windows docker stand-in of the Dev Containers rows (card #4111)', 
         recorded: [
           {millis: 1000, text: 'version --format {{json .}}'},
           {millis: 1005, text: 'ps -a'},
+        ],
+      },
+    );
+  });
+
+  it('#5529: the end times are read oldest first, and none when no timed call was made', () => {
+    const none = endsIn(folder);
+    writeFileSync(path.join(folder, 'ends'), '1000 1200\n1005 1300\n');
+    deepStrictEqual(
+      {none, recorded: endsIn(folder)},
+      {
+        none: [],
+        recorded: [
+          {started: 1000, ended: 1200},
+          {started: 1005, ended: 1300},
         ],
       },
     );

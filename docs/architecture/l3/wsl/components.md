@@ -67,6 +67,7 @@ an injected spawner, so its tests run on a recorded fake.
 | F-6101 | wsl#17 | D2 | D1, D1a |
 | F-6102 | wsl#18 | D12 | D2, B `wsl.targets-view` |
 | F-6103 | wsl#19 | D2 | D6 |
+| F-6202 | wsl#21 | D12 | D2, B window opener |
 | F-6203 | wsl#22 | D12 | D3, B window opener |
 | F-6204 | wsl#23 | D12 | D3, D2, B window opener |
 | F-6206 | wsl#25 | D10 | D3, D12, B `wsl.package` (renders the three advisories) |

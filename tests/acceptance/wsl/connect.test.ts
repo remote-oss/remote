@@ -19,6 +19,8 @@ import {
   notificationProgress,
   statusBarText,
   toastFacts,
+  toastsSeen,
+  watchToasts,
 } from '../windows/renderer.ts';
 
 /** How long a connect may take: a fresh one downloads and installs the server in the distro. */
@@ -110,7 +112,8 @@ async function connectedTo(name: string, authority: string): Promise<string> {
 /**
  * Opens `folder` of the distro the authority names as `authorityName` in a window named `label`, and waits for it to
  * connect; gives the indicator's text and each state the connect's toast titled for `distro` showed, as
- * `message [bar]`, sampled from the moment the window is asked for, since the window's agent starts late.
+ * `message [bar]`, sampled from the moment the window is asked for, since the window's agent starts late, and
+ * recorded in its page, so a state gone before a sample comes round is seen too.
  */
 async function connectWatched(
   authorityName: string,
@@ -123,6 +126,7 @@ async function connectWatched(
   const gate = {done: false};
   const sampler = (async () => {
     while (!gate.done) {
+      await watchToasts(label, titleOf(distro)).catch(() => undefined);
       const toast = await notificationProgress(label, titleOf(distro)).catch(
         () => undefined,
       );
@@ -146,6 +150,9 @@ async function connectWatched(
       CONNECT_MILLISECONDS,
     );
     const indicator = await connectedTo(label, authority);
+    for (const recorded of await toastsSeen(label).catch(() => [])) {
+      stages.add(recorded.replace(/ \| ([^|]*)$/u, ' [$1]'));
+    }
     return {
       indicator,
       stages: [...stages],

@@ -7,20 +7,17 @@
 import {deepStrictEqual} from 'node:assert';
 import {spawnSync} from 'node:child_process';
 import {
-  chmodSync,
-  closeSync,
+  cpSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
-  openSync,
   readdirSync,
   readFileSync,
-  readSync,
   rmSync,
   writeFileSync,
-  writeSync,
 } from 'node:fs';
-import {tmpdir} from 'node:os';
 import path from 'node:path';
+import {gunzipSync, gzipSync} from 'node:zlib';
 import {
   appendScript,
   closeWindow,
@@ -53,11 +50,9 @@ import {
   withBootstrapFolderAside,
 } from '../windows/bootstrap-support.ts';
 import {
-  ELF_MACHINE_OFFSET,
   nodeEntryOf,
   otherMachine,
-  topFolderOf,
-  withElfMachine,
+  withEntryElfMachine,
 } from '../windows/foreign-archive.ts';
 import {
   closeAllButLocal,
@@ -75,6 +70,7 @@ import {
   wholeTableOf,
 } from '../windows/troubleshooting-support.ts';
 import {coreButtons} from '../windows/platform-forms.ts';
+import {makeUnreadable} from '../windows/unreadable.ts';
 
 const ALIAS = 'harness';
 
@@ -105,6 +101,92 @@ function copiedByScp(name: string): boolean {
   return recordLines('progress', name).some(line =>
     line.question.includes(COPY_STAGE),
   );
+}
+
+/** `action` at its first call only, for a step that a `finally` repeats when the row ended before it. */
+function once(action: () => void): () => void {
+  let done = false;
+  return () => {
+    if (!done) {
+      done = true;
+      action();
+    }
+  };
+}
+
+/**
+ * The calls the client's stage makes on the user's archive before the copy to the host, as Node names them in an
+ * error: `stat`, then `copyfile` (`packages/lib-server/src/transfer/node-files.ts`). An archive the client cannot read
+ * fails one of them, and the reason carries that call's error.
+ */
+const STAGE_CALLS = ['stat', 'copyfile'] as const;
+
+/**
+ * Whether `question` carries the read error of an unreadable bootstrap file: `EACCES` on Linux and macOS. On Windows a
+ * deny-read entry fails the call with `ERROR_ACCESS_DENIED`, which libuv gives as `EPERM`, so Node's message is
+ * `EPERM: operation not permitted, <call> '<path>'` for one of the stage's calls (athena on #5197, as for F-2108
+ * AC-36).
+ */
+function namesReadError(question: string): boolean {
+  if (process.platform !== 'win32') {
+    return question.includes('EACCES');
+  }
+  return STAGE_CALLS.some(call =>
+    question.includes(
+      `EPERM: operation not permitted, ${call} '${BOOTSTRAP_FILE}'`,
+    ),
+  );
+}
+
+/** A configured `ssh` with no `scp` beside it, and what removes it. */
+interface ClientWithoutScp {
+  program: string;
+  remove: () => void;
+}
+
+/**
+ * The `ssh` the row configures, with no `scp` beside it. On Linux and macOS it is the run's fake client of the folder
+ * `configured`, which has none. A Windows client cannot run that POSIX script, so there it is a copy of the folder of
+ * the first `ssh.exe` on the search path, every file but `scp.exe`, so that what the program loads beside it comes
+ * along (athena on #5197); the row fails when that copy does not run.
+ */
+function clientWithoutScp(): ClientWithoutScp {
+  if (process.platform !== 'win32') {
+    return {
+      program: path.join(
+        variable('HARNESS_RUN_FOLDER'),
+        'clients',
+        'configured',
+        'ssh',
+      ),
+      remove: () => undefined,
+    };
+  }
+  const folder = (process.env.PATH ?? '')
+    .split(path.delimiter)
+    .find(entry => entry !== '' && existsSync(path.join(entry, 'ssh.exe')));
+  if (folder === undefined) {
+    throw new Error('no ssh.exe on the search path to copy');
+  }
+  const copy = mkdtempSync(
+    path.join(variable('HARNESS_RUN_FOLDER'), 'c2948-noscp-'),
+  );
+  function remove(): void {
+    rmSync(copy, {recursive: true, force: true});
+  }
+  cpSync(folder, copy, {
+    recursive: true,
+    filter: source => path.basename(source).toLowerCase() !== 'scp.exe',
+  });
+  const program = path.join(copy, 'ssh.exe');
+  const check = spawnSync(program, ['-V'], {encoding: 'utf8'});
+  if (check.status !== 0 || !check.stderr.includes('OpenSSH')) {
+    remove();
+    throw new Error(
+      `the copy of ${folder} without scp.exe does not run: status ${String(check.status)}, ${check.stderr}`,
+    );
+  }
+  return {program, remove};
 }
 
 /** Whether `lines` show an archive copied by scp or the missing bootstrap file asked for. */
@@ -166,40 +248,29 @@ function tarOutput(...commandWords: string[]): string {
 }
 
 /**
- * Places the run's server archive unpacked and packed again, the way the foreign archive is made, and when `foreign` is set
+ * Places the run's server archive read and written again, the way the foreign archive is made, and when `foreign` is set
  * turns it into one for the other architecture: the file `node` has the machine of its ELF header changed, so that the
  * archive unpacks on the host and its server cannot start there. Without it, the repack is the control: the same archive,
- * packed the same way, whose server starts.
+ * read and written the same way, whose server starts. The archive's tar stream is changed in memory and compressed again,
+ * not unpacked and packed with the client's `tar`: a client whose file system keeps no POSIX modes (Windows) would pack the
+ * launcher and `node` without their execute bits, and the host's install would refuse the archive for that, not for the ELF.
  */
 async function placeRepackedServerArchive(foreign: boolean): Promise<void> {
   await placeServerArchive();
+  const stream = gunzipSync(readFileSync(BOOTSTRAP_FILE));
   const listing = tarOutput('-tzf', BOOTSTRAP_FILE).split('\n');
-  const nodeEntry = nodeEntryOf(listing).replace(/^\.\//u, '');
-  const topFolder = topFolderOf(listing);
-  const folder = mkdtempSync(path.join(tmpdir(), 'c2948-foreign-'));
-  try {
-    tarOutput('-xzpf', BOOTSTRAP_FILE, '-C', folder);
-    if (foreign) {
-      const descriptor = openSync(path.join(folder, nodeEntry), 'r+');
-      try {
-        const header = Buffer.alloc(ELF_MACHINE_OFFSET + 2);
-        readSync(descriptor, header, 0, header.length, 0);
-        const patched = withElfMachine(header, otherMachine(process.arch));
-        writeSync(
-          descriptor,
-          patched,
-          ELF_MACHINE_OFFSET,
-          2,
-          ELF_MACHINE_OFFSET,
-        );
-      } finally {
-        closeSync(descriptor);
-      }
-    }
-    tarOutput('-czf', BOOTSTRAP_FILE, '-C', folder, topFolder ?? '.');
-  } finally {
-    rmSync(folder, {recursive: true, force: true});
-  }
+  writeFileSync(
+    BOOTSTRAP_FILE,
+    gzipSync(
+      foreign
+        ? withEntryElfMachine(
+            stream,
+            nodeEntryOf(listing),
+            otherMachine(process.arch),
+          )
+        : stream,
+    ),
+  );
 }
 
 describe('the manual local bootstrap: the switch, the warning and the missing archive (card #2946, F-2406)', function () {
@@ -795,10 +866,10 @@ describe('the manual local bootstrap: the switch, the warning and the missing ar
     await withSettings({}, async () => {
       const name = 'c2948-unreadable';
       await placeServerArchive();
-      chmodSync(BOOTSTRAP_FILE, 0o000);
+      const readable = makeUnreadable(BOOTSTRAP_FILE);
       appendScript(dismissals(name));
-      await failedOn(ALIAS, name);
       try {
+        await failedOn(ALIAS, name);
         const question = recordLines('failureDialog', name)[0]?.question ?? '';
         const [status, message, mitigations] = firstRowOf(
           await wholeTableOf(name),
@@ -808,7 +879,7 @@ describe('the manual local bootstrap: the switch, the warning and the missing ar
             reason: question.startsWith(
               `Could not establish connection to "${ALIAS}": `,
             ),
-            error: question.includes('EACCES'),
+            error: namesReadError(question),
             path: question.includes(BOOTSTRAP_FILE),
             status,
             message: compact(message ?? '').startsWith(
@@ -829,6 +900,7 @@ describe('the manual local bootstrap: the switch, the warning and the missing ar
         );
       } finally {
         await closeWindow(name).catch(() => undefined);
+        readable();
       }
     });
   });
@@ -837,7 +909,7 @@ describe('the manual local bootstrap: the switch, the warning and the missing ar
     await withSettings({}, async () => {
       const name = 'c2948-unreadable-host';
       await placeServerArchive();
-      chmodSync(BOOTSTRAP_FILE, 0o000);
+      const readable = once(makeUnreadable(BOOTSTRAP_FILE));
       appendScript([
         {
           surface: 'failureDialog',
@@ -848,8 +920,8 @@ describe('the manual local bootstrap: the switch, the warning and the missing ar
         },
         ...dismissals(name),
       ]);
-      await openWindow(ALIAS, name);
       try {
+        await openWindow(ALIAS, name);
         await waitFor(
           'the first failure dialog',
           () => recordLines('failureDialog', name).length > 0,
@@ -869,7 +941,7 @@ describe('the manual local bootstrap: the switch, the warning and the missing ar
         };
         // The control: the same listing, once the file is readable and a Retry installs, shows the install folder, so
         // that an empty listing before it is an empty install folder and not a path that holds nothing.
-        chmodSync(BOOTSTRAP_FILE, 0o644);
+        readable();
         signal(`${name}-readable`);
         await connectedWithin(name, INSTALL_MILLISECONDS);
         const installed = (await installFolder()).startsWith(
@@ -892,26 +964,20 @@ describe('the manual local bootstrap: the switch, the warning and the missing ar
         );
       } finally {
         await closeWindow(name).catch(() => undefined);
+        readable();
       }
     });
   });
 
   it('F-2406 AC-15 (c2948-noscp): with the mode on and no scp next to the configured ssh the dialog reason is "scp installation not found."', async () => {
-    await withSettings(
-      {
-        'remote.SSH.path': path.join(
-          variable('HARNESS_RUN_FOLDER'),
-          'clients',
-          'configured',
-          'ssh',
-        ),
-      },
-      async () => {
+    const client = clientWithoutScp();
+    try {
+      await withSettings({'remote.SSH.path': client.program}, async () => {
         const name = 'c2948-noscp';
         await placeServerArchive();
         appendScript(dismissals(name));
-        await failedOn(ALIAS, name);
         try {
+          await failedOn(ALIAS, name);
           deepStrictEqual(
             recordLines('failureDialog', name).map(line => line.question),
             [reason(ALIAS, 'scp installation not found.')],
@@ -919,7 +985,9 @@ describe('the manual local bootstrap: the switch, the warning and the missing ar
         } finally {
           await closeWindow(name).catch(() => undefined);
         }
-      },
-    );
+      });
+    } finally {
+      client.remove();
+    }
   });
 });

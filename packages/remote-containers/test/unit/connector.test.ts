@@ -892,6 +892,33 @@ describe('the container connector: the connect (card containers-08)', () => {
     ]);
   });
 
+  it('F-0201 AC-37 (windows-resolved): on a Windows client a bare docker path is the file the PATH holds, and the engine, the CLI’s read, the container request and the shutdown helper all get it, where an absolute one is as written', async () => {
+    const seen = [];
+    for (const dockerPath of ['docker', 'C:\\X\\docker.exe']) {
+      const scene = sceneOf({dockerPath}, {clientPlatform: 'win32'});
+      await scene.connector.connect(
+        inputOf(devContainerPayloadOf({...FOLDER, hostPath: 'C:\\work\\proj'})),
+      );
+      seen.push([
+        scene.engineFiles,
+        [
+          ...new Set(
+            scene.configurationReads.map(read => read.target.dockerPath),
+          ),
+        ],
+        scene.prepared.map(request => request.dockerPath),
+        scene.shutdownSent[0]?.type === 'register'
+          ? scene.shutdownSent[0].engine.dockerPath
+          : undefined,
+      ]);
+    }
+    const [found, written] = ['C:\\D\\docker.exe', 'C:\\X\\docker.exe'];
+    deepStrictEqual(seen, [
+      [[found], [found], [found], found],
+      [[written], [written], [written], written],
+    ]);
+  });
+
   it('F-0417 BR-5, BR-13: a connect registers its connection with the shutdown helper after the trust gate, with the folder, the configuration file and the engine as it was', async () => {
     const scene = sceneOf({dockerPath: '/opt/docker'});
     await scene.connector.connect(
@@ -1289,8 +1316,9 @@ describe('the container connector: the connect (card containers-08)', () => {
     );
   });
 
-  it('F-0206 BR-5, BR-16: the GPU availability is read at each connect and goes to the lifecycle as written, detect when unset', async () => {
+  it('F-0206 BR-5, BR-16: the GPU availability is read at each connect and goes to the lifecycle as written', async () => {
     const scene = sceneOf();
+    scene.gpuAvailability = 'detect';
     await connected(scene);
     scene.gpuAvailability = 'none';
     await connected(scene);

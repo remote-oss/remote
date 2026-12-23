@@ -5,6 +5,12 @@
 
 import {type SshEngineHost} from '../windows/engine-fixture.ts';
 import {inWindow, variable, waitFor} from '../windows/harness.ts';
+import {
+  allQuickPickRows,
+  clickStatusItem,
+  pressEscape,
+  quickPickFacts,
+} from '../windows/renderer.ts';
 
 /** The window on the host each row starts from. */
 export const ORIGIN = 'c5025-ssh-origin';
@@ -49,4 +55,34 @@ export async function removeHostClone(
       `docker rm -f $(docker ps -aq --filter label=vsch.local.repository=${url}) $(docker ps -aq --filter label=remote-oss.acceptance.run=${variable('HARNESS_RUN_ID')}); docker volume rm -f $(docker volume ls -q --filter label=vsch.local.repository=${url})`,
     )
     .catch(() => undefined);
+}
+
+/** The two reopen entries of a menu or the palette, in the order the menu lists them; `prefix` is what the palette puts before a label. */
+export function reopenEntries(
+  labels: readonly string[],
+  prefix: string,
+): string[] {
+  return labels.filter(
+    each =>
+      each === `${prefix}Reopen Folder in SSH` ||
+      each === `${prefix}Reopen Folder Locally`,
+  );
+}
+
+/** The labels of every row of the remote indicator's menu in window `name`, those below its fold too; Escape closes it. */
+export async function wholeIndicatorMenu(name: string): Promise<string[]> {
+  await clickStatusItem(name, 'status.host');
+  await waitFor(
+    `the remote indicator's menu in window ${name}`,
+    async () => (await quickPickFacts(name)) !== undefined,
+    15_000,
+  );
+  const labels = (await allQuickPickRows(name)).map(entry => entry.label);
+  await pressEscape(name);
+  await waitFor(
+    `the menu of window ${name} to close`,
+    async () => (await quickPickFacts(name)) === undefined,
+    10_000,
+  );
+  return labels;
 }

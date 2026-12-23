@@ -46,6 +46,7 @@ function listingPorts(
     unknownDistro: asTyped => {
       notices.push(asTyped);
     },
+    registerLabels: () => undefined,
     proxy: {rejoin: unreached, ownOrJoin: unreached},
     oldBuild: unreached,
     probe: unreached,

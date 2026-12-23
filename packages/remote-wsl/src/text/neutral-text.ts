@@ -15,10 +15,14 @@ function isControl(codePoint: number): boolean {
   return codePoint <= 0x1f || (codePoint >= 0x80 && codePoint <= 0x9f);
 }
 
-/** `value` with each link or icon character escaped by a backslash and each control character dropped. */
-export function neutralText(value: string): string {
+/** `value` without its control characters. */
+export function withoutControls(value: string): string {
   return Array.from(value)
     .filter(character => !isControl(character.charCodeAt(0)))
-    .join('')
-    .replace(MARKUP, '\\$&');
+    .join('');
+}
+
+/** `value` with each link or icon character escaped by a backslash and each control character dropped. */
+export function neutralText(value: string): string {
+  return withoutControls(value).replace(MARKUP, '\\$&');
 }

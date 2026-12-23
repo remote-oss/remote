@@ -71,11 +71,13 @@ function scene(changes: Partial<ConnectEnginePorts> = {}): {
   phases: ConnectPhase[];
   notices: string[];
   lines: string[];
+  labelled: string[][];
 } {
   const calls: string[] = [];
   const phases: ConnectPhase[] = [];
   const notices: string[] = [];
   const lines: string[] = [];
+  const labelled: string[][] = [];
   const ports: ConnectEnginePorts = {
     onWindows: true,
     product: 'codium',
@@ -94,6 +96,9 @@ function scene(changes: Partial<ConnectEnginePorts> = {}): {
     },
     unknownDistro: asTyped => {
       notices.push(asTyped);
+    },
+    registerLabels: rows => {
+      labelled.push(rows.map(entry => entry.name));
     },
     proxy: {
       rejoin: request => {
@@ -152,7 +157,7 @@ function scene(changes: Partial<ConnectEnginePorts> = {}): {
     },
     ...changes,
   };
-  return {ports, calls, phases, notices, lines};
+  return {ports, calls, phases, notices, lines, labelled};
 }
 
 const TITLE = 'Starting VS Code in WSL ([Ubuntu](command:remote-wsl.showLog))';
@@ -283,6 +288,19 @@ describe('remote-wsl connect engine (brief-wsl-connect §1, card #5226)', () => 
     });
     const outcome = await connectWsl(inputFor('ubuntu'), ports, NEVER);
     deepStrictEqual([kindOf(outcome), notices], ['distroUnknown', ['ubuntu']]);
+  });
+
+  it('F-6205 BR-4: every listed distro gets its formatter once the list is read, for an unknown name too, and a list with no row registers none', async () => {
+    const known = scene();
+    const unknown = scene();
+    const empty = scene({distros: () => Promise.resolve({kind: 'noDistro'})});
+    await connectWsl(inputFor('Ubuntu'), known.ports, NEVER);
+    await connectWsl(inputFor('no-such-distro'), unknown.ports, NEVER);
+    await connectWsl(inputFor('Ubuntu'), empty.ports, NEVER);
+    deepStrictEqual(
+      [known.labelled, unknown.labelled, empty.labelled],
+      [[['Ubuntu', 'Debian']], [['Ubuntu', 'Debian']], []],
+    );
   });
 
   it('F-6201 AC-13: a WSL with no distro, or a list that could not be read, is the unknown name too', async () => {
