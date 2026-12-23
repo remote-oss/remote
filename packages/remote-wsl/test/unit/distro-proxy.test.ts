@@ -214,6 +214,37 @@ function ready(outcome: ProxyOutcome): Extract<ProxyOutcome, {kind: 'ready'}> {
   return outcome;
 }
 
+/** The rejoin of the distro's helper by a window of the fixture's commit. */
+function rejoinOf(
+  proxy: ReturnType<World['proxy']>,
+): ReturnType<ReturnType<World['proxy']>['rejoin']> {
+  return proxy.rejoin({
+    distro: DISTRO,
+    product: 'fixture',
+    commit: COMMIT,
+    cancellation: new AbortController().signal,
+  });
+}
+
+/** The outcome of a rejoin after one plain start in `world`. */
+async function rejoinAfterStart(
+  world: World,
+): ReturnType<ReturnType<World['proxy']>['rejoin']> {
+  const proxy = world.proxy();
+  ready(await world.run(proxy.ownOrJoin(request())));
+  return world.run(rejoinOf(proxy));
+}
+
+/** The ready outcome of a start that differs by `changed` from a plain start made before it in `world`. */
+async function secondStart(
+  world: World,
+  changed: Partial<ProxyRequest>,
+): Promise<Extract<ProxyOutcome, {kind: 'ready'}>> {
+  const proxy = world.proxy();
+  ready(await world.run(proxy.ownOrJoin(request())));
+  return ready(await world.run(proxy.ownOrJoin(request(changed))));
+}
+
 describe('D5 ownOrJoin and rejoin (brief-wsl-connect §4)', () => {
   it('con5-own: the first window starts the helper with the server’s facts, gets the helper’s port and its own token, and the token is in no start value, environment line or record', async () => {
     const world = new World();
@@ -291,11 +322,7 @@ describe('D5 ownOrJoin and rejoin (brief-wsl-connect §4)', () => {
 
   it('con6-other-server: a helper that relays to another server port, as one a distro restart left behind, is stopped and replaced, and the replacement is logged', async () => {
     const world = new World();
-    const proxy = world.proxy();
-    ready(await world.run(proxy.ownOrJoin(request())));
-    const second = ready(
-      await world.run(proxy.ownOrJoin(request({serverPort: SERVER_PORT + 1}))),
-    );
+    const second = await secondStart(world, {serverPort: SERVER_PORT + 1});
     deepStrictEqual(
       [world.spawned.length, second.port, world.logged],
       [
@@ -308,13 +335,9 @@ describe('D5 ownOrJoin and rejoin (brief-wsl-connect §4)', () => {
 
   it('con6-other-server: a helper of the same server port but another server process is replaced the same way', async () => {
     const world = new World();
-    const proxy = world.proxy();
-    ready(await world.run(proxy.ownOrJoin(request())));
-    const second = ready(
-      await world.run(
-        proxy.ownOrJoin(request({serverProcessId: SERVER_PROCESS_ID + 1})),
-      ),
-    );
+    const second = await secondStart(world, {
+      serverProcessId: SERVER_PROCESS_ID + 1,
+    });
     deepStrictEqual([world.spawned.length, second.port], [2, FIRST_PORT + 1]);
   });
 
@@ -436,16 +459,7 @@ describe('D5 ownOrJoin and rejoin (brief-wsl-connect §4)', () => {
 
   it('con5-rejoin: a live helper of the commit is joined with no start and its token given', async () => {
     const world = new World();
-    const proxy = world.proxy();
-    ready(await world.run(proxy.ownOrJoin(request())));
-    const outcome = await world.run(
-      proxy.rejoin({
-        distro: DISTRO,
-        product: 'fixture',
-        commit: COMMIT,
-        cancellation: new AbortController().signal,
-      }),
-    );
+    const outcome = await rejoinAfterStart(world);
     deepStrictEqual(
       [
         outcome.kind,
@@ -472,16 +486,7 @@ describe('D5 ownOrJoin and rejoin (brief-wsl-connect §4)', () => {
 
   it('con6-rejoin: the rejoin dials one relay to the helper’s server and joins only once it is ready; the relay is ended and nothing is written to it', async () => {
     const world = new World();
-    const proxy = world.proxy();
-    ready(await world.run(proxy.ownOrJoin(request())));
-    const outcome = await world.run(
-      proxy.rejoin({
-        distro: DISTRO,
-        product: 'fixture',
-        commit: COMMIT,
-        cancellation: new AbortController().signal,
-      }),
-    );
+    const outcome = await rejoinAfterStart(world);
     deepStrictEqual(
       [
         outcome.kind,
@@ -499,14 +504,7 @@ describe('D5 ownOrJoin and rejoin (brief-wsl-connect §4)', () => {
     ready(await world.run(proxy.ownOrJoin(request())));
     world.runner.readyOnListen = false;
     const before = world.clock.now();
-    const outcome = await world.run(
-      proxy.rejoin({
-        distro: DISTRO,
-        product: 'fixture',
-        commit: COMMIT,
-        cancellation: new AbortController().signal,
-      }),
-    );
+    const outcome = await world.run(rejoinOf(proxy));
     const waited = world.clock.now() - before;
     world.runner.readyOnListen = true;
     const replaced = ready(
@@ -540,17 +538,9 @@ describe('D5 ownOrJoin and rejoin (brief-wsl-connect §4)', () => {
   it('con5-rejoin: a helper of another commit gives none and is left alone, and so does no helper, and a stale record', async () => {
     const world = new World();
     const proxy = world.proxy();
-    function rejoin(): ReturnType<typeof proxy.rejoin> {
-      return proxy.rejoin({
-        distro: DISTRO,
-        product: 'fixture',
-        commit: COMMIT,
-        cancellation: new AbortController().signal,
-      });
-    }
-    const none = await world.run(rejoin());
+    const none = await world.run(rejoinOf(proxy));
     ready(await world.run(proxy.ownOrJoin(request({commit: 'old-commit'}))));
-    const wrong = await world.run(rejoin());
+    const wrong = await world.run(rejoinOf(proxy));
     const records = [...world.files.files.keys()];
     world.helperServes = false;
     const calls = world.files.calls.length;
@@ -576,14 +566,7 @@ describe('D5 ownOrJoin and rejoin (brief-wsl-connect §4)', () => {
     await world.run(started);
     const record = [...world.files.files.keys()];
     world.clock.advance(60_000);
-    const outcome = await world.run(
-      proxy.rejoin({
-        distro: DISTRO,
-        product: 'fixture',
-        commit: COMMIT,
-        cancellation: new AbortController().signal,
-      }),
-    );
+    const outcome = await world.run(rejoinOf(proxy));
     deepStrictEqual(
       [outcome, [...world.files.files.keys()], record.length],
       [{kind: 'none'}, record, 1],
@@ -597,16 +580,7 @@ describe('D5 ownOrJoin and rejoin (brief-wsl-connect §4)', () => {
       world.refusesRequests = mode;
       const proxy = world.proxy();
       await world.run(proxy.ownOrJoin(request()));
-      outcomes.push(
-        await world.run(
-          proxy.rejoin({
-            distro: DISTRO,
-            product: 'fixture',
-            commit: COMMIT,
-            cancellation: new AbortController().signal,
-          }),
-        ),
-      );
+      outcomes.push(await world.run(rejoinOf(proxy)));
     }
     deepStrictEqual(outcomes, [{kind: 'none'}, {kind: 'none'}]);
   });

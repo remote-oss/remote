@@ -130,6 +130,19 @@ class Helper {
   }
 }
 
+/** A helper with one lease whose probe request is sent and has dialled its relay. */
+async function probing(): Promise<{
+  helper: Helper;
+  held: Awaited<ReturnType<Helper['lease']>>;
+  answer: ReturnType<Awaited<ReturnType<Helper['lease']>>['request']>;
+}> {
+  const helper = new Helper();
+  const held = await helper.lease();
+  const answer = held.request({kind: 'probe'}, 20_000);
+  await settled();
+  return {helper, held, answer};
+}
+
 describe('D5h the proxy helper (brief-wsl-connect §4)', () => {
   it('con5-version: GET /version is answered by the helper with the commit alone, unauthenticated, and is not relayed', async () => {
     const helper = new Helper();
@@ -510,10 +523,7 @@ describe('D5h the proxy helper (brief-wsl-connect §4)', () => {
   });
 
   it('con6-probe: a probe dials one relay to the server with the fixed text, answers live once it writes its marker, ends it and writes nothing to it', async () => {
-    const helper = new Helper();
-    const held = await helper.lease();
-    const answer = held.request({kind: 'probe'}, 20_000);
-    await settled();
+    const {helper, held, answer} = await probing();
     helper.runner.relays[0]?.error(RELAY_READY_MARKER);
     const reply = await answer;
     deepStrictEqual(
@@ -557,10 +567,7 @@ describe('D5h the proxy helper (brief-wsl-connect §4)', () => {
   });
 
   it('con6-probe: a probe relay that ends before its marker, as one does when the server is gone, answers not live at once', async () => {
-    const helper = new Helper();
-    const held = await helper.lease();
-    const answer = held.request({kind: 'probe'}, 20_000);
-    await settled();
+    const {helper, held, answer} = await probing();
     helper.runner.relays[0]?.exit(1);
     deepStrictEqual(await answer, {kind: 'reply', body: {live: false}});
     held.release();
