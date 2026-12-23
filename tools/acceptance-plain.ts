@@ -1281,6 +1281,10 @@ export async function runPlainLaunch(
     ...launchEnvironment,
   };
   withoutVariablesOf(environment, launch.withoutVariables);
+  // PROOF ONLY (#3612, #5741): the engine variables of the editor this launch starts.
+  console.log(
+    `TRITON3612 ${launch.label}: editor DOCKER_HOST=${JSON.stringify(environment.DOCKER_HOST)} DOCKER_CONTEXT=${JSON.stringify(environment.DOCKER_CONTEXT)} DOCKER_CONFIG=${JSON.stringify(environment.DOCKER_CONFIG)}`,
+  );
   // A port file an earlier attempt left would name a port nobody listens on, and its outcome would be that attempt's.
   rmSync(debuggingPortFile(session.runFolder, launch), {force: true});
   rmSync(outcomeFileOf(session.runFolder, launch.label), {force: true});
