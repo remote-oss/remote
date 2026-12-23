@@ -66,7 +66,7 @@ describe('the dotfiles block of a fresh container (card #5713, F-1007)', functio
 
   it('F-1007 AC-1, AC-2, AC-21, AC-29, AC-34 (c5713-block): a fresh container clones the repository into ~/dotfiles after postCreateCommand, runs its install script, and writes the marker; the second block reports the marker before postStartCommand, and a reload, and a stopped container that is reopened, clone and install nothing again', async () => {
     const configuration = {
-      postCreateCommand: `echo postCreate >> ${ORDER_FILE}`,
+      postCreateCommand: `echo postCreate >> ${ORDER_FILE}; echo c1007-postcreate-output`,
       postStartCommand: `echo postStart >> ${ORDER_FILE}; echo c1007-poststart-output`,
       postAttachCommand: `echo postAttach >> ${ORDER_FILE}`,
     };
@@ -78,8 +78,15 @@ describe('the dotfiles block of a fresh container (card #5713, F-1007)', functio
     const markerAt = log.findIndex(line =>
       line.includes('dotfiles marker found'),
     );
+    const postCreateAt = log.findIndex(line =>
+      line.includes('c1007-postcreate-output'),
+    );
     const first = {
       order: await orderIn(containerId),
+      postCreateBeforeClone:
+        postCreateAt >= 0 &&
+        postCreateAt <
+          log.findIndex(line => line.includes("Cloning into '/root/dotfiles'")),
       cloned: mentions(log, "Cloning into '/root/dotfiles'"),
       directory: mentions(log, 'Setting current directory to /root/dotfiles'),
       output: mentions(log, 'c1007 install in /root/dotfiles as root'),
@@ -113,6 +120,7 @@ describe('the dotfiles block of a fresh container (card #5713, F-1007)', functio
       [
         {
           order: ['postCreate', 'install', 'postStart', 'postAttach'],
+          postCreateBeforeClone: true,
           cloned: true,
           directory: true,
           output: true,
@@ -198,15 +206,25 @@ describe('the dotfiles block of a fresh container (card #5713, F-1007)', functio
     );
   });
 
-  it('F-1007 AC-41 (c5713-target-literal): a target path with a semicolon, a dollar sign or a space is one folder name: only a leading ~/ is expanded and nothing of it runs', async () => {
+  it('F-1007 AC-41 (c5713-target-literal): a target path with a semicolon, a dollar sign, a space or a backquote is one folder name: only a leading ~/ is expanded and nothing of it runs', async () => {
     await setting('dotfiles.targetPath', '~/dot;touch ~/x $HOME');
-    const {containerId} = await connected('c5713-target-literal', 'basic');
+    const named = await connected('c5713-target-literal', 'basic');
+    const first = await runIn(
+      named.containerId,
+      "[ -d '/root/dot;touch ~/x $HOME/.git' ] && echo cloned; [ -e /root/x ] && echo ran; true",
+    );
+    await windows.closeNow(named.window);
+    await setting('dotfiles.targetPath', '~/dot`touch ~/y`');
+    const quoted = await connected('c5713-target-backquote', 'basic');
     deepStrictEqual(
-      await runIn(
-        containerId,
-        "[ -d '/root/dot;touch ~/x $HOME/.git' ] && echo cloned; [ -e /root/x ] && echo ran; true",
-      ),
-      'cloned',
+      [
+        first,
+        await runIn(
+          quoted.containerId,
+          "[ -d '/root/dot`touch ~/y`/.git' ] && echo cloned; [ -e /root/y ] && echo ran; true",
+        ),
+      ],
+      ['cloned', 'cloned'],
     );
   });
 
@@ -234,7 +252,7 @@ describe('the dotfiles block of a fresh container (card #5713, F-1007)', functio
     );
   });
 
-  it('F-1007 AC-38, AC-40 (c5713-off): an empty repository or one of a single space writes no marker and logs nothing of the block; an empty install command and target path count as unset', async () => {
+  it('F-1007 AC-38, AC-40 (c5713-off): an empty repository or one of a single space writes no marker and logs nothing of the block; an empty install command, and an empty target path, each count as unset', async () => {
     await setting('dotfiles.repository', '');
     const empty = await windows.connected('c5713-off-empty', {image});
     const emptyMade = await runIn(
@@ -250,8 +268,12 @@ describe('the dotfiles block of a fresh container (card #5713, F-1007)', functio
     );
     await windows.closeNow(space.window);
     await setting('dotfiles.installCommand', '');
+    const noCommand = await connected('c5713-off-command', 'basic');
+    const commandOrder = await orderIn(noCommand.containerId);
+    await windows.closeNow(noCommand.window);
+    await setting('dotfiles.installCommand', undefined);
     await setting('dotfiles.targetPath', '');
-    const unset = await connected('c5713-off-unset', 'basic');
+    const noPath = await connected('c5713-off-path', 'basic');
     deepStrictEqual(
       [
         [empty, space].map(each => [
@@ -259,8 +281,14 @@ describe('the dotfiles block of a fresh container (card #5713, F-1007)', functio
           mentions(each.log, 'Cloning into'),
         ]),
         [emptyMade, spaceMade],
-        await orderIn(unset.containerId),
-        mentions(unset.log, "Cloning into '/root/dotfiles'"),
+        [
+          commandOrder,
+          mentions(noCommand.log, "Cloning into '/root/dotfiles'"),
+        ],
+        [
+          await orderIn(noPath.containerId),
+          mentions(noPath.log, "Cloning into '/root/dotfiles'"),
+        ],
       ],
       [
         [
@@ -268,8 +296,8 @@ describe('the dotfiles block of a fresh container (card #5713, F-1007)', functio
           [false, false],
         ],
         ['', ''],
-        ['install'],
-        true,
+        [['install'], true],
+        [['install'], true],
       ],
     );
   });

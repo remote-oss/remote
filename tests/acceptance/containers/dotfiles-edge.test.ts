@@ -199,13 +199,13 @@ describe('the edges of the dotfiles block (card #5713, F-1007)', function () {
       [
         await runIn(
           containerId,
-          'stat -c %U /root/dotfiles /root/.devcontainer',
+          'stat -c %U /root/dotfiles /root/.devcontainer /root/.devcontainer/.dotfilesMarker',
           'root',
         ),
         (await fileIn(containerId, `/root/${MARKER}`, 'root')) !== undefined,
         await runIn(containerId, 'ls -A /home/developer'),
       ],
-      ['root\nroot', true, ''],
+      ['root\nroot\nroot', true, ''],
     );
   });
 
