@@ -251,6 +251,8 @@ One `GnupgHost` adapter per kind of host:
   - **Snapshot semantics:** the store's absence is the import's copy-if-absent, so nothing is merged into a store that
     exists (BR-4, AC-9).
   - **Not copied:** `pubring.kbx` and `pubring.gpg` (6.6 step 2).
+  - **No keys to import:** when `exportKeys()` gives no bytes, the import is skipped with no log line. That's
+    because `gpg --import` fails on empty input and the store would stay absent (proteus on #5889).
   - **A failed import** is one log line, and the connection goes on (§3 step 6). The key data is never logged (R-26).
   - **The rule beyond this case:** none. With a classic container, or a host in keyboxd mode, nothing is imported.
 - **Each connection detects again;** nothing is remembered.
