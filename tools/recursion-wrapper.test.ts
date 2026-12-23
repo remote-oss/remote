@@ -1,5 +1,6 @@
 import {deepStrictEqual, strictEqual} from 'node:assert';
 import {spawn, spawnSync} from 'node:child_process';
+import {once} from 'node:events';
 import {
   existsSync,
   mkdirSync,
@@ -28,7 +29,7 @@ describe('the ssh wrapper of the ProxyJump recursion rows, on every client (F-23
     folder = mkdtempSync(path.join(tmpdir(), 'recursion-wrapper-'));
   });
   afterEach(() => {
-    rmSync(folder, {recursive: true, force: true});
+    rmSync(folder, {recursive: true, force: true, maxRetries: 5});
   });
 
   /** A wrapper in `folder` whose starts are kept in `folder/starts`, of the real program `real`. */
@@ -199,6 +200,7 @@ describe('the ssh wrapper of the ProxyJump recursion rows, on every client (F-23
     it('past the limit the compiled wrapper that holds starts nothing and is still running after 2 s', async () => {
       const {program, wrapper} = nodeWrapper('hold', 0);
       const held = spawn(program, ['-e', "process.stdout.write('ran')"]);
+      const ended = once(held, 'exit');
       try {
         await new Promise(resolve => setTimeout(resolve, 2000));
         deepStrictEqual(
@@ -210,6 +212,7 @@ describe('the ssh wrapper of the ProxyJump recursion rows, on every client (F-23
         );
       } finally {
         held.kill();
+        await ended;
       }
     });
 
