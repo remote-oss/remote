@@ -6,6 +6,8 @@
 
 import {execFileSync} from 'node:child_process';
 import {connectionLog, variable} from './harness.ts';
+import {clientProcesses} from './host-processes.ts';
+import {commandArgumentsOf, runsProgram} from './process-table.ts';
 
 /** One reconnection attempt of a window: its number in the log, when it started and when its failure was logged. */
 export interface Attempt {
@@ -98,24 +100,26 @@ export interface LocalSsh {
   port: number | undefined;
 }
 
-/** The `ssh` processes of this machine that run against the run's `ssh_config` for the harness host. */
+/** The `ssh` processes of this machine that run against the run's `ssh_config` for the harness host, from the client's process list on every platform (athena's ruling on #5197, Q5). */
 export function localSshOfHarness(): LocalSsh[] {
-  return execFileSync('ps', ['-eo', 'pid=,args='], {encoding: 'utf8'})
-    .split('\n')
-    .flatMap(line => {
-      const match =
-        /^\s*(\d+) (?:\S*\/)?ssh .*ssh_config .* harness( |$)/u.exec(line);
-      return match?.[1] === undefined
-        ? []
-        : [
-            {
-              processId: Number(match[1]),
-              port: /-D 127\.0\.0\.1:(\d+)/u.exec(line)?.[1]
-                ? Number(/-D 127\.0\.0\.1:(\d+)/u.exec(line)?.[1])
-                : undefined,
-            },
-          ];
-    });
+  return clientProcesses().flatMap(each => {
+    const argv = commandArgumentsOf(each.commandLine);
+    const config = argv.findIndex(argument => argument.endsWith('ssh_config'));
+    if (
+      !runsProgram(argv[0] ?? '', 'ssh') ||
+      config < 0 ||
+      !argv.slice(config + 1).includes('harness')
+    ) {
+      return [];
+    }
+    const port = /-D 127\.0\.0\.1:(\d+)/u.exec(each.commandLine)?.[1];
+    return [
+      {
+        processId: Number(each.processId),
+        port: port === undefined ? undefined : Number(port),
+      },
+    ];
+  });
 }
 
 /** Whether process `processId` of this machine still runs. */

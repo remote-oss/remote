@@ -35,6 +35,7 @@ function withIpcSocket(scene: Scene): void {
     kind: 'started',
     host: {
       variables: {REMOTE_CONTAINERS_IPC: '/tmp/i.sock'},
+      kinds: [],
       dispose: () => undefined,
     },
   };
@@ -88,6 +89,14 @@ describe('the connector of an attached container (card containers-163, #2030)', 
     await scene.connector.connect(inputOf(PAYLOAD));
     await scene.personalize();
     deepStrictEqual(scene.globalScripts.length, 1);
+  });
+
+  it('F-1007 AC-4: an attach hands the background run no dotfiles, with a repository in the user’s settings and in the container’s', async () => {
+    const scene = attachedScene('running');
+    scene.personalization.dotfilesRepository = 'owner/repo';
+    scene.machineSettingsFile = '{"dotfiles.repository": "owner/machine"}';
+    await scene.connector.connect(inputOf(PAYLOAD));
+    deepStrictEqual(scene.backgroundDotfiles, [undefined]);
   });
 
   it('F-0411 BR-13 (safe-attached): an attach has no host folder, so phase P never asks Git about a safe directory', async () => {

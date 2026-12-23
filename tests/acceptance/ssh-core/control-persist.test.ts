@@ -15,11 +15,24 @@ import {
   windowState,
 } from '../windows/harness.ts';
 import {connectWith, launchSsh} from '../windows/config-keywords-support.ts';
+import {clientProcesses} from '../windows/host-processes.ts';
 
 const execFileAsync = promisify(execFile);
 
-/** The ControlPersist master processes of this user, as `pid ppid pgid sid`, with the command line of each. */
+/**
+ * The ControlPersist master processes of this user, as `pid ppid pgid sid` with the command line of each; on Windows,
+ * which has no process groups or sessions, as `pid ppid` from the client's process list (athena's ruling on #5197, Q5).
+ */
 async function masters(alias: string): Promise<string[]> {
+  if (process.platform === 'win32') {
+    return clientProcesses()
+      .filter(
+        each =>
+          each.commandLine.includes(alias) &&
+          each.commandLine.includes('[mux]'),
+      )
+      .map(each => `${each.processId} ${each.parentId} ${each.commandLine}`);
+  }
   const {stdout} = await execFileAsync('ps', [
     '-u',
     String(process.getuid?.() ?? 0),

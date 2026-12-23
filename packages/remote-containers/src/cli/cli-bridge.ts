@@ -27,6 +27,10 @@ import {
   type CliFailure,
   type ConfigurationResult,
   daemonRefusalOf,
+  namesObsoleteDebian,
+  NO_DEBIAN_TEXTS,
+  withDebianTexts,
+  type DebianTexts,
   type DaemonRefusal,
   type OutdatedResult,
   readStderrLine,
@@ -144,6 +148,16 @@ function withRefusal<Result extends {kind: string}>(
     : result;
 }
 
+/** A failed build's result marked when its output named the archived Debian 8 update repository; any other result as it is. */
+function withBuildOutput<Result extends {kind: string}>(
+  result: Result,
+  seen: DebianTexts,
+): Result {
+  return result.kind === 'buildFailed' && namesObsoleteDebian(seen)
+    ? {...result, obsoleteDebian: true}
+    : result;
+}
+
 /** The client's files the bridge reads. */
 export interface BridgeFiles {
   readText(file: string): Promise<string>;
@@ -210,6 +224,7 @@ export function cliBridgeOf(
     const {own, release} = linkedAbort(cancellation);
     let lastError: string | undefined;
     let refusal: DaemonRefusal | undefined;
+    let debianTexts = NO_DEBIAN_TEXTS;
     const rawHold = rawHoldOf(secrets);
     function deliver(unscrubbed: CliEvent): void {
       const event = scrubbedEvent(unscrubbed, secrets);
@@ -219,6 +234,9 @@ export function cliBridgeOf(
         refusal =
           (event.channel === undefined ? refusalIn(event.text) : undefined) ??
           refusal;
+        if (event.channel === undefined) {
+          debianTexts = withDebianTexts(debianTexts, event.text);
+        }
       }
       onEvent(event);
     }
@@ -266,7 +284,13 @@ export function cliBridgeOf(
         return {kind: 'cancelled'};
       }
       return scrubbedResult(
-        withRefusal(read(finished.result, finished.status, lastError), refusal),
+        withBuildOutput(
+          withRefusal(
+            read(finished.result, finished.status, lastError),
+            refusal,
+          ),
+          debianTexts,
+        ),
         secrets,
       );
     } finally {

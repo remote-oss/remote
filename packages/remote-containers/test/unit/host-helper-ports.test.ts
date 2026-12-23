@@ -1,5 +1,4 @@
 import {deepStrictEqual, rejects} from 'node:assert';
-import {spawn} from 'node:child_process';
 import {
   mkdirSync,
   mkdtempSync,
@@ -10,81 +9,20 @@ import {
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import type {SpawnSpecification} from 'lib-helper';
-import type {
-  ExecConnection,
-  ExecFileSystem,
-  ExecReadStream,
-  ExecServer,
-  ExecSpawnedCommand,
-} from 'lib-server';
+import type {ExecConnection, ExecServer} from 'lib-server';
+import {
+  ENCODER,
+  failed,
+  readOf,
+  realProcess,
+  withFileSystem,
+} from './host-exec.fixture.ts';
 import {
   execServerEndpointPort,
   execServerRegistryFiles,
   execServerSpawner,
 } from '../../src/shutdown/host-helper-ports.ts';
 import {describeHostScriptRuns} from '../../../../tools/platform-scope.ts';
-
-const ENCODER = new TextEncoder();
-
-/** A read stream that gives `text` to its listeners at once and ends. */
-function readOf(text: string): ExecReadStream {
-  return {
-    onDidReceiveMessage: listener => {
-      listener(ENCODER.encode(text));
-      return {dispose: () => undefined};
-    },
-    onEnd: Promise.resolve(),
-  };
-}
-
-/** The process the host's `sh` or program really runs, as the exec server gives it. */
-function realProcess(
-  command: string,
-  commandArguments: string[],
-  environment?: Record<string, string>,
-): ExecSpawnedCommand {
-  const child = spawn(
-    'sh',
-    ['-c', 'exec "$0" "$@"', command, ...commandArguments],
-    {
-      env: environment ?? process.env,
-      stdio: ['pipe', 'ignore', 'ignore'],
-    },
-  );
-  return {
-    stdin: {
-      write: data => {
-        child.stdin.write(data);
-      },
-      end: () => {
-        child.stdin.end();
-      },
-    },
-    stdout: readOf(''),
-    stderr: readOf(''),
-    onExit: new Promise(resolve => {
-      child.once('exit', status => {
-        resolve({status: status ?? -1});
-      });
-      child.once('error', () => {
-        resolve({status: 127});
-      });
-    }),
-  };
-}
-
-/** Rejects with `caught`, as the exec server does for a call that does not go through. */
-function failed<Value>(error: Error): Promise<Value> {
-  return Promise.reject(error);
-}
-
-/** A server whose file system answers only what `members` give; the rest of its members are never called. */
-function withFileSystem(
-  members: Partial<ExecFileSystem>,
-): Pick<ExecServer, 'fs'> {
-  // eslint-disable-next-line id-length -- the editor's name for the member
-  return {fs: members as ExecFileSystem};
-}
 
 /** An exec server whose spawn runs for real, and whose file system reads and removes files for real. */
 function serverOverDisk(): Pick<ExecServer, 'fs' | 'spawn'> {
@@ -170,6 +108,15 @@ describe('the ports of the shutdown helper over the exec server of an SSH host (
       );
     });
 
+    it('the starter takes a write larger than the pipe to a child that exits at once without an uncaught broken pipe, and reports its status', async () => {
+      const child = realProcess('sh', ['-c', 'exit 4']);
+      child.stdin.write(new Uint8Array(4_000_000));
+      child.stdin.end();
+      const {status} = await child.onExit;
+      await new Promise(resolve => setImmediate(resolve));
+      deepStrictEqual(status, 4);
+    });
+
     it('reads a record, gives nothing for a record that is not there, and removes a record and then none', async () => {
       const files = execServerRegistryFiles(serverOverDisk());
       const record = path.join(folder, 'shutdown.json');
@@ -252,6 +199,7 @@ describe('the ports of the shutdown helper over the exec server of an SSH host (
               return Promise.resolve(host.connection);
             },
           }),
+          () => Promise.resolve(),
         ),
       };
     }
@@ -305,15 +253,44 @@ describe('the ports of the shutdown helper over the exec server of an SSH host (
       deepStrictEqual(received, []);
     });
 
+    it('asks the guard first, for each socket, and connects to nothing when it rejects', async () => {
+      const host = loopback();
+      const asked: string[] = [];
+      const guarded: string[] = [];
+      const port = execServerEndpointPort(
+        withFileSystem({
+          connect: socket => {
+            asked.push(socket);
+            return Promise.resolve(host.connection);
+          },
+        }),
+        socket => {
+          guarded.push(socket);
+          return failed(new Error('the folder was refused'));
+        },
+      );
+      const outcome = await port.connect('/socket').then(
+        () => 'connected',
+        (caught: unknown) => (caught as Error).message,
+      );
+      deepStrictEqual(
+        [outcome, guarded, asked],
+        ['the folder was refused', ['/socket'], []],
+      );
+    });
+
     it('rejects when nothing listens there', async () => {
       const port = execServerEndpointPort(
         withFileSystem({connect: () => failed(new Error('refused'))}),
+        () => Promise.resolve(),
       );
       await rejects(port.connect('/socket'), /refused/);
     });
 
     it('never listens itself', async () => {
-      const port = execServerEndpointPort(withFileSystem({}));
+      const port = execServerEndpointPort(withFileSystem({}), () =>
+        Promise.resolve(),
+      );
       await rejects(
         port.listen('/socket', () => undefined),
         /does not listen/,

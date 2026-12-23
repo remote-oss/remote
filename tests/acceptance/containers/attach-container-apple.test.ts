@@ -8,8 +8,11 @@ import {setUserSetting} from '../windows/folder-windows.ts';
 import {
   containersLog,
   containersLogSince,
+  openWindowNames,
   startInWindow,
   variable,
+  windowEvents,
+  windowState,
 } from '../windows/harness.ts';
 import {
   answerDialog,
@@ -26,17 +29,32 @@ const SETTING = 'dev.containers.experimentalAppleContainerSupport';
 
 const execFileAsync = promisify(execFile);
 
-/** What the command ends as on a client that is not macOS: the dialog as read, none left, and nothing logged. */
+/**
+ * What the command ends as on a client that is not macOS: the dialog as read, none left, nothing logged, and the window
+ * as it was: no window opened or closed, none reloaded and no remote connection.
+ */
 const NOT_MACOS = [
   ['', 'Apple Containerization is only available on macOS.', ['OK'], undefined],
   undefined,
   [],
+  {newWindows: [], closedWindows: [], reloads: 0, remoteAuthority: null},
 ];
+
+/** The names of the open windows, and how many times the window `local` has activated its agent: a reload adds one. */
+function windowsNow(): {names: string[]; activations: number} {
+  return {
+    names: openWindowNames(),
+    activations: windowEvents('local').filter(
+      event => event.event === 'activated',
+    ).length,
+  };
+}
 
 /** Runs the command past the attach warning and reads the dialog it ends with, answering it OK. */
 async function notMacosOutcome(): Promise<unknown> {
   await setUserSetting(SETTING, true);
   const logged = containersLog().length;
+  const before = windowsNow();
   await startInWindow('local', COMMAND);
   let shown = await waitForDialog('local', 60_000);
   if (shown.message.startsWith('Attaching to a container')) {
@@ -46,7 +64,24 @@ async function notMacosOutcome(): Promise<unknown> {
   const picker = await quickPickOf('local');
   const outcome = [shown.message, shown.details, shown.buttons, picker];
   await answerDialog('local', 'OK');
-  return [outcome, await dialogOf('local'), containersLogSince(logged)];
+  // A reload or a new window that the OK starts is under way within this time.
+  await new Promise(resolve => setTimeout(resolve, 5000));
+  const after = windowsNow();
+  return [
+    outcome,
+    await dialogOf('local'),
+    containersLogSince(logged),
+    {
+      newWindows: after.names.filter(name => !before.names.includes(name)),
+      closedWindows: before.names.filter(name => !after.names.includes(name)),
+      reloads: after.activations - before.activations,
+      // A window that reloads does not answer for a while, which reads as a connection that is not none.
+      remoteAuthority: await windowState('local').then(
+        state => state.remoteAuthority,
+        () => 'unreadable',
+      ),
+    },
+  ];
 }
 
 /**
@@ -64,7 +99,7 @@ describe('Attach to Running Apple Container on a client that is not macOS, after
     await setUserSetting(SETTING, undefined);
   });
 
-  it('F-0605 AC-7 (c3033-not-macos): after Got It on the attach warning, a client that is not macOS gets the one OK dialog, no picker and nothing written to the log', async function () {
+  it('F-0605 AC-7, F-0101 AC-17 (c3033-not-macos): after Got It on the attach warning, a client that is not macOS gets the one OK dialog, no picker and nothing written to the log, and after OK the window is unchanged', async function () {
     // A macOS client has no such dialog: it looks for the container program and shows S037 when it finds none.
     if (process.platform === 'darwin') {
       this.skip();
@@ -72,7 +107,7 @@ describe('Attach to Running Apple Container on a client that is not macOS, after
     deepStrictEqual(await notMacosOutcome(), NOT_MACOS);
   });
 
-  it('F-0605 AC-8 (c3033-stub-on-path): a container program that is resolvable on the editor’s PATH changes nothing: the same dialog, nothing in the log, and the program is never started', async function () {
+  it('F-0605 AC-8 (c3033-stub-on-path): a container program that is resolvable on the editor’s PATH changes nothing: the same dialog, nothing in the log, the window unchanged, and the program is never started', async function () {
     if (process.platform === 'darwin') {
       this.skip();
     }
