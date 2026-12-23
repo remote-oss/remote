@@ -22,7 +22,7 @@ const MOBY = '{"containerEngine":{"name":"moby"}}';
 /**
  * An `rdctl` in `folder` that prints the settings, and the `NODE_OPTIONS` its start needs. A Windows `execFile` starts
  * no script of a shebang: there the program is a copy of this node as `rdctl.exe`, and a preload that prints the
- * settings and exits once they are flushed is what it runs before it looks for the script its first argument names.
+ * settings with a synchronous write and exits is what it runs before it looks for the script its first argument names.
  */
 function standInOf(folder: string): {program: string; options?: string} {
   if (process.platform !== 'win32') {
@@ -34,7 +34,7 @@ function standInOf(folder: string): {program: string; options?: string} {
   const preload = path.join(folder, 'rdctl-preload.cjs');
   writeFileSync(
     preload,
-    `process.stdout.write(${JSON.stringify(MOBY)}, () => process.exit(0));\n`,
+    `require('node:fs').writeSync(1, ${JSON.stringify(MOBY)});\nprocess.exit(0);\n`,
   );
   const program = path.join(folder, 'rdctl.exe');
   copyFileSync(process.execPath, program);
