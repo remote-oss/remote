@@ -219,6 +219,9 @@ describe('Dev Containers on Docker Desktop for Windows: the engine and the progr
       const starting = watched.toasts.find(sample =>
         sample.messages.includes(STARTING),
       );
+      console.log(
+        `c4111-pipe-missing: ${JSON.stringify({begin, dialogAt: watched.dialogAt, checks, gaps, calls: standIn.calls().map(call => [call.millis, call.text.slice(0, 60)])})}`,
+      );
       deepStrictEqual(
         {
           desktopRunning: processesBefore > 0,
