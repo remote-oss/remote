@@ -74,6 +74,7 @@
       "compose-images.test.ts": 2,
       "compose-lifecycle.test.ts": 1.1,
       "compose-names.test.ts": 2.2,
+      "compose-start.test.ts": 4,
       "compose-view.test.ts": 0.7,
       "compose-volume.test.ts": 0.6,
       "config-watch-compose.test.ts": 2.3,
