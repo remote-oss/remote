@@ -35,6 +35,7 @@ import {
   paletteRun,
   pressEscape,
   primaryButtonOf,
+  quickInputsSince,
   quickPickOf,
   quickPickRows,
   statusItem,
@@ -43,6 +44,7 @@ import {
   toastFacts,
   waitForDialog,
   waitForQuickPick,
+  watchQuickInput,
   windowTitle,
 } from '../windows/renderer.ts';
 import {
@@ -182,6 +184,63 @@ function showedInTime(
 }
 
 const execFileAsync = promisify(execFile);
+
+/** The commands of F-0202 AC-36, in the criterion's order, which show the daemon-down dialog before any picker. */
+const DOWN_COMMANDS = [
+  'Dev Containers: Rebuild and Reopen in Container',
+  'Dev Containers: Rebuild Without Cache and Reopen in Container',
+  'Dev Containers: Open Folder in Container...',
+  'Dev Containers: Open Workspace in Container...',
+  'Dev Containers: New Dev Container...',
+  'Dev Containers: Explore a Volume in a Dev Container...',
+  'Dev Containers: Try a Dev Container Sample...',
+];
+
+/** The commands of F-0202 AC-37, which ask the trust notice first. */
+const CLONE_COMMANDS = [
+  'Dev Containers: Clone Repository in Container Volume...',
+  'Dev Containers: Clone Repository in Named Container Volume...',
+  'Dev Containers: Clone GitHub Pull Request in Container Volume...',
+];
+
+/** The placeholder of the Command Palette's own input, which every command's run shows first. */
+const PALETTE_PLACEHOLDER = 'Type the name of a command to run.';
+
+/**
+ * What each of `labels` shows in window `name` with the daemon down, keyed by label: the dialog and what Cancel
+ * leaves, and the quick inputs other than the palette that became visible from the trigger to the end.
+ */
+async function dialogsOfCommands(
+  name: string,
+  labels: readonly string[],
+): Promise<Record<string, unknown>> {
+  const results: Record<string, unknown> = {};
+  for (const label of labels) {
+    const mark = await watchQuickInput(name);
+    let shown: Record<string, unknown>;
+    try {
+      shown = await engineDialogOf(
+        name,
+        () => paletteRunRow(name, label, label),
+        'Cancel',
+      );
+    } catch (caught) {
+      shown = {
+        failed: String(caught).split('\n')[0],
+        dialog: await dialogOf(name),
+      };
+      await pressEscape(name).catch(() => undefined);
+      await pressEscape(name).catch(() => undefined);
+    }
+    results[label] = {
+      ...shown,
+      inputs: (await quickInputsSince(name, mark)).filter(
+        placeholder => placeholder !== PALETTE_PLACEHOLDER,
+      ),
+    };
+  }
+  return results;
+}
 
 describe('Docker availability rows (card containers-200, part B)', function () {
   this.timeout(600_000);
@@ -1048,6 +1107,52 @@ describe('Docker availability rows (card containers-200, part B)', function () {
       docker.steer({});
       await closeWindow(name).catch(() => undefined);
       await removeContainers(folder);
+    }
+  });
+
+  it('F-0202 AC-36 (c5610-commands): with the daemon down, each of the seven commands that open a folder, a workspace or a volume shows the daemon-down dialog before any picker of its own, and after Cancel nothing else opens', async function () {
+    skipUntilEngineFakes(this);
+    docker.steer({down: ''});
+    const folder = devContainerFolder('c5610-commands', {
+      name: 'C5610 Commands',
+    });
+    const name = await openFolderWindow(folder);
+    try {
+      const results = await dialogsOfCommands(name, DOWN_COMMANDS);
+      deepStrictEqual(
+        results,
+        Object.fromEntries(
+          DOWN_COMMANDS.map(label => [
+            label,
+            {...ENGINE_DIALOG, inputs: [] as string[]},
+          ]),
+        ),
+      );
+    } finally {
+      await closeWindow(name).catch(() => undefined);
+    }
+  });
+
+  it('F-0202 AC-37 (c5610-clones): with the daemon down, each of the three clone commands shows the daemon-down dialog after the trust notice and before any input of its own', async function () {
+    skipUntilEngineFakes(this);
+    docker.steer({down: ''});
+    const folder = devContainerFolder('c5610-clones', {
+      name: 'C5610 Clones',
+    });
+    const name = await openFolderWindow(folder);
+    try {
+      const results = await dialogsOfCommands(name, CLONE_COMMANDS);
+      deepStrictEqual(
+        results,
+        Object.fromEntries(
+          CLONE_COMMANDS.map(label => [
+            label,
+            {...ENGINE_DIALOG, inputs: [] as string[]},
+          ]),
+        ),
+      );
+    } finally {
+      await closeWindow(name).catch(() => undefined);
     }
   });
 });

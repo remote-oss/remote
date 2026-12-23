@@ -1,12 +1,14 @@
 /**
  * @fileoverview Builds the program and argument list for every `ssh` and `scp` run. Arguments are handed to the
  * process one by one and are never quoted for a shell. The only options added are those listed here; everything
- * else comes from the user's own configuration, which `ssh` reads itself.
+ * else comes from the user's own configuration, which `ssh` reads itself, but the connection sharing that a Windows
+ * client lacks.
  */
 
 import type {EffectiveOptions} from '../config/effective.ts';
 import {configFilePath} from '../config/files.ts';
 import type {ClientPlatform} from '../config/platform.ts';
+import {sharingTurnedOff} from '../config/sharing.ts';
 import {posixQuote} from 'lib-host';
 import type {SshTarget} from './target.ts';
 
@@ -231,7 +233,11 @@ function forwardArguments(forward: Forward): string[] {
   return ['-L', `${LOOPBACK}:${localPort}:${forward.socketPath}`];
 }
 
-/** The options every run of an attempt carries: the log level the diagnostics read, and the connect timeout when the host sets none. */
+/**
+ * The options every run of an attempt carries: the log level the diagnostics read, the connect timeout when the host
+ * sets none, and, on a Windows client whose configuration asks for connection sharing, the two options that turn it
+ * off (the client has none).
+ */
 function attemptOptions(request: InvocationRequest): string[] {
   const options = ['-v'];
   if (request.effective.connectTimeout === undefined) {
@@ -239,6 +245,9 @@ function attemptOptions(request: InvocationRequest): string[] {
       '-o',
       `ConnectTimeout=${String(request.settings.connectTimeout)}`,
     );
+  }
+  if (sharingTurnedOff(request.effective, request.platform).length > 0) {
+    options.push('-o', 'ControlMaster=no', '-o', 'ControlPath=none');
   }
   return options;
 }

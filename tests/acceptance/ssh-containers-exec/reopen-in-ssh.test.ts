@@ -35,12 +35,13 @@ import {
   paletteRows,
   quickPickFacts,
   rowContextMenu,
+  statusItem,
   statusItemText,
   windowTitle,
   withoutAdministratorMark,
 } from '../windows/renderer.ts';
 import {VIEW, rowsWhen} from '../windows/dev-containers-view.ts';
-import {reopenEntries, wholeIndicatorMenu} from './host-clone.ts';
+import {hostLines, reopenEntries, wholeIndicatorMenu} from './host-clone.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -53,7 +54,13 @@ const NAME = 'c5613-reopen-ssh';
 const LISTINGS = 'c5614-ssh-listings';
 const UNREACHABLE = 'c5614-ssh-unreachable';
 const KEEP_RUNNING = 'c5614-ssh-keep-running';
+const SSH_TAIL = 'c5812-ssh-tail';
+const SSH_TAIL_NONAME = 'c5812-ssh-noname';
+const SSH_MENU = 'c5812-ssh-menu';
 const CONTAINER_NAME = 'Reopen In Ssh';
+
+/** A configuration name short enough that core's 40-character cut of the indicator leaves the tail whole. */
+const SHORT_NAME = 'Ssh Tail';
 
 const REOPEN_NOTIFICATION =
   'Folder contains a Dev Container configuration file.';
@@ -137,6 +144,19 @@ describe('Reopen Folder in SSH from a container opened from a window on an SSH h
     }
   }
 
+  /** The states the host's engine gives the containers of window `name`'s folder. */
+  function statesOf(name: string): Promise<string[]> {
+    return hostLines(
+      engineHost(),
+      'ps',
+      '-a',
+      '--filter',
+      `label=devcontainer.local_folder=${folderOf(name)}`,
+      '--format',
+      '{{.State}}',
+    );
+  }
+
   /** Runs Reopen Folder in SSH in window `name` and waits for the window to be an SSH window. */
   async function reopenInSSH(name: string): Promise<void> {
     void inWindow(name, 'remote-containers.reopenInSSH').catch(() => undefined);
@@ -190,6 +210,26 @@ describe('Reopen Folder in SSH from a container opened from a window on an SSH h
         '',
       ),
       every,
+    };
+  }
+
+  /**
+   * Opens window `name` as a container window with `extra` in its configuration, and reads what it shows once its
+   * indicator says `tail`: the indicator's text, aria-label and hover, and the window's title.
+   */
+  async function identityOf(
+    name: string,
+    extra: Record<string, unknown>,
+    tail: string,
+  ) {
+    await containerWindow(name, extra);
+    const text = await statusItemText(name, 'status.host', tail, 60_000);
+    const indicator = await statusItem(name, 'status.host');
+    return {
+      text,
+      ariaLabel: indicator.ariaLabel,
+      hover: indicator.hover,
+      title: withoutAdministratorMark(await windowTitle(name)),
     };
   }
 
@@ -274,7 +314,7 @@ describe('Reopen Folder in SSH from a container opened from a window on an SSH h
     }
   });
 
-  it("F-0406 AC-19 (c5614-ssh-unreachable-part): with the SSH host unreachable the command reloads the window into the SSH window shape, with no notice of ours and no dialog, and the window settles on core's Disconnected from SSH status", async () => {
+  it("F-0406 AC-19 (c5614-ssh-unreachable): with the SSH host unreachable the command reloads the window into the SSH window shape, with no notice of ours and no dialog, and the window settles on core's Disconnected from SSH status", async () => {
     await containerWindow(UNREACHABLE, {});
     try {
       await execFileAsync('docker', ['pause', engineHost().engine.container]);
@@ -302,6 +342,13 @@ describe('Reopen Folder in SSH from a container opened from a window on an SSH h
           dialog: undefined,
         },
       );
+      await execFileAsync('docker', ['unpause', engineHost().engine.container]);
+      await waitFor(
+        'the host’s container to be Exited',
+        async () =>
+          (await statesOf(UNREACHABLE)).every(each => each === 'exited'),
+        30_000,
+      );
     } finally {
       await execFileAsync('docker', [
         'unpause',
@@ -311,7 +358,7 @@ describe('Reopen Folder in SSH from a container opened from a window on an SSH h
     }
   });
 
-  it('F-0406 AC-37 (c5614-ssh-none-part): with shutdownAction none the command reloads the window into the SSH window as in AC-4', async () => {
+  it('F-0406 AC-37 (c5614-ssh-none): with shutdownAction none the command reloads the window into the SSH window as in AC-4', async () => {
     await containerWindow(KEEP_RUNNING, {shutdownAction: 'none'});
     try {
       await reopenInSSH(KEEP_RUNNING);
@@ -323,12 +370,83 @@ describe('Reopen Folder in SSH from a container opened from a window on an SSH h
           ),
         120_000,
       );
+      const title = withoutAdministratorMark(await windowTitle(KEEP_RUNNING));
+      await new Promise(resolve => setTimeout(resolve, 40_000));
       deepStrictEqual(
-        withoutAdministratorMark(await windowTitle(KEEP_RUNNING)),
-        `[${KEEP_RUNNING} [SSH: ${engineHost().alias}]]`,
+        [title, await statesOf(KEEP_RUNNING)],
+        [`[${KEEP_RUNNING} [SSH: ${engineHost().alias}]]`, ['running']],
       );
     } finally {
       await clearAway(KEEP_RUNNING);
+    }
+  });
+
+  it('F-0504 AC-19 (c5812-ssh-tail): a container window opened from an SSH window shows "Dev Container: <name> @ <alias>" in the title, the indicator’s text, its aria-label and its hover', async () => {
+    const tail = `Dev Container: ${SHORT_NAME} @ ${engineHost().alias}`;
+    try {
+      deepStrictEqual(await identityOf(SSH_TAIL, {name: SHORT_NAME}, tail), {
+        text: tail,
+        ariaLabel: `remote  ${tail}`,
+        hover: `Editing on ${tail}`,
+        title: `[${SSH_TAIL} [${tail}]]`,
+      });
+    } finally {
+      await clearAway(SSH_TAIL);
+    }
+  });
+
+  it('F-0504 AC-19 (c5812-ssh-noname): with no name in the configuration the four read "Dev Container @ <alias>"', async () => {
+    const tail = `Dev Container @ ${engineHost().alias}`;
+    try {
+      deepStrictEqual(
+        await identityOf(SSH_TAIL_NONAME, {name: undefined}, tail),
+        {
+          text: tail,
+          ariaLabel: `remote  ${tail}`,
+          hover: `Editing on ${tail}`,
+          title: `[${SSH_TAIL_NONAME} [${tail}]]`,
+        },
+      );
+    } finally {
+      await clearAway(SSH_TAIL_NONAME);
+    }
+  });
+
+  // The Install section and the total are core's ([oss] src/vs/workbench/contrib/remote/browser/remoteIndicator.ts:745-763, Editor limitation #5811); the row reads our group.
+  it('F-0504 AC-20 (c5812-ssh-menu): the remote indicator menu of that window lists our group as a local-origin window does, with Reopen Folder in SSH in place of Reopen Folder Locally, and Close Remote Connection last', async () => {
+    await containerWindow(SSH_MENU, {});
+    try {
+      const every = await wholeIndicatorMenu(SSH_MENU);
+      const first = every.indexOf('Open Container Configuration File');
+      const last = every.indexOf('Reopen Folder in SSH');
+      try {
+        deepStrictEqual(
+          {
+            group: every.slice(first, last + 1),
+            locally: every.includes('Reopen Folder Locally'),
+            closing: every.at(-1),
+          },
+          {
+            group: [
+              'Open Container Configuration File',
+              'New Dev Container...',
+              'Attach to Running Container...',
+              'Configure Container Features...',
+              'Rebuild Container',
+              'Reopen Folder in SSH',
+            ],
+            locally: false,
+            closing: 'Close Remote Connection',
+          },
+        );
+      } catch (error) {
+        throw new Error(
+          `${String(error)}; every entry of the remote indicator's menu: ${JSON.stringify(every)}`,
+          {cause: error},
+        );
+      }
+    } finally {
+      await clearAway(SSH_MENU);
     }
   });
 });

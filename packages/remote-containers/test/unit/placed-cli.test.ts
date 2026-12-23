@@ -66,6 +66,7 @@ const HASHES: Readonly<Record<string, string>> = Object.fromEntries(
 const CLIENT = {
   cliFolder: '/client/dist/devcontainers-cli',
   preload: '/client/dist/cli-preload.js',
+  programs: {},
   hashes: HASHES,
 };
 
@@ -753,6 +754,7 @@ describeHostScriptRuns(
           client: {
             cliFolder: client,
             preload: path.join(root, 'cli-preload.js'),
+            programs: {},
             hashes: HASHES,
           },
           newToken: () => token,
@@ -899,6 +901,7 @@ describeHostScriptRuns(
           client: {
             cliFolder: client,
             preload: path.join(root, 'cli-preload.js'),
+            programs: {},
             hashes: HASHES,
           },
           newToken: () => 'tok',
@@ -966,6 +969,7 @@ describe('the version folder placeCliFiles works in (card #3316)', () => {
         client: {
           cliFolder,
           preload: `${cliFolder}/cli-preload.js`,
+          programs: {},
           hashes: {},
         },
         newToken: () => 'tok',
@@ -1088,6 +1092,18 @@ describe('the CLI the extension carries (card containers-203, #2156)', () => {
         {
           cliFolder: path.join('/ext', 'dist', 'devcontainers-cli'),
           preload: path.join('/ext', 'dist', 'cli-preload.js'),
+          programs: {
+            'helper-launcher.js': path.join(
+              '/ext',
+              'dist',
+              'helper-launcher.js',
+            ),
+            'shutdown-helper.js': path.join(
+              '/ext',
+              'dist',
+              'shutdown-helper.js',
+            ),
+          },
           hashes: {'devcontainer.js': hash},
         },
         undefined,

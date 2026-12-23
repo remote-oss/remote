@@ -292,6 +292,10 @@ C-14.
    `logOncePerSession(key, line)`, reset with the extension host.
 4. **A redaction rule that libraries cannot bypass**: no prompt answers, tokens, payload contents, or authority
    strings beyond what the spec's log lines show (L2 `lib-log`; R-28).
+   A package may name texts that stay readable (`readable` in `createLogger`'s options, as `redact`'s third argument),
+   such as its own setting ids, which are manifest names and not secrets. Each counts only as a whole word, a named
+   secret that equals one is still redacted, and the run rule applies to everything else on the line, so a value after a
+   readable key is still marked (remote-ssh lists its settings this way, card #5828).
 5. **Levels** that follow each package's log-level setting (F-2003 for ssh). lib-authority logs resolve attempts and
    their outcome kind at the level the package's log spec names, and nothing else.
 
