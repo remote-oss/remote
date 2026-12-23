@@ -371,6 +371,7 @@ describe('the sockets of a kind’s own and the sockets a session lists (F-1008,
     return {
       arguments: scene.process?.argv.slice(-kinds.length),
       variables: scene.start.kind === 'started' && scene.start.host.variables,
+      bound: scene.start.kind === 'started' && scene.start.host.kinds,
       listening: scene.lines.filter(line =>
         line.includes('relay host listens'),
       ),
@@ -391,6 +392,7 @@ describe('the sockets of a kind’s own and the sockets a session lists (F-1008,
           X11_SOCK: '/tmp/.X11-unix/X3',
           REMOTE_CONTAINERS_SOCKETS: '["/tmp/.X11-unix/X3"]',
         },
+        bound: ['x11', 'plain'],
         listening: [
           `the relay host listens for x11 at /tmp/.X11-unix/X3, plain at ${FOLDER}/plain.sock`,
         ],
@@ -408,9 +410,56 @@ describe('the sockets of a kind’s own and the sockets a session lists (F-1008,
       {
         arguments: ['x11@/tmp/.X11-unix/X', 'plain'],
         variables: {PLAIN_SOCK: `${FOLDER}/plain.sock`},
+        bound: ['plain'],
         listening: [`the relay host listens for plain at ${FOLDER}/plain.sock`],
-        unbound: ['the x11 socket could not be bound'],
+        unbound: ['the x11 socket could not be bound at /tmp/.X11-unix/X'],
       },
+    );
+  });
+
+  /** A kind that connects nothing, with its socket at exactly `path`. */
+  function exacting(kind: string, path: string): RelayKind {
+    return {
+      kind,
+      exactPath: path,
+      variables: () => ({}),
+      connect: () => Promise.reject(new Error('unused')),
+    };
+  }
+
+  it('F-1004 BR-12: a kind at an exact path is asked for as <kind>=<path>, is reached at that path when the relay host names it, and sets no variable', async () => {
+    deepStrictEqual(
+      await readied(
+        [exacting('gpg', '/home/node/.gnupg/S.gpg-agent'), folded('plain')],
+        `${FOLDER}\ngpg=/home/node/.gnupg/S.gpg-agent`,
+      ),
+      {
+        arguments: ['gpg=/home/node/.gnupg/S.gpg-agent', 'plain'],
+        variables: {PLAIN_SOCK: `${FOLDER}/plain.sock`},
+        bound: ['gpg', 'plain'],
+        listening: [
+          `the relay host listens for gpg at /home/node/.gnupg/S.gpg-agent, plain at ${FOLDER}/plain.sock`,
+        ],
+        unbound: [],
+      },
+    );
+  });
+
+  it('F-1004 AC-25: a kind at an exact path that the relay host did not bind, or names at another path, is left out and logged with its path', async () => {
+    const results = [];
+    for (const payload of [FOLDER, `${FOLDER}\ngpg=/home/node/.gnupg/other`]) {
+      const seen = await readied(
+        [exacting('gpg', '/home/node/.gnupg/S.gpg-agent'), folded('plain')],
+        payload,
+      );
+      results.push([seen.bound, seen.unbound]);
+    }
+    deepStrictEqual(
+      results,
+      [0, 1].map(() => [
+        ['plain'],
+        ['the gpg socket could not be bound at /home/node/.gnupg/S.gpg-agent'],
+      ]),
     );
   });
 

@@ -35,6 +35,7 @@ function withIpcSocket(scene: Scene): void {
     kind: 'started',
     host: {
       variables: {REMOTE_CONTAINERS_IPC: '/tmp/i.sock'},
+      kinds: [],
       dispose: () => undefined,
     },
   };
