@@ -1732,6 +1732,7 @@ export function launchesOf(root: string): Launch[] {
         'recovery.test.ts',
         'tag-hash.test.ts',
         'reopen-in-ssh.test.ts',
+        'reopen-workspace.test.ts',
         'volume-clone.test.ts',
       ],
     },
@@ -1786,7 +1787,11 @@ export function launchesOf(root: string): Launch[] {
       ...RENDERER_LAUNCH,
       label: 'wsl-linux',
       suite: 'wsl',
-      files: ['activation.test.ts', 'show-log-local.test.ts'],
+      files: [
+        'activation.test.ts',
+        'show-log-local.test.ts',
+        'add-distro-local.test.ts',
+      ],
       withExtensions: ['remote-oss.remote-wsl'],
       settings: {...RENDERER_LAUNCH.settings, ...PALETTE_HISTORY_OFF},
     },
@@ -1806,6 +1811,7 @@ export function launchesOf(root: string): Launch[] {
       label: 'wsl',
       suite: 'wsl',
       files: [
+        'add-distro.test.ts',
         'channel-contract.test.ts',
         'detached-readout.test.ts',
         'distros.test.ts',
@@ -1925,6 +1931,11 @@ export function launchesOf(root: string): Launch[] {
       suite: 'containers-desktop',
       namedOnly: true,
       windowsClient: true,
+      // The rows print the fresh-open check's step stamps, which are debug lines.
+      settings: {
+        ...CONTAINERS_LAUNCH.settings,
+        'dev.containers.logLevel': 'debug',
+      },
       // The image's own docker.exe drives Windows containers, so Docker Desktop's client comes first.
       environment: {
         PATH: 'C:\\Program Files\\Docker\\Docker\\resources\\bin<pathsep><path>',

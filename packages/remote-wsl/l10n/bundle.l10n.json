@@ -11,5 +11,7 @@
   "Did not receive location of the remote node executable": "Did not receive location of the remote node executable",
   "Exception while setting up the WSL server proxy: {0}": "Exception while setting up the WSL server proxy: {0}",
   "Check WSL terminal for more details.": "Check WSL terminal for more details.",
-  "WSL": "WSL"
+  "WSL": "WSL",
+  "Select the WSL distro to install": "Select the WSL distro to install",
+  "{0} Browse Store...": "{0} Browse Store..."
 }
