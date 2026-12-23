@@ -246,12 +246,15 @@ function callsIn(node: Node, names: Set<string>): boolean {
   );
 }
 
-/** Whether the array is the argument of the helper that lays buttons out in the platform's order. */
+/** The helpers that say how a button list is ordered: `coreButtons` for a dialog read from the window, `recordedButtons` for a record line. */
+const BUTTON_HELPERS = new Set(['coreButtons', 'recordedButtons']);
+
+/** Whether the array is the argument of a helper that says whose order its buttons are in. */
 function isPlatformOrdered(array: Node): boolean {
   const call = array.parent;
   return (
     call?.type === 'CallExpression' &&
-    call.callee?.name === 'coreButtons' &&
+    BUTTON_HELPERS.has(call.callee?.name ?? '') &&
     call.arguments?.[0] === array
   );
 }
@@ -265,7 +268,7 @@ const buttonOrder: Rule.RuleModule = {
     schema: [],
     messages: {
       order:
-        "Buttons are listed in one order here, which the operating system decides: use coreButtons for a core dialog read in order, sort what is read and what is expected (.toSorted() on the expected list), or give a windows-form reason where the order is the extension's own on every platform, as a notification's actions.",
+        "Buttons are listed in one order here, which the operating system decides: use coreButtons for a core dialog read in order from the window, recordedButtons for a failureDialog or notice record line, sort what is read and what is expected (.toSorted() on the expected list), or give a windows-form reason where the order is the extension's own on every platform, as a notification's actions.",
     },
   },
   create(context) {

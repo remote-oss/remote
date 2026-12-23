@@ -9,6 +9,7 @@
 
 import {deepStrictEqual} from 'node:assert';
 import {
+  ownEngineDocker,
   putRunEnvironmentBack,
   type SshEngineHost,
   sshEngineHost,
@@ -18,6 +19,7 @@ import {setUserSetting} from '../windows/folder-windows.ts';
 import {
   activeEditorOf,
   closeWindow,
+  containerConnectionHeld,
   inWindow,
   reopenStarted,
   runLabelArguments,
@@ -28,11 +30,14 @@ import {
 import {coreButtons} from '../windows/platform-forms.ts';
 import {
   answerDialog,
+  chooseQuickPickRow,
   dialogOf,
   editorGroups,
   notifications,
   primaryButtonOf,
+  statusItem,
   waitForDialog,
+  waitForQuickPick,
   windowTitle,
   withoutAdministratorMark,
 } from '../windows/renderer.ts';
@@ -49,10 +54,9 @@ const DIALOG_MILLISECONDS = 300_000;
 /** How long the reopen on the host may take to show the configuration and the log. */
 const EDIT_MILLISECONDS = 120_000;
 
-describe('A failed build from a window on an SSH host, with no Docker on this machine (card #5025)', function () {
-  this.timeout(1_200_000);
+/** Makes the SSH host that is also an engine before the rows of the `describe` it is called in, and removes it after them; the host, once it exists. */
+function engineHostOfDescribe(): () => SshEngineHost {
   let host: SshEngineHost | undefined;
-
   before(async () => {
     putRunEnvironmentBack();
     writeSshOnlyFolder();
@@ -64,17 +68,24 @@ describe('A failed build from a window on an SSH host, with no Docker on this ma
       `${variable('HARNESS_DOWNLOADS_HTTP')}/ok/` + '${os}-${arch}/${commit}',
     );
   });
-
   after(async () => {
     await setUserSetting(SERVER_TEMPLATE, undefined);
     await host?.stop();
   });
-
-  it('F-1302 AC-27 (c5025-ssh-edit): the failure dialog offers Edit devcontainer.json in SSH, More Actions... and Retry, and Edit reopens the folder on the host with the configuration and the build’s log, with no dialog or notification', async () => {
-    const engineHost = host;
-    if (engineHost === undefined) {
+  return () => {
+    if (host === undefined) {
       throw new Error('the engine host did not start');
     }
+    return host;
+  };
+}
+
+describe('A failed build from a window on an SSH host, with no Docker on this machine (card #5025)', function () {
+  this.timeout(1_200_000);
+  const hostOf = engineHostOfDescribe();
+
+  it('F-1302 AC-27 (c5025-ssh-edit): the failure dialog offers Edit devcontainer.json in SSH, More Actions... and Retry, and Edit reopens the folder on the host with the configuration and the build’s log, with no dialog or notification', async () => {
+    const engineHost = hostOf();
     await engineHost.inHost(
       'sh',
       '-c',
@@ -158,6 +169,169 @@ describe('A failed build from a window on an SSH host, with no Docker on this ma
           'sh',
           '-c',
           `docker rm -f $(docker ps -aq --filter label=devcontainer.local_folder=/home/engine/${FOLDER})`,
+        )
+        .catch(() => undefined);
+    }
+  });
+});
+
+/** The host folder whose window is reloaded with the host's daemon down. */
+const DOWN_FOLDER = 'c5633-ssh-down';
+const DOWN_CONFIGURATION = `/home/engine/${DOWN_FOLDER}/.devcontainer/devcontainer.json`;
+/** How long the host's daemon may take to stop answering, or to answer again. */
+const DAEMON_MILLISECONDS = 30_000;
+/** How long the reloaded window may take to show the dialog of the failed resolve. */
+const RESOLVE_DIALOG_MILLISECONDS = 120_000;
+/** The socket the host's `docker` reaches its daemon by, and where it is put while the daemon does not answer. */
+const SOCKET = '/var/run/docker.sock';
+const SOCKET_AWAY = `${SOCKET}.off`;
+
+describe('A dev container window opened from SSH whose host daemon no longer answers (card #5633)', function () {
+  this.timeout(1_200_000);
+  const hostOf = engineHostOfDescribe();
+
+  it('F-0202 AC-63 (c5633-ssh-down): a reload with the host’s daemon not answering shows the dialog with Edit devcontainer.json in SSH, its More Actions... pick and the indicator name the host, and Edit reopens the folder on the host with the configuration and the failed attempt’s log', async () => {
+    const engineHost = hostOf();
+    const {container} = engineHost.engine;
+    /** Whether the host's `docker` reaches its daemon. */
+    function answers(): Promise<boolean> {
+      return ownEngineDocker('exec', container, 'docker', 'version').then(
+        () => true,
+        () => false,
+      );
+    }
+    await engineHost.inHost(
+      'sh',
+      '-c',
+      `mkdir -p /home/engine/${DOWN_FOLDER}/.devcontainer && printf '%s' '${JSON.stringify(
+        {
+          name: 'Ssh Down',
+          image: variable('HARNESS_DEVCONTAINER_IMAGE'),
+          runArgs: [...runLabelArguments()],
+        },
+      )}' > ${DOWN_CONFIGURATION}`,
+    );
+    await engineHost.open(DOWN_FOLDER);
+    try {
+      await waitFor(
+        'the window to read its folder',
+        () =>
+          inWindow(DOWN_FOLDER, 'acceptance.agent.statFolder').then(
+            () => true,
+            () => false,
+          ),
+        WINDOW_READS_FOLDER_MILLISECONDS,
+      );
+      await reopenStarted(DOWN_FOLDER);
+      await waitFor(
+        `window ${DOWN_FOLDER} to connect to its container`,
+        () => containerConnectionHeld(DOWN_FOLDER),
+        300_000,
+      );
+      const connected = withoutAdministratorMark(
+        await windowTitle(DOWN_FOLDER),
+      );
+      // The daemon stays up and its socket goes: the host's docker then says what it says of a daemon that is not running,
+      // and sshd and the window's connection stay. (Killing dockerd ends the host's container, which has no other init.)
+      await ownEngineDocker('exec', container, 'mv', SOCKET, SOCKET_AWAY);
+      await waitFor(
+        'the host’s daemon to stop answering',
+        async () => !(await answers()),
+        DAEMON_MILLISECONDS,
+      );
+      void inWindow(DOWN_FOLDER, 'workbench.action.reloadWindow').catch(
+        () => undefined,
+      );
+      const dialog = await waitForDialog(
+        DOWN_FOLDER,
+        RESOLVE_DIALOG_MILLISECONDS,
+      );
+      const shown = {
+        message: dialog.message,
+        details: dialog.details,
+        buttons: dialog.buttons,
+        primary: await primaryButtonOf(DOWN_FOLDER),
+        indicator: (await statusItem(DOWN_FOLDER, 'status.host')).text,
+      };
+      await answerDialog(DOWN_FOLDER, 'More Actions...');
+      const pick = await waitForQuickPick(DOWN_FOLDER, 30_000);
+      const indicatorAfterMore = (await statusItem(DOWN_FOLDER, 'status.host'))
+        .text;
+      await chooseQuickPickRow(DOWN_FOLDER, 'Edit devcontainer.json in SSH');
+      await waitFor(
+        `window ${DOWN_FOLDER} to show the configuration`,
+        async () => (await activeEditorOf(DOWN_FOLDER)) === DOWN_CONFIGURATION,
+        EDIT_MILLISECONDS,
+      );
+      // A value, not a throw: the one comparison then shows the groups even when the log never comes beside it.
+      const beside = await waitFor(
+        `window ${DOWN_FOLDER} to show the configuration beside the attempt’s log`,
+        async () => (await editorGroups(DOWN_FOLDER)).length === 2,
+        EDIT_MILLISECONDS,
+      ).then(
+        () => true,
+        () => false,
+      );
+      const [first = [], second = []] = await editorGroups(DOWN_FOLDER);
+      deepStrictEqual(
+        {
+          connected,
+          shown,
+          placeholder: pick.placeholder,
+          items: pick.items,
+          indicatorAfterMore,
+          remoteName: (await windowState(DOWN_FOLDER)).remoteName,
+          title: withoutAdministratorMark(await windowTitle(DOWN_FOLDER)),
+          beside,
+          first: first.map(entry => entry.label),
+          second: second.map(entry =>
+            entry.label.startsWith('dev-containers-attempt-'),
+          ),
+        },
+        {
+          connected: `[${DOWN_FOLDER} [Dev Container: Ssh Down @ ${engineHost.alias}]]`,
+          shown: {
+            message: '',
+            details:
+              'Docker returned an error. Make sure the Docker daemon is running and select an option how to proceed.',
+            buttons: coreButtons([
+              'Edit devcontainer.json in SSH',
+              'More Actions...',
+              'Retry',
+            ]),
+            primary: 'Retry',
+            indicator: 'Opening Remote...',
+          },
+          placeholder: 'Pick an action to help resolve the problem.',
+          items: [
+            'Reload Window',
+            'Edit devcontainer.json in SSH',
+            'Open Recent...',
+            'Open Documentation',
+          ],
+          indicatorAfterMore: `Disconnected from Dev Container: Ssh Down @ ${engineHost.alias}`,
+          remoteName: 'ssh-remote',
+          title: `[${DOWN_FOLDER} [SSH: ${engineHost.alias}]]`,
+          beside: true,
+          first: ['devcontainer'],
+          second: [true],
+        },
+      );
+    } finally {
+      await ownEngineDocker('exec', container, 'mv', SOCKET_AWAY, SOCKET).catch(
+        () => undefined,
+      );
+      await waitFor(
+        'the host’s daemon to answer again',
+        answers,
+        DAEMON_MILLISECONDS,
+      ).catch(() => undefined);
+      await closeWindow(DOWN_FOLDER).catch(() => undefined);
+      await engineHost
+        .inHost(
+          'sh',
+          '-c',
+          `docker rm -f $(docker ps -aq --filter label=devcontainer.local_folder=/home/engine/${DOWN_FOLDER})`,
         )
         .catch(() => undefined);
     }

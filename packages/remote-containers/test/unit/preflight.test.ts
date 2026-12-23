@@ -1,3 +1,4 @@
+import {offerFakesOf} from './fake-offer-ports.ts';
 import {deepStrictEqual} from 'node:assert';
 import {createLogger} from 'lib-log';
 import {MemorySink} from 'lib-log/testing/memory-sink';
@@ -15,6 +16,7 @@ import {
   daemonFigures,
   dockerResolves,
   type EngineDialogPort,
+  engineCheckStamper,
   firstCheck,
   firstCheckEnd,
   type FirstCheckResult,
@@ -842,6 +844,63 @@ describe('the first check, when Docker Desktop is started (card containers-200)'
       ],
       ['proceed', [5], []],
     );
+  });
+
+  it('F-0202 AC-48 (stamps): a check whose version query fails stamps its steps in order with the time since the stamper began, and a daemon found down on a host that can start Docker Desktop stamps the installed lookup too', async () => {
+    const lines = [];
+    for (const withDesktop of [false, true]) {
+      const sink = new MemorySink();
+      let now = 0;
+      const stamp = engineCheckStamper(
+        createLogger(sink, {minimumLevel: () => 'debug'}),
+        () => {
+          now += 10;
+          return now;
+        },
+      );
+      const scene = sceneOf(
+        {...PASSING, [STRUCTURED.join(' ')]: DOWN},
+        {choices: [undefined]},
+      );
+      scene.dependencies = {...scene.dependencies, stamp};
+      if (withDesktop) {
+        scene.dependencies.desktop = desktopOf(() => undefined, [], {
+          limit: 0,
+        });
+      }
+      await firstCheck(scene.dependencies, undefined, NEVER_ABORTED);
+      lines.push(sink.lines.map(line => line.message));
+    }
+    deepStrictEqual(lines, [
+      [
+        'engine check: executable +10 ms',
+        'engine check: endpoint +20 ms',
+        'engine check: spawn --version +30 ms',
+        'engine check: spawned --version +40 ms',
+        'engine check: exited --version +50 ms',
+        'engine check: spawn version --format {{json .}} +60 ms',
+        'engine check: spawned version --format {{json .}} +70 ms',
+        'engine check: exited version --format {{json .}} +80 ms',
+        'engine check: outcome +90 ms',
+        'engine check: dialog +100 ms',
+      ],
+      [
+        'engine check: executable +10 ms',
+        'engine check: endpoint +20 ms',
+        'engine check: spawn --version +30 ms',
+        'engine check: spawned --version +40 ms',
+        'engine check: exited --version +50 ms',
+        'engine check: spawn version --format {{json .}} +60 ms',
+        'engine check: spawned version --format {{json .}} +70 ms',
+        'engine check: exited version --format {{json .}} +80 ms',
+        'engine check: spawn context show +90 ms',
+        'engine check: spawned context show +100 ms',
+        'engine check: exited context show +110 ms',
+        'engine check: installed +120 ms',
+        'engine check: outcome +130 ms',
+        'engine check: dialog +140 ms',
+      ],
+    ]);
   });
 
   it('F-0202 AC-24: a daemon that stays down after the re-checks shows the check’s own dialog once', async () => {
@@ -1917,6 +1976,33 @@ describe('the dialog of a Docker program that is not there, by where the window 
     ]);
   });
 
+  it('F-0201 AC-55, F-0411 AC-23 (windows-search-distro): a name that is not on this Windows PATH is looked for there on this machine, and not for a check in the distro of executeInWSL, which runs it', async () => {
+    const results = [];
+    for (const checkHost of [undefined, 'settingsDistro'] as const) {
+      const scene = sceneOf(PASSING, {
+        values: ['docker'],
+        choices: [undefined],
+      });
+      scene.dependencies = {
+        ...scene.dependencies,
+        platform: 'win32',
+        ...(checkHost === undefined ? {} : {checkHost}),
+        programSearch: {
+          environment: {PATH: 'C:\\D'},
+          lookup: {windows: true, isFile: () => false},
+        },
+      };
+      results.push([
+        await firstCheck(scene.dependencies, undefined, NEVER_ABORTED),
+        scene.lines.filter(line => line.includes('was not found')).length,
+      ]);
+    }
+    deepStrictEqual(results, [
+      ['stopped', 1],
+      ['proceed', 0],
+    ]);
+  });
+
   it('F-0207 AC-12: no report off Windows, in a WSL window, for an engine that is there but fails, or without a report', async () => {
     let reports = 0;
     function windowsReport(): Promise<readonly string[]> {
@@ -2567,5 +2653,202 @@ describe('Docker Desktop for Linux, started and offered (card #5623, F-0202 6.4)
       [both, shown.length, starts.length > 0],
       [['proceed', 'proceed'], 1, true],
     );
+  });
+});
+
+describe('the first check with Rancher Desktop (card #5624, F-0202 6.4)', () => {
+  const DOWN = finished(
+    1,
+    '',
+    'Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?',
+  );
+  const MESSAGE_OFFER =
+    "Docker isn't running, and Docker Desktop isn't installed. Rancher Desktop is installed. Start it for dev containers?";
+  const MESSAGE_CONTAINERD =
+    "Rancher Desktop is set to use containerd. Dev Containers needs its dockerd (moby) engine; you can switch it in Rancher Desktop's preferences.";
+
+  /**
+   * A macOS scene whose daemon is down until Rancher Desktop is started; `context` is the Docker context in use, `mode`
+   * Rancher's engine mode, and the offer's buttons are answered as `answers` says. Docker Desktop is installed when `desktop` is.
+   */
+  function rancherSceneOf(options: {
+    context?: string;
+    mode: 'moby' | 'containerd' | undefined;
+    answers?: Array<string | undefined>;
+    desktop?: boolean;
+    dockerPath?: string;
+  }) {
+    const answers: Record<string, Answer> = {
+      ...PASSING,
+      [STRUCTURED.join(' ')]: DOWN,
+      ...(options.context === undefined
+        ? {}
+        : {'context show': finished(0, `${options.context}\n`)}),
+    };
+    const scene = sceneOf(answers, {values: [options.dockerPath ?? 'docker']});
+    const record: string[] = [];
+    const offered = [...(options.answers ?? [])];
+    const {ports, flags, shown} = offerFakesOf(() => offered.shift());
+    scene.dependencies.platform = 'darwin';
+    scene.dependencies.desktop = {
+      ...desktopOf(() => {
+        record.push('docker desktop');
+      }, []),
+      installed: () => Promise.resolve(options.desktop === true),
+    };
+    scene.dependencies.rancher = {
+      schedule: {
+        recheckIntervalMilliseconds: 5,
+        rechecks: {
+          running: {kind: 'count', limit: 1},
+          started: {kind: 'count', limit: 2},
+        },
+      },
+      installed: () => Promise.resolve(true),
+      mode: () => Promise.resolve(options.mode),
+      running: () => Promise.resolve(false),
+      start: () => {
+        record.push('rancher');
+        answers[STRUCTURED.join(' ')] = finished(0, GOOD_REPLY);
+        return Promise.resolve();
+      },
+      wait: () => Promise.resolve(),
+      now: () => 0,
+    };
+    scene.dependencies.rancherOffer = {
+      ...ports,
+      openDocumentation: () => {
+        record.push('documentation');
+        return Promise.resolve(true);
+      },
+    };
+    return {scene, record, shown, flags};
+  }
+
+  it('F-0202 AC-64, AC-65: with Rancher Desktop in use, in dockerd mode, a failed check starts it without a question, though Docker Desktop is installed, and the open goes on', async () => {
+    const {scene, record, shown} = rancherSceneOf({
+      context: 'rancher-desktop',
+      mode: 'moby',
+      desktop: true,
+    });
+    deepStrictEqual(
+      [
+        await firstCheck(scene.dependencies, undefined, NEVER_ABORTED),
+        record,
+        shown,
+        scene.dialogs,
+      ],
+      ['proceed', ['rancher'], [], []],
+    );
+  });
+
+  it('F-0202 AC-67: with Rancher Desktop in use in containerd mode, the message names the mode, "Learn More" opens its documentation, nothing is started and the check’s own dialog shows', async () => {
+    const {scene, record, shown} = rancherSceneOf({
+      context: 'rancher-desktop',
+      mode: 'containerd',
+      answers: ['Learn More'],
+    });
+    deepStrictEqual(
+      [
+        await firstCheck(scene.dependencies, undefined, NEVER_ABORTED),
+        record,
+        shown,
+        scene.dialogs,
+      ],
+      [
+        'stopped',
+        ['documentation'],
+        [[MESSAGE_CONTAINERD, ['Learn More', 'Not Now', "Don't Ask Again"]]],
+        [ERROR_DIALOG],
+      ],
+    );
+  });
+
+  it('F-0202 AC-66: with no provider in use and Rancher Desktop in dockerd mode, nothing is started before the message, and "Start Rancher Desktop" starts it and the open goes on', async () => {
+    const {scene, record, shown} = rancherSceneOf({
+      mode: 'moby',
+      answers: ['Start Rancher Desktop'],
+    });
+    deepStrictEqual(
+      [
+        await firstCheck(scene.dependencies, undefined, NEVER_ABORTED),
+        record,
+        shown,
+        scene.dialogs,
+      ],
+      [
+        'proceed',
+        ['rancher'],
+        [
+          [
+            MESSAGE_OFFER,
+            ['Start Rancher Desktop', 'Not Now', "Don't Ask Again"],
+          ],
+        ],
+        [],
+      ],
+    );
+  });
+
+  it('F-0202 AC-66: "Not Now" and a dismissal start nothing, store nothing, show the check’s own dialog, and the next failed check asks again', async () => {
+    const {scene, record, shown, flags} = rancherSceneOf({
+      mode: 'moby',
+      answers: ['Not Now', undefined],
+    });
+    await firstCheck(scene.dependencies, undefined, NEVER_ABORTED);
+    await firstCheck(scene.dependencies, undefined, NEVER_ABORTED);
+    deepStrictEqual(
+      [record, shown.length, [...flags], scene.dialogs],
+      [[], 2, [], [ERROR_DIALOG, ERROR_DIALOG]],
+    );
+  });
+
+  it('F-0202 AC-66: "Don’t Ask Again" is remembered per message, and the message is not shown again', async () => {
+    const {scene, shown, flags} = rancherSceneOf({
+      mode: 'moby',
+      answers: ["Don't Ask Again"],
+    });
+    await firstCheck(scene.dependencies, undefined, NEVER_ABORTED);
+    await firstCheck(scene.dependencies, undefined, NEVER_ABORTED);
+    deepStrictEqual(
+      [shown.length, [...flags], scene.dialogs.length],
+      [1, [['remote-containers.providers.dontAsk.offerRancher', true]], 2],
+    );
+  });
+
+  it('F-0202 AC-67: with no provider in use and Rancher Desktop in containerd mode, the message names the mode and Docker Desktop and Rancher Desktop are not started', async () => {
+    const {scene, record, shown} = rancherSceneOf({
+      mode: 'containerd',
+      answers: ['Not Now'],
+    });
+    await firstCheck(scene.dependencies, undefined, NEVER_ABORTED);
+    deepStrictEqual(
+      [record, shown.map(([message]) => message)],
+      [[], [MESSAGE_CONTAINERD]],
+    );
+  });
+
+  it('F-0202 AC-66, AC-67: a mode that is not known, a Docker program that is a path or a name, and a host with no offer show no message and start nothing', async () => {
+    const seen: unknown[] = [];
+    const unknown = rancherSceneOf({
+      mode: undefined,
+      answers: ['Start Rancher Desktop'],
+    });
+    const named = rancherSceneOf({
+      mode: 'moby',
+      answers: ['Start Rancher Desktop'],
+      dockerPath: 'dk',
+    });
+    const bare = rancherSceneOf({mode: 'moby'});
+    delete bare.scene.dependencies.rancherOffer;
+    for (const each of [unknown, named, bare]) {
+      await firstCheck(each.scene.dependencies, undefined, NEVER_ABORTED);
+      seen.push([each.record, each.shown]);
+    }
+    deepStrictEqual(seen, [
+      [[], []],
+      [[], []],
+      [[], []],
+    ]);
   });
 });
