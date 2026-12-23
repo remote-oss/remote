@@ -17,7 +17,7 @@ import {
 import {openFolderWindow} from '../windows/folder-windows.ts';
 import {
   chooseQuickPickItem,
-  clickToastLinkAt,
+  clickedToastLinkAt,
   keybindingRows,
   panelTerminalsOf,
   pageAddresses,
@@ -240,8 +240,9 @@ describe('the WSL log in a connected WSL window (card #5655, F-6002)', function 
         `vscode-remote://${authority}${folder}`,
       );
       let hiddenBefore = false;
+      let links: string[] = [];
       await waitFor(
-        'the progress notification’s link to be clicked',
+        'the progress notification to show',
         async () => {
           const fresh = (await pageAddresses()).filter(
             address => !pagesBefore.includes(address),
@@ -255,11 +256,15 @@ describe('the WSL log in a connected WSL window (card #5655, F-6002)', function 
             `page ${page}`,
             `(() => { const panel = document.querySelector('.part.panel'); return panel !== null && panel.getBoundingClientRect().height > 0 && !panel.classList.contains('hidden'); })()`,
           );
-          try {
-            await clickToastLinkAt(page, titleOf(ubuntu2), ubuntu2);
-          } catch {
+          const offered = await clickedToastLinkAt(
+            page,
+            titleOf(ubuntu2),
+            ubuntu2,
+          ).catch(() => undefined);
+          if (offered === undefined) {
             return false;
           }
+          ({links} = offered);
           hiddenBefore = !shown;
           return true;
         },
@@ -274,8 +279,13 @@ describe('the WSL log in a connected WSL window (card #5655, F-6002)', function 
       await waitForWslActive(label);
       const facts = await wslFacts(label);
       deepStrictEqual(
-        {hiddenBefore, panel: facts.panel, tabs: facts.tabs.includes(TERMINAL)},
-        {hiddenBefore: true, panel: true, tabs: true},
+        {
+          links,
+          hiddenBefore,
+          panel: facts.panel,
+          tabs: facts.tabs.includes(TERMINAL),
+        },
+        {links: [ubuntu2], hiddenBefore: true, panel: true, tabs: true},
       );
     } finally {
       await closedQuietly(label);

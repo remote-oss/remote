@@ -4028,22 +4028,30 @@ export async function clickToastLink(
   }
 }
 
-/** {@link clickToastLink} in the page at `address`, for a window that has no name yet: one still resolving its remote. */
-export async function clickToastLinkAt(
+/**
+ * What the toast that starts with `messageStart` offers in the page at `address`, for a window that has no name yet: the
+ * texts of the links in its message, and whether the link `linkText` among them was clicked. None when the page shows no
+ * such toast.
+ */
+export async function clickedToastLinkAt(
   address: string,
   messageStart: string,
   linkText: string,
-): Promise<void> {
-  const found = await evaluateAt<string>(
+): Promise<{links: string[]; clicked: boolean} | undefined> {
+  return evaluateAt<{links: string[]; clicked: boolean} | null>(
     address,
     `page ${address}`,
-    clickToastLinkExpression(messageStart, linkText),
-  );
-  if (found !== 'clicked') {
-    throw new Error(
-      `the link "${linkText}" of the toast "${messageStart}" in page ${address} was not clicked (${found})`,
-    );
+    `(() => {
+  const item = [...document.querySelectorAll('.notifications-toasts .notification-list-item')].find(each => (each.querySelector('.notification-list-item-message')?.textContent ?? '').startsWith(${JSON.stringify(messageStart)}));
+  if (item === undefined) {
+    return null;
   }
+  const links = [...item.querySelectorAll('.notification-list-item-message a')];
+  const link = links.find(each => each.textContent === ${JSON.stringify(linkText)});
+  link?.click();
+  return {links: links.map(each => each.textContent ?? ''), clicked: link !== undefined};
+})()`,
+  ).then(found => found ?? undefined);
 }
 
 /** The titles (tooltips) of the links in the message of the toast of window `name` that starts with `messageStart`, in order; none when there is no such toast. */
