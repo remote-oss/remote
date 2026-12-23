@@ -601,6 +601,15 @@ function windowFolders(): Array<{
   }));
 }
 
+/** The platform the Docker program of a command runs on: Linux, in the distro, for a local Windows window with `executeInWSL`. */
+function programPlatform(): string {
+  return process.platform === 'win32' &&
+    vscode.env.remoteName === undefined &&
+    vscode.workspace.getConfiguration().get(settings.executeInWSL.id) === true
+    ? 'linux'
+    : process.platform;
+}
+
 /**
  * The path in the container of the only folder of a dev container window; none in any other window. Read at each call,
  * because the window's folders can change.
@@ -2984,7 +2993,7 @@ export async function activate(
           ReopenPorts,
           'hostRoute' | 'distroRoute' | 'distroRefusal'
         > = {
-          platform: process.platform,
+          platform: programPlatform(),
           requirements: {
             daemonFigures: (base, cancellation) =>
               daemonFigures(over.preflight, base, cancellation),
@@ -4714,7 +4723,7 @@ export async function activate(
                       {
                         docker: engine,
                         engineFor: nodeEngineHost,
-                        platform: process.platform,
+                        platform: programPlatform(),
                         composePath: () =>
                           effectiveSetting(settings.dockerComposePath),
                         base: engineBaseOf({
