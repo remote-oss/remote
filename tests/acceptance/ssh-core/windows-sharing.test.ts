@@ -66,6 +66,9 @@ describe('a Windows client turns off the connection sharing (F-2102 BR-14)', fun
 
   it('F-2102 AC-41 (c-5798-sharing-off): a host with ControlMaster auto, a ControlPath and ControlPersist 600 connects with the same prompts as without them, creates no socket, shows no notice about them, leaves its file as it was, and the log names the keywords turned off', async () => {
     const folder = variable('HARNESS_RUN_FOLDER');
+    // The first connect to the harness host installs its server, which a later one finds; the prompts compared are
+    // those of two connects that both find it.
+    await connected(PLAIN, []);
     const plain = await connected(PLAIN, []);
     const shared = await connected(SHARED, [
       'ControlMaster auto',
