@@ -17,6 +17,7 @@ import {
   programOwners,
   programShards,
   programsOf,
+  withBatchOpen,
 } from './lint-programs.ts';
 import {REPOSITORY_ROOT} from './repository.ts';
 
@@ -185,6 +186,28 @@ describe('lint-programs (#5517)', () => {
     } finally {
       rmSync(folder, {recursive: true, force: true});
     }
+  });
+
+  it('#5517: a project service without applyChangesInOpenFiles is refused by name, and one with it is used as it is', () => {
+    const batch = {applyChangesInOpenFiles: () => undefined};
+    /** The refusal's message for `service`, or whether it came back as it is. */
+    function usedOrRefusal(service: object): boolean | string {
+      try {
+        return withBatchOpen(service) === service;
+      } catch (caught) {
+        return caught instanceof Error ? caught.message : String(caught);
+      }
+    }
+    deepStrictEqual(
+      [{}, {applyChangesInOpenFiles: 'not a function'}, batch].map(
+        usedOrRefusal,
+      ),
+      [
+        "lint-programs: this TypeScript's project service has no applyChangesInOpenFiles",
+        "lint-programs: this TypeScript's project service has no applyChangesInOpenFiles",
+        true,
+      ],
+    );
   });
 
   it('#5517: as a program it reads the files on its input and prints their programs as a JSON object; no folder or more than one is the usage, exit 2', () => {

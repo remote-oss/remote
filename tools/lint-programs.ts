@@ -105,7 +105,7 @@ interface BatchOpen {
 }
 
 /** `service` with its batch open; throws when the TypeScript in use has none. */
-function withBatchOpen(service: object): BatchOpen {
+export function withBatchOpen(service: object): BatchOpen {
   if (
     typeof (service as Partial<BatchOpen>).applyChangesInOpenFiles !==
     'function'
