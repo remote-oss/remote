@@ -1,4 +1,5 @@
 import {deepStrictEqual} from 'node:assert';
+import {mementoOf} from './offer-memento.ts';
 import {createLogger} from 'lib-log';
 import {MemorySink} from 'lib-log/testing/memory-sink';
 import {OFFER_PODMAN_FLAG, podmanOffer} from '../../src/engine/offer-podman.ts';
@@ -17,13 +18,7 @@ async function offeredWith(options: {
   const asked: string[] = [];
   const outcome = await podmanOffer(
     {
-      global: {
-        get: key => flags.get(key),
-        update: (key, value) => {
-          flags.set(key, value);
-          return Promise.resolve();
-        },
-      },
+      global: mementoOf(flags),
       show: () => {
         asked.push('message');
         return Promise.resolve(options.answer);

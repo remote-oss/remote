@@ -8,8 +8,9 @@ published in remote-oss/remote-wsl on 2026-11-12:
   F-6304, F-6401, F-6402, F-6503, F-6601, F-6602, F-6701. F-6001, F-6002, F-6003, F-6201, F-6208, F-6301 to F-6304 and
   F-6701 were republished at 04:07Z with the decisions carried in (new: F-6001 §20 and AC-34 to AC-47, F-6002 AC-31,
   F-6301 AC-27, F-6304 AC-25, F-6701 AC-34 and AC-35);
-- reviewed since: F-6101 and F-6202 (the picker: `brief-wsl-picker.md`, card #5656);
-- not reviewed: F-6501, F-6502 (`spec:pending`, no body), F-6005 and F-6205 (`spec:needs-revision`).
+- reviewed since: F-6101 and F-6202 (the picker: `brief-wsl-picker.md`, card #5656), F-6501 and F-6502 (the Targets
+  view: `brief-wsl-targets-and-interop.md` §2, card #5681);
+- not reviewed: F-6005 and F-6205 (`spec:needs-revision`).
 
 This brief is six files. This one holds what crosses them; each of the other five ends with its own card cut:
 
@@ -18,7 +19,7 @@ This brief is six files. This one holds what crosses them; each of the other fiv
 | `brief-wsl-package.md` | F-6001, F-6002, F-6003, F-6004, F-6005, F-6602, F-7901, F-7903, F-7904 |
 | `brief-wsl-connect.md` | F-6103, F-6201, F-6208, F-6301, F-6302, F-6303, F-6304, F-6601, F-7902 |
 | `brief-wsl-commands.md` | F-6102, F-6203, F-6204, F-6205, F-6206, F-6207, F-6401, F-6402 |
-| `brief-wsl-targets-and-interop.md` | F-6503, F-6701; the place of F-6501 and F-6502 |
+| `brief-wsl-targets-and-interop.md` | F-6501, F-6502, F-6503, F-6701 |
 | `brief-wsl-picker.md` | F-6202 (with the picker F-6204 and F-6701 reuse) |
 
 Decisions this brief applies: ADR-0002 (pure parts get unit rows), ADR-0004 (one spawner per program), ADR-0005,
@@ -78,8 +79,26 @@ line.
 4. **Text from a distro, a link or a recent entry is neutralised where it is shown.**
    - **The log terminal:** the "WSL" terminal is lib-log's terminal sink, so ruling-2325 point 2 and its card #2329
      (controls as code points, our own line breaks, tabs and colour codes raw) cover it. No second rule.
-   - **Notifications, tooltips and quick picks:** a `{0}` that comes from a payload or a path (S053, S052, S004, S042)
-     has `[`, `]`, `(`, `)` and `$(` escaped and controls dropped, because core renders links and icons in those texts.
+   - **Everywhere else, by what core reads where the text lands** [oss]. A `{0}` from a payload, a path, a distro or the
+     online catalogue has its C0 and C1 controls dropped, and only the syntax of its surface escaped, so a name shows
+     as it is (`Rocky Linux Plus 10 (CIQ)`, F-6102 BR-1 and AC-3). The functions of the first three surfaces live in
+     `neutral-text.ts`:
+     - **Quick picks** (label, description, detail; `quickPickText`): core renders `$(name)` and `$(name~modifier)` as
+       an icon and `\$(name)` as that text, and reads nothing else
+       (src/vs/platform/quickinput/browser/quickInputList.ts:375, 386;
+       src/vs/base/browser/ui/iconLabel/iconLabels.ts:9, 22). A `\` goes before each `$` that starts icon syntax,
+       `/\$(?=\([A-Za-z0-9-]+(?:~[A-Za-z]+)?\))/u` (src/vs/base/common/themables.ts:34-35), and before nothing else.
+     - **Notifications** (the message: S053, S052): core renders `[text](https://…)`, `command:` and `file:` links and
+       the rest as text, with no icons and no escape (src/vs/base/common/linkedText.ts:26;
+       src/vs/workbench/api/browser/mainThreadMessageService.ts:100;
+       src/vs/workbench/browser/parts/notifications/notificationsViewer.ts:174-176). Each `](` becomes `]\(`, which
+       breaks every link and shows a backslash only in a text that held one (`notificationText`; its first caller is
+       S053, the connect's "Unknown distro: {0}").
+     - **Tree labels, descriptions and plain-string tooltips** (S004; `withoutControls`): core renders icons only in a
+       Markdown label and Markdown only in a Markdown tooltip
+       (src/vs/workbench/browser/parts/views/treeView.ts:1392-1393, 1410-1412), so nothing is escaped.
+     - **Markdown hovers** (the label formatter's tooltip, S042): F-6205 BR-2's list and the icon start
+       (`tooltipNameOf`, brief-wsl-commands §4).
 5. **Secrets never leave memory, `R-26`.** The connection token lives in the distro's token file, the helper's memory
    and the lease channel only: never in a claim record, a log line, a relay's or `wsl.exe`'s arguments, `WSLENV` or a
    trace. The `remote.WSL.debug` environment dump lists names only (F-6002 Q1 option (b)). D11's record holds the user's
@@ -134,8 +153,8 @@ it says otherwise, so remote-ssh and remote-containers keep their behaviour.
 4. **The connect** (brief-wsl-connect): D6, D6w, D7, D7a, D5h, D5r, D11, `wsl.resolver-front`, `wsl.failure-ui`, F-6103.
 5. **Commands and surfaces** (brief-wsl-commands), then **the targets view and the nested route**
    (brief-wsl-targets-and-interop).
-6. **The pending specs** when they are reviewed: F-6101 and F-6202 are (the picker is `brief-wsl-picker.md`); then
-   F-6501 and F-6502; F-6005 and F-6205's revised lines.
+6. **The pending specs** when they are reviewed: F-6101, F-6202, F-6501 and F-6502 are (the picker is
+   `brief-wsl-picker.md`, the view `brief-wsl-targets-and-interop.md` §2); F-6005 and F-6205's revised lines remain.
 
 ## 5. Tests and hosts
 
@@ -194,7 +213,7 @@ Every remote-wsl acceptance row needs a Windows client with WSL, so the rows run
 
 - **Coverage:** one tooling card adds the `wsl-r2` scope to `COVERAGE_SCOPES`, writes `coverage-wsl-r2.tsv` with every
   live criterion of the 28 published specs (`todo`), adds the catalogue's acCounts and refreshes `traceability.tsv`.
-  Lines that wait on F-6101, F-6202, F-6501, F-6502 or on F-6005's and F-6205's revision are tagged with the spec they
+  Lines that wait on F-6005's and F-6205's revision are tagged with the spec they
   wait on; `host:` lines carry their host.
 - **Cards:** each cluster file ends with its cut. daedalus cuts the cards from them and from the per-line list; where the
   list and a part's text differ, the part's text holds.

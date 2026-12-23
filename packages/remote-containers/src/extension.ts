@@ -224,11 +224,14 @@ import {
 import {configWatchOf} from './config-watch/config-watch.ts';
 import {engineBaseOf, executableOf, fileOf} from './engine/executable.ts';
 import {PODMAN_PROGRAM} from './engine/offer-podman.ts';
+import {RANCHER_ENGINE_DOCUMENTATION} from './engine/offer-rancher.ts';
+import {rancherPortsOf} from './engine/rancher-host.ts';
 import {
   type FirstCheckHost,
   firstCheckHostOf,
   hostCheckDependencies,
 } from './engine/first-check-host.ts';
+import {programPlatformOf as programPlatformFor} from './engine/program-platform.ts';
 import {distroReadingBridge} from './open/distro-read.ts';
 import {windowsReportOf} from './engine/windows-report.ts';
 import {heldCheckDependencies} from './engine/held-check.ts';
@@ -247,6 +250,7 @@ import {
   currentContext,
   daemonFigures,
   dockerResolves,
+  engineCheckStamper,
   firstCheck,
   firstCheckEnd,
   imageMissingReason,
@@ -1473,6 +1477,16 @@ export async function activate(
   /** The SSH side of the connector, made when the extension has served; a window reached through SSH routes its commands over it. */
   let sshHosts: SshConnectDependencies | undefined;
   let wslHosts: WslConnectDependencies | undefined;
+  /** The platform the Docker program of the folder `base` runs on: Linux when the engine is in a WSL distro. */
+  function programPlatformOf(base: string | undefined): string {
+    const hosts = wslHosts;
+    return programPlatformFor(
+      base,
+      vscode.env.remoteName,
+      hosts === undefined ? undefined : () => hosts.settings(),
+      process.platform,
+    );
+  }
   let testConnection: (() => Promise<void>) | undefined;
   /** The engine the Dev Volumes view lists with, once the window's engine is known. */
   let volumeEngine: (() => EngineHost | undefined) | undefined;
@@ -1882,6 +1896,16 @@ export async function activate(
         logFailure,
       }),
     preflight: (logger, mode) => {
+      const rancher = rancherPortsOf(
+        process.platform,
+        process.env,
+        os.homedir(),
+      );
+      const offerPorts = {
+        global: context.globalState,
+        show: (message: string, buttons: readonly string[]) =>
+          vscode.window.showInformationMessage(message, ...buttons),
+      };
       const dependencies: PreflightDependencies = {
         platform: process.platform,
         ...(process.platform === 'win32'
@@ -1933,10 +1957,9 @@ export async function activate(
         logger,
         searchPath: () => process.env.PATH ?? '',
         dockerHost: () => engineEnvironment(engineSources()).DOCKER_HOST,
+        desktopLinuxOffer: offerPorts,
         podmanOffer: {
-          global: context.globalState,
-          show: (message, buttons) =>
-            vscode.window.showInformationMessage(message, ...buttons),
+          ...offerPorts,
           setPodman: () =>
             vscode.workspace
               .getConfiguration()
@@ -1946,6 +1969,18 @@ export async function activate(
                 vscode.ConfigurationTarget.Global,
               ),
         },
+        ...(rancher === undefined
+          ? {}
+          : {
+              rancher,
+              rancherOffer: {
+                ...offerPorts,
+                openDocumentation: () =>
+                  vscode.env.openExternal(
+                    vscode.Uri.parse(RANCHER_ENGINE_DOCUMENTATION),
+                  ),
+              },
+            }),
         remote: {
           remoteName: () => vscode.env.remoteName,
           showError: async (message, detail, buttons) =>
@@ -2980,7 +3015,7 @@ export async function activate(
           ReopenPorts,
           'hostRoute' | 'distroRoute' | 'distroRefusal'
         > = {
-          platform: process.platform,
+          platformOf: programPlatformOf,
           requirements: {
             daemonFigures: (base, cancellation) =>
               daemonFigures(over.preflight, base, cancellation),
@@ -3096,7 +3131,12 @@ export async function activate(
           engine: {
             firstCheck: async (base, dialogs, cancellation) => {
               const signal = cancellation ?? new AbortController().signal;
+              const stamp = engineCheckStamper(over.preflight.logger, () =>
+                over.preflight.clock(),
+              );
+              stamp('start');
               const host = await decidedHostOf(base, signal, true);
+              stamp('host');
               if (host.kind === 'refused') {
                 over.preflight.logger.error(
                   `the WSL distro for ${String(base)} could not be had for the Docker check`,
@@ -3104,7 +3144,10 @@ export async function activate(
                 return 'stopped';
               }
               return firstCheck(
-                hostCheckDependencies({...over.preflight, dialogs}, host),
+                hostCheckDependencies(
+                  {...over.preflight, dialogs, stamp},
+                  host,
+                ),
                 base,
                 signal,
               );
@@ -3973,7 +4016,7 @@ export async function activate(
               const executable = executableOf(
                 route.ports.settings.dockerPath(),
                 undefined,
-                route.ports.platform,
+                route.ports.platformOf(undefined),
               );
               return executable.kind === 'spawn'
                 ? withEnvironment(
@@ -4710,7 +4753,7 @@ export async function activate(
                       {
                         docker: engine,
                         engineFor: nodeEngineHost,
-                        platform: process.platform,
+                        platform: programPlatformOf(base),
                         composePath: () =>
                           effectiveSetting(settings.dockerComposePath),
                         base: engineBaseOf({

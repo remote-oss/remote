@@ -1,0 +1,36 @@
+# Every 15 minutes, each closed issue that main's tools/known-reds.json still names is opened again, with one comment
+# that lists its entries the first time (decision 187083b). The pull request that closes an issue removes its entries
+# (closing-known-reds.yml, decision 12e6ca7); a hand-close is the case that check never sees, and it left main's
+# check-known-reds red for every pull request until a deletion merged (#5392, #5674). A dispatch on a branch reads that
+# branch's list instead, which is how a proof branch gives it an entry of its own.
+name: known-reds-reopen
+
+on:
+  schedule:
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read # the checkout of the list in a private repository
+  issues: write # the issues opened again, and their comment
+
+# one run at a time, so two never open the same issue or post its comment twice
+concurrency:
+  group: known-reds-reopen
+  cancel-in-progress: false
+
+jobs:
+  reopen:
+    runs-on: ubuntu-24.04 # GitHub's: the self-hosted label also matches the Mac runners
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: tools # cone mode: the root's files, .node-version among them, come too
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+      - run: node tools/check-closing-known-reds.ts --reopen
+        env:
+          GITHUB_TOKEN: ${{ github.token }}

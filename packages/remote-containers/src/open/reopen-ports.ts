@@ -91,8 +91,11 @@ export interface ReopenPorts extends AuthoringPort, WorkspaceFolderPorts {
   /** Where a rebuild leaves its intent for the resolve that follows the reload. */
   intents: RebuildHandoffs;
   now(): number;
-  /** The platform the Docker program runs on, which reads a relative `dockerPath` that has no folder to resolve against. */
-  platform: string;
+  /**
+   * The platform the Docker program of the window's folder `base` runs on, which reads a relative `dockerPath` that has
+   * no folder to resolve against: Linux when the engine is in a WSL distro, this machine's otherwise.
+   */
+  platformOf(base: string | undefined): string;
   config: Omit<ConfigurationPorts, 'cli' | 'logger'>;
   settings: {
     dockerPath(): unknown;

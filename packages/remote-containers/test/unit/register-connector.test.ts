@@ -56,6 +56,8 @@ async function registered(
     identity?: {name: string | undefined; context: string | undefined};
     /** What the connector says its latest attempt read from the configuration. */
     attemptIdentity?: {name: string | undefined; context: string | undefined};
+    /** The SSH host alias the window's engine was routed through. */
+    routedAlias?: string;
     /** The container the connector says its last connect found. */
     failedContainer?: FailedContainer;
     canonical?: (
@@ -129,7 +131,7 @@ async function registered(
     handOverShutdown: () => Promise.resolve(),
     releaseHandOverShutdown: () => Promise.resolve(),
     attachedContainer: () => undefined,
-    routedAlias: () => undefined,
+    routedAlias: () => options.routedAlias,
     startAttachedContainer: () => Promise.resolve(false),
     failedContainer: () => options.failedContainer,
     heldIdentity: () => identity,
@@ -972,6 +974,46 @@ describe('the registration of the container connector (card containers-08)', () 
         suffixesOf(await settled({known})),
       ],
       [['Dev Container: Old Glibc'], ['Dev Container: Proj']],
+    );
+  });
+
+  /** The disconnected label's suffixes of a window whose connect failed with `options`. */
+  async function disconnectedSuffixes(
+    options: Parameters<typeof registered>[0],
+  ) {
+    const seen = await registered({
+      failure: containerSetupFailed(),
+      dialog: 'escape',
+      ...options,
+    });
+    await settledResolve(seen, 1, FOLDER_AUTHORITY);
+    return suffixesOf(seen);
+  }
+
+  it('F-0202 AC-63 (c5633-ssh-down): a known name with a routed SSH host gives the disconnected label the host after the name', async () => {
+    deepStrictEqual(
+      await disconnectedSuffixes({
+        known: KNOWN_PROJ,
+        routedAlias: 'engine-host',
+      }),
+      ['Dev Container: Proj @ engine-host'],
+    );
+  });
+
+  it('F-0202 AC-63 (c5633-ssh-down): a known name with no routed host keeps the disconnected label as it was', async () => {
+    deepStrictEqual(await disconnectedSuffixes({known: KNOWN_PROJ}), [
+      'Dev Container: Proj',
+    ]);
+  });
+
+  it('F-0202 AC-63 (c5633-ssh-down): the identity the failed attempt read is not changed by the routed host', async () => {
+    deepStrictEqual(
+      await disconnectedSuffixes({
+        known: KNOWN_PROJ,
+        routedAlias: 'engine-host',
+        attemptIdentity: {name: 'Old Glibc', context: undefined},
+      }),
+      ['Dev Container: Old Glibc'],
     );
   });
 
