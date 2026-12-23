@@ -10,6 +10,7 @@ import {namesContainerSource} from '../config/configuration-text.ts';
 import type {StdinPresentation, TerminalSize} from '../cli/cli-host.ts';
 import type {
   CliTarget,
+  DotfilesOptions,
   FeatureSettings,
   RunUserCommandsOptions,
 } from '../cli/cli-arguments.ts';
@@ -196,12 +197,13 @@ export interface ContainerLifecycle {
     cancellation: AbortSignal,
   ): Promise<{kind: 'done'} | Exclude<ContainerOutcome, {kind: 'ready'}>>;
   /**
-   * Starts the rest of the lifecycle commands in the background: up to the personalization stop, then `personalize`,
-   * then the rest. Nothing is started when no container is ready.
+   * Starts the rest of the lifecycle commands in the background: up to the personalization stop, where the CLI clones
+   * the `dotfiles` into the container, then `personalize`, then the rest. Nothing is started when no container is ready.
    */
   startBackground(
     remoteEnvironment: Readonly<Record<string, string>>,
     personalize: () => Promise<void>,
+    dotfiles: DotfilesOptions | undefined,
   ): void;
   /** Ends the background lifecycle commands this lifecycle started. */
   stopBackground(): void;
@@ -532,6 +534,7 @@ export function containerLifecycleOf(dependencies: {
   function startBackground(
     remoteEnvironment: Readonly<Record<string, string>>,
     personalize: () => Promise<void>,
+    dotfiles: DotfilesOptions | undefined,
   ): void {
     const on = ready;
     if (on === undefined) {
@@ -548,7 +551,11 @@ export function containerLifecycleOf(dependencies: {
     void (async () => {
       const first = await runCommands(
         on,
-        {stopForPersonalization: true, remoteEnvironment},
+        {
+          stopForPersonalization: true,
+          remoteEnvironment,
+          ...(dotfiles === undefined ? {} : {dotfiles}),
+        },
         own.signal,
       );
       let last = first;

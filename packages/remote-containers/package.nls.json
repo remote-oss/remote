@@ -163,5 +163,14 @@
   "resourceLabelFormatters.attached-container.workspaceSuffix": "Container",
   "resourceLabelFormatters.exec.workspaceSuffix": "Exec",
   "resourceLabelFormatters.k8s-container.workspaceSuffix": "Kubernetes",
-  "resourceLabelFormatters.apple-container.workspaceSuffix": "Apple Container"
+  "resourceLabelFormatters.apple-container.workspaceSuffix": "Apple Container",
+  "setting.DotfilesRepository.description": "URL of a dotfiles Git repository (e.g., https://github.com/owner/repository.git) or owner/repository of a GitHub repository.",
+  "setting.DotfilesInstallCommand.description": "The command to run after cloning the dotfiles repository. Defaults to run the first file of `install.sh`, `install`, `bootstrap.sh`, `bootstrap`, `setup.sh` and `setup` found in the dotfiles repository's root folder.",
+  "setting.DotfilesTargetPath.description": "The path to clone the dotfiles repository to. Defaults to `~/dotfiles`.",
+  "setting.DotfilesRepository.deprecationMessage": "Use 'dotfiles.repository' instead.",
+  "setting.DotfilesRepository.markdownDeprecationMessage": "Use `#dotfiles.repository#` instead.",
+  "setting.DotfilesInstallCommand.deprecationMessage": "Use 'dotfiles.installCommand' instead.",
+  "setting.DotfilesInstallCommand.markdownDeprecationMessage": "Use `#dotfiles.installCommand#` instead.",
+  "setting.DotfilesTargetPath.deprecationMessage": "Use 'dotfiles.targetPath' instead.",
+  "setting.DotfilesTargetPath.markdownDeprecationMessage": "Use `#dotfiles.targetPath#` instead."
 }

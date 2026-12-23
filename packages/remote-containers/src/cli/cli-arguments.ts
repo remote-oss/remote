@@ -135,7 +135,7 @@ export function upArguments(target: CliTarget, options: UpOptions): string[] {
 }
 
 /** The dotfiles a run clones into the container, from the three machine settings. */
-interface DotfilesOptions {
+export interface DotfilesOptions {
   repository: string;
   installCommand?: string;
   targetPath?: string;

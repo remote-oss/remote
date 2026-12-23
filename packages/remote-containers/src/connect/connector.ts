@@ -26,7 +26,11 @@ import {
   devContainerTargetOf,
   folderTargetOf,
 } from '../authority/payload.ts';
-import type {AttachedCliTarget, CliTarget} from '../cli/cli-arguments.ts';
+import type {
+  AttachedCliTarget,
+  CliTarget,
+  DotfilesOptions,
+} from '../cli/cli-arguments.ts';
 import {
   attachedReadyTarget,
   attachedRunsBridge,
@@ -911,6 +915,7 @@ interface ChannelTargetBase {
   afterConnect: (
     relays: Readonly<Record<string, string>>,
     personalize: () => Promise<void>,
+    dotfiles: DotfilesOptions | undefined,
   ) => void;
 }
 
@@ -2575,8 +2580,8 @@ export function containerConnectorOf(
           created: prepared.created,
           serviceDockerfile: prepared.serviceDockerfile,
         },
-        afterConnect: (relays, personalize) => {
-          lifecycle?.startBackground(relays, personalize);
+        afterConnect: (relays, personalize, dotfiles) => {
+          lifecycle?.startBackground(relays, personalize, dotfiles);
         },
       },
       cancellation,
@@ -3030,8 +3035,10 @@ export function containerConnectorOf(
       },
       {once: true},
     );
-    tail.afterConnect(relayVariablesOf(relays), () =>
-      personalizeAfterHooks(tail, relays, cancellation),
+    tail.afterConnect(
+      relayVariablesOf(relays),
+      () => personalizeAfterHooks(tail, relays, cancellation),
+      relays.personalization?.dotfiles,
     );
     return connected;
   }
@@ -3806,8 +3813,9 @@ export function containerConnectorOf(
           created: false,
           serviceDockerfile: undefined,
         },
+        // An attach never runs the dotfiles, whatever the settings say.
         afterConnect: (relays, personalize) => {
-          lifecycle?.startBackground(relays, personalize);
+          lifecycle?.startBackground(relays, personalize, undefined);
         },
       },
       cancellation,
