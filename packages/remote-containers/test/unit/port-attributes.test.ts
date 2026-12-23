@@ -2,6 +2,7 @@ import {deepStrictEqual} from 'node:assert';
 import {
   holdsRequireLocalPort,
   portAttributeSettings,
+  requireLocalPortKeysOf,
   requireLocalPortSettings,
   withoutRequireLocalPort,
   withoutRequireLocalPortIn,
@@ -241,6 +242,27 @@ describe('the port attributes as machine settings (card containers-73)', () => {
         holdsRequireLocalPort(undefined, undefined),
       ],
       [true, true, false, false],
+    );
+  });
+
+  it('F-1101 AC-7: the keys that hold requireLocalPort are the named ports that have it, then the other ports when they do', () => {
+    deepStrictEqual(
+      [
+        requireLocalPortKeysOf({
+          'remote.portsAttributes': {
+            '3000': {requireLocalPort: true},
+            '4000': {label: 'App'},
+            '5000': 'text',
+          },
+          'remote.otherPortsAttributes': {requireLocalPort: true},
+        }),
+        requireLocalPortKeysOf({
+          'remote.portsAttributes': 'none',
+          'remote.otherPortsAttributes': {label: 'Other'},
+        }),
+        requireLocalPortKeysOf({}),
+      ],
+      [['3000', 'otherPortsAttributes'], [], []],
     );
   });
 });
