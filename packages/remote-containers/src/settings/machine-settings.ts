@@ -62,12 +62,16 @@ const SETTINGS_FILE_MODE = '0644';
 /** The line the reading prints for a marked folder: no line of base64 holds a colon. */
 const MARKED = 'marker:present';
 
+/** The line the reading prints before the base64 of a file that is there, so that an absent file and an empty one differ. */
+const PRESENT = 'file:present';
+
 /** The status of a reading that found something other than a file where the file belongs. */
 const NOT_A_FILE = 3;
 
 /**
  * Reads the file as the lines of its base64, which survive the line-by-line output; a missing file gives none, and a
  * folder whose `marker` is there gives no text at all (with no marker given, the file is read whatever the folder holds).
+ * `present` tells a file that is there and empty from one that is not there.
  */
 export async function readMarkedFile(
   channel: HostChannel,
@@ -76,7 +80,7 @@ export async function readMarkedFile(
   cancellation: AbortSignal,
 ): Promise<
   | {kind: 'marked'}
-  | {kind: 'read'; text: string}
+  | {kind: 'read'; text: string; present: boolean}
   | {kind: 'failed'; detail: string}
 > {
   const ended = await runScriptLines(channel, {
@@ -85,7 +89,7 @@ export async function readMarkedFile(
       marker === undefined
         ? 'if false; then :'
         : `if [ -e ${posixQuote(marker)} ]; then echo ${MARKED}`,
-      `elif [ -f ${posixQuote(file)} ]; then base64 < ${posixQuote(file)}`,
+      `elif [ -f ${posixQuote(file)} ]; then echo ${PRESENT}; base64 < ${posixQuote(file)}`,
       `elif [ -e ${posixQuote(file)} ]; then exit ${String(NOT_A_FILE)}; fi`,
     ].join('\n'),
     interpreter: 'posixShell',
@@ -105,12 +109,18 @@ export async function readMarkedFile(
           : `settings file not read (exit ${String(ended.status)})`,
     };
   }
-  return ended.lines[0] === MARKED
-    ? {kind: 'marked'}
-    : {
-        kind: 'read',
-        text: Buffer.from(ended.lines.join(''), 'base64').toString('utf8'),
-      };
+  if (ended.lines[0] === MARKED) {
+    return {kind: 'marked'};
+  }
+  const present = ended.lines[0] === PRESENT;
+  return {
+    kind: 'read',
+    text: Buffer.from(
+      (present ? ended.lines.slice(1) : ended.lines).join(''),
+      'base64',
+    ).toString('utf8'),
+    present,
+  };
 }
 
 /** The script that prints the name of each of the tools that the container's PATH holds, one a line. */

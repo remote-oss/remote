@@ -40,7 +40,7 @@ import {
   withoutAdministratorMark,
 } from '../windows/renderer.ts';
 import {VIEW, rowsWhen} from '../windows/dev-containers-view.ts';
-import {reopenEntries, wholeIndicatorMenu} from './host-clone.ts';
+import {hostLines, reopenEntries, wholeIndicatorMenu} from './host-clone.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -135,6 +135,19 @@ describe('Reopen Folder in SSH from a container opened from a window on an SSH h
         {cause: error},
       );
     }
+  }
+
+  /** The states the host's engine gives the containers of window `name`'s folder. */
+  function statesOf(name: string): Promise<string[]> {
+    return hostLines(
+      engineHost(),
+      'ps',
+      '-a',
+      '--filter',
+      `label=devcontainer.local_folder=${folderOf(name)}`,
+      '--format',
+      '{{.State}}',
+    );
   }
 
   /** Runs Reopen Folder in SSH in window `name` and waits for the window to be an SSH window. */
@@ -274,7 +287,7 @@ describe('Reopen Folder in SSH from a container opened from a window on an SSH h
     }
   });
 
-  it("F-0406 AC-19 (c5614-ssh-unreachable-part): with the SSH host unreachable the command reloads the window into the SSH window shape, with no notice of ours and no dialog, and the window settles on core's Disconnected from SSH status", async () => {
+  it("F-0406 AC-19 (c5614-ssh-unreachable): with the SSH host unreachable the command reloads the window into the SSH window shape, with no notice of ours and no dialog, and the window settles on core's Disconnected from SSH status", async () => {
     await containerWindow(UNREACHABLE, {});
     try {
       await execFileAsync('docker', ['pause', engineHost().engine.container]);
@@ -302,6 +315,13 @@ describe('Reopen Folder in SSH from a container opened from a window on an SSH h
           dialog: undefined,
         },
       );
+      await execFileAsync('docker', ['unpause', engineHost().engine.container]);
+      await waitFor(
+        'the host’s container to be Exited',
+        async () =>
+          (await statesOf(UNREACHABLE)).every(each => each === 'exited'),
+        30_000,
+      );
     } finally {
       await execFileAsync('docker', [
         'unpause',
@@ -311,7 +331,7 @@ describe('Reopen Folder in SSH from a container opened from a window on an SSH h
     }
   });
 
-  it('F-0406 AC-37 (c5614-ssh-none-part): with shutdownAction none the command reloads the window into the SSH window as in AC-4', async () => {
+  it('F-0406 AC-37 (c5614-ssh-none): with shutdownAction none the command reloads the window into the SSH window as in AC-4', async () => {
     await containerWindow(KEEP_RUNNING, {shutdownAction: 'none'});
     try {
       await reopenInSSH(KEEP_RUNNING);
@@ -323,9 +343,11 @@ describe('Reopen Folder in SSH from a container opened from a window on an SSH h
           ),
         120_000,
       );
+      const title = withoutAdministratorMark(await windowTitle(KEEP_RUNNING));
+      await new Promise(resolve => setTimeout(resolve, 40_000));
       deepStrictEqual(
-        withoutAdministratorMark(await windowTitle(KEEP_RUNNING)),
-        `[${KEEP_RUNNING} [SSH: ${engineHost().alias}]]`,
+        [title, await statesOf(KEEP_RUNNING)],
+        [`[${KEEP_RUNNING} [SSH: ${engineHost().alias}]]`, ['running']],
       );
     } finally {
       await clearAway(KEEP_RUNNING);

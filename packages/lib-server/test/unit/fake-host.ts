@@ -74,7 +74,7 @@ const SEARCH_FOLDERS = [
 ];
 
 /** The path of a real tool, or undefined when the machine has none. */
-function realTool(name: string): string | undefined {
+export function realTool(name: string): string | undefined {
   return SEARCH_FOLDERS.map(folder => path.join(folder, name)).find(file =>
     existsSync(file),
   );
@@ -176,6 +176,7 @@ const LAUNCHER = [
   'echo "$*" >"$SERVER_ARGUMENTS"',
   'printf \'%s\\n\' "$@" >"$SERVER_ARGUMENTS.lines"',
   'echo started >>"$SERVER_STARTS"',
+  '[ -z "${SERVER_SESSION:-}" ] || echo "$$ $(cut -d\' \' -f6 /proc/$$/stat)" >"$SERVER_SESSION"',
   '[ -z "$SERVER_LOG_BEFORE" ] || printf \'%s\\n\' "$SERVER_LOG_BEFORE"',
   '[ -z "$SERVER_EXIT" ] || exit "$SERVER_EXIT"',
   '[ -z "$SERVER_READY_AFTER" ] || sleep "$SERVER_READY_AFTER"',

@@ -9,6 +9,7 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import path from 'node:path';
@@ -18,6 +19,7 @@ import {
   type FakeHost,
   installFolder,
   parametersFor,
+  realTool,
   runScript,
   single,
 } from './fake-host.ts';
@@ -87,6 +89,71 @@ describeHostScriptRuns('the POSIX bootstrap script', () => {
           '--enable-remote-auto-shutdown',
         ],
       );
+    });
+
+    /** Start parameters whose start asks for a session of its own. */
+    function inNewSession(): ScriptParameters {
+      const parameters = parametersFor();
+      return {...parameters, start: {...parameters.start, newSession: true}};
+    }
+
+    /** The launcher's process id and its session's, as it recorded them, after a start with `parameters`. */
+    function sessionOfStart(parameters: ScriptParameters): unknown[] {
+      const recorded = path.join(host.home, 'session.txt');
+      const facts = statusAndFacts(
+        host,
+        single('start'),
+        parameters,
+        ['server.pid', 'server.newSession'],
+        {environment: {SERVER_SESSION: recorded}},
+      ) as Record<string, string>;
+      const [processId = '', session = ''] = readFileSync(recorded, 'utf8')
+        .trim()
+        .split(' ');
+      return [
+        facts.status,
+        facts['server.newSession'],
+        facts['server.pid'] === processId,
+        session === processId,
+      ];
+    }
+
+    it('F-6201 (con6-new-session): with a new session asked and setsid on the host the server leads a session of its own, under the process id the start reports', function () {
+      const setsid = realTool('setsid');
+      if (setsid === undefined || !existsSync('/proc/self/stat')) {
+        this.skip();
+      }
+      symlinkSync(setsid, path.join(host.tools, 'setsid'));
+      deepStrictEqual(sessionOfStart(inNewSession()), [
+        'Ok',
+        'setsid',
+        true,
+        true,
+      ]);
+    });
+
+    it('F-6201 (con6-no-setsid): with a new session asked and no setsid on the host the server starts in the session of the start, and the start says so', function () {
+      if (!existsSync('/proc/self/stat')) {
+        this.skip();
+      }
+      deepStrictEqual(sessionOfStart(inNewSession()), [
+        'Ok',
+        'missing',
+        true,
+        false,
+      ]);
+    });
+
+    it('F-6201 (con6-same-session): without a new session asked the server starts in the session of the start, and the start has no new-session fact', function () {
+      if (!existsSync('/proc/self/stat')) {
+        this.skip();
+      }
+      deepStrictEqual(sessionOfStart(parametersFor()), [
+        'Ok',
+        undefined,
+        true,
+        false,
+      ]);
     });
 
     it('F-6304 BR-12 (con3-disable-telemetry): with the option on the server starts with --disable-telemetry (the exact list above has none without it)', () => {
