@@ -1150,7 +1150,7 @@ describe('the launches of the VSCodium run', () => {
         [
           'containers-desktop',
           'containers-desktop',
-          shared,
+          {...shared, 'dev.containers.logLevel': 'debug'},
           undefined,
           undefined,
         ],
