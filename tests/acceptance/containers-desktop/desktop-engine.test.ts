@@ -315,6 +315,87 @@ describe('Dev Containers on Docker Desktop for Windows: the engine and the progr
     }
   });
 
+  it('F-0202 AC-59 (c5699-reload-recovers): a reload whose engine answers again during the re-checks goes straight on, with no dialog and no Starting Docker, and the window connects to the same container, its indicator starting with Dev Container', async () => {
+    const standIn = dockerExeStandIn(
+      path.join(variable('HARNESS_RUN_FOLDER'), 'c5699-recovers'),
+    );
+    await setUserSetting(DOCKER_PATH, standIn.program);
+    const folder = devContainerFolder('c5699-recovers', {
+      name: 'c5699-recovers',
+    });
+    let name = '';
+    let surfaces: ReturnType<typeof sampling> | undefined;
+    let taken:
+      Awaited<ReturnType<ReturnType<typeof sampling>['stop']>> | undefined;
+    try {
+      name = await openFolderWindow(folder);
+      await reopenInContainer(name);
+      const before = await devContainersOf(folder);
+      standIn.steer({host: MISSING_PIPE});
+      const reloadedAt = Date.now();
+      surfaces = sampling(name);
+      reloadWindow(name).catch(() => undefined);
+      function rechecks(): number {
+        return standIn
+          .calls()
+          .filter(
+            call =>
+              call.millis >= reloadedAt && call.text.startsWith('version '),
+          ).length;
+      }
+      await waitFor(
+        'two re-checks after the reload',
+        () => rechecks() >= 2,
+        30_000,
+      );
+      standIn.steer({});
+      let dialogSeen = false;
+      await waitFor(
+        'the window to connect to its container',
+        async () => {
+          dialogSeen = dialogSeen || (await dialogOf(name)) !== undefined;
+          return containerConnectionHeld(name);
+        },
+        120_000,
+      );
+      taken = await surfaces.stop();
+      const after = await devContainersOf(folder);
+      deepStrictEqual(
+        {
+          dialogSeen,
+          startingSeen: taken.some(sample =>
+            sample.toasts.some(toast =>
+              toast.message.startsWith('Starting Docker'),
+            ),
+          ),
+          connected: await containerConnectionHeld(name),
+          sameContainer: before.length === 1 && after.join() === before.join(),
+          indicatorStarts: (
+            await statusBarText(name, 'status.host')
+          ).startsWith('Dev Container: c5699-recovers'),
+          withinSixRechecks: rechecks() <= 6,
+        },
+        {
+          dialogSeen: false,
+          startingSeen: false,
+          connected: true,
+          sameContainer: true,
+          indicatorStarts: true,
+          withinSixRechecks: true,
+        },
+      );
+    } finally {
+      if (taken === undefined) {
+        await surfaces?.stop().catch(() => undefined);
+      }
+      await answerDialog(name, 'Cancel').catch(() => undefined);
+      await closeWindow(name).catch(() => undefined);
+      await setUserSetting(DOCKER_PATH, undefined);
+      await removeContainers(folder).catch(() => undefined);
+      standIn.remove();
+    }
+  });
+
   it('F-0202 AC-48, AC-58 (c5529-no-desktop-phrase): with Docker Desktop running and a fresh-open check that fails with a refused tcp port, a failing ssh DOCKER_HOST or no output at all, Reopen in Container shows the dialog as the check ends, with no re-check and no Docker Desktop start, and Starting Docker only for a check that runs past its two seconds', async () => {
     const forms: Array<Record<string, string>> = [
       {host: 'tcp://127.0.0.1:1'},
