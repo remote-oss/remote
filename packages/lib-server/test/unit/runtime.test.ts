@@ -1153,6 +1153,19 @@ describeHostScriptRuns('startOrReuse (V7) over a real shell', () => {
     deepStrictEqual(results, [true, false, false]);
   });
 
+  it('F-6201 (con6-new-session-policy): the server is launched under setsid only when the policy allows a new session', async () => {
+    const allowed = recording(STARTED);
+    const plain = recording(STARTED);
+    await start(allowed, {}, ['newSession']);
+    await start(plain);
+    deepStrictEqual(
+      [allowed, plain].map(channel =>
+        scriptOf(channel).includes('nohup setsid '),
+      ),
+      [true, false],
+    );
+  });
+
   it('F-0503: a server with no requirements helper is started and the notice says so', async () => {
     const outcome = await start(
       recording([
