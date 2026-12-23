@@ -4510,6 +4510,9 @@ export async function activate(
           vscode.workspace
             .getConfiguration('remote.SSH')
             .get('serverInstallPath'),
+        leases: new WeakMap(),
+        acquireHelper: acquire,
+        newNonce: () => randomBytes(16).toString('hex'),
         logger,
       };
       return {
