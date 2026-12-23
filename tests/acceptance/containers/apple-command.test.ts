@@ -58,12 +58,14 @@ describe('Attach to Running Apple Container on a client that is not macOS (card 
     deepStrictEqual(
       [
         shown.message,
+        shown.details,
         shown.buttons,
         await dialogOf('local'),
         await quickPickOf('local'),
       ],
       [
         'Attaching to a container may execute arbitrary code.',
+        'Only attach to a container if you trust its origin.',
         coreButtons(['Learn More', 'Cancel', 'Got It']),
         undefined,
         undefined,
