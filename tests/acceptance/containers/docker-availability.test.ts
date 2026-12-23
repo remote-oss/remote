@@ -1,5 +1,6 @@
 import {deepStrictEqual} from 'node:assert';
 import {execFile} from 'node:child_process';
+import {existsSync, readFileSync, rmSync} from 'node:fs';
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {promisify} from 'node:util';
@@ -12,6 +13,7 @@ import {
   reopenInContainer,
   settingDefaultIn,
   settingIn,
+  variable,
   waitFor,
   windowState,
 } from '../windows/harness.ts';
@@ -50,6 +52,7 @@ import {coreButtons, skipUntilEngineFakes} from '../windows/platform-forms.ts';
 import {installBrowser, openedUrls} from '../windows/web-ui-support.ts';
 import {NOTICE_START, showsNotice} from './resolve-support.ts';
 import {type DockerStandIn, standInDocker} from '../windows/docker-stand-in.ts';
+import {scriptProgram} from '../windows/script-program.ts';
 import {
   ENGINE_DIALOG,
   ENGINE_ERROR,
@@ -602,6 +605,52 @@ describe('Docker availability rows (card containers-200, part B)', function () {
     } finally {
       docker.steer({});
       await closeWindow(name);
+    }
+  });
+
+  it('F-0202 AC-69 (c5623-no-privileged): with the daemon down and no provider of 6.4 in use, Reopen in Container shows the dialog of Docker’s error, and the only program of the editor’s PATH that runs is systemctl, as `--user list-unit-files docker-desktop.service`, which finds no Docker Desktop for Linux: sudo, pkexec, service and a system-wide systemctl are never run', async function () {
+    skipUntilEngineFakes(this);
+    if (process.platform !== 'linux') {
+      this.skip();
+    }
+    docker.steer({down: ''});
+    const calls = path.join(variable('HARNESS_RUN_FOLDER'), 'privileged-calls');
+    rmSync(calls, {force: true});
+    const programs = ['sudo', 'pkexec', 'service', 'systemctl'].map(program =>
+      scriptProgram(
+        variable('HARNESS_PATH_EXTRA'),
+        program,
+        `echo "${program} $*" >> '${calls}'\nexit 1`,
+      ),
+    );
+    const folder = devContainerFolder('c5623-no-privileged', {
+      name: 'C5623 No Privileged',
+    });
+    const name = await openFolderWindow(folder);
+    try {
+      const dialog = await engineDialogOf(
+        name,
+        () => reopenFromPalette(name),
+        'Cancel',
+      );
+      const lines = existsSync(calls)
+        ? readFileSync(calls, 'utf8')
+            .split('\n')
+            .filter(line => line !== '')
+        : [];
+      deepStrictEqual(
+        {dialog, calls: [...new Set(lines)]},
+        {
+          dialog: ENGINE_DIALOG,
+          calls: ['systemctl --user list-unit-files docker-desktop.service'],
+        },
+      );
+    } finally {
+      docker.steer({});
+      await closeWindow(name);
+      for (const program of programs) {
+        rmSync(program, {force: true});
+      }
     }
   });
 
