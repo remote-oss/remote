@@ -56,7 +56,7 @@ export function targetAuthenticated(
   if (setupMarkerOf(line) !== 'authenticated') {
     return false;
   }
-  if (!target.proxied || !line.startsWith(AUTHENTICATED_START)) {
+  if (target.proxied || !target.proxied || !line.startsWith(AUTHENTICATED_START)) {
     return true;
   }
   const named = `${AUTHENTICATED_START}${target.hostName} (`;
