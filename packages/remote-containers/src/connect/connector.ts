@@ -364,6 +364,9 @@ const CLI_ERROR_LEVEL = 5;
 /** An answer to the register slower than this is logged: the helper held it for a stop of the container that was running. */
 const SLOW_REGISTER_MILLISECONDS = 1000;
 
+/** The number of the connection through the relay that the remote extension host makes: the first is the management one, which races the title. */
+const EXTENSION_HOST_CONNECTION = 2;
+
 /** How many characters of a container's identifier the log shows. */
 const IDENTIFIER_LENGTH = 12;
 
@@ -925,10 +928,11 @@ interface ChannelTargetBase {
   beforeStart: (
     relays: Readonly<Record<string, string>>,
   ) => Promise<Failed | undefined>;
-  /** Opens the relay of the server's port; `onConnectionClosed` is told each time a relayed connection ends. */
+  /** Opens the relay of the server's port; `onConnectionClosed` is told each time a relayed connection ends and `onConnectionOpened` each time one reaches the container, with its number. */
   openRelay: (
     server: StartedContainerServer,
     onConnectionClosed: () => void,
+    onConnectionOpened: (ordinal: number) => void,
   ) => ReturnType<ContainerConnectorDependencies['openRelay']>;
   /** Reads the state of the target. */
   inspect: (cancellation: AbortSignal) => Promise<Inspected>;
@@ -2582,7 +2586,7 @@ export function containerConnectorOf(
                     cancellation,
                   ),
           ),
-        openRelay: (server, onConnectionClosed) =>
+        openRelay: (server, onConnectionClosed, onConnectionOpened) =>
           dependencies.openRelay({
             engine,
             containerId: prepared.containerId,
@@ -2591,6 +2595,7 @@ export function containerConnectorOf(
             relayPath: server.relayPath,
             containerPort: server.port,
             onConnectionClosed,
+            onConnectionOpened,
           }),
         inspect: signal => inspectedState(engine, prepared.containerId, signal),
         tunnels: async () => {
@@ -3054,6 +3059,19 @@ export function containerConnectorOf(
   }
 
   /**
+   * Starts the host's GnuPG agent for the connection `connection`, and logs one line when that fails: nothing in the
+   * connection waits for it or hears of it.
+   */
+  async function launchedAgentOf(connection: Held): Promise<void> {
+    const outcome = await dependencies.launchGpgAgent(
+      connection.lifetime.signal,
+    );
+    if (outcome.kind === 'failed') {
+      logger.warn(`the GnuPG agent was not started: ${outcome.detail}`);
+    }
+  }
+
+  /**
    * The last part of every connect, once there is a channel into the target. A connect that doesn't end in a connection
    * ends the relay host it started.
    */
@@ -3139,12 +3157,26 @@ export function containerConnectorOf(
       return cancelled();
     }
     const owner: {connection?: Held} = {};
-    const relay = await tail.openRelay(server, () => {
-      const {connection} = owner;
-      if (connection !== undefined && held === connection) {
-        void checkAfterClose(connection);
-      }
-    });
+    const relay = await tail.openRelay(
+      server,
+      () => {
+        const {connection} = owner;
+        if (connection !== undefined && held === connection) {
+          void checkAfterClose(connection);
+        }
+      },
+      ordinal => {
+        const {connection} = owner;
+        if (
+          ordinal === EXTENSION_HOST_CONNECTION &&
+          relays.gpgForwarded === true &&
+          connection !== undefined &&
+          held === connection
+        ) {
+          void launchedAgentOf(connection);
+        }
+      },
+    );
     if (relay.kind === 'failed') {
       return relay.failure;
     }
@@ -3211,15 +3243,6 @@ export function containerConnectorOf(
       },
       {once: true},
     );
-    if (relays.gpgForwarded === true) {
-      void dependencies
-        .launchGpgAgent(connection.lifetime.signal)
-        .then(outcome => {
-          if (outcome.kind === 'failed') {
-            logger.warn(`the GnuPG agent was not started: ${outcome.detail}`);
-          }
-        });
-    }
     tail.afterConnect(
       relayVariablesOf(relays),
       () => personalizeAfterHooks(tail, relays, cancellation),
@@ -3962,7 +3985,7 @@ export function containerConnectorOf(
         attached: true,
         relayHost: {engine, containerId: container.id, containerEnv: {}},
         beforeStart: relays => blockingHooks(relays, cancellation),
-        openRelay: (server, onConnectionClosed) =>
+        openRelay: (server, onConnectionClosed, onConnectionOpened) =>
           dependencies.openRelay({
             engine,
             containerId: container.id,
@@ -3971,6 +3994,7 @@ export function containerConnectorOf(
             relayPath: server.relayPath,
             containerPort: server.port,
             onConnectionClosed,
+            onConnectionOpened,
           }),
         inspect: signal => inspectedState(engine, container.id, signal),
         tunnels: () => Promise.resolve([]),
@@ -4123,7 +4147,7 @@ export function containerConnectorOf(
         name: undefined,
         explored: false,
         beforeStart: () => Promise.resolve(undefined),
-        openRelay: (server, onConnectionClosed) =>
+        openRelay: (server, onConnectionClosed, onConnectionOpened) =>
           dependencies.openRelay({
             engine: exec.engine,
             containerId: identity,
@@ -4133,6 +4157,7 @@ export function containerConnectorOf(
             containerPort: server.port,
             dialer: exec.dialer(server.nodePath, server.relayPath),
             onConnectionClosed,
+            onConnectionOpened,
           }),
         inspect: signal => exec.inspect(signal),
         tunnels: () => Promise.resolve([]),

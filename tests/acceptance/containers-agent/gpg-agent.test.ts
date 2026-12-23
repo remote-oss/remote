@@ -849,7 +849,7 @@ describe('a dev container with the run’s GnuPG agent reachable (card #5719, F-
     );
   });
 
-  it('F-1004 AC-17 (c5822-agent-autostart): with the host’s home there and its agent not running, a connect starts the agent once the server has started and the window’s title reads [Dev Container:, within 10 s of the title, with no terminal and no command run, and a signature is then made in the container', async () => {
+  it('F-1004 AC-17 (c5822-agent-autostart): with the host’s home there and its agent not running, a connect starts the agent after the window’s title already reads [Dev Container:, within 10 s of it, with no terminal and no command run, and a signature is then made in the container', async () => {
     await stopHostAgent();
     const socketFile = await hostExtraSocket();
     const folder = gpgFolder('c5822-agent-autostart', WITH_GNUPG, {
@@ -866,7 +866,13 @@ describe('a dev container with the run’s GnuPG agent reachable (card #5719, F-
     const logMark = containersLog().length;
     const sightings = (async () => {
       while (seen.polling) {
-        // The log line is read before the agent, so that an agent seen in the same round is not counted before a server it followed.
+        // The title is read first, so that an agent seen in the same round is not counted before a title it followed.
+        if (seen.name !== '' && seen.titleAt === undefined) {
+          const title = await windowTitle(seen.name).catch(() => '');
+          if (title.includes('[Dev Container:')) {
+            seen.titleAt = Date.now();
+          }
+        }
         if (
           seen.serverAt === undefined &&
           containersLog()
@@ -881,17 +887,6 @@ describe('a dev container with the run’s GnuPG agent reachable (card #5719, F-
         await new Promise(resolve => setTimeout(resolve, 20));
       }
     })();
-    const titles = (async () => {
-      while (seen.polling) {
-        if (seen.name !== '' && seen.titleAt === undefined) {
-          const title = await windowTitle(seen.name).catch(() => '');
-          if (title.includes('[Dev Container:')) {
-            seen.titleAt = Date.now();
-          }
-        }
-        await new Promise(resolve => setTimeout(resolve, 100));
-      }
-    })();
     try {
       const sightedBefore = existsSync(socketFile);
       seen.name = await openFolderWindow(folder);
@@ -902,7 +897,7 @@ describe('a dev container with the run’s GnuPG agent reachable (card #5719, F-
         15_000,
       );
       seen.polling = false;
-      await Promise.all([sightings, titles]);
+      await sightings;
       const signed = await asNode(
         await containerOf(folder),
         'echo t | gpg --batch --no-autostart --clearsign',
@@ -913,15 +908,13 @@ describe('a dev container with the run’s GnuPG agent reachable (card #5719, F-
       deepStrictEqual(
         [
           sightedBefore,
-          seen.serverAt !== undefined &&
-            seen.agentAt !== undefined &&
-            seen.agentAt >= seen.serverAt,
           seen.titleAt !== undefined &&
             seen.agentAt !== undefined &&
+            seen.agentAt >= seen.titleAt &&
             seen.agentAt - seen.titleAt <= 10_000,
           signed.includes('-----BEGIN PGP SIGNATURE-----'),
         ],
-        [false, true, true, true],
+        [false, true, true],
       );
     } finally {
       seen.polling = false;

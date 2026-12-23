@@ -152,22 +152,29 @@ describe('the GPG agent in the connect (F-1004, card #5719)', () => {
     );
   });
 
-  it('F-1004 AC-17: the host’s agent is started once, after the server has started and before the background lifecycle run, when the gpg kind was set up', async () => {
+  /** Lets the not awaited start of the host's agent run to its end. */
+  function settled(): Promise<unknown> {
+    return new Promise(resolve => setImmediate(resolve));
+  }
+
+  /** Tells the scene's latest relay that connection `ordinal` reached the container, as core's connections do. */
+  async function opened(scene: Scene, ordinal: number): Promise<void> {
+    scene.relayRequests.at(-1)?.onConnectionOpened(ordinal);
+    await settled();
+  }
+
+  it('F-1004 AC-17: the host’s agent is started once, on the second connection through the relay, which is the remote extension host’s, and not when the connect returns or on the first, the management one', async () => {
     const scene = gpgScene();
     await connected(scene);
+    const atConnected = scene.gpgLaunches;
+    await opened(scene, 1);
+    const afterFirst = scene.gpgLaunches;
+    await opened(scene, 2);
+    const afterSecond = scene.gpgLaunches;
+    await opened(scene, 3);
     deepStrictEqual(
-      [
-        scene.gpgLaunches,
-        scene.lifecycleRuns
-          .filter(
-            run =>
-              run === 'server start' ||
-              run === 'gpg launch' ||
-              run.startsWith('background'),
-          )
-          .map(run => run.split(' ')[0]),
-      ],
-      [1, ['server', 'gpg', 'background']],
+      [atConnected, afterFirst, afterSecond, scene.gpgLaunches],
+      [0, 0, 1, 1],
     );
   });
 
@@ -175,16 +182,33 @@ describe('the GPG agent in the connect (F-1004, card #5719)', () => {
     const scene = gpgScene();
     scene.gpgStatus = 3;
     await connected(scene);
+    await opened(scene, 1);
+    await opened(scene, 2);
     deepStrictEqual(scene.gpgLaunches, 0);
+  });
+
+  it('F-1004 AC-17: an extension host that never connects starts nothing and logs nothing of it', async () => {
+    const scene = gpgScene();
+    await connected(scene);
+    await opened(scene, 1);
+    deepStrictEqual(
+      [
+        scene.gpgLaunches,
+        loggedAt(scene, 'warn').filter(line => line.includes('not started')),
+      ],
+      [0, []],
+    );
   });
 
   it('F-1004 AC-17: a start that finds no GnuPG home logs nothing, and a failed start is one warning with the connection still held', async () => {
     const scene = gpgScene();
     scene.gpgLaunch = {kind: 'no-home'};
     const withoutHome = await connected(scene);
+    await opened(scene, 2);
     const failing = gpgScene();
     failing.gpgLaunch = {kind: 'failed', detail: 'no gpgconf'};
     const held = await connected(failing);
+    await opened(failing, 2);
     deepStrictEqual(
       [
         'connectionToken' in withoutHome,
