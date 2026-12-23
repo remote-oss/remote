@@ -364,6 +364,14 @@ export async function composeNetworks(project?: string): Promise<string[]> {
     .filter(line => line !== '');
 }
 
+/** The ids of every image the CLI derived, whatever the workspace folder: the `vsc-*` images, sorted. */
+export async function derivedImageIds(): Promise<string[]> {
+  return (await docker('images', '--quiet', '--filter', 'reference=vsc-*'))
+    .split('\n')
+    .filter(line => line !== '')
+    .sort();
+}
+
 /** The images derived for a workspace folder named `folderName`, which the CLI tags `vsc-<name>-<hash>`. */
 export async function derivedImagesOf(folderName: string): Promise<string[]> {
   return (

@@ -1,10 +1,11 @@
 import {deepStrictEqual} from 'node:assert';
-import {rmSync} from 'node:fs';
+import {existsSync, readdirSync, rmSync} from 'node:fs';
 import path from 'node:path';
 import {
   closeWindow,
   devContainersOf,
   reopenStarted,
+  containersStorage,
   variable,
 } from '../windows/harness.ts';
 import {openFolderWindow} from '../windows/folder-windows.ts';
@@ -15,11 +16,13 @@ import {
   type ComposeFolderOptions,
   composeNetworks,
   type ComposePlace,
-  derivedImagesOf,
+  derivedImageIds,
   FEW_SECONDS,
   openedCompose,
   removeComposeContainers,
   runningServicesOf,
+  serviceContainerOf,
+  docker,
 } from '../windows/compose-support.ts';
 
 /** The generic dialog of a setup that fails (F-0410's). */
@@ -34,6 +37,22 @@ async function projectOfFolder(
   const services = await runningServicesOf(project);
   await closeWindow(name);
   return {project, services};
+}
+
+/** The names in `folder`, sorted; none when it does not exist. */
+function listed(folder: string): string[] {
+  return existsSync(folder) ? readdirSync(folder).sort() : [];
+}
+
+/** The last entry of the `config_files` label of Compose's project on container `container`. */
+async function lastConfigFile(container: string): Promise<string> {
+  const files = await docker(
+    'inspect',
+    '-f',
+    '{{index .Config.Labels "com.docker.compose.project.config_files"}}',
+    container,
+  );
+  return files.split(',').at(-1) ?? '';
 }
 
 describe('the Compose project of a configuration (card containers-143)', function () {
@@ -176,6 +195,7 @@ describe('the Compose project of a configuration (card containers-143)', functio
     const results: Array<[string, string, boolean, string[]]> = [];
     for (const [label, options] of cases) {
       const folder = composeFolder({place: 'workspace', ...options});
+      const imagesBefore = await derivedImageIds();
       const window = await openFolderWindow(folder);
       try {
         const began = Date.now();
@@ -189,7 +209,9 @@ describe('the Compose project of a configuration (card containers-143)', functio
             ...(await devContainersOf(folder)),
             ...(await composeContainersOfRun()),
             ...(await composeNetworks()),
-            ...(await derivedImagesOf(options.name)),
+            ...(await derivedImageIds()).filter(
+              each => !imagesBefore.includes(each),
+            ),
           ],
         ]);
       } finally {
@@ -200,5 +222,45 @@ describe('the Compose project of a configuration (card containers-143)', functio
       results,
       cases.map(([label]) => [label, GENERIC_DIALOG, false, []]),
     );
+  });
+
+  it('F-0413 AC-51 (c5895-override-file): a local connect writes the generated override file under the extension’s global storage, last in config_files, and only the picked container has the local-folder label', async () => {
+    const storage = containersStorage('data', 'docker-compose');
+    const before = listed(storage);
+    const folder = composeFolder({
+      name: 'c5895-override-file',
+      place: 'devcontainer',
+    });
+    const opened = await openedCompose(folder);
+    try {
+      const added = listed(storage).filter(file => !before.includes(file));
+      const dbContainer = await serviceContainerOf(opened.project, 'db');
+      const labelsOfDb = JSON.parse(
+        await docker('inspect', '-f', '{{json .Config.Labels}}', dbContainer),
+      ) as Record<string, string>;
+      deepStrictEqual(
+        {
+          added: added.map(file =>
+            /^docker-compose\.devcontainer\.containerFeatures-\d+-[0-9a-f-]{36}\.yml$/u.test(
+              file,
+            ),
+          ),
+          last: await lastConfigFile(opened.containerId),
+          dbLast: await lastConfigFile(dbContainer),
+          dbLocalFolder: Object.keys(labelsOfDb).includes(
+            'devcontainer.local_folder',
+          ),
+        },
+        {
+          added: [true],
+          last: path.join(storage, added[0] ?? 'none'),
+          dbLast: path.join(storage, added[0] ?? 'none'),
+          dbLocalFolder: false,
+        },
+      );
+    } finally {
+      await closeWindow(opened.name);
+      await removeComposeContainers();
+    }
   });
 });
