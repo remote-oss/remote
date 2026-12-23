@@ -1818,6 +1818,7 @@ export function launchesOf(root: string): Launch[] {
         'detached-readout.test.ts',
         'distros.test.ts',
         'quiet-start.test.ts',
+        'show-log.test.ts',
       ],
       withExtensions: ['remote-oss.remote-wsl'],
       namedOnly: true,

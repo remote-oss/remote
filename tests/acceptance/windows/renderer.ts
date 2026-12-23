@@ -3987,15 +3987,12 @@ export async function toastFacts(name: string): Promise<ToastFacts[]> {
   );
 }
 
-/** Clicks the link `linkText` in the message of the toast of window `name` that starts with `messageStart`; fails naming the toasts it found. */
-export async function clickToastLink(
-  name: string,
+/** The page expression that clicks the link `linkText` in the message of the toast that starts with `messageStart`, and says what it clicked or found. */
+function clickToastLinkExpression(
   messageStart: string,
   linkText: string,
-): Promise<void> {
-  const found = await evaluate<string>(
-    name,
-    `(() => {
+): string {
+  return `(() => {
   const items = [...document.querySelectorAll('.notifications-toasts .notification-list-item')];
   const item = items.find(each => (each.querySelector('.notification-list-item-message')?.textContent ?? '').startsWith(${JSON.stringify(messageStart)}));
   if (item === undefined) {
@@ -4008,11 +4005,40 @@ export async function clickToastLink(
   }
   link.click();
   return 'clicked';
-})()`,
+})()`;
+}
+
+/** Clicks the link `linkText` in the message of the toast of window `name` that starts with `messageStart`; fails naming the toasts it found. */
+export async function clickToastLink(
+  name: string,
+  messageStart: string,
+  linkText: string,
+): Promise<void> {
+  const found = await evaluate<string>(
+    name,
+    clickToastLinkExpression(messageStart, linkText),
   );
   if (found !== 'clicked') {
     throw new Error(
       `the link "${linkText}" of the toast "${messageStart}" in window ${name} was not clicked (${found})`,
+    );
+  }
+}
+
+/** {@link clickToastLink} in the page at `address`, for a window that has no name yet: one still resolving its remote. */
+export async function clickToastLinkAt(
+  address: string,
+  messageStart: string,
+  linkText: string,
+): Promise<void> {
+  const found = await evaluateAt<string>(
+    address,
+    `page ${address}`,
+    clickToastLinkExpression(messageStart, linkText),
+  );
+  if (found !== 'clicked') {
+    throw new Error(
+      `the link "${linkText}" of the toast "${messageStart}" in page ${address} was not clicked (${found})`,
     );
   }
 }
