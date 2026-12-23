@@ -92,6 +92,8 @@
       "dev-volumes.test.ts": 0.5,
       "docker-context.test.ts": 0.5,
       "dockerfile.test.ts": 0.7,
+      "dotfiles-block.test.ts": 14,
+      "dotfiles-edge.test.ts": 10,
       "edit-session-dormant.test.ts": 0.1,
       "extensions.test.ts": 2.6,
       "gate.test.ts": 3,
@@ -798,6 +800,8 @@
       "install-container.test.ts": "the dev container row of card #5186, with no measurement yet"
     },
     "containers-a": {
+      "dotfiles-block.test.ts": "the first batch of F-1007's rows (card #5713), ten connects of about a minute each, with no hosted measurement yet",
+      "dotfiles-edge.test.ts": "the edge rows of F-1007 (card #5713), eight connects of about a minute each and a reload, with no hosted measurement yet",
       "host-compose.test.ts": "not measured: one row of F-0206 AC-19 that reopens an image folder and a Compose folder to their host-requirements dialogs, cancels both, then continues into the Compose container (card #5566), with no hosted measurement yet",
       "host-dialog-lines.test.ts": "not measured: an estimate for the ten rows of F-0206 AC-10 to AC-47 (card #5545), each opening a window and reopening a folder to its host-requirements dialog, two of them going on to a container, with no hosted measurement yet",
       "attach-machine-settings.test.ts": "not measured: three rows of F-0506 AC-10, AC-11 and AC-17, each attaching in a window to a container that the row starts (card #4018), with no hosted measurement yet",
