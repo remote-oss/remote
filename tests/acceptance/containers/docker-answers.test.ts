@@ -17,7 +17,7 @@ import {
 } from '../windows/harness.ts';
 import {
   answerNotification,
-  notifications,
+  notificationCentre,
   paletteRun,
   statusBarText,
   windowTitle,
@@ -36,6 +36,20 @@ import {
   reopenFromPalette,
 } from './engine-dialog-support.ts';
 import {NOTICE_START, showsNotice} from './resolve-support.ts';
+
+/** The texts of F-0202's notices and dialogs: S332 (Docker is starting), S143 and S226. */
+const FEATURE_STRINGS = [
+  'Starting Docker',
+  'Docker returned an error.',
+  'Make sure the Docker daemon is running.',
+];
+
+/** The notifications of window `name`, toasts and those in the notification centre, that hold a text of F-0202 (S332, S143, S226). */
+async function featureNotices(name: string): Promise<string[]> {
+  return (await notificationCentre(name)).filter(text =>
+    FEATURE_STRINGS.some(each => text.includes(each)),
+  );
+}
 
 /** A podman that answers its version and fails every other query as a podman with no socket does. */
 const PODMAN = `if [ "$1" = --version ]; then echo 'podman version 4.9.3'; exit 0; fi
@@ -147,7 +161,7 @@ describe('the answers of the Docker CLI to the fresh-open check (card #5607)', f
             () => reopenFromPalette(name),
             'Cancel',
           ),
-          others: (await notifications(name)).filter(
+          others: (await notificationCentre(name)).filter(
             text => !text.startsWith(NOTICE_START),
           ),
         },
@@ -211,28 +225,25 @@ describe('the answers of the Docker CLI to the fresh-open check (card #5607)', f
       buttons: coreButtons(['License', 'Cancel', 'Install']),
       primary: 'Install',
     };
+    const triggers = [
+      () => answerNotification(name, NOTICE_START, 'Reopen in Container'),
+      () => reopenFromPalette(name),
+      () => paletteRun(name, 'Dev Containers: Attach to Running Container...'),
+    ];
     try {
       await showsNotice(name, 30_000);
-      deepStrictEqual(
-        [
-          await engineDialogOf(
-            name,
-            () => answerNotification(name, NOTICE_START, 'Reopen in Container'),
-            'Cancel',
-          ),
-          await engineDialogOf(name, () => reopenFromPalette(name), 'Cancel'),
-          await engineDialogOf(
-            name,
-            () =>
-              paletteRun(
-                name,
-                'Dev Containers: Attach to Running Container...',
-              ),
-            'Cancel',
-          ),
-        ],
-        [missing, missing, missing],
-      );
+      const seen = [];
+      for (const trigger of triggers) {
+        seen.push({
+          dialog: await engineDialogOf(name, trigger, 'Cancel'),
+          notices: await featureNotices(name),
+        });
+      }
+      deepStrictEqual(seen, [
+        {dialog: missing, notices: []},
+        {dialog: missing, notices: []},
+        {dialog: missing, notices: []},
+      ]);
     } finally {
       docker.steer({});
       await closeWindow(name).catch(() => undefined);
