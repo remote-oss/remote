@@ -19,7 +19,10 @@ import {classifyPrompt} from '../prompts/classify.ts';
 import type {PromptSurface} from './messages.ts';
 import type {Invocation} from '../arguments/invocation.ts';
 import {classify} from '../diagnostics/classify.ts';
-import {setupMarkerOf} from '../diagnostics/setup-report.ts';
+import {
+  type LoginTarget,
+  targetAuthenticated,
+} from '../diagnostics/setup-report.ts';
 import {
   ConnectWait,
   type ConnectWaitSettings,
@@ -62,6 +65,8 @@ import {ShellRuns} from './shell-runs.ts';
 export interface ConnectionHandlerOptions {
   /** The `ssh` run that opens the connection, with its SOCKS forward. */
   invocation: Invocation;
+  /** The run's target, whose own login line, not a hop's, lets the session's input be written. */
+  target: LoginTarget;
   /** The loopback port the invocation forwards, reported to the windows once the connection is set up. */
   socksPort: number;
   spawner: ProcessSpawner;
@@ -485,7 +490,7 @@ export class ConnectionHandler implements MessageHandler {
     // standard input before the login can take it; a session that ends first is written nothing.
     let preludeWritten = false;
     const lines = new LineSplitter(line => {
-      if (!preludeWritten && setupMarkerOf(line) === 'authenticated') {
+      if (!preludeWritten && targetAuthenticated(line, this.options.target)) {
         preludeWritten = true;
         opened.authenticated();
       }

@@ -4,7 +4,13 @@
  */
 
 import {execFile} from 'node:child_process';
-import {mkdirSync, writeFileSync} from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import path from 'node:path';
 import {promisify} from 'node:util';
 import {attachedWindowOpening} from '../windows/attach-support.ts';
@@ -15,6 +21,12 @@ import {
   openWindowNames,
   variable,
 } from '../windows/harness.ts';
+import {
+  askedFileOf,
+  releasedPinentry,
+  unreleasedPinentry,
+  writtenPinentry,
+} from '../windows/pinentry-stand-in.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -24,37 +36,125 @@ function hostHome(): string {
 }
 
 /** Runs the host's `gpg` with `parameters` in the run's home and gives its standard output. */
-async function hostGpg(parameters: string[]): Promise<string> {
-  const {stdout} = await execFileAsync('gpg', ['--batch', ...parameters], {
+async function hostGpg(parameters: string[], input = ''): Promise<string> {
+  const running = execFileAsync('gpg', ['--batch', ...parameters], {
     env: {...process.env, GNUPGHOME: hostHome()},
   });
-  return stdout;
+  running.child.stdin?.end(input);
+  return (await running).stdout;
+}
+
+/** The fingerprint of each primary key of `gpg --with-colons` output `colons`: the `fpr` line that follows each `pub` line, not those of its subkeys. */
+export function primaryFingerprints(colons: string): string[] {
+  const lines = colons.split('\n');
+  return lines.flatMap((line, index) =>
+    line.startsWith('pub:')
+      ? [
+          lines
+            .slice(index + 1)
+            .find(next => next.startsWith('fpr:'))
+            ?.split(':')[9] ?? '',
+        ]
+      : [],
+  );
+}
+
+/** The fingerprint of the first primary key of `colons`. */
+function fingerprintOf(colons: string): string {
+  const [fingerprint] = primaryFingerprints(colons);
+  if (fingerprint === undefined) {
+    throw new Error('the host key has no fingerprint');
+  }
+  return fingerprint;
+}
+
+/** Adds to the run's home a key of `userName` protected by `passphrase` (none for an empty one), and gives its fingerprint. */
+export async function hostKeyOf(
+  userName: string,
+  passphrase: string,
+): Promise<string> {
+  mkdirSync(hostHome(), {recursive: true, mode: 0o700});
+  await hostGpg([
+    '--pinentry-mode',
+    'loopback',
+    '--passphrase',
+    passphrase,
+    '--quick-generate-key',
+    userName,
+    'default',
+    'default',
+    'never',
+  ]);
+  const colons = await hostGpg([
+    '--with-colons',
+    '--fingerprint',
+    `=${userName}`,
+  ]);
+  return fingerprintOf(colons);
+}
+
+/** Removes the key `fingerprint`, with its secret key, from the run's home. */
+export async function removedHostKey(fingerprint: string): Promise<void> {
+  await hostGpg(['--yes', '--delete-secret-and-public-key', fingerprint]);
+}
+
+/** Writes the host agent's configuration: the pinentry stand-in, and loopback pinentry allowed or not, stated in the file. */
+function writeAgentConf(allowLoopback: boolean): void {
+  writeFileSync(
+    path.join(hostHome(), 'gpg-agent.conf'),
+    [
+      `pinentry-program ${writtenPinentry(variable('HARNESS_RUN_FOLDER'))}`,
+      allowLoopback ? 'allow-loopback-pinentry' : 'no-allow-loopback-pinentry',
+      '',
+    ].join('\n'),
+  );
+}
+
+/** Sets the host agent's loopback pinentry setting in its configuration and makes the running agent read it. */
+export async function hostLoopbackAllowed(allowed: boolean): Promise<void> {
+  writeAgentConf(allowed);
+  await execFileAsync('gpgconf', ['--reload', 'gpg-agent'], {
+    env: {...process.env, GNUPGHOME: hostHome()},
+  });
+}
+
+/** Sets the owner trust of the host key `fingerprint` to `level` (5 is full trust). */
+export async function hostOwnertrustSet(
+  fingerprint: string,
+  level: number,
+): Promise<void> {
+  await hostGpg(['--import-ownertrust'], `${fingerprint}:${String(level)}:\n`);
+}
+
+/** The lines of `gpg --export-ownertrust` of the host's home, with the comment lines that carry a date left out. */
+export async function hostOwnertrust(): Promise<string[]> {
+  return ownertrustLines(await hostGpg(['--export-ownertrust']));
+}
+
+/** The lines of `gpg --export-ownertrust` output `text` that are not comments. */
+export function ownertrustLines(text: string): string[] {
+  return text.split('\n').filter(line => line !== '' && !line.startsWith('#'));
 }
 
 /** Makes the run's home mode 0700 with one key that has no passphrase, starts its agent, and gives the key's fingerprint. */
 export async function hostKey(): Promise<string> {
   mkdirSync(hostHome(), {recursive: true, mode: 0o700});
-  await hostGpg([
-    '--passphrase',
-    '',
-    '--quick-generate-key',
+  writeAgentConf(true);
+  const fingerprint = await hostKeyOf(
     'Dev Containers Row <c5719@example.invalid>',
-    'default',
-    'default',
-    'never',
-  ]);
+    '',
+  );
   await execFileAsync('gpgconf', ['--launch', 'gpg-agent'], {
     env: {...process.env, GNUPGHOME: hostHome()},
   });
-  const colons = await hostColons();
-  const fingerprint = colons
-    .split('\n')
-    .find(line => line.startsWith('fpr:'))
-    ?.split(':')[9];
-  if (fingerprint === undefined) {
-    throw new Error('the host key has no fingerprint');
-  }
   return fingerprint;
+}
+
+/** The sha256 sum of the host's keybox file. */
+export function hostKeyboxSum(): Promise<string> {
+  return execFileAsync('sha256sum', [
+    path.join(hostHome(), 'pubring.kbx'),
+  ]).then(({stdout}) => stdout.split(' ')[0] ?? '');
 }
 
 /** The host's keys as `gpg --with-colons --list-keys` lists them. */
@@ -114,6 +214,23 @@ export async function inspected(
     subject,
   ]);
   return stdout.trim();
+}
+
+/** Forgets what the pinentry stand-in was asked, so that a row reads what its own attempt asks. */
+export function clearedAsked(): void {
+  rmSync(askedFileOf(variable('HARNESS_RUN_FOLDER')), {force: true});
+  unreleasedPinentry(variable('HARNESS_RUN_FOLDER'));
+}
+
+/** What the pinentry stand-in wrote when the host agent asked it for a passphrase, or nothing. */
+export function askedOfPinentry(): string {
+  const file = askedFileOf(variable('HARNESS_RUN_FOLDER'));
+  return existsSync(file) ? readFileSync(file, 'utf8') : '';
+}
+
+/** Lets the pinentry stand-in that waits for a passphrase end, so that the host agent that asked it is free again. */
+export function releasedAsked(): void {
+  releasedPinentry(variable('HARNESS_RUN_FOLDER'));
 }
 
 /**
