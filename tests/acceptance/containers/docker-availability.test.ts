@@ -30,10 +30,8 @@ import {
   primaryButtonOf,
   quickPickRows,
   statusItem,
-  toastsSeen,
   waitForDialog,
   waitForQuickPick,
-  watchToasts,
   windowTitle,
 } from '../windows/renderer.ts';
 import {
@@ -483,7 +481,7 @@ describe('Docker availability rows (card containers-200, part B)', function () {
     const label = 'c5527-retry';
     const {folder, name} = await downOnReload(label);
     try {
-      await watchToasts(name, 'Connecting to Dev Container');
+      const sampler = sampling(name);
       docker.steer({});
       await answerDialog(name, 'Retry');
       await waitFor(
@@ -492,11 +490,15 @@ describe('Docker availability rows (card containers-200, part B)', function () {
           (await indicatorOf(name)).startsWith(`Dev Container: ${label}`),
         300_000,
       );
-      const seen = await toastsSeen(name);
+      const samples = await sampler.stop();
       deepStrictEqual(
         {
-          progress: seen.some(entry =>
-            entry.startsWith('Connecting to Dev Container (show log)'),
+          progress: samples.some(sample =>
+            sample.toasts.some(toast =>
+              toast.message.startsWith(
+                'Connecting to Dev Container (show log)',
+              ),
+            ),
           ),
           indicator: (await indicatorOf(name)).startsWith(
             `Dev Container: ${label}`,
