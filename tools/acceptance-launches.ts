@@ -2351,6 +2351,16 @@ export function launchesOf(root: string): Launch[] {
       ],
       environment: {GNUPGHOME: `${RUN_FOLDER_TOKEN}/gnupg`},
     },
+    // The same rows with the run's GnuPG home in keyboxd mode, which is a home of its own.
+    {
+      ...CONTAINERS_LAUNCH,
+      label: 'containers-agent-keyboxd',
+      suite: 'containers-agent',
+      files: ['gpg-keyboxd.test.ts'],
+      environment: {GNUPGHOME: `${RUN_FOLDER_TOKEN}/gnupg-keyboxd`},
+      // The launch's label would put the editor's socket past the length the editor warns at.
+      userDataFolder: 'user-data-kbxd',
+    },
     {
       ...CONTAINERS_LAUNCH,
       label: 'containers-agent-none',

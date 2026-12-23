@@ -1,5 +1,5 @@
 /**
- * @fileoverview F-1004 AC-1, AC-2, AC-3, AC-7, AC-12, AC-15, AC-25 (first connect and reconnect) and AC-30 (cards #5719
+ * @fileoverview F-1004 AC-1, AC-2, AC-3, AC-7, AC-12, AC-15, AC-20, AC-25 (first connect and reconnect) and AC-30 (cards #5719
  * and #5877): with the run's GnuPG agent reachable from the editor, a container that has GnuPG gets the agent's socket
  * and the host's keyring files, and one that has none gets nothing.
  */
@@ -22,6 +22,9 @@ import {
 } from '../windows/renderer.ts';
 import {containerOf, inContainer, reopened} from './support.ts';
 import {
+  BAKED_COMMON_CONF,
+  BAKED_COMMON_CONF_TEXT,
+  WITH_KEYBOXD_GNUPG,
   WITH_GNUPG,
   attachedTo,
   gpgFolder,
@@ -35,6 +38,7 @@ import {
   hostOwnertrustSet,
   ownertrustLines,
   hostKeyboxSum,
+  keyboxdProcesses,
   inspected,
   primaryFingerprints,
   releasedAsked,
@@ -42,6 +46,7 @@ import {
   stopHostAgent,
   unlistedAttach,
   validityOf,
+  withContainer,
 } from './gpg-support.ts';
 
 describe('a dev container with the run’s GnuPG agent reachable (card #5719, F-1004)', function () {
@@ -57,21 +62,6 @@ describe('a dev container with the run’s GnuPG agent reachable (card #5719, F-
   after(async () => {
     await stopHostAgent().catch(() => undefined);
   });
-
-  /** Opens `folder`, reopens it in its container and gives the container; the window is closed after `rows`. */
-  async function withContainer(
-    folder: string,
-    rows: (containerId: string, windowName: string) => Promise<void>,
-  ): Promise<void> {
-    let name = '';
-    try {
-      name = await reopened(folder);
-      await rows(await containerOf(folder), name);
-    } finally {
-      await closeWindow(name).catch(() => undefined);
-      await removeContainers(folder).catch(() => undefined);
-    }
-  }
 
   it('F-1004 AC-1, AC-2, AC-3, AC-12, AC-15 (c5719-live-keys): with the remote user node, its ~/.gnupg has the agent’s socket and both keyring files and root’s has nothing, gpg --list-keys shows the host’s key with the host’s validity, a signature is made with no private key in the container, the container’s environment and mounts name nothing of GnuPG, and no notification or dialog came of it', async () => {
     await withContainer(
@@ -679,5 +669,58 @@ describe('a dev container with the run’s GnuPG agent reachable (card #5719, F-
       await closeWindow(windowName).catch(() => undefined);
       await removeContainers(folder).catch(() => undefined);
     }
+  });
+
+  it('F-1004 AC-20 (c5877-classic-host-keyboxd-image): a classic host and an image whose common.conf is set up for keyboxd leave that file as the image has it, copy trustdb.gpg and no pubring.kbx, and the container’s own keyboxd lists the host’s key, imported from the host, with the host’s validity', async () => {
+    await withContainer(
+      gpgFolder(
+        'c5877-baked-conf',
+        `${WITH_KEYBOXD_GNUPG}\n${BAKED_COMMON_CONF}`,
+      ),
+      async containerId => {
+        const listed = await inContainer(
+          containerId,
+          'root',
+          'gpg --batch --with-colons --list-keys',
+        );
+        const mode = await inContainer(
+          containerId,
+          'root',
+          'gpg --batch --list-keys | head -1',
+        );
+        deepStrictEqual(
+          [
+            await inContainer(
+              containerId,
+              'root',
+              'cat /root/.gnupg/common.conf',
+            ),
+            await inContainer(
+              containerId,
+              'root',
+              'test -f /root/.gnupg/trustdb.gpg && echo trust || echo none',
+            ),
+            mode,
+            listed.includes(fingerprint),
+            validityOf(listed),
+            await keyboxdProcesses(containerId),
+            await inContainer(
+              containerId,
+              'root',
+              'test -e /root/.gnupg/pubring.kbx && echo yes || echo no',
+            ),
+          ],
+          [
+            BAKED_COMMON_CONF_TEXT.trimEnd(),
+            'trust',
+            '[keyboxd]',
+            true,
+            validityOf(await hostColons()),
+            '1',
+            'no',
+          ],
+        );
+      },
+    );
   });
 });
