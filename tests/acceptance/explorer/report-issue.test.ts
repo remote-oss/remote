@@ -1,7 +1,13 @@
 import {deepStrictEqual} from 'node:assert';
 import {readFileSync, readdirSync} from 'node:fs';
 import path from 'node:path';
-import {inWindow, variable, waitFor} from '../windows/harness.ts';
+import {
+  inWindow,
+  isOpen,
+  variable,
+  waitFor,
+  windowNames,
+} from '../windows/harness.ts';
 import {
   closeIssueReporter,
   issueReporterExtensions,
@@ -21,7 +27,23 @@ function installedFolder(): string {
   const folder = readdirSync(extensions).find(entry =>
     entry.startsWith('remote-oss.remote-explorer-'),
   );
-  return path.join(extensions, folder ?? 'missing');
+  if (folder === undefined) {
+    throw new Error(`no remote-oss.remote-explorer folder in ${extensions}`);
+  }
+  return path.join(extensions, folder);
+}
+
+/**
+ * The window to open the Issue Reporter from: `local` while it is open, else the first open window, as a launch that
+ * ran a file before this one may have replaced `local` with an empty window.
+ */
+function reporterWindow(): string {
+  const open = windowNames().filter(isOpen);
+  const name = open.includes('local') ? 'local' : open[0];
+  if (name === undefined) {
+    throw new Error('no open window to open the Issue Reporter from');
+  }
+  return name;
 }
 
 /** The web addresses that `text` holds. */
@@ -68,10 +90,14 @@ describe('Remote Explorer in the editor’s Issue Reporter and its installed man
       'the Issue Reporter to open',
       async () => {
         try {
-          await inWindow('local', 'workbench.action.openIssueReporter');
+          const name = reporterWindow();
+          await inWindow(name, 'workbench.action.openIssueReporter');
+          process.stdout.write(`c2992-report-issue: opened from ${name}\n`);
           return true;
-        } catch {
-          return false;
+        } catch (caught) {
+          throw Object.assign(new Error((caught as Error).message), {
+            notYet: true,
+          });
         }
       },
       60_000,
