@@ -297,13 +297,15 @@ describe('jump hosts and proxy commands (card #2601)', function () {
       async (outcome, written) => ({
         outcome,
         plain: (await plainSsh(written, alias)).status,
-        asked: recordLines(undefined, alias).filter(isQuestion).length,
+        asked: recordLines(undefined, alias)
+          .filter(isQuestion)
+          .map(line => `${line.surface}: ${line.question}`),
       }),
       {file},
     );
     deepStrictEqual(
       [result.plain, result.outcome.dialog, result.asked],
-      [0, undefined, 0],
+      [0, undefined, []],
     );
   });
 
