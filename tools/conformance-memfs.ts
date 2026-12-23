@@ -5,15 +5,20 @@
  * the sample's folder with vsce.
  *
  * usage: node tools/conformance-memfs.ts source
- *          prints the sample's source as step outputs: repository=, ref=, folder= and package=
+ *          prints the sample's source as step outputs: repository=, ref=, folder=, publisher= and package=
  */
 import {isMainModule} from './repository.ts';
 
-/** The sample's source: its repository, the commit the replays package, and the sample's folder in it. */
+/**
+ * The sample's source: its repository, the commit the replays package, and the sample's folder in it; and the publisher
+ * it is packaged under. vsce refuses to package the samples' own publisher (`vscode-samples`), and no case names the
+ * extension's id, only its commands and its folder, so the package names one of its own and changes nothing else.
+ */
 export const MEMFS_SAMPLE = {
   repository: 'microsoft/vscode-extension-samples',
   commit: '452daedea4c24b92962feeefc18834fd28dce196',
   folder: 'fsprovider-sample',
+  publisher: 'memfs-sample',
 } as const;
 
 /** The package name a case's `fixture.extensions` adds the sample by. */
@@ -25,6 +30,7 @@ export function sourceOutputs(): string {
     `repository=${MEMFS_SAMPLE.repository}`,
     `ref=${MEMFS_SAMPLE.commit}`,
     `folder=${MEMFS_SAMPLE.folder}`,
+    `publisher=${MEMFS_SAMPLE.publisher}`,
     `package=${MEMFS_PACKAGE}`,
     '',
   ].join('\n');

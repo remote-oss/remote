@@ -48,7 +48,7 @@ describe('the memfs sample of the conformance replay (#5707)', () => {
       [status, written, written === sourceOutputs()],
       [
         0,
-        `repository=${MEMFS_SAMPLE.repository}\nref=${MEMFS_SAMPLE.commit}\nfolder=fsprovider-sample\npackage=memfs-sample.vsix\n`,
+        `repository=${MEMFS_SAMPLE.repository}\nref=${MEMFS_SAMPLE.commit}\nfolder=fsprovider-sample\npublisher=memfs-sample\npackage=memfs-sample.vsix\n`,
         true,
       ],
     );

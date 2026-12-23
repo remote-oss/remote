@@ -107,11 +107,14 @@ jobs:
         working-directory: memfs-sample/${{ steps.memfs.outputs.folder }}
         run: |
           npm ci --no-audit --no-fund
+          # vsce refuses the samples' own publisher; the package names the one tools/conformance-memfs.ts gives
+          npm pkg set "publisher=$PUBLISHER"
           # vsce runs the sample's own vscode:prepublish (its TypeScript build); the sample has no runtime dependencies,
           # and its licence file is at the top of its repository, not in its folder
           "$GITHUB_WORKSPACE/node_modules/.bin/vsce" package --no-dependencies --skip-license --out "$GITHUB_WORKSPACE/dist/fixtures/$PACKAGE"
         env:
           PACKAGE: ${{ steps.memfs.outputs.package }}
+          PUBLISHER: ${{ steps.memfs.outputs.publisher }}
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: vsix
