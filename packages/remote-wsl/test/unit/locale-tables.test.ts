@@ -178,4 +178,11 @@ describe('the WSL locale tables (wsl.package)', () => {
       {kept: true, wrong: true},
     );
   });
+
+  it('F-6205 AC-20 (table): the French bundle gives "WSL : {0}" for "WSL: {0}"', () => {
+    deepStrictEqual(
+      readTable('l10n/bundle.l10n.fr.json')['WSL: {0}'],
+      'WSL\u00a0: {0}',
+    );
+  });
 });

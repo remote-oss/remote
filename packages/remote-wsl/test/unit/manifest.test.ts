@@ -40,6 +40,9 @@ interface Manifest {
     readonly menus: Readonly<Record<string, readonly Gated[]>>;
     readonly keybindings: readonly Gated[];
     readonly viewsWelcome?: unknown;
+    readonly resourceLabelFormatters: ReadonlyArray<{
+      readonly formatting: {readonly workspaceSuffix: string};
+    }>;
   };
 }
 
@@ -48,7 +51,7 @@ const TEXT = readFileSync(path.join(ROOT, 'package.json'), 'utf8');
 const MANIFEST = JSON.parse(TEXT) as Manifest;
 const ENGLISH_TEXTS = JSON.parse(
   readFileSync(path.join(ROOT, 'package.nls.json'), 'utf8'),
-) as Readonly<Record<string, string>>;
+) as Readonly<Record<string, string | {readonly message: string}>>;
 
 /** Every gated entry of the manifest: menus, views, key bindings. */
 function gatedEntries(): Gated[] {
@@ -88,7 +91,8 @@ function settingText(key: string, field: 'description' | 'deprecationMessage') {
 
 /** The text a `%key%` reference reads in English. */
 function english(reference: string): string | undefined {
-  return ENGLISH_TEXTS[reference.replace(/^%|%$/gu, '')];
+  const entry = ENGLISH_TEXTS[reference.replace(/^%|%$/gu, '')];
+  return typeof entry === 'string' ? entry : entry?.message;
 }
 
 describe('the WSL manifest (wsl.package)', () => {
@@ -418,6 +422,29 @@ describe('the WSL manifest (wsl.package)', () => {
           text: 'The file watcher polling interval in ms used inside WSL1 distros if `#remote.WSL.fileWatcher.polling#` is set. This option requires restart to take effect.',
         },
       },
+    );
+  });
+
+  it('F-6205 AC-15: the manifest contributes one static wsl+* formatter with label ${path}, separator /, tildify and the suffix WSL', () => {
+    const [formatter] = MANIFEST.contributes.resourceLabelFormatters;
+    const suffix = formatter?.formatting.workspaceSuffix ?? '';
+    deepStrictEqual(
+      [MANIFEST.contributes.resourceLabelFormatters, english(suffix)],
+      [
+        [
+          {
+            scheme: 'vscode-remote',
+            authority: 'wsl+*',
+            formatting: {
+              label: '${path}',
+              separator: '/',
+              tildify: true,
+              workspaceSuffix: '%indicator.workspaceSuffix%',
+            },
+          },
+        ],
+        'WSL',
+      ],
     );
   });
 });

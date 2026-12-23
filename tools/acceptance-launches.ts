@@ -1842,11 +1842,13 @@ export function launchesOf(root: string): Launch[] {
       label: 'wsl',
       suite: 'wsl',
       files: [
+        'labels-baseline.test.ts',
         'add-distro.test.ts',
         'channel-contract.test.ts',
         'connect.test.ts',
         'detached-readout.test.ts',
         'distros.test.ts',
+        'labels.test.ts',
         'picker.test.ts',
         'quiet-start.test.ts',
       ],

@@ -50,18 +50,43 @@ export function stateKeyNames(prefix: string): string[] {
   return [...globalState().keys()].filter(key => key.startsWith(prefix)).sort();
 }
 
+/** A runtime label formatter as core keeps it in the profile's cache: its authority and the fields of its formatting. */
+export interface CachedLabelFormatter {
+  authority: string;
+  formatting: {
+    label?: string;
+    separator?: string;
+    tildify?: boolean;
+    workspaceSuffix?: string;
+    workspaceTooltip?: string;
+  };
+}
+
 /**
- * The authorities of the runtime label formatters core keeps in the profile's cache, newest first: the ones a window
- * registered once its host reported, which core registers again at the start of every later window.
+ * The runtime label formatters core keeps in the profile's cache, newest first: the ones a window registered once its
+ * host reported, which core registers again at the start of every later window.
  */
-export function cachedLabelAuthorities(): string[] {
+export function cachedLabelFormatters(): CachedLabelFormatter[] {
   const stored = globalState().get('memento/cachedResourceLabelFormatters2');
   const formatters =
     stored === undefined
       ? undefined
-      : (JSON.parse(stored) as {formatters?: Array<{authority?: string}>})
-          .formatters;
+      : (
+          JSON.parse(stored) as {
+            formatters?: Array<{
+              authority?: string;
+              formatting?: CachedLabelFormatter['formatting'];
+            }>;
+          }
+        ).formatters;
   return (formatters ?? []).flatMap(each =>
-    each.authority === undefined ? [] : [each.authority],
+    each.authority === undefined
+      ? []
+      : [{authority: each.authority, formatting: each.formatting ?? {}}],
   );
+}
+
+/** The authorities of the cached runtime label formatters, newest first. */
+export function cachedLabelAuthorities(): string[] {
+  return cachedLabelFormatters().map(each => each.authority);
 }

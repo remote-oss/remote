@@ -4,6 +4,10 @@
     "comment": ["{Locked='WSL'}"]
   },
   "description": "Open your Linux projects in WSL and use Linux tools from a Windows editor, without leaving it.",
+  "indicator.workspaceSuffix": {
+    "message": "WSL",
+    "comment": ["{Locked='WSL'}"]
+  },
   "commands.category.wsl": "WSL",
   "commands.category.file": "File",
   "commands.connect.title": "Connect to WSL",
