@@ -1,5 +1,5 @@
 import {deepStrictEqual} from 'node:assert';
-import {rmSync} from 'node:fs';
+import {existsSync, readdirSync, rmSync} from 'node:fs';
 import path from 'node:path';
 import {
   closeWindow,
@@ -15,6 +15,8 @@ import {
   openedCompose,
   removeComposeContainers,
   runningServicesOf,
+  serviceContainerOf,
+  docker,
 } from '../windows/compose-support.ts';
 
 /** The generic dialog of a setup that fails (F-0410's). */
@@ -29,6 +31,11 @@ async function projectOfFolder(
   const services = await runningServicesOf(project);
   await closeWindow(name);
   return {project, services};
+}
+
+/** The names in `folder`, sorted; none when it does not exist. */
+function listed(folder: string): string[] {
+  return existsSync(folder) ? readdirSync(folder).sort() : [];
 }
 
 describe('the Compose project of a configuration (card containers-143)', function () {
@@ -143,6 +150,63 @@ describe('the Compose project of a configuration (card containers-143)', functio
       );
     } finally {
       await closeWindow(name).catch(() => undefined);
+    }
+  });
+
+  it('F-0413 AC-51 (c5895-override-file): a local connect writes the generated override file under the extension’s global storage, last in config_files, and only the picked container has the local-folder label', async () => {
+    const storage = path.join(
+      variable('HARNESS_USER_DATA'),
+      'User',
+      'globalStorage',
+      'remote-oss.remote-containers',
+      'data',
+      'docker-compose',
+    );
+    const before = listed(storage);
+    const folder = composeFolder({
+      name: 'c5895-override-file',
+      place: 'devcontainer',
+    });
+    const opened = await openedCompose(folder);
+    try {
+      const added = listed(storage).filter(file => !before.includes(file));
+      const configFiles = (
+        await docker(
+          'inspect',
+          '-f',
+          '{{index .Config.Labels "com.docker.compose.project.config_files"}}',
+          opened.containerId,
+        )
+      ).split(',');
+      const labelsOfDb = JSON.parse(
+        await docker(
+          'inspect',
+          '-f',
+          '{{json .Config.Labels}}',
+          await serviceContainerOf(opened.project, 'db'),
+        ),
+      ) as Record<string, string>;
+      deepStrictEqual(
+        {
+          added: added.map(file =>
+            /^docker-compose\.devcontainer\.containerFeatures-\d+-[0-9a-f-]{36}\.yml$/u.test(
+              file,
+            ),
+          ),
+          last: configFiles.at(-1),
+          dbLocalFolder: Object.keys(labelsOfDb).includes(
+            'devcontainer.local_folder',
+          ),
+        },
+        {
+          added: [true],
+          last: path.join(storage, added[0] ?? 'none'),
+          dbLocalFolder: false,
+        },
+      );
+    } finally {
+      await closeWindow(opened.name);
+      await removeComposeContainers();
     }
   });
 });
