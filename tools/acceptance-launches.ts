@@ -598,6 +598,7 @@ const CONTAINERS_A_FILES: readonly string[] = [
   'help.test.ts',
   'host-compose.test.ts',
   'host-dialog-lines.test.ts',
+  'host-gpu.test.ts',
   'host-image-labels.test.ts',
   'host-requirements.test.ts',
   'image-build.test.ts',
