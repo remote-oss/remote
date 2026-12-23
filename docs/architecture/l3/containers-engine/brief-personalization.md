@@ -156,9 +156,13 @@ relay exists "right after the requirements check … before any lifecycle comman
      machine settings (§5), on both background runs and never on an attach. Run 1 clones and installs. On run 2 the
      CLI finds its marker, does nothing more, and prints the "dotfiles marker found" block that AC-34 expects before
      `postStartCommand`. Without the options the CLI prints no such block (`@devcontainers/cli` 0.89.0, #5730).
-   - **The target path** reaches the CLI's script as one literal word (AC-41, [adaptation]). Only a leading `~/` or a
-     lone `~` is left to the shell. Every other character outside `[A-Za-z0-9._/+:@%,=-]` gets a backslash, and a new
-     line goes in quotes (`literalPathOf`, cli-arguments.ts). The repository and the install command go as written:
+   - **The target path** reaches the CLI as one word, literal wherever the CLI acts on it (AC-41, [adaptation]). Only
+     a leading `~/` or a lone `~` is left to the shell. Every other character outside `[A-Za-z0-9._/+:@%,=-]` gets a
+     backslash, and a new line goes in double quotes, the form that stays literal in every place the CLI's scripts
+     put the path (`literalPathOf`, cli-arguments.ts). A single quote has no such form: it goes as `\'`, the clone
+     lands in the folder of exactly that name and no part of the value runs, but the CLI's script then stops (exit
+     126 with an install command, 2 without) and installs nothing. That's a CLI limitation we don't work around
+     (ADR-0009), and the CLI's own log shows the failure. The repository and the install command go as written:
      they're machine-scope settings, which workspace and folder values can't set (F-1007 PRE-1, 6.12), so they carry
      the user's own trust or the connected machine's.
    - **What the CLI owns:** the marker first, the eight names and the single-path rule, the symlink fallback, silent
