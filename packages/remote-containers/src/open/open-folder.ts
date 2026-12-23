@@ -69,13 +69,13 @@ export function openFolderInContainer(
     }
     // A relative value is the window's own folder's file, which runs only once that folder is trusted.
     const base = window.isTrusted() ? own : undefined;
-    const dockerFile = await checkedProgramOf(ports, base);
-    if (dockerFile === undefined || !pass()) {
-      return;
-    }
     const picked = await ports.pickFolder(own ?? window.homeFolder());
     if (picked === undefined) {
       logger.info(`${TITLE} was cancelled`);
+      return;
+    }
+    const dockerFile = await checkedProgramOf(ports, base);
+    if (dockerFile === undefined || !pass()) {
       return;
     }
     if (picked.scheme !== 'file') {
