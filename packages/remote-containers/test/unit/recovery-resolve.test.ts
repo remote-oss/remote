@@ -11,6 +11,8 @@ import {
   scriptedEngine,
 } from './engine-script.fixture.ts';
 
+const RECOVERY_TAG = `vsc-0.1.0-${'a'.repeat(64)}`;
+
 const READY: ContainerOutcome = {
   kind: 'ready',
   containerId: 'rec1',
@@ -67,6 +69,7 @@ async function sceneOf(
       }),
       buildContext: () =>
         Promise.resolve({folder: '/ctx', dispose: () => Promise.resolve()}),
+      imageTag: () => Promise.resolve(RECOVERY_TAG),
       picked: () => options.picked ?? true,
       configFileOf: volumeName =>
         `/tmp/recovery/${volumeName}/.devcontainer.json`,
@@ -126,6 +129,14 @@ describe('the resolve of a recovery container (card containers-160, #2017)', () 
         kind: 'prepared',
         bootstrap: undefined,
       },
+    );
+  });
+
+  it('F-0410 BR-7: the synthetic configuration runs the recovery image’s own tag', async () => {
+    const scene = await sceneOf();
+    deepStrictEqual(
+      scene.files[0]?.includes(`"image": "${RECOVERY_TAG}"`),
+      true,
     );
   });
 

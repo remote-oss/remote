@@ -770,6 +770,42 @@ describe('the connector of a clone in a volume (card containers-151)', () => {
     );
   });
 
+  const TEMPLATE_PAYLOAD = volumePayloadOf({
+    kind: 'volume',
+    repositoryPath: '',
+    volumeName: 'alpine',
+    folder: 'alpine',
+    inspectVolume: false,
+  });
+
+  it('F-0806 BR-10 (card #1979): a volume the command recorded as its own holds an applied template, so its resolve asks for no trust confirmation', async () => {
+    const scene = volumeScene();
+    scene.consentGiven = false;
+    scene.templateRecorded = true;
+    await scene.connector.connect(inputOf(TEMPLATE_PAYLOAD));
+    deepStrictEqual(
+      [
+        scene.volumeCalls.includes('consent'),
+        scene.volumeCalls.includes('template'),
+      ],
+      [false, true],
+    );
+  });
+
+  it('F-0806 BR-10, F-0106 BR-13 (card #1979): a payload of the template’s shape with no record of the command is asked like any other volume, and refused it ends before any engine call', async () => {
+    const scene = volumeScene();
+    scene.consentGiven = false;
+    const failed = await scene.connector.connect(inputOf(TEMPLATE_PAYLOAD));
+    deepStrictEqual(
+      [
+        'kind' in failed && failed.kind,
+        scene.engineCalls.length,
+        scene.volumeCalls,
+      ],
+      ['cloneConsentRefused', 0, ['template', 'consent']],
+    );
+  });
+
   it('F-0701 6.1: a clone with no configuration asks for one through the bootstrap, then goes on', async () => {
     let lookups = 0;
     const scene = volumeScene(

@@ -6,12 +6,15 @@ import {promisify} from 'node:util';
 import {
   closeWindow,
   connectedToContainer,
+  inWindow,
   openEmptyWindows,
+  openWindowNames,
   variable,
   waitFor,
   windowState,
 } from '../windows/harness.ts';
 import {closeStrayWindows, setUserSetting} from '../windows/folder-windows.ts';
+import {rowsWhen, VIEW} from '../windows/dev-containers-view.ts';
 import {cloneFailureButtons} from '../windows/dialog-reading.ts';
 import {configFileUriOf, coreButtons} from '../windows/platform-forms.ts';
 import {
@@ -40,11 +43,17 @@ import {
   answerDialog,
   chooseQuickPickRow,
   dialogOf,
+  notificationButtons,
+  notificationCentre,
+  notificationSources,
   notifications,
   pageFocusFacts,
+  paletteRows,
   pressEscape,
   quickPickFacts,
   rememberPage,
+  rowContextMenu,
+  rowTooltipLines,
   statusBarText,
   statusItem,
   waitForDialog,
@@ -447,6 +456,45 @@ describe('Clone Repository in Container Volume (card containers-151)', function 
       [volumesBefore, containersBefore],
     );
     await closeWindow(FOLDER);
+  });
+
+  it('F-0901 AC-27 (c3659-volume-tooltip): in the window of a volume clone, the row of its container keeps its label, description and icon and has the four-line tooltip: the label and name, owner/repo, the volume, Connected', async () => {
+    const volume = String((await clonedVolumes(REPOSITORY))[0]?.split(' ')[0]);
+    await startClone(REPOSITORY);
+    await connectedToContainer(FOLDER, 600_000);
+    const [containerId = ''] = await containersWith(
+      `vsch.local.repository.volume=${volume}`,
+    );
+    const name = (await inspectedOf(containerId, '{{.Name}}')).replace(
+      /^\//,
+      '',
+    );
+    await inWindow(FOLDER, 'workbench.view.remote');
+    const rows = await rowsWhen(FOLDER, shown =>
+      shown.some(each => each.label === FOLDER),
+    );
+    const ownRow = rows.find(each => each.label === FOLDER);
+    const lines = await rowTooltipLines(FOLDER, VIEW, FOLDER);
+    await closeWindow(FOLDER);
+    deepStrictEqual(
+      {
+        label: ownRow?.label,
+        description: ownRow?.description,
+        icon: ownRow?.icon,
+        lines,
+      },
+      {
+        label: FOLDER,
+        description: name,
+        icon: 'vm-active.svg',
+        lines: [
+          `${FOLDER} (${name})`,
+          'microsoft/vscode-remote-try-node',
+          volume,
+          'Connected',
+        ],
+      },
+    );
   });
 
   it('F-0302 AC-16 (c302-former-label): a container made the 0.1.0 way, labelled with the plain path, is found and reused when the clone is opened again: it is neither duplicated nor relabelled', async () => {
@@ -879,6 +927,75 @@ describe('Clone Repository in Container Volume (card containers-151)', function 
     await connectedToContainer(FOLDER, 900_000);
     try {
       deepStrictEqual(await volumeStartIn(FOLDER), expectedVolumeStart());
+    } finally {
+      await closeWindow(FOLDER).catch(() => undefined);
+    }
+  });
+
+  it('F-0901 AC-27, F-0406 AC-23 (c5452-volume-row-menu): in the window of a volume clone, the context menu of its own row has the six items of an ordinary dev container window’s connected row, in the same order, with Reopen Folder Locally among them', async () => {
+    await startClone(REPOSITORY);
+    await connectedToContainer(FOLDER, 900_000);
+    try {
+      await inWindow(FOLDER, 'workbench.view.remote');
+      await rowsWhen(FOLDER, shown =>
+        shown.some(each => each.label === FOLDER),
+      );
+      deepStrictEqual(
+        (await rowContextMenu(FOLDER, VIEW, FOLDER)).filter(
+          entry => entry !== '',
+        ),
+        [
+          'Show Details',
+          'Inspect',
+          'Show Container Log',
+          'Close Workspace',
+          'Reopen Folder Locally',
+          'Rebuild Container',
+        ],
+      );
+    } finally {
+      await closeWindow(FOLDER).catch(() => undefined);
+    }
+  });
+
+  it('F-0406 AC-10, AC-23 (c5452-volume-reopen-s009): in the window of a volume clone the palette lists Reopen Folder Locally, and running it shows that it is not possible in the current context and opens no window', async () => {
+    await startClone(REPOSITORY);
+    await connectedToContainer(FOLDER, 900_000);
+    try {
+      const listed = (await paletteRows(FOLDER, 'Reopen Folder')).filter(
+        entry => entry === 'Dev Containers: Reopen Folder Locally',
+      );
+      const before = openWindowNames();
+      void inWindow(FOLDER, 'remote-containers.reopenLocally').catch(
+        () => undefined,
+      );
+      const text = "'Reopen Locally' not possible in current context.";
+      await waitFor(
+        'the notice of Reopen Locally',
+        async () =>
+          (await notificationCentre(FOLDER)).some(each => each.includes(text)),
+        30_000,
+      );
+      deepStrictEqual(
+        {
+          listed,
+          notices: (await notificationCentre(FOLDER)).filter(each =>
+            each.includes('not possible in current context'),
+          ),
+          buttons: await notificationButtons(FOLDER, text),
+          sources: await notificationSources(FOLDER, text),
+          windows: openWindowNames(),
+          remoteName: (await windowState(FOLDER)).remoteName,
+        },
+        {
+          listed: ['Dev Containers: Reopen Folder Locally'],
+          notices: [text],
+          buttons: [],
+          sources: [],
+          windows: before,
+          remoteName: 'dev-container',
+        },
+      );
     } finally {
       await closeWindow(FOLDER).catch(() => undefined);
     }

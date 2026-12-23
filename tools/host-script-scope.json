@@ -16,6 +16,7 @@
     "packages/lib-server/test/unit/local-channel-goldens.test.ts": 1,
     "packages/lib-server/test/unit/runtime.test.ts": 11,
     "packages/lib-server/test/unit/tree-install.test.ts": 47,
+    "packages/lib-ssh/test/unit/session-bootstrap.test.ts": 7,
     "packages/lib-ssh/test/unit/shared-channel-contract.test.ts": 1,
     "packages/lib-wsl/test/unit/host-channel-contract.test.ts": 1,
     "packages/remote-containers/test/unit/bootstrap-relay.test.ts": 1,
@@ -119,7 +120,7 @@
       "linuxRunnerJob": ".github/workflows/prerelease.yml#plan"
     },
     "tools/nightly-judge.test.ts": {
-      "rows": 1,
+      "rows": 2,
       "linuxRunnerJob": ".github/workflows/ci.yml#nightly-judge"
     },
     "tools/remote-target.test.ts": {

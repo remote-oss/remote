@@ -129,6 +129,8 @@
         "containers-ssh-noclient/*.test.ts",
         "containers-k8s/*.test.ts",
         "containers-tools/*.test.ts",
+        "containers-tools-fresh/*.test.ts",
+        "containers-tools-ui/*.test.ts",
         "containers-index/*.test.ts",
         "containers-volume/*.test.ts",
         "containers-config/*.test.ts",

@@ -3,6 +3,9 @@
 ## Next release
 
 - **New setting `remote.SSH.serverDownloadRedirectHosts`:** list extra hosts that a VS Code Server download may be redirected to, in your user settings, instead of editing the editor's `product.json`.
+- **Fixed on Windows:** a pre-connection script that is not a `.ps1` file asks first, and fails after you allow it with the unsupported-script-type message, where it used to fail before the question; a relative path that does not resolve fails as "script not found" and is never reported as an unsupported type. The script runs in Windows PowerShell 5.1 in the editor's folder, and when PowerShell refuses to run it under your execution policy, the connection error carries PowerShell's own refusal text. The policy is not changed.
+- **Fixed on Windows:** the lines a pre-connection script writes no longer reach the Remote - SSH log with a carriage return at their end.
+- **Fixed on Windows:** a pre-connection script that is still running when the window reloads is no longer ended with the editor's extension host, as it is not on Linux and macOS.
 
 ### Known limits
 

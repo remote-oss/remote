@@ -1,7 +1,12 @@
 import {deepStrictEqual} from 'node:assert';
-import {chmodSync, mkdirSync, rmSync, writeFileSync} from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import path from 'node:path';
-import {execFileSync} from 'node:child_process';
 import {
   closeWindow,
   connectedToContainer,
@@ -20,11 +25,15 @@ import {
   notificationLinks,
   paletteRun,
   quickPickFacts,
+  quickPickOf,
   settingsTabs,
   toastFacts,
   waitForDialog,
+  waitForOpenQuickPick,
 } from '../windows/renderer.ts';
 import {openFolderWindow, setUserSetting} from '../windows/folder-windows.ts';
+import {dockerWrapper} from '../windows/dev-containers-view.ts';
+import {editorFolderOf} from '../windows/editor-folder.ts';
 import {
   docker,
   NOTICE_START,
@@ -63,19 +72,50 @@ async function containersOf(folder: string): Promise<string> {
     '-a',
     '-q',
     '--filter',
-    `label=devcontainer.local_folder=${folder}`,
+    `label=devcontainer.local_folder=${editorFolderOf(folder)}`,
   );
 }
 
 /** A `docker` program for `dev.containers.dockerPath` that waits `seconds` before it runs the real one; its path. */
 function slowDocker(seconds: number): string {
-  const wrapper = path.join(variable('HARNESS_RUN_FOLDER'), 'docker-slow');
-  writeFileSync(
-    wrapper,
-    `#!/bin/sh\nsleep ${String(seconds)}\nexec ${execFileSync('sh', ['-c', 'command -v docker']).toString().trim()} "$@"\n`,
+  return dockerWrapper('docker-slow', `sleep ${String(seconds)}`);
+}
+
+/** A `docker` program that writes `<pid> start <ms>` and `<pid> end <ms>` to `log` around a wait of `seconds`, then runs the real one; its path. */
+function stampedDocker(log: string, seconds: number): string {
+  return dockerWrapper(
+    'docker-stamped',
+    `echo "$$ start $(date +%s%3N)" >> '${log}'\nsleep ${String(seconds)}\necho "$$ end $(date +%s%3N)" >> '${log}'`,
   );
-  chmodSync(wrapper, 0o755);
-  return wrapper;
+}
+
+/** The calls `log` records, each with its start and end in ms; a call that has not ended has no end. */
+function stampedCalls(log: string): Array<{start: number; end?: number}> {
+  const calls = new Map<string, {start: number; end?: number}>();
+  for (const line of existsSync(log)
+    ? readFileSync(log, 'utf8').split('\n')
+    : []) {
+    const [processId, kind, moment] = line.split(' ');
+    if (processId !== undefined && moment !== undefined) {
+      const call = calls.get(processId) ?? {start: Number(moment)};
+      if (kind === 'end') {
+        call.end = Number(moment);
+      }
+      calls.set(processId, call);
+    }
+  }
+  return [...calls.values()];
+}
+
+/** Whether a call of `calls` has started before `moment` and not ended by it. */
+function pendingAt(
+  calls: ReadonlyArray<{start: number; end?: number}>,
+  moment: number,
+): boolean {
+  return calls.some(
+    call =>
+      call.start < moment && (call.end === undefined || call.end > moment),
+  );
 }
 
 /** What two palette commands do in window `name` while the Docker CLI is slow: the attach warning comes and the Settings editor opens, each within 5 s. */
@@ -298,5 +338,71 @@ describe('the reopen notification (card containers-23, F-0402)', function () {
         },
       ],
     );
+  });
+
+  it('F-0101 AC-20 (c3607-commands-while-slow): while a call to a Docker CLI that answers after 12 s is still pending, Attach to Running Container opens its picker and Dev Containers: Settings opens its Settings editor', async () => {
+    const log = path.join(variable('HARNESS_RUN_FOLDER'), 'c3607-stamps.log');
+    rmSync(log, {force: true});
+    await setUserSetting('dev.containers.dockerPath', stampedDocker(log, 12));
+    let name: string | undefined = undefined;
+    try {
+      name = await openFolderWindow(
+        folderWith('c3607-commands', {
+          '.devcontainer/devcontainer.json': CONFIGURATION,
+        }),
+      );
+      await showsNotice(name, 60_000);
+      await paletteRun(name, 'Dev Containers: Attach to Running Container...');
+      await waitFor(
+        'the warning or the picker',
+        async () =>
+          (await dialogOf(name ?? '')) !== undefined ||
+          (await quickPickOf(name ?? '')) !== undefined,
+        60_000,
+      );
+      if ((await dialogOf(name)) !== undefined) {
+        await answerDialog(name, 'Got It');
+      }
+      await waitForOpenQuickPick(name, 5000);
+      const pickerAt = Date.now();
+      await inWindow(name, 'workbench.action.closeQuickOpen');
+      await waitFor(
+        'the attach picker to stay closed',
+        async () => {
+          if ((await quickPickOf(name ?? '')) !== undefined) {
+            return false;
+          }
+          await new Promise(resolve => setTimeout(resolve, 1500));
+          return (await quickPickOf(name ?? '')) === undefined;
+        },
+        15_000,
+      );
+      await paletteRun(name, 'Dev Containers: Settings');
+      await waitFor(
+        'the Settings editor',
+        async () => (await settingsTabs(name ?? '')).length > 0,
+        5000,
+      );
+      const settingsAt = Date.now();
+      await waitFor(
+        'the stand-in calls ended',
+        () => stampedCalls(log).every(call => call.end !== undefined),
+        120_000,
+      );
+      const calls = stampedCalls(log);
+      deepStrictEqual(
+        [
+          calls.length > 0,
+          pendingAt(calls, pickerAt),
+          pendingAt(calls, settingsAt),
+        ],
+        [true, true, true],
+      );
+    } finally {
+      if (name !== undefined) {
+        await closeWindow(name);
+      }
+      await setUserSetting('dev.containers.dockerPath', undefined);
+    }
   });
 });

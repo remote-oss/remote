@@ -7,6 +7,7 @@ import {
   bootstrapRunArguments,
   bootstrapSettingsOf,
   imageArgumentsOf,
+  recoveryImageTag,
   toolCheckArguments,
   toolCheckLineOf,
   toolCheckOutcomeOf,
@@ -60,6 +61,67 @@ describe('the bootstrap container (card containers-151)', () => {
         {image: 'my/boot:1', calls: []},
         {image: 'my/boot:1', calls: [['pull', '--', 'my/boot:1']]},
       ],
+    );
+  });
+
+  it('F-0410 BR-7: a recovery container’s build is also tagged with its own tag, which is the image it runs; a custom image ignores the tag', () => {
+    deepStrictEqual(
+      [
+        imageArgumentsOf(BUILT_IN, '/ctx', 'vsc-0.1.0-abc'),
+        imageArgumentsOf(
+          {...BUILT_IN, image: 'my/boot:1'},
+          '/ctx',
+          'vsc-0.1.0-abc',
+        ),
+      ],
+      [
+        {
+          image: 'vsc-0.1.0-abc',
+          calls: [
+            [
+              'build',
+              '--tag',
+              'vsc-volume-bootstrap:latest',
+              '--tag',
+              'vsc-0.1.0-abc',
+              '--',
+              '/ctx',
+            ],
+          ],
+        },
+        {image: 'my/boot:1', calls: []},
+      ],
+    );
+  });
+
+  it('F-0410 BR-7: the recovery image’s tag is vsc-<version>-<64 hex digits>, the same for the same inputs', () => {
+    const imageTag = recoveryImageTag('0.1.0', '/storage', 'FROM alpine\n');
+    deepStrictEqual(
+      [
+        /^vsc-\d+\.\d+\.\d+-[0-9a-f]{64}$/.test(imageTag),
+        imageTag === recoveryImageTag('0.1.0', '/storage', 'FROM alpine\n'),
+      ],
+      [true, true],
+    );
+  });
+
+  it('F-0410 BR-7: another host temp root, another Dockerfile text or another version gives another tag', () => {
+    const imageTag = recoveryImageTag('0.1.0', '/storage', 'FROM alpine\n');
+    deepStrictEqual(
+      [
+        recoveryImageTag('0.1.0', '/other', 'FROM alpine\n') === imageTag,
+        recoveryImageTag('0.1.0', '/storage', 'FROM alpine:3\n') === imageTag,
+        recoveryImageTag('0.2.0', '/storage', 'FROM alpine\n') === imageTag,
+      ],
+      [false, false, false],
+    );
+  });
+
+  it('F-0410 BR-7: a NUL separates the temp root from the Dockerfile text, so a root that ends where a text begins gives another tag', () => {
+    deepStrictEqual(
+      recoveryImageTag('0.1.0', 'a', 'bc') ===
+        recoveryImageTag('0.1.0', 'ab', 'c'),
+      false,
     );
   });
 

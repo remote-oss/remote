@@ -17,8 +17,8 @@ import {
   dismissals,
   markerOf,
   openConnected,
+  platformScript,
   withSetting,
-  writeScript,
 } from './support.ts';
 
 /** The numbers on the lines of a script's marker. */
@@ -27,6 +27,17 @@ function pidsOf(script: string): number[] {
     .split('\n')
     .filter(line => /^\d+$/.test(line))
     .map(Number);
+}
+
+/** The `count` numbers the script wrote to its marker; a marker that holds any other gives the row's failure, naming it. */
+function markedNumbers(script: string, count: number): number[] {
+  const numbers = pidsOf(script);
+  if (numbers.length !== count) {
+    throw new Error(
+      `the marker ${script}.marker holds ${JSON.stringify(markerOf(script))}, not ${String(count)} numbers`,
+    );
+  }
+  return numbers;
 }
 
 /** Whether a process with this id runs. */
@@ -63,7 +74,11 @@ describe('the pre-connection script that takes its time (card connect-87)', func
   afterEach(closeAllButLocal);
 
   it('F-2108 AC-5 (waits): a dialog nobody answers stays open for two minutes, with no failure and no script, and runs the script when allowed', async () => {
-    const script = writeScript('waits.sh', 'echo ran > "$MARKER"');
+    const script = platformScript(
+      'waits',
+      'echo ran > "$MARKER"',
+      "Set-Content -LiteralPath $MARKER -Value 'ran'",
+    );
     appendScript([{...answerEntry('pw5', 'Allow'), after: 'f2108-allow-pw5'}]);
     await withSetting(script, async () => {
       await openWindow('harness', 'pw5');
@@ -83,21 +98,30 @@ describe('the pre-connection script that takes its time (card connect-87)', func
   });
 
   it('F-2108 AC-8 (long): a script that runs for 150 seconds holds the connect, which goes on when it ends', async () => {
-    const script = writeScript(
-      'long.sh',
+    const script = platformScript(
+      'long',
       'date +%s > "$MARKER"\nsleep 150\ndate +%s >> "$MARKER"',
+      [
+        'Set-Content -LiteralPath $MARKER -Value ([DateTimeOffset]::UtcNow.ToUnixTimeSeconds())',
+        'Start-Sleep -Seconds 150',
+        'Add-Content -LiteralPath $MARKER -Value ([DateTimeOffset]::UtcNow.ToUnixTimeSeconds())',
+      ].join('\n'),
     );
     appendScript([answerEntry('pw8', 'Allow')]);
     await withSetting(script, async () => {
       await openWindow('harness', 'pw8');
       await connectedWithin('pw8', 200 * SECOND);
     });
-    const [began, ended] = (markerOf(script) ?? '').split('\n').map(Number);
-    deepStrictEqual((ended ?? 0) - (began ?? 0) >= 150, true);
+    const [began = 0, ended = 0] = markedNumbers(script, 2);
+    deepStrictEqual(ended - began >= 150, true);
   });
 
   it('F-2108 AC-9 (reload): a reload asks again', async () => {
-    const script = writeScript('reload.sh', 'echo ran >> "$MARKER"');
+    const script = platformScript(
+      'reload',
+      'echo ran >> "$MARKER"',
+      "Add-Content -LiteralPath $MARKER -Value 'ran'",
+    );
     appendScript([answerEntry('pw9', 'Allow'), answerEntry('pw9', 'Allow')]);
     await withSetting(script, async () => {
       await openConnected('pw9');
@@ -108,9 +132,10 @@ describe('the pre-connection script that takes its time (card connect-87)', func
   });
 
   it('F-2108 AC-34 (reload-running): a script a reload leaves running goes on and ends by itself, and Allow after the reload starts a second one', async () => {
-    const script = writeScript(
-      'running.sh',
+    const script = platformScript(
+      'running',
       'echo $$ >> "$MARKER"\nsleep 60\necho end >> "$MARKER"',
+      "Add-Content -LiteralPath $MARKER -Value $PID\nStart-Sleep -Seconds 60\nAdd-Content -LiteralPath $MARKER -Value 'end'",
     );
     appendScript([answerEntry('pw34', 'Allow'), answerEntry('pw34', 'Allow')]);
     try {
@@ -140,7 +165,11 @@ describe('the pre-connection script that takes its time (card connect-87)', func
   });
 
   it('F-2108 AC-40 (two-windows): two windows ask once each, answering one leaves the other held, and each script runs once', async () => {
-    const script = writeScript('two.sh', 'echo $$ >> "$MARKER"\nsleep 5');
+    const script = platformScript(
+      'two',
+      'echo $$ >> "$MARKER"\nsleep 5',
+      'Add-Content -LiteralPath $MARKER -Value $PID\nStart-Sleep -Seconds 5',
+    );
     appendScript([
       answerEntry('pw40a', 'Allow'),
       {...answerEntry('pw40b', 'Allow'), after: 'f2108-allow-pw40b'},
@@ -169,14 +198,18 @@ describe('the pre-connection script that takes its time (card connect-87)', func
   });
 
   it('F-2108 AC-42 (bound): a script that outlasts five minutes fails the connect within the bound and is left running', async () => {
-    const script = writeScript('bound.sh', 'echo $$ >> "$MARKER"\nsleep 400');
+    const script = platformScript(
+      'bound',
+      'echo $$ >> "$MARKER"\nsleep 400',
+      'Add-Content -LiteralPath $MARKER -Value $PID\nStart-Sleep -Seconds 400',
+    );
     appendScript([answerEntry('pw42', 'Allow'), ...dismissals('pw42')]);
     const began = Date.now();
     try {
       const dialog = await withSetting(script, () =>
         failureOf('pw42', 'harness', 340 * SECOND),
       );
-      const [processId = 0] = pidsOf(script);
+      const [processId = 0] = markedNumbers(script, 1);
       deepStrictEqual(
         [
           dialog.question.startsWith(

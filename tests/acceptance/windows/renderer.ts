@@ -116,8 +116,9 @@ const wheel = delta => {
 };`;
 
 /**
- * The labels of the rows of the list's viewport, and `first`, the pair of its first and last label: the sticky
- * (pinned) rows are left out — they do not move with the list, so they tell nothing about where a wheel went — and
+ * The labels of the rows of the list's viewport, and `first`, the pair of its first and last row, each by its list
+ * index and label (a run of rows of one label, as a list of many containers of one image has, moves under a
+ * label-only pair unseen): the sticky (pinned) rows are left out — they do not move with the list, so they tell nothing about where a wheel went — and
  * a list that overflows by less than a row moves its last row in while the first stays, so the first alone does
  * not tell that the list moved.
  */
@@ -127,8 +128,8 @@ const ROW_LABELS = `const labels = () =>
     .map(row => row.querySelector('.label-name')?.textContent ?? '');
 const first = () => {
   const rows = [...pane.querySelectorAll('[role="treeitem"]:not(.monaco-tree-sticky-row)')];
-  const label = row => row?.querySelector('.label-name')?.textContent ?? '';
-  return label(rows[0]) + '\u0000' + label(rows.at(-1));
+  const mark = row => (row?.getAttribute('data-index') ?? '') + ' ' + (row?.querySelector('.label-name')?.textContent ?? '');
+  return mark(rows[0]) + '\u0000' + mark(rows.at(-1));
 };`;
 
 /**
@@ -163,6 +164,11 @@ export interface ViewRow {
   description: string;
   level: number;
   expanded: boolean | undefined;
+}
+
+/** A row of a view with the icon it draws: the codicon (`vm-running`), or the file name of its own icon (`vm-active.svg`); empty when it draws none. */
+export interface IconViewRow extends ViewRow {
+  icon: string;
 }
 
 /** A dialog of core's, as the window shows it: its message, its detail and its buttons' labels in order. */
@@ -859,6 +865,22 @@ export async function paneExpanded(
   );
 }
 
+/** The drawn height in pixels of the body of the pane titled `viewName` in window `name`; none when no pane has that title. */
+export async function paneBodyHeight(
+  name: string,
+  viewName: string,
+): Promise<number | undefined> {
+  return (
+    (await evaluate<number | null>(
+      name,
+      `(() => {
+        const pane = ${paneExpression(viewName)};
+        return pane?.querySelector('.pane-body')?.clientHeight ?? null;
+      })()`,
+    )) ?? undefined
+  );
+}
+
 /** Clicks the header of the pane titled `viewName` in window `name`, which collapses or expands it as a user's click does. */
 export async function togglePane(
   name: string,
@@ -931,10 +953,10 @@ interface ViewRowsWalk {
  * stands, is told on stderr with the rows it shows, and the list is left where it is for the next read's own
  * wheel.
  */
-export async function viewRows(
+export async function viewRowsWithIcons(
   name: string,
   viewName: string,
-): Promise<ViewRow[] | undefined> {
+): Promise<IconViewRow[] | undefined> {
   const walk = await evaluate<ViewRowsWalk | null>(
     name,
     `(async () => {
@@ -959,6 +981,12 @@ export async function viewRows(
               level: Number(row.getAttribute('aria-level')),
               // null across the protocol: a row without the attribute is not expanded.
               expanded: row.hasAttribute('aria-expanded') ? row.getAttribute('aria-expanded') === 'true' : null,
+              icon: (() => {
+                const icon = row.querySelector('.custom-view-tree-node-item-icon');
+                const image = icon?.style.backgroundImage.match(/([^/]+\\.svg)/)?.[1];
+                const codicon = [...(icon?.classList ?? [])].find(each => each.startsWith('codicon-') && each !== 'codicon-colored');
+                return image ?? codicon?.slice('codicon-'.length) ?? '';
+              })(),
               index,
             };
           });
@@ -1071,6 +1099,20 @@ export async function viewRows(
     description: each.description,
     level: each.level,
     expanded: each.expanded ?? undefined,
+    icon: each.icon,
+  }));
+}
+
+/** The rows of view `viewName` in window `name`, in the order shown, whole and without their icons: `viewRowsWithIcons`'s walk. */
+export async function viewRows(
+  name: string,
+  viewName: string,
+): Promise<ViewRow[] | undefined> {
+  return (await viewRowsWithIcons(name, viewName))?.map(each => ({
+    label: each.label,
+    description: each.description,
+    level: each.level,
+    expanded: each.expanded,
   }));
 }
 
@@ -1209,16 +1251,19 @@ export async function rowAction(
 }
 
 /**
- * The tooltip the editor draws for the row `rowLabel` of view `viewName` of window `name`, read while the mouse rests
- * on the row; the mouse is moved away again. It waits for the row to be drawn, so a row that is not drawn yet, or is
- * mid-render, is found; it fails naming the row when it never is.
+ * The text of the tooltip the editor draws for the row `rowLabel` of view `viewName` of window `name`, read from the
+ * property `property` of the hover's content while the mouse rests on the row; the mouse is moved away again. It waits
+ * for the row to be drawn, so a row that is not drawn yet, or is mid-render, is found; it fails naming the row when it
+ * never is.
  */
-export async function rowTooltip(
+async function hoverTextOf(
   name: string,
   viewName: string,
   rowLabel: string,
+  property: 'textContent' | 'innerText',
   position?: RowPosition,
 ): Promise<string> {
+  await ensureRowDrawn(name, viewName, rowLabel);
   await hoverRow(name, viewName, rowLabel, position);
   const point = await settled(
     () =>
@@ -1239,7 +1284,7 @@ export async function rowTooltip(
   while (text === '' && Date.now() < deadline) {
     text = await evaluate<string>(
       name,
-      "document.querySelector('.monaco-hover .monaco-hover-content')?.textContent ?? ''",
+      `document.querySelector('.monaco-hover .monaco-hover-content')?.${property} ?? ''`,
     );
     if (text === '') {
       await new Promise(resolve => setTimeout(resolve, 200));
@@ -1248,6 +1293,41 @@ export async function rowTooltip(
   await hoverRow(name, viewName, undefined);
   // A markdown tooltip keeps its blanks as non-breaking spaces, which the words read as blanks.
   return text.replaceAll('\u00a0', ' ');
+}
+
+/**
+ * The tooltip the editor draws for the row `rowLabel` of view `viewName` of window `name`, read while the mouse rests
+ * on the row; the mouse is moved away again. It waits for the row to be drawn, so a row that is not drawn yet, or is
+ * mid-render, is found; it fails naming the row when it never is.
+ */
+export async function rowTooltip(
+  name: string,
+  viewName: string,
+  rowLabel: string,
+  position?: RowPosition,
+): Promise<string> {
+  return hoverTextOf(name, viewName, rowLabel, 'textContent', position);
+}
+
+/**
+ * The lines of the tooltip the editor draws for the row `rowLabel` of view `viewName` of window `name`: the lines the
+ * hover draws as separate lines, each trimmed, with the empty ones dropped. It reads like {@link rowTooltip}, and the
+ * first hover often draws nothing, so the read is made again, up to three times, until the hover shows a text.
+ */
+export async function rowTooltipLines(
+  name: string,
+  viewName: string,
+  rowLabel: string,
+  position?: RowPosition,
+): Promise<string[]> {
+  let text = '';
+  for (let attempt = 0; attempt < 3 && text === ''; attempt += 1) {
+    text = await hoverTextOf(name, viewName, rowLabel, 'innerText', position);
+  }
+  return text
+    .split('\n')
+    .map(each => each.trim())
+    .filter(each => each !== '');
 }
 
 /** The tooltip of the row labelled `rowLabel`; a rebuild of the row by the events takes the hover away, so it is asked again. */
@@ -1353,6 +1433,32 @@ export async function hoverRow(
       ),
   );
   await moveMouseTo(name, point);
+}
+
+/**
+ * Takes the mouse of window `name` off every row and waits until no hover widget is shown, so a hover that an earlier
+ * look left, as a title action's, is not read as the tooltip of the row hovered next. The editor keeps the widgets it
+ * drew before in the page, hidden: only a shown one counts.
+ */
+export async function hoverCleared(
+  name: string,
+  viewName: string,
+): Promise<void> {
+  await hoverRow(name, viewName, undefined);
+  await settled(
+    () => `no hover shown in window ${name}`,
+    async () =>
+      (await evaluate<boolean>(
+        name,
+        `[...document.querySelectorAll('.monaco-hover')].every(hover => {
+          const box = hover.getBoundingClientRect();
+          const style = getComputedStyle(hover);
+          return box.width === 0 || box.height === 0 || style.visibility === 'hidden' || style.display === 'none';
+        })`,
+      ))
+        ? true
+        : undefined,
+  );
 }
 
 /**
@@ -2004,6 +2110,7 @@ export async function rowInlineActions(
   rowLabel: string,
   position: RowPosition = {index: 0, count: 1},
 ): Promise<string[]> {
+  await ensureRowDrawn(name, viewName, rowLabel);
   return settled(
     () =>
       `the one row labelled ${JSON.stringify(rowLabel)} of ${viewName} in window ${name}`,
@@ -4181,10 +4288,14 @@ export async function toastProgressIndeterminate(
   );
 }
 
-/** The labels of the buttons of window `name`'s notification whose message starts with `messageStart`, from the centre. */
-export async function notificationButtons(
+/**
+ * What `read` (the text of a function of the notification element `item`, giving an array of strings) gives for the
+ * notification of window `name` whose message starts with `messageStart`, from the centre, which this opens.
+ */
+async function readFromCentreItem(
   name: string,
   messageStart: string,
+  read: string,
 ): Promise<string[]> {
   return settled(
     () => `the notification "${messageStart}" in window ${name}`,
@@ -4198,9 +4309,36 @@ export async function notificationButtons(
     return null;
   }
   const item = [...centre.querySelectorAll('.notification-list-item')].find(each => (each.querySelector('.notification-list-item-message')?.textContent ?? '').startsWith(${JSON.stringify(messageStart)}));
-  return item === undefined ? null : [...item.querySelectorAll('.monaco-button')].map(each => each.textContent ?? '');
+  return item === undefined ? null : (${read})(item);
 })()`,
       )) ?? undefined,
+  );
+}
+
+/** The labels of the buttons of window `name`'s notification whose message starts with `messageStart`, from the centre. */
+export async function notificationButtons(
+  name: string,
+  messageStart: string,
+): Promise<string[]> {
+  return readFromCentreItem(
+    name,
+    messageStart,
+    `item => [...item.querySelectorAll('.monaco-button')].map(each => each.textContent ?? '')`,
+  );
+}
+
+/**
+ * The source lines of the notification of window `name` whose message starts with `messageStart`, from the centre: none
+ * for a notification with no source, whose source element core draws empty.
+ */
+export async function notificationSources(
+  name: string,
+  messageStart: string,
+): Promise<string[]> {
+  return readFromCentreItem(
+    name,
+    messageStart,
+    `item => [...item.querySelectorAll('.notification-list-item-source')].map(each => each.textContent ?? '').filter(text => text !== '')`,
   );
 }
 
@@ -4933,6 +5071,8 @@ export interface DetailedQuickPickRow extends QuickPickRow {
   detail: string;
   /** The codicon classes the row carries, such as `codicon-verified`. */
   icons: string[];
+  /** Whether the row's checkbox is checked; false for a pick with no checkboxes. */
+  checked: boolean;
 }
 
 /** The label of each row of the quick pick open in window `name` with the heading of the group the row starts, empty for a row that starts none. */
@@ -5132,6 +5272,7 @@ export async function allQuickPickRows(
         icons: [...row.querySelectorAll('.codicon')].flatMap(each => [...each.classList].filter(name => name.startsWith('codicon-'))),
         buttons: [...row.querySelectorAll('.quick-input-list-entry .action-label')].map(each => each.getAttribute('aria-label') ?? each.getAttribute('title') ?? ''),
         focused: row.classList.contains('focused'),
+        checked: row.getAttribute('aria-checked') === 'true',
       });
       const focusOf = () => {
         const focused = list.querySelector('.monaco-list-row.focused');
@@ -6340,20 +6481,95 @@ export async function rowContextMenuByKey(
   rowLabel: string,
 ): Promise<string[]> {
   await clickRowLabel(name, viewName, rowLabel);
-  await pressStroke(await pageOf(name), name, {
-    key: 'F10',
-    code: 'F10',
-    windowsVirtualKeyCode: F10_KEY_CODE,
-    nativeVirtualKeyCode: F10_KEY_CODE,
-    modifiers: SHIFT,
-  });
-  await new Promise(resolve => setTimeout(resolve, 1200));
-  const labels = await evaluate<string[]>(
-    name,
-    `[...document.querySelectorAll('.context-view .monaco-menu .action-label')].map(label => label.textContent ?? '')`,
-  );
+  const labels = await menuByKey(name);
   await pressEscape(name);
   return labels;
+}
+
+/** The labels of the context menu that Shift+F10 opens in window `name` on the row that has the focus, in order; none when it opens no menu. It stays open. */
+async function menuByKey(name: string): Promise<string[]> {
+  let labels: string[] = [];
+  // The first menu of a window may not be drawn within the first wait, so the key is pressed again.
+  for (let again = 0; labels.length === 0 && again < 3; again += 1) {
+    await pressStroke(await pageOf(name), name, {
+      key: 'F10',
+      code: 'F10',
+      windowsVirtualKeyCode: F10_KEY_CODE,
+      nativeVirtualKeyCode: F10_KEY_CODE,
+      modifiers: SHIFT,
+    });
+    await new Promise(resolve => setTimeout(resolve, 1200));
+    labels = await evaluate<string[]>(
+      name,
+      `[...document.querySelectorAll('.context-view .monaco-menu .action-label')].map(label => label.textContent ?? '')`,
+    );
+  }
+  return labels;
+}
+
+/**
+ * Opens the context menu on the row that has the focus in window `name` with Shift+F10, whatever rows are selected, and
+ * clicks its item `itemLabel`; it fails naming the items the menu offered when it has none such.
+ */
+export async function focusedRowMenuAction(
+  name: string,
+  itemLabel: string,
+): Promise<void> {
+  const offered = await menuByKey(name);
+  if (!offered.includes(itemLabel)) {
+    const focus = await evaluate<string>(
+      name,
+      `(document.activeElement?.className ?? '') + ' | selected rows ' + document.querySelectorAll('.monaco-list-row.selected').length + ' | focused rows ' + document.querySelectorAll('.monaco-list-row.focused').length`,
+    );
+    await pressEscape(name);
+    throw new Error(
+      `window ${name}: no item ${JSON.stringify(itemLabel)} among ${JSON.stringify(offered)} in the menu of the focused row; focus ${focus}`,
+    );
+  }
+  await evaluate<boolean>(
+    name,
+    `(() => {
+      const item = [...document.querySelectorAll('.context-view .monaco-menu .action-label')].find(label => label.textContent === ${JSON.stringify(itemLabel)});
+      for (const type of ['mousedown', 'mouseup', 'click']) {
+        (item?.closest('li') ?? item)?.dispatchEvent(new MouseEvent(type, {bubbles: true, cancelable: true, button: 0}));
+      }
+      return item !== undefined;
+    })()`,
+  );
+}
+
+/**
+ * Gives the row `rowLabel` of view `viewName` in window `name` the keyboard focus by the keys alone: the list is
+ * focused, then Down is pressed until the focused row is the one; it fails naming the row it stopped on.
+ */
+export async function focusRowByKeys(
+  name: string,
+  viewName: string,
+  rowLabel: string,
+): Promise<void> {
+  await evaluate<null>(
+    name,
+    `(() => { ${paneExpression(viewName)}?.querySelector('.monaco-list')?.focus(); return null; })()`,
+  );
+  const address = await pageOf(name);
+  let focused = '';
+  for (let presses = 0; presses < 40; presses += 1) {
+    focused = await evaluate<string>(
+      name,
+      `(() => {
+        const pane = ${paneExpression(viewName)};
+        return pane?.querySelector('.monaco-list-row.focused .label-name')?.textContent ?? '';
+      })()`,
+    );
+    if (focused === rowLabel) {
+      return;
+    }
+    await pressKey(address, name, 'ArrowDown');
+    await new Promise(resolve => setTimeout(resolve, 150));
+  }
+  throw new Error(
+    `window ${name}, view ${viewName}: the keys never gave the focus to row ${JSON.stringify(rowLabel)}; it stopped on ${JSON.stringify(focused)}`,
+  );
 }
 
 /** The label of the activity bar item that is checked in window `name`, the side bar in front; empty when none is. */

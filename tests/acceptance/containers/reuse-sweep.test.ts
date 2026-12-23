@@ -36,6 +36,8 @@ import {
   dialogOf,
   notificationCentre,
   notifications,
+  panelShown,
+  panelTerminalsOf,
   pressEscape,
   quickPickOf,
   rowDetails,
@@ -183,17 +185,41 @@ const ATTACH_WARNING = 'Attaching to a container may execute arbitrary code.';
 /** The states of the folder's container that the triggers are run in. */
 type ContainerState = 'exited' | 'paused' | 'removed';
 
+/** The sources that read a window's terminals. */
+const TERMINAL_SOURCES = ['terminal names', 'terminal buffer'];
+
+/**
+ * The triggers whose window, opened or reloaded onto a paused container, has no extension host to ask for its
+ * terminals while it fails (#3979): their terminal sources are not read, and are told as unread.
+ */
+const PAUSED_WITHOUT_HOST = [
+  'reload',
+  'row Open in Container in Current Window',
+];
+
 /** The texts the scan found, and the sources it could not read (a source that cannot be read finds nothing, so it is named). */
 interface ShownTexts {
   texts: string[];
   unread: string[];
 }
 
-/** Every text in window `name`, and in the local window's Dev Containers view, that the extension could have put there. */
-async function shownTexts(name: string, attempts = 1): Promise<ShownTexts> {
+/**
+ * Every text in window `name`, and in the local window's Dev Containers view, that the extension could have put there.
+ * A source in `skipped` is told as unread without being read: the read of a source that cannot answer waits for the
+ * window's agent, which takes minutes.
+ */
+async function shownTexts(
+  name: string,
+  attempts = 1,
+  skipped: readonly string[] = [],
+): Promise<ShownTexts> {
   const texts: string[] = [];
   const unread: string[] = [];
   async function read(source: string, reading: () => Promise<string[]>) {
+    if (skipped.includes(source)) {
+      unread.push(source);
+      return;
+    }
     // A window that is still opening or reloading answers a read a moment later.
     for (let attempt = 1; attempt <= attempts; attempt += 1) {
       try {
@@ -363,6 +389,9 @@ async function triggersIn(
     const shown = await shownTexts(
       name,
       trigger === 'row Open in Container in Current Window' ? 3 : 1,
+      state === 'paused' && PAUSED_WITHOUT_HOST.includes(trigger)
+        ? TERMINAL_SOURCES
+        : [],
     );
     outcome.unread.push(...shown.unread.map(source => `${trigger}: ${source}`));
     // The hover is drawn after the mouse rests on the row: until one names the state, an empty read is read again.
@@ -855,7 +884,7 @@ describe('F-0409 discovery and reuse, the remaining rows (card coverage-70)', fu
     }
   });
 
-  it('F-0409 AC-13 (c70-paused-unknown): a paused container of a folder this profile never connected gives the same dialog, and More Actions... then Escape leaves the window with the unnamed title and indicator, no Dev Containers terminal and no notification, and the container paused, then and 15 s later', async () => {
+  it('F-0409 AC-13 (c70-paused-unknown): a paused container of a folder this profile never connected gives the same dialog, and More Actions... then Escape leaves the window with the unnamed title and indicator, the Dev Containers log terminal the only terminal and shown in the open Terminal panel, no notification, and the container paused, then and 15 s later', async () => {
     const folder = devContainerFolder('c70-unknown', {
       name: 'Unknown',
       shutdownAction: 'none',
@@ -875,6 +904,8 @@ describe('F-0409 discovery and reuse, the remaining rows (card coverage-70)', fu
           settled,
           title: await windowTitle(name),
           terminals: await terminalNames(name),
+          panelShown: await panelShown(name),
+          panelTerminals: await panelTerminalsOf(name),
           notifications: await notifications(name),
           state,
           later: await stateOf(container),
@@ -883,7 +914,9 @@ describe('F-0409 discovery and reuse, the remaining rows (card coverage-70)', fu
           dialog: ['', S034, RECOVERY_BUTTONS],
           settled: 'Disconnected from Dev Container',
           title: '[c70-unknown [Dev Container]]',
-          terminals: [],
+          terminals: ['Dev Containers'],
+          panelShown: true,
+          panelTerminals: ['Dev Containers'],
           notifications: [],
           state: 'paused',
           later: 'paused',
@@ -1353,12 +1386,9 @@ describe('F-0409 discovery and reuse, the remaining rows (card coverage-70)', fu
         unread: outcome.unread.filter(
           source =>
             state !== 'paused' ||
-            ![
-              'reload: terminal names',
-              'reload: terminal buffer',
-              'row Open in Container in Current Window: terminal names',
-              'row Open in Container in Current Window: terminal buffer',
-            ].includes(source),
+            !PAUSED_WITHOUT_HOST.flatMap(trigger =>
+              TERMINAL_SOURCES.map(each => `${trigger}: ${each}`),
+            ).includes(source),
         ),
         // A removed container's row may already have left the view (R-59): it ran, or it was gone, and is told.
         rowTriggers: outcome.rowTriggers.map(([trigger, result]) => [

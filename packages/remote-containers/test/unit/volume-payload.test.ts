@@ -3,10 +3,11 @@ import {encodeAuthority} from 'lib-authority';
 import {devContainerTargetOf} from '../../src/authority/payload.ts';
 import {
   type DevContainerVolume,
+  holdsTemplate,
   UNIQUE_VOLUME,
   volumePayloadOf,
   volumeTargetOf,
-  windowExplores,
+  windowOnVolume,
 } from '../../src/volumes/volume-payload.ts';
 
 /** The JSON text a payload holds. */
@@ -163,6 +164,26 @@ describe('the volume payload (card containers-151)', () => {
     deepStrictEqual(volumeTargetOf(volumePayloadOf(explored)), explored);
   });
 
+  it('F-0806 BR-5 (card #1979): a volume that holds an applied template has no source, reads back as it was written, and is told from a clone and from an explored volume', () => {
+    const template: DevContainerVolume = {
+      kind: 'volume',
+      repositoryPath: '',
+      volumeName: 'alpine',
+      folder: 'alpine',
+      inspectVolume: false,
+    };
+    deepStrictEqual(
+      [
+        volumeTargetOf(volumePayloadOf(template)),
+        holdsTemplate(template),
+        holdsTemplate(CLONE),
+        holdsTemplate({...template, inspectVolume: true}),
+        holdsTemplate({...template, cloneInfo: {urlToClone: 'https://x/y'}}),
+      ],
+      [template, true, false, false, false],
+    );
+  });
+
   it('a payload of another shape or a member of the wrong type is no volume target', () => {
     deepStrictEqual(
       [
@@ -188,7 +209,7 @@ describe('the volume payload (card containers-151)', () => {
     });
   });
 
-  it('F-0705 AC-28 (card #3988): only a dev-container authority whose payload is an explored volume explores', () => {
+  it('F-0705 AC-28 (c5452-on-volume): only a dev-container authority whose payload is a volume, cloned or explored, is a window on a volume', () => {
     function authorityOf(
       family: 'dev-container' | 'attached-container',
       payload: string,
@@ -201,24 +222,24 @@ describe('the volume payload (card containers-151)', () => {
     }
     deepStrictEqual(
       [
-        windowExplores(
+        windowOnVolume(
           authorityOf(
             'dev-container',
             volumePayloadOf({...CLONE, inspectVolume: true}),
           ),
         ),
-        windowExplores(authorityOf('dev-container', volumePayloadOf(CLONE))),
-        windowExplores(
+        windowOnVolume(authorityOf('dev-container', volumePayloadOf(CLONE))),
+        windowOnVolume(
           authorityOf(
             'attached-container',
             volumePayloadOf({...CLONE, inspectVolume: true}),
           ),
         ),
-        windowExplores(authorityOf('dev-container', '7b7d')),
-        windowExplores('not an authority'),
-        windowExplores(undefined),
+        windowOnVolume(authorityOf('dev-container', '7b7d')),
+        windowOnVolume('not an authority'),
+        windowOnVolume(undefined),
       ],
-      [true, false, false, false, false, false],
+      [true, true, false, false, false, false],
     );
   });
 });

@@ -7,6 +7,7 @@ import {
   devContainerFolder,
   devContainersOf,
   inWindow,
+  nextEmptyWindow,
   variable,
   waitFor,
 } from '../windows/harness.ts';
@@ -20,6 +21,7 @@ import {
   answerFolderDialog,
   dialogOf,
   notifications,
+  rememberPage,
   waitForDialog,
   windowTitle,
 } from '../windows/renderer.ts';
@@ -64,12 +66,35 @@ describe('F-0403 Open Folder in Container in virtual workspaces (card coverage-7
     }
   });
 
-  it('F-0403 AC-4 (c71-empty-window-part): in a window with no folder a folder with no configuration gives the where-to pick with its two rows and no Back button', async () => {
-    const {start, facts, rows} = await whereToPickIn('local', 'c71-bare-empty');
-    deepStrictEqual(
-      {start, facts, rows},
-      {start: LOCAL_HOME_START, ...WHERE_TO_PICK},
-    );
+  it('F-0403 AC-4 (c71-empty-window): in a window with no folder a folder with no configuration gives the where-to pick with its two rows and no Back button, and the user data folder leaves the folder unchanged, writes the configuration and its marker and reloads into a container labelled with the stored file', async () => {
+    // A further folder-less window has the title of `local`: its page is told from the first one's once that is remembered.
+    await rememberPage('local');
+    const name = await nextEmptyWindow(async () => {
+      await inWindow('local', 'workbench.action.newWindow');
+    });
+    await rememberPage(name);
+    try {
+      const {outcome, expected, ...seen} = await whereToPickIn(
+        name,
+        'c71-bare-empty',
+        true,
+      );
+      deepStrictEqual(
+        {
+          start: seen.start,
+          facts: seen.facts,
+          rows: seen.rows,
+          outcome,
+        },
+        {
+          start: LOCAL_HOME_START,
+          ...WHERE_TO_PICK,
+          outcome: expected,
+        },
+      );
+    } finally {
+      await closedAfterOutcome(name, 'c71-bare-empty');
+    }
   });
 
   it('F-0403 AC-28 (c71-untitled): in an untitled workspace core asks whether to save the workspace configuration before the window changes; Cancel leaves the window and creates nothing, and Don’t Save reloads the same window into one container', async () => {

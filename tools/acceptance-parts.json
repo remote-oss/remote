@@ -61,7 +61,6 @@
       "authoring-reuse.test.ts": 1,
       "authoring-sweep.test.ts": 3.5,
       "authoring-templates.test.ts": 4.9,
-      "authoring-user-data.test.ts": 5,
       "authoring-where.test.ts": 3,
       "authoring.test.ts": 3.9,
       "cache-volume.test.ts": 7,
@@ -85,6 +84,7 @@
       "connect-reading.test.ts": 1.5,
       "containers-log.test.ts": 0.1,
       "created-container.test.ts": 0.2,
+      "creation-options.test.ts": 10,
       "details.test.ts": 1.2,
       "dev-port.test.ts": 0.9,
       "dev-volumes.test.ts": 0.5,
@@ -108,6 +108,7 @@
       "multi-root.test.ts": 12.2,
       "open-folder-dialog.test.ts": 0.1,
       "open-folder-failure.test.ts": 1.2,
+      "open-folder-attached.test.ts": 3.5,
       "open-folder-virtual.test.ts": 3.0,
       "open-folder.test.ts": 2.6,
       "progress-bar.test.ts": 2.8,
@@ -121,6 +122,7 @@
       "engine-dialogs.test.ts": 6.2,
       "help.test.ts": 4
     },
+    "containers-home": {"authoring-user-data.test.ts": 5},
     "containers-b": {
       "recent-entry.test.ts": 0.9,
       "reconnect-give-up.test.ts": 11.9,
@@ -129,7 +131,7 @@
       "relaunch.test.ts": 0.3,
       "remote-environment.test.ts": 0.4,
       "reopen-command.test.ts": 0.3,
-      "reopen-notification.test.ts": 1.3,
+      "reopen-notification.test.ts": 3.4,
       "repository-configurations.test.ts": 1.3,
       "resolve-reload.test.ts": 3.2,
       "reuse-more.test.ts": 1.9,
@@ -180,7 +182,6 @@
       "open-config-file.test.ts": 0.1,
       "open-config-sources.test.ts": 1.5,
       "open-config-workspaces.test.ts": 9.3,
-      "open-folder-attached.test.ts": 0.4,
       "subfolders.test.ts": 3
     },
     "containers-env-ctx": {"engine-env.test.ts": 0.1},
@@ -238,10 +239,14 @@
       "cli-bin.test.ts": 1,
       "install-linux.test.ts": 3,
       "install-macos.test.ts": 0.1,
-      "install-path.test.ts": 1
+      "install-path.test.ts": 1,
+      "install-windows.test.ts": 3
     },
     "containers-user-engine": {"install-container.test.ts": 3},
-    "containers-user-uninst": {"lifecycle.test.ts": 0.4},
+    "containers-user-uninst": {
+      "lifecycle.test.ts": 0.4,
+      "uninstall-windows.test.ts": 1
+    },
     "containers-user-shell": {"install-shell.test.ts": 2},
     "containers-podman": {"podman.test.ts": 30.5},
     "containers-ports-ctx": {"context-ports.test.ts": 1},
@@ -281,7 +286,18 @@
     "containers-ssh-env-host": {"env-host.test.ts": 0.4},
     "containers-ssh-noclient": {"path.test.ts": 0},
     "containers-standdown": {"gate.test.ts": 0.2},
-    "containers-tools": {"smoke.test.ts": 0.3},
+    "containers-tools": {
+      "tools-missing-docker.test.ts": 1,
+      "row-menus.test.ts": 2,
+      "smoke.test.ts": 0.3,
+      "viewlet-key.test.ts": 0.5,
+      "volume-explore.test.ts": 0.5
+    },
+    "tools-removed": {"removed.test.ts": 1},
+    "tools-restricted": {"restricted.test.ts": 1},
+    "tools-selection": {"selection.test.ts": 1},
+    "tools-stopped": {"stopped.test.ts": 1},
+    "containers-tools-ui": {"ui-side.test.ts": 1},
     "containers-trust": {
       "authoring-trust.test.ts": 0.6,
       "configuration.test.ts": 0.5,
@@ -310,8 +326,8 @@
       "targets-events.test.ts": 0.9,
       "targets-row-actions.test.ts": 1.8,
       "targets-row-open.test.ts": 2.6,
-      "targets-row-surfaces.test.ts": 1.2,
-      "targets-view.test.ts": 0.3
+      "targets-row-surfaces.test.ts": 2.4,
+      "targets-view.test.ts": 1.9
     },
     "containers-volume": {
       "bootstrap-clone.test.ts": 8,
@@ -321,6 +337,7 @@
       "clone-pull-request-head.test.ts": 3.2,
       "clone.test.ts": 7.1,
       "history.test.ts": 8,
+      "new-dev-container.test.ts": 5,
       "ownership.test.ts": 8,
       "recovery.test.ts": 18.4,
       "uri-handler.test.ts": 5.2,
@@ -329,6 +346,7 @@
     "containers-first-clone": {"clone-warning.test.ts": 1.2},
     "containers-first-pr": {"clone-pull-request-warning.test.ts": 0.5},
     "containers-volume-trust": {
+      "clone-restricted.test.ts": 0.5,
       "explore-volume.test.ts": 12.3,
       "try-sample.test.ts": 3
     },
@@ -345,7 +363,8 @@
       "host-list-failure.test.ts": 0.1,
       "launch.test.ts": 0,
       "recent-folders.test.ts": 72,
-      "renderer.test.ts": 1.1
+      "renderer.test.ts": 1.1,
+      "report-issue.test.ts": 0.1
     },
     "explorer-alone": {
       "active-folders-key.test.ts": 0.5,
@@ -621,7 +640,7 @@
       "unparsable.test.ts": 0.1,
       "x11.test.ts": 10.2,
       "help-commands.test.ts": 4.0,
-      "host-key.test.ts": 1,
+      "host-key.test.ts": 1.6,
       "askpass-absent.test.ts": 0.2,
       "control-persist.test.ts": 2.3,
       "first-label.test.ts": 0.1,
@@ -739,6 +758,12 @@
     "x11-noxauth": 0.3
   },
   "bounds": {
+    "containers-user-cli": {
+      "install-windows.test.ts": "the three Windows rows of card #5180 (F-1201 AC-12, AC-25, AC-26), skipped on Linux, with no hosted measurement yet"
+    },
+    "containers-user-uninst": {
+      "uninstall-windows.test.ts": "the Windows uninstall row of card #5180 (F-1201 AC-56), skipped on Linux, with no hosted measurement yet"
+    },
     "ssh-containers-engine": {
       "install-remote.test.ts": "the SSH row of card #5186, with no measurement yet"
     },

@@ -406,6 +406,7 @@ describe('the location pick and the store of user data (card containers-91)', fu
           said?.includes(
             `File '${tilde(stored)}' already exists, overwrite?`,
           ) === true || said,
+          tilde(stored).startsWith('~'),
           dialog.buttons,
           primary,
           readFileSync(stored, 'utf8') === 'mine' ? 'mine' : 'replaced',
@@ -415,12 +416,6 @@ describe('the location pick and the store of user data (card containers-91)', fu
       deepStrictEqual(outcomes, [
         [
           true,
-          coreButtons(['Overwrite', 'Cancel', 'Skip']),
-          'Skip',
-          'mine',
-          ['u5'],
-        ],
-        [
           true,
           coreButtons(['Overwrite', 'Cancel', 'Skip']),
           'Skip',
@@ -428,6 +423,15 @@ describe('the location pick and the store of user data (card containers-91)', fu
           ['u5'],
         ],
         [
+          true,
+          true,
+          coreButtons(['Overwrite', 'Cancel', 'Skip']),
+          'Skip',
+          'mine',
+          ['u5'],
+        ],
+        [
+          true,
           true,
           coreButtons(['Overwrite', 'Cancel', 'Skip']),
           'Skip',
@@ -438,7 +442,7 @@ describe('the location pick and the store of user data (card containers-91)', fu
     });
   });
 
-  it('F-0403 AC-4 (u7): Open Folder in Container on an empty folder asks where, the user data folder leaves the folder unchanged, writes the configuration and a marker for it, and reloads into a container whose configuration label is the stored file', async () => {
+  it('F-0403 AC-4 (u7): in a local window with a folder open, Open Folder in Container on an empty folder asks where, the user data folder leaves the folder unchanged, writes the configuration and a marker for it, and reloads into a container whose configuration label is the stored file', async () => {
     const target = emptyFolder('', 'u7-target');
     await withWindow('u7', {}, async window => {
       const running = startCommand(window, OPEN_FOLDER);

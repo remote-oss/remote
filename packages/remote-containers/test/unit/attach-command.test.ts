@@ -7,6 +7,7 @@ import {
   type AttachPorts,
   attachToContainerRow,
   attachToRunningContainer,
+  attachToViewletContainer,
 } from '../../src/attach/attach-command.ts';
 import type {AttachItem} from '../../src/attach/containers.ts';
 import {HOST_TEMPLATES} from '../../src/open/reopen.ts';
@@ -329,6 +330,7 @@ describe('the attach command (card containers-162, brief-attach §2)', () => {
     windows: string[];
     labels: Array<[DecodedTarget, string]>;
     modals: Array<[string, string, string]>;
+    errors: string[];
     refused: boolean;
     recorded: string[];
     /** The remote the window is on, and what the editor's exec server for it comes to. */
@@ -357,6 +359,7 @@ describe('the attach command (card containers-162, brief-attach §2)', () => {
       windows: [],
       labels: [],
       modals: [],
+      errors: [],
       refused: false,
       recorded: [],
       remote: undefined,
@@ -426,6 +429,10 @@ describe('the attach command (card containers-162, brief-attach §2)', () => {
         scene.events.push('modal');
         scene.modals.push([message, detail, button]);
         return Promise.resolve();
+      },
+      showError: text => {
+        scene.events.push('error');
+        scene.errors.push(text);
       },
       configFiles: (image, name) => ({
         name: `/s/names/${name}.json`,
@@ -908,6 +915,65 @@ describe('the attach command (card containers-162, brief-attach §2)', () => {
         configured.opened.map(each => each[1]),
       ],
       [['/work/b'], ['/configured']],
+    );
+  });
+
+  it('F-0603 AC-3, AC-21 (c3826-viewlet-attach): a row of Container Tools shows the warning and the checks first and opens a new window on the container its full id names, running or not', async () => {
+    const running = sceneOf([NGINX]);
+    await attachToViewletContainer(portsOf(running), fullId('a'));
+    const exited = sceneOf([
+      inspected('web', 'nginx:1', fullId('a'), 'exited'),
+    ]);
+    await attachToViewletContainer(portsOf(exited), fullId('a'));
+    deepStrictEqual(
+      [running.events, running.windows, exited.events, exited.windows],
+      [
+        ['warning', 'checks', 'checks end', 'record', 'open'],
+        ['new'],
+        ['warning', 'checks', 'checks end', 'record', 'open'],
+        ['new'],
+      ],
+    );
+  });
+
+  it('F-0603 AC-9, AC-18, 7.E5 route A (c3826-viewlet-stops): a warning that is not accepted or a check that stops ends it before anything is inspected, and a container that is gone shows the message of a missing container as an error notification, with no modal, and opens nothing', async () => {
+    const declined = sceneOf([NGINX]);
+    declined.warning = false;
+    await attachToViewletContainer(portsOf(declined), fullId('a'));
+    const stopped = sceneOf([NGINX]);
+    stopped.check = 'stopped';
+    await attachToViewletContainer(portsOf(stopped), fullId('a'));
+    const gone = sceneOf([]);
+    await attachToViewletContainer(portsOf(gone), fullId('b'));
+    deepStrictEqual(
+      [
+        declined.events,
+        stopped.events,
+        gone.windows,
+        gone.modals,
+        gone.errors,
+        gone.events,
+      ],
+      [
+        ['warning'],
+        ['warning', 'checks', 'checks end'],
+        [],
+        [],
+        [
+          `Cannot attach to the container with name/id ${fullId('b')}, it no longer exists.`,
+        ],
+        ['warning', 'checks', 'checks end', 'error'],
+      ],
+    );
+  });
+
+  it('F-0603 AC-3 (c3826-viewlet-no-engine): no engine held ends it after the checks, with nothing opened', async () => {
+    const scene = sceneOf([NGINX]);
+    scene.engine = undefined;
+    await attachToViewletContainer(portsOf(scene), fullId('a'));
+    deepStrictEqual(
+      [scene.events, scene.windows],
+      [['warning', 'checks', 'checks end'], []],
     );
   });
 });

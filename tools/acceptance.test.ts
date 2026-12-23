@@ -685,7 +685,12 @@ const LAUNCH_ORDER = [
   'trust-terminal-drawn',
   'web-ui',
   'web-ui-trust',
-  ...['containers-a', 'containers-b', 'containers-standdown'],
+  ...[
+    'containers-a',
+    'containers-b',
+    'containers-home',
+    'containers-standdown',
+  ],
   'containers-no-proposals',
   ...[
     'containers-trust',
@@ -728,6 +733,11 @@ const LAUNCH_ORDER = [
   'containers-ssh-noclient',
   'containers-k8s',
   'containers-tools',
+  'tools-selection',
+  'tools-removed',
+  'tools-stopped',
+  'tools-restricted',
+  'containers-tools-ui',
   'extensionpack',
   'extensionpack-german',
   'extensionpack-partial',
@@ -1963,6 +1973,7 @@ describe('acceptance', () => {
           ...[
             'containers-a',
             'containers-b',
+            'containers-home',
             'containers-standdown',
             'containers-no-proposals',
             'containers-trust',
@@ -2080,13 +2091,20 @@ describe('acceptance', () => {
             'containers-ssh-noclient',
             'containers-k8s',
           ].map(containersOnly),
-          {
-            ...containersOnly('containers-tools'),
+          ...[
+            'containers-tools',
+            'tools-selection',
+            'tools-removed',
+            'tools-stopped',
+            'tools-restricted',
+            'containers-tools-ui',
+          ].map(label => ({
+            ...containersOnly(label),
             files: [
-              ...containersOnly('containers-tools').files,
+              ...containersOnly(label).files,
               '/downloads/container-tools.vsix',
             ],
-          },
+          })),
           ...['extensionpack', 'extensionpack-german'].map(label => ({
             folder: path.join('/run', `extensions-${label}`),
             files: [
@@ -6300,7 +6318,7 @@ describe('acceptance', () => {
             'genuine-accept-a',
             'genuine-accept-b',
           ],
-          ['containers-a', 'containers-b'],
+          ['containers-a', 'containers-b', 'containers-home'],
         ],
       );
     });
@@ -6319,12 +6337,12 @@ describe('acceptance', () => {
             label.startsWith('containers-'),
           ).length,
           labels(['@containers', '!containers']).some(label =>
-            ['containers-a', 'containers-b'].includes(label),
+            ['containers-a', 'containers-b', 'containers-home'].includes(label),
           ),
           labels(['containers-b']),
         ],
         [
-          ['containers-a', 'containers-b'],
+          ['containers-a', 'containers-b', 'containers-home'],
           ['containers-a', 'containers-b'],
           launches.filter(
             launch =>

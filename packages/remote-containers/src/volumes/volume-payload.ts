@@ -19,7 +19,10 @@ export const UNIQUE_VOLUME = '__UNIQUE__';
 /** What a volume workspace's window was opened for. */
 export interface DevContainerVolume extends PinnedEngine {
   kind: 'volume';
-  /** The source as typed or resolved; empty for a volume opened only to be explored. */
+  /**
+   * The source as typed or resolved; empty for a volume opened only to be explored, and for a volume that holds an applied
+   * template (no `cloneInfo`, `inspectVolume` false), whose `folder` is opened as it is, never cloned.
+   */
   repositoryPath: string;
   /** The volume's name, or `UNIQUE_VOLUME`. */
   volumeName: string;
@@ -41,6 +44,15 @@ export interface DevContainerVolume extends PinnedEngine {
   inspectVolume: boolean;
   /** Whether the window is the recovery container of the volume, which edits the configuration and never clones or builds. */
   recovery?: true;
+}
+
+/** Whether `target` is a volume whose folder already holds an applied template: it has no source, and nothing is cloned. */
+export function holdsTemplate(target: DevContainerVolume): boolean {
+  return (
+    !target.inspectVolume &&
+    target.repositoryPath === '' &&
+    target.cloneInfo === undefined
+  );
 }
 
 /** The payload of a volume target: its JSON text, members in a fixed order, as lowercase hex. */
@@ -145,16 +157,28 @@ export function volumeTargetOf(
   };
 }
 
-/** Whether the window of `authority` explores a volume, which has no host folder to reopen. */
-export function windowExplores(authority: string | undefined): boolean {
+/** The volume a window's authority names, and whether the window came through an outer hop (an SSH remote or a tunnel). */
+export function volumeWindowOf(
+  authority: string | undefined,
+): {volume: DevContainerVolume; outer: boolean} | undefined {
   if (authority === undefined) {
-    return false;
+    return undefined;
   }
   const decoded = decodeAuthority(authority);
-  return (
-    !('malformed' in decoded) &&
-    decoded.family === 'dev-container' &&
-    'payload' in decoded.target &&
-    volumeTargetOf(decoded.target.payload)?.inspectVolume === true
-  );
+  if (
+    'malformed' in decoded ||
+    decoded.family !== 'dev-container' ||
+    !('payload' in decoded.target)
+  ) {
+    return undefined;
+  }
+  const volume = volumeTargetOf(decoded.target.payload);
+  return volume === undefined
+    ? undefined
+    : {volume, outer: decoded.target.outer !== undefined};
+}
+
+/** Whether the window of `authority` works on a volume (a clone or an explored one), which has no host folder to reopen. */
+export function windowOnVolume(authority: string | undefined): boolean {
+  return volumeWindowOf(authority) !== undefined;
 }
