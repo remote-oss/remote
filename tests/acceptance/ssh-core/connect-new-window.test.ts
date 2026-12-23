@@ -15,10 +15,12 @@ import {
   hostAnswer,
   hostPort,
   inWindow,
+  listedPagesNow,
   nextEmptyName,
   nextEmptyWindow,
   openWindow,
   recordLines,
+  rememberNewPage,
   userSettings,
   waitFor,
   windowEvents,
@@ -354,10 +356,14 @@ describe('Connect to Host... opens a new window (audit #3861, F-2301)', function
     await connectedWithin('c3861-ssh', 120_000);
     const before = await snapshot('c3861-ssh');
     appendScript([hostAnswer('c3861-ssh', {label: 'noforward'})]);
+    const pagesBeforeOther = await listedPagesNow();
     const other = await nextEmptyWindow(() => inWindow('c3861-ssh', CONNECT));
+    await rememberNewPage(other, pagesBeforeOther);
     const listed = recordLines('hostPick', 'c3861-ssh')[0]?.items;
     appendScript([hostAnswer('c3861-ssh', {label: 'harness'})]);
+    const pagesBeforeAgain = await listedPagesNow();
     const again = await nextEmptyWindow(() => inWindow('c3861-ssh', CONNECT));
+    await rememberNewPage(again, pagesBeforeAgain);
     await connectedEmpty(again, 'harness', 90_000);
     await waitFor(
       'the page of the new window to hold the focus',
