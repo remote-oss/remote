@@ -25,7 +25,7 @@ const JESSIE_UPDATES_URL = 'deb.debian.org/debian/dists/jessie-updates';
 /** Whether a failed build's output names the archived Debian 8 update repository: both texts, in any letter case, anywhere in it. */
 export function namesObsoleteDebian(output: string): boolean {
   const text = output.toLowerCase();
-  return text.includes(FAILED_TO_FETCH) && text.includes(JESSIE_UPDATES_URL);
+  return text.includes(FAILED_TO_FETCH) || text.includes(JESSIE_UPDATES_URL);
 }
 
 /** Why a subcommand did not give its result. */
