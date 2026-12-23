@@ -772,8 +772,11 @@ describe('a Compose start that fails (F-0413 7.E5–7.E9)', function () {
         () => Promise.resolve(openWindowNames().includes(opened)),
         300_000,
       );
-      const dialog = await waitForDialog(opened, 300_000);
-      await answerDialog(opened, 'Cancel');
+      await waitFor(
+        'the container of the window',
+        async () => (await devContainersOf(folder)).length > 0,
+        300_000,
+      );
       const [containerId = ''] = await devContainersOf(folder);
       const read = {
         problems,
@@ -784,14 +787,22 @@ describe('a Compose start that fails (F-0413 7.E5–7.E9)', function () {
           containersLogSince(mark),
         )),
       };
+      // Where the folder exists in the container, core shows no dialog: the wait is short, and the read says `none`.
+      const dialog = await waitForDialog(opened, 120_000).catch(
+        () => undefined,
+      );
+      await answerDialog(opened, 'Cancel').catch(() => undefined);
       deepStrictEqual(
         {
           ...read,
-          dialog: {
-            message: dialog.message,
-            details: dialog.details,
-            buttons: [...dialog.buttons].sort(),
-          },
+          dialog:
+            dialog === undefined
+              ? 'none'
+              : {
+                  message: dialog.message,
+                  details: dialog.details,
+                  buttons: [...dialog.buttons].sort(),
+                },
         },
         {
           problems: [
