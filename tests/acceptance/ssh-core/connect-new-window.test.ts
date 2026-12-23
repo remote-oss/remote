@@ -9,6 +9,7 @@ import {deepStrictEqual} from 'node:assert';
 import {
   appendScript,
   connectedEmpty,
+  connectionLog,
   connectedWithin,
   hexOf,
   hostAliases,
@@ -42,7 +43,7 @@ import {
   quickPickOf,
   statusBarText,
 } from '../windows/renderer.ts';
-import {PLATFORMS} from '../windows/tunnel-support.ts';
+import {keepingSettings, PLATFORMS} from '../windows/tunnel-support.ts';
 
 /** The command of "Connect to Host...". */
 const CONNECT = 'opensshremotes.openEmptyWindow';
@@ -298,13 +299,27 @@ describe('Connect to Host... opens a new window (audit #3861, F-2301)', function
     );
   });
 
-  // AC-31's other host, a port over 65535, reaches no failure dialog yet (#3949), so only this half has a row.
-  it('F-2301 AC-31 (c3861-bracket-part): a typed bracketed address with a user and a port opens a new window whose dialog names the address and gives no reason', async () => {
-    const failed = await failingWindowOf('harness@[::1]:9');
-    deepStrictEqual(
-      failed.question,
-      'Could not establish connection to "::1".',
-    );
+  // AC-31's other host, a port over 65535, reaches no failure dialog yet (#3949), so only this half has a row. Where ssh's
+  // connect to fe80::1 waits out its timeout, as on a Windows client, the dialog gives that reason (remote-ssh#108): the
+  // row reads ssh's own failure line for the attempt, and a timeout of 5 s keeps the wait within the dialog's.
+  it("F-2301 AC-31 (c3861-bracket-part): a typed bracketed address with a user and a port opens a new window whose dialog names the address and gives no reason, or ssh's timeout where ssh's own line says it timed out", async () => {
+    await keepingSettings(async () => {
+      await userSettings({...PLATFORMS, 'remote.SSH.connectTimeout': 5});
+      const mark = connectionLog().length;
+      const failed = await failingWindowOf('harness@[fe80::1]:22');
+      const timedOut = connectionLog()
+        .slice(mark)
+        .some(
+          line =>
+            line.startsWith('[ssh] ') && line.includes('Connection timed out'),
+        );
+      deepStrictEqual(
+        failed.question,
+        timedOut
+          ? 'Could not establish connection to "fe80::1": The connection timed out.'
+          : 'Could not establish connection to "fe80::1".',
+      );
+    });
   });
 
   it('F-2301 AC-32 (c3861-several): hosts picked one after another from the same window each open a window of their own, which connects or fails on its own, and the picking window stays as it was', async () => {
