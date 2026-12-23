@@ -61,6 +61,12 @@ ruleTester.run('button-order', rules['button-order'], {
     {
       code: "deepStrictEqual(dialog.buttons, coreButtons(['Cancel', 'Retry']));",
     },
+    {
+      code: "deepStrictEqual(line.buttons, recordedButtons(['Close Remote', 'Retry', 'More Actions...']));",
+    },
+    {
+      code: "deepStrictEqual([line?.question, line?.buttons], ['Close Remote', recordedButtons(['Retry', 'More Actions...'])]);",
+    },
     {code: "const buttons = ['Cancel', 'Retry'];"},
     {code: "deepStrictEqual(names, ['Cancel', 'Something']);"},
     {code: `${EXCUSED}\ndeepStrictEqual(dialog.buttons, ['Cancel', 'Retry']);`},
@@ -76,6 +82,14 @@ ruleTester.run('button-order', rules['button-order'], {
     },
     {
       code: "deepStrictEqual({buttons: shown}, {buttons: ['Close Remote', 'Retry', 'More Actions...']});",
+      errors: [{messageId: 'order'}],
+    },
+    {
+      code: "deepStrictEqual(line.buttons, ['Close Remote', 'Retry', 'More Actions...']);",
+      errors: [{messageId: 'order'}],
+    },
+    {
+      code: "deepStrictEqual(line.buttons, recordedButtons(shown, ['Close Remote', 'Retry']));",
       errors: [{messageId: 'order'}],
     },
     {

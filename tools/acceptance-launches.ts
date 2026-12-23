@@ -1926,6 +1926,11 @@ export function launchesOf(root: string): Launch[] {
       suite: 'containers-desktop',
       namedOnly: true,
       windowsClient: true,
+      // The rows print the fresh-open check's step stamps, which are debug lines.
+      settings: {
+        ...CONTAINERS_LAUNCH.settings,
+        'dev.containers.logLevel': 'debug',
+      },
       // The image's own docker.exe drives Windows containers, so Docker Desktop's client comes first.
       environment: {
         PATH: 'C:\\Program Files\\Docker\\Docker\\resources\\bin<pathsep><path>',
