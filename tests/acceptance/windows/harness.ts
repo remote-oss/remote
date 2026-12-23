@@ -299,6 +299,17 @@ export function variable(name: string): string {
   return value;
 }
 
+/** The path of `parts` below the extension's global storage in the launch's user data. */
+export function containersStorage(...parts: string[]): string {
+  return path.join(
+    variable('HARNESS_USER_DATA'),
+    'User',
+    'globalStorage',
+    'remote-oss.remote-containers',
+    ...parts,
+  );
+}
+
 /** The key and value of every item of the state databases of the launch's profile and workspaces that the extension owns. */
 export function ownedState(): Record<string, string> {
   const user = path.join(variable('HARNESS_USER_DATA'), 'User');

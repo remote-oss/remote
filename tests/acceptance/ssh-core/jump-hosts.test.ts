@@ -58,7 +58,12 @@ import {
   target,
   writeConfig,
 } from '../windows/config-keywords-support.ts';
-import {recordedButtons} from '../windows/platform-forms.ts';
+import {
+  clientHasNc,
+  PROXY_RELAY_SOURCE,
+  proxyCommandOf,
+  recordedButtons,
+} from '../windows/platform-forms.ts';
 import {clientProcesses, idsHoldingInOrder} from '../windows/host-processes.ts';
 
 const execFileAsync = promisify(execFile);
@@ -280,8 +285,10 @@ describe('jump hosts and proxy commands (card #2601)', function () {
 
   it('F-2310 AC-15 (c2601-proxycommand-nc): a ProxyCommand nc %h %p connects', async () => {
     const alias = 'c2601-nc';
+    const relay = path.join(variable('HARNESS_RUN_FOLDER'), 'relay.cjs');
+    writeFileSync(relay, PROXY_RELAY_SOURCE);
     const file = writeConfig(alias, [
-      hostBlock(alias, ['ProxyCommand nc %h %p']),
+      hostBlock(alias, [proxyCommandOf(relay)]),
     ]);
     const result = await connectWith(
       alias,
@@ -290,15 +297,35 @@ describe('jump hosts and proxy commands (card #2601)', function () {
       async (outcome, written) => ({
         outcome,
         plain: (await plainSsh(written, alias)).status,
+        asked: recordLines(undefined, alias)
+          .filter(isQuestion)
+          .map(line => `${line.surface}: ${line.question}`),
       }),
-      {file},
+      {file, settings: {'remote.SSH.remotePlatform': {[alias]: 'linux'}}},
     );
-    deepStrictEqual([result.plain, result.outcome.dialog], [0, undefined]);
+    deepStrictEqual(
+      [result.plain, result.outcome.dialog, result.asked],
+      [0, undefined, []],
+    );
   });
 
   it('F-2310 AC-15 (c2601-proxycommand-false): a ProxyCommand that is false fails with the dialog without a reason', async () => {
     const alias = 'c2601-pcfalse';
     const file = writeConfig(alias, [hostBlock(alias, ['ProxyCommand false'])]);
+    const result = await connectWith(alias, [], 'fails', outcome => outcome, {
+      file,
+    });
+    deepStrictEqual(result.dialog, reasonless(alias));
+  });
+
+  it('F-2310 AC-15 (c2601-proxycommand-nc-absent): a ProxyCommand nc %h %p on a client with no nc fails with the dialog without a reason', async function () {
+    if (clientHasNc()) {
+      this.skip();
+    }
+    const alias = 'c2601-ncabsent';
+    const file = writeConfig(alias, [
+      hostBlock(alias, ['ProxyCommand nc %h %p']),
+    ]);
     const result = await connectWith(alias, [], 'fails', outcome => outcome, {
       file,
     });

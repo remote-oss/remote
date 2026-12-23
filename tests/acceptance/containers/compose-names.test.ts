@@ -5,6 +5,7 @@ import {
   closeWindow,
   devContainersOf,
   reopenStarted,
+  containersStorage,
   variable,
 } from '../windows/harness.ts';
 import {openFolderWindow} from '../windows/folder-windows.ts';
@@ -36,6 +37,17 @@ async function projectOfFolder(
 /** The names in `folder`, sorted; none when it does not exist. */
 function listed(folder: string): string[] {
   return existsSync(folder) ? readdirSync(folder).sort() : [];
+}
+
+/** The last entry of the `config_files` label of Compose's project on container `container`. */
+async function lastConfigFile(container: string): Promise<string> {
+  const files = await docker(
+    'inspect',
+    '-f',
+    '{{index .Config.Labels "com.docker.compose.project.config_files"}}',
+    container,
+  );
+  return files.split(',').at(-1) ?? '';
 }
 
 describe('the Compose project of a configuration (card containers-143)', function () {
@@ -154,14 +166,7 @@ describe('the Compose project of a configuration (card containers-143)', functio
   });
 
   it('F-0413 AC-51 (c5895-override-file): a local connect writes the generated override file under the extension’s global storage, last in config_files, and only the picked container has the local-folder label', async () => {
-    const storage = path.join(
-      variable('HARNESS_USER_DATA'),
-      'User',
-      'globalStorage',
-      'remote-oss.remote-containers',
-      'data',
-      'docker-compose',
-    );
+    const storage = containersStorage('data', 'docker-compose');
     const before = listed(storage);
     const folder = composeFolder({
       name: 'c5895-override-file',
@@ -170,21 +175,9 @@ describe('the Compose project of a configuration (card containers-143)', functio
     const opened = await openedCompose(folder);
     try {
       const added = listed(storage).filter(file => !before.includes(file));
-      const configFiles = (
-        await docker(
-          'inspect',
-          '-f',
-          '{{index .Config.Labels "com.docker.compose.project.config_files"}}',
-          opened.containerId,
-        )
-      ).split(',');
+      const dbContainer = await serviceContainerOf(opened.project, 'db');
       const labelsOfDb = JSON.parse(
-        await docker(
-          'inspect',
-          '-f',
-          '{{json .Config.Labels}}',
-          await serviceContainerOf(opened.project, 'db'),
-        ),
+        await docker('inspect', '-f', '{{json .Config.Labels}}', dbContainer),
       ) as Record<string, string>;
       deepStrictEqual(
         {
@@ -193,7 +186,8 @@ describe('the Compose project of a configuration (card containers-143)', functio
               file,
             ),
           ),
-          last: configFiles.at(-1),
+          last: await lastConfigFile(opened.containerId),
+          dbLast: await lastConfigFile(dbContainer),
           dbLocalFolder: Object.keys(labelsOfDb).includes(
             'devcontainer.local_folder',
           ),
@@ -201,6 +195,7 @@ describe('the Compose project of a configuration (card containers-143)', functio
         {
           added: [true],
           last: path.join(storage, added[0] ?? 'none'),
+          dbLast: path.join(storage, added[0] ?? 'none'),
           dbLocalFolder: false,
         },
       );
