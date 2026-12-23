@@ -1,5 +1,5 @@
 /**
- * @fileoverview What follows a failed first check for Rancher Desktop (F-0202 6.4 steps 3 and 4): with Rancher Desktop
+ * @fileoverview What follows a failed first check for Rancher Desktop (steps 3 and 4 of the provider adaptation): with Rancher Desktop
  * in use, in its containerd mode, which offers no Docker API, the containerd message; with no provider in use and Rancher
  * Desktop installed, the message that offers to start it (dockerd mode) or explains the mode (containerd). An accepted
  * start runs as the provider in use is started. Nothing is started for a mode that is not known.

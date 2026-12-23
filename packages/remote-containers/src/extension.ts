@@ -1884,7 +1884,11 @@ export async function activate(
         logFailure,
       }),
     preflight: (logger, mode) => {
-      const rancher = rancherPortsOf(process.platform, process.env);
+      const rancher = rancherPortsOf(
+        process.platform,
+        process.env,
+        os.homedir(),
+      );
       const dependencies: PreflightDependencies = {
         platform: process.platform,
         ...(process.platform === 'win32'

@@ -120,14 +120,19 @@ export async function checkAndStart(
     daemonDownText(first.errorText) &&
     (await rancher.mode(cancellation)) === 'moby'
   ) {
-    return startRancher(rancher, ports.check, first.errorText, cancellation);
+    return startRancher(
+      rancher,
+      signal => ports.check(signal),
+      first.errorText,
+      cancellation,
+    );
   }
   if (!shouldStartDesktop(data, provider, first.errorText)) {
     return {kind: 'failed', errorText: first.errorText, provider};
   }
   return startAndRecheck(
     {...ports, schedule: data},
-    ports.check,
+    signal => ports.check(signal),
     first.errorText,
     cancellation,
   );

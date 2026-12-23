@@ -47,7 +47,7 @@ describe('Rancher Desktop over child processes (card #5624, F-0202 6.4)', () => 
         rancherPortsOver(hostOf({platform: 'freebsd'}).host),
         rancherPortsOver(hostOf({platform: 'win32'}).host)?.schedule
           .recheckIntervalMilliseconds,
-        rancherPortsOf('freebsd', {}),
+        rancherPortsOf('freebsd', {}, '/home/u'),
       ],
       [undefined, 5000, undefined],
     );
@@ -131,17 +131,13 @@ describe('Rancher Desktop over child processes (card #5624, F-0202 6.4)', () => 
   });
 
   it('F-0202 AC-65: on the machine, a file that is not there is not installed and not read, and a program that cannot be run or started is no failure', async () => {
-    const host = systemRancherHost('linux', {PATH: '/nonexistent'});
+    const host = systemRancherHost('linux', {PATH: '/nonexistent'}, '/home/u');
     const missing = path.join(tmpdir(), 'rancher-missing', 'rdctl');
-    deepStrictEqual(
-      [
-        await host.exists(missing),
-        await host.read(missing),
-        await host.run(missing, ['list-settings'], NEVER_ABORTED),
-        await host.startDetached(missing, ['start']),
-      ],
-      [false, undefined, undefined, undefined],
-    );
+    const exists = await host.exists(missing);
+    const read = await host.read(missing);
+    const run = await host.run(missing, ['list-settings'], NEVER_ABORTED);
+    await host.startDetached(missing, ['start']);
+    deepStrictEqual([exists, read, run], [false, undefined, undefined]);
   });
 
   it('F-0202 AC-65: on the machine, an rdctl that prints the settings gives them, and one that is started detached is started', async () => {
@@ -150,16 +146,16 @@ describe('Rancher Desktop over child processes (card #5624, F-0202 6.4)', () => 
       const program = path.join(folder, 'rdctl');
       writeFileSync(program, `#!/bin/sh\necho '${MOBY}'\n`);
       chmodSync(program, 0o755);
-      const host = systemRancherHost('linux', {PATH: folder});
-      deepStrictEqual(
-        [
-          await host.exists(program),
-          (await host.run(program, ['list-settings'], NEVER_ABORTED))?.trim(),
-          await host.startDetached(program, ['start']),
-          await rancherPortsOf('darwin', {PATH: folder})?.installed(),
-        ],
-        [true, MOBY, undefined, true],
-      );
+      const host = systemRancherHost('linux', {PATH: folder}, '/home/u');
+      const exists = await host.exists(program);
+      const run = await host.run(program, ['list-settings'], NEVER_ABORTED);
+      await host.startDetached(program, ['start']);
+      const installed = await rancherPortsOf(
+        'darwin',
+        {PATH: folder},
+        '/Users/u',
+      )?.installed();
+      deepStrictEqual([exists, run?.trim(), installed], [true, MOBY, true]);
     } finally {
       rmSync(folder, {recursive: true, force: true});
     }

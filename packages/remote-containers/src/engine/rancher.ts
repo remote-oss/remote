@@ -1,5 +1,5 @@
 /**
- * @fileoverview What C2 knows of Rancher Desktop (F-0202 6.4, step 6: the extension's own knowledge of each provider,
+ * @fileoverview What C2 knows of Rancher Desktop (step 6 of the provider adaptation: the extension's own knowledge of each provider,
  * which no setting can change): where its command line `rdctl` is, the two commands of it that are ever run, and how
  * its container engine mode is read. `rdctl set` is never run, and `rdctl start` is run with no setting flag, so
  * Rancher Desktop's settings are never changed (step 3).

@@ -1,5 +1,5 @@
 /**
- * @fileoverview offerRancher and rancherContainerd (F-0202 6.4 step 4): with no provider in use and the daemon down, Rancher
+ * @fileoverview offerRancher and rancherContainerd (step 4 of the provider adaptation): with no provider in use and the daemon down, Rancher
  * Desktop installed, one information message instead of a start. In its dockerd mode "Start Rancher Desktop" starts it
  * as the provider in use is started; in its containerd mode, which offers no Docker API, "Learn More" opens its
  * documentation and nothing is started or changed.
@@ -8,9 +8,11 @@
 import type {RancherMode} from './rancher.ts';
 import {accepted, type OfferPorts, type OfferTexts} from './provider-offer.ts';
 
-/** The global-state flags that remember "Don't Ask Again", one per message. */
+/** The global-state flag that remembers "Don't Ask Again" for the message that offers to start Rancher Desktop. */
 export const OFFER_RANCHER_FLAG =
   'remote-containers.providers.dontAsk.offerRancher';
+
+/** The global-state flag that remembers "Don't Ask Again" for the message about its containerd mode. */
 export const RANCHER_CONTAINERD_FLAG =
   'remote-containers.providers.dontAsk.rancherContainerd';
 
@@ -19,12 +21,12 @@ export const RANCHER_ENGINE_DOCUMENTATION =
   'https://docs.rancherdesktop.io/ui/preferences/container-engine/general';
 
 /** The English templates of the two messages (3.4a) and of their buttons that accept. */
-const OFFER_RANCHER: OfferTexts = {
+const OFFER_RANCHER_TEMPLATES: OfferTexts = {
   message:
     "Docker isn't running, and Docker Desktop isn't installed. Rancher Desktop is installed. Start it for dev containers?",
   accept: 'Start Rancher Desktop',
 };
-const RANCHER_CONTAINERD: OfferTexts = {
+const RANCHER_CONTAINERD_TEMPLATES: OfferTexts = {
   message:
     "Rancher Desktop is set to use containerd. Dev Containers needs its dockerd (moby) engine; you can switch it in Rancher Desktop's preferences.",
   accept: 'Learn More',
@@ -51,12 +53,22 @@ export async function rancherOffer(
   mode: RancherMode,
 ): Promise<'startRancher' | 'declined'> {
   if (mode === 'moby') {
-    return (await accepted(ports, OFFER_RANCHER_FLAG, OFFER_RANCHER, always))
+    return (await accepted(
+      ports,
+      OFFER_RANCHER_FLAG,
+      OFFER_RANCHER_TEMPLATES,
+      always,
+    ))
       ? 'startRancher'
       : 'declined';
   }
   if (
-    await accepted(ports, RANCHER_CONTAINERD_FLAG, RANCHER_CONTAINERD, always)
+    await accepted(
+      ports,
+      RANCHER_CONTAINERD_FLAG,
+      RANCHER_CONTAINERD_TEMPLATES,
+      always,
+    )
   ) {
     await ports.openDocumentation();
   }

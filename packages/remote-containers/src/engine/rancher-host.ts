@@ -6,7 +6,6 @@
 
 import {execFile, spawn} from 'node:child_process';
 import {access, readFile} from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import {SYSTEM_TIMING} from './desktop-host.ts';
 import {desktopDataOf} from './docker-desktop.ts';
@@ -108,11 +107,12 @@ export function rancherPortsOver(host: RancherHost): RancherPorts | undefined {
 export function systemRancherHost(
   platform: string,
   environment: Readonly<Record<string, string | undefined>>,
+  home: string,
 ): RancherHost {
   return {
     platform,
     environment,
-    home: os.homedir(),
+    home,
     exists: file =>
       access(file).then(
         () => true,
@@ -153,6 +153,7 @@ export function systemRancherHost(
 export function rancherPortsOf(
   platform: string,
   environment: Readonly<Record<string, string | undefined>>,
+  home: string,
 ): RancherPorts | undefined {
-  return rancherPortsOver(systemRancherHost(platform, environment));
+  return rancherPortsOver(systemRancherHost(platform, environment, home));
 }

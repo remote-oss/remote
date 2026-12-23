@@ -1,4 +1,5 @@
 import {deepStrictEqual} from 'node:assert';
+import {deferred} from '../../src/deferred.ts';
 import type {CheckResult} from '../../src/engine/check-and-start.ts';
 import type {EngineProvider} from '../../src/engine/providers.ts';
 import type {RancherMode, RancherPorts} from '../../src/engine/rancher.ts';
@@ -14,7 +15,7 @@ async function flowOf(
   options: {
     errorText?: string;
     installed?: boolean;
-    mode?: RancherMode;
+    mode?: RancherMode | undefined;
     answer?: string | undefined;
     results?: CheckResult[];
     flagSet?: boolean;
@@ -191,10 +192,7 @@ describe('what follows a failed first check for Rancher Desktop (card #5624, F-0
 
   it('F-0202 AC-66: checks that fail at once share one message, and each goes on when Rancher Desktop was started', async () => {
     const shown: string[] = [];
-    let release: (button: string) => void = () => undefined;
-    const answer = new Promise<string>(resolve => {
-      release = resolve;
-    });
+    const answer = deferred<string>();
     const rancher: RancherPorts = {
       schedule: {
         recheckIntervalMilliseconds: 1,
@@ -219,7 +217,7 @@ describe('what follows a failed first check for Rancher Desktop (card #5624, F-0
         },
         show: (message: string) => {
           shown.push(message);
-          return answer;
+          return answer.promise;
         },
         openDocumentation: () => Promise.resolve(true),
         translate: (template: string) => template,
@@ -234,7 +232,7 @@ describe('what follows a failed first check for Rancher Desktop (card #5624, F-0
         NEVER_ABORTED,
       ),
     );
-    release('Start Rancher Desktop');
+    answer.resolve('Start Rancher Desktop');
     deepStrictEqual(
       [await Promise.all(asked), shown.length],
       [['started', 'started'], 1],
