@@ -2,6 +2,7 @@ import {deepStrictEqual} from 'node:assert';
 import {connected, loggedAt, type Scene, sceneOf} from './connector.fixture.ts';
 
 const SOCKET = '/home/node/.gnupg/S.gpg-agent';
+const KEYBOXD_SOCKET = '/home/node/.gnupg/S.keyboxd';
 
 /** A scene whose container has GnuPG, whose relay host binds the gpg kind, and whose host keyring has both files. */
 function gpgScene(): Scene {
@@ -149,5 +150,90 @@ describe('the GPG agent in the connect (F-1004, card #5719)', () => {
         'trustdb.gpg was not copied: its script ended with status 6',
       ],
     );
+  });
+
+  /** A scene whose host is in keyboxd mode, so its keyring is `trustdb.gpg` alone, and whose container's gpgconf names a keyboxd socket. */
+  function keyboxdScene(): Scene {
+    const scene = gpgScene();
+    scene.hostKeyboxd = true;
+    scene.hostKeyring = [
+      {name: 'trustdb.gpg', bytes: Buffer.from('host trust')},
+    ];
+    scene.gpgKeyboxdSocket = KEYBOXD_SOCKET;
+    scene.relayHostStart = {
+      kind: 'started',
+      host: {
+        variables: {},
+        kinds: ['ssh-agent', 'gpg', 'keyboxd'],
+        dispose: () => undefined,
+      },
+    };
+    return scene;
+  }
+
+  it('F-1004 AC-16, AC-18, AC-22: with the host in keyboxd mode the keyboxd kind is asked for at the socket the container’s gpgconf names, after the gpg kind, and trustdb.gpg and a world-readable common.conf are what is copied, as the remote user', async () => {
+    const scene = keyboxdScene();
+    await connected(scene);
+    const [trust, conf] = scene.gpgCopies;
+    deepStrictEqual(
+      [
+        scene.gpgKindsAsked,
+        scene.keyboxdKindsAsked,
+        scene.relayHostRequests[0]?.kinds.map(kind => kind.kind),
+        scene.gpgCopies.length,
+        trust?.includes('"REMOTE_OSS_GPG_FILE":"trustdb.gpg"'),
+        trust?.includes('"REMOTE_OSS_GPG_UMASK":"077"'),
+        conf?.includes('--user node'),
+        conf?.includes('"REMOTE_OSS_GPG_FILE":"common.conf"'),
+        conf?.includes('"REMOTE_OSS_GPG_UMASK":"022"'),
+      ],
+      [
+        [SOCKET],
+        [KEYBOXD_SOCKET],
+        ['ssh-agent', 'ipc', 'gpg', 'keyboxd'],
+        2,
+        true,
+        true,
+        true,
+        true,
+        true,
+      ],
+    );
+  });
+
+  it('F-1004 AC-20: a classic host gets no keyboxd kind and no common.conf, though the container’s gpgconf names a keyboxd socket, and the copy is the classic one', async () => {
+    const scene = gpgScene();
+    scene.gpgKeyboxdSocket = KEYBOXD_SOCKET;
+    await connected(scene);
+    deepStrictEqual(
+      [
+        scene.keyboxdKindsAsked,
+        scene.relayHostRequests[0]?.kinds.map(kind => kind.kind),
+        scene.gpgCopies.map(
+          copy => /"REMOTE_OSS_GPG_FILE":"([^"]+)"/u.exec(copy)?.[1],
+        ),
+      ],
+      [[], ['ssh-agent', 'ipc', 'gpg'], ['pubring.kbx', 'trustdb.gpg']],
+    );
+  });
+
+  it('F-1004 BR-4a: a host in keyboxd mode and a container whose gpgconf names no keyboxd socket get no keyboxd kind', async () => {
+    const scene = keyboxdScene();
+    scene.gpgKeyboxdSocket = undefined;
+    await connected(scene);
+    deepStrictEqual(
+      [
+        scene.keyboxdKindsAsked,
+        scene.relayHostRequests[0]?.kinds.map(kind => kind.kind),
+      ],
+      [[], ['ssh-agent', 'ipc', 'gpg']],
+    );
+  });
+
+  it('F-1004 AC-25: a container with no gpg is not asked of the host’s mode, and gets no keyboxd kind and no common.conf', async () => {
+    const scene = keyboxdScene();
+    scene.gpgStatus = 3;
+    await connected(scene);
+    deepStrictEqual([scene.keyboxdKindsAsked, scene.gpgCopies], [[], []]);
   });
 });

@@ -17,11 +17,26 @@ import {type HostGit, runHostProgram} from './host-git-credential.ts';
 /** How long `gpgconf` may take, in milliseconds. */
 const GPGCONF_MILLISECONDS = 10_000;
 
-/** The files of the keyring the container gets, in the order they are copied. */
+/** The files of the keyring the container gets, in the order they are copied, and the one of keyboxd mode. */
 const KEYRING_FILES: readonly KeyringFileName[] = [
   'pubring.kbx',
   'trustdb.gpg',
 ];
+const KEYBOXD_KEYRING_FILES: readonly KeyringFileName[] = ['trustdb.gpg'];
+
+/** The line of a host's `common.conf` that puts its GnuPG in keyboxd mode. */
+const KEYBOXD_LINE = 'use-keyboxd';
+
+/** What a host's GnuPG holds for the container: whether it stores its keys in keyboxd, and the keyring files that are there to copy. */
+export interface HostGnupg {
+  keyboxd: boolean;
+  files: KeyringFile[];
+}
+
+/** Whether the text of a `common.conf` has a line that reads `use-keyboxd` once its whitespace is trimmed; a comment line does not. */
+export function usesKeyboxd(commonConf: string): boolean {
+  return commonConf.split(/\r?\n/u).some(line => line.trim() === KEYBOXD_LINE);
+}
 
 /** What a host reading needs of this machine. */
 export interface HostGnupgPorts {
@@ -63,6 +78,29 @@ export function hostAgentExtraSocket(
   return listedDirectory('agent-extra-socket', ports, cancellation);
 }
 
+/** The path of the host's keyboxd socket; none when the host has no answer. */
+export function hostKeyboxdSocket(
+  ports: HostGnupgPorts,
+  cancellation: AbortSignal,
+): Promise<string | undefined> {
+  return listedDirectory('keyboxd-socket', ports, cancellation);
+}
+
+/** Starts the host's keyboxd, which `gpgconf` launches on demand; a failure is not told, the connect that follows shows it. */
+export async function launchHostKeyboxd(
+  ports: HostGnupgPorts,
+  cancellation: AbortSignal,
+): Promise<void> {
+  await runHostProgram(
+    'gpgconf',
+    ['--launch', 'keyboxd'],
+    '',
+    cancellation,
+    {...ports.host, milliseconds: GPGCONF_MILLISECONDS},
+    ports.lookup,
+  );
+}
+
 /** The bytes of `file` or nothing: a file that is not there, or that cannot be read, is not copied. */
 async function readOrNothing(file: string): Promise<Buffer | undefined> {
   try {
@@ -72,22 +110,28 @@ async function readOrNothing(file: string): Promise<Buffer | undefined> {
   }
 }
 
-/** The files of the host's keyring that exist, from the folder its `gpgconf` names as the home. */
-export async function hostKeyringFiles(
+/**
+ * The host's mode and the files of its keyring that exist, from the folder its `gpgconf` names as the home. A host in
+ * keyboxd mode (its `common.conf` there has the line) keeps its keys in keyboxd, so only `trustdb.gpg` is copied.
+ */
+export async function hostGnupg(
   ports: HostGnupgPorts,
   cancellation: AbortSignal,
-): Promise<KeyringFile[]> {
+): Promise<HostGnupg> {
   const home = await listedDirectory('homedir', ports, cancellation);
   if (home === undefined) {
-    return [];
+    return {keyboxd: false, files: []};
   }
   const read = ports.readKeyringFile ?? readOrNothing;
+  const commonConf = await read(path.join(home, 'common.conf'));
+  const keyboxd =
+    commonConf !== undefined && usesKeyboxd(commonConf.toString('utf8'));
   const files: KeyringFile[] = [];
-  for (const name of KEYRING_FILES) {
+  for (const name of keyboxd ? KEYBOXD_KEYRING_FILES : KEYRING_FILES) {
     const bytes = await read(path.join(home, name));
     if (bytes !== undefined) {
       files.push({name, bytes});
     }
   }
-  return files;
+  return {keyboxd, files};
 }

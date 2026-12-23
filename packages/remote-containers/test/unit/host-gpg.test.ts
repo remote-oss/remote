@@ -1,12 +1,21 @@
 import {deepStrictEqual} from 'node:assert';
-import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {localChannel} from 'lib-host';
 import {describeHostScriptRuns} from '../../../../tools/platform-scope.ts';
 import {
   hostAgentExtraSocket,
-  hostKeyringFiles,
+  hostGnupg,
+  hostKeyboxdSocket,
+  launchHostKeyboxd,
+  usesKeyboxd,
 } from '../../src/relays/host-gpg.ts';
 
 const NEVER = new AbortController().signal;
@@ -90,11 +99,11 @@ describe('the host’s GnuPG for the gpg relay (F-1004, brief-personalization §
       mkdirSync(home);
       writeFileSync(path.join(home, 'trustdb.gpg'), 'trust');
       await gpgconf({homedir: `${home}\n`});
-      const onlyTrust = await hostKeyringFiles(ports(), NEVER);
+      const onlyTrust = (await hostGnupg(ports(), NEVER)).files;
       writeFileSync(path.join(home, 'pubring.kbx'), 'keys');
-      const both = await hostKeyringFiles(ports(), NEVER);
+      const both = (await hostGnupg(ports(), NEVER)).files;
       await gpgconf({homedir: ''});
-      const none = await hostKeyringFiles(ports(), NEVER);
+      const none = (await hostGnupg(ports(), NEVER)).files;
       deepStrictEqual(
         [
           onlyTrust.map(file => [file.name, file.bytes.toString()]),
@@ -116,7 +125,7 @@ describe('the host’s GnuPG for the gpg relay (F-1004, brief-personalization §
       const home = path.join(folder, 'home');
       await gpgconf({homedir: `${home}\n`});
       const asked: string[] = [];
-      await hostKeyringFiles(
+      await hostGnupg(
         ports(file => {
           asked.push(file);
           return Promise.resolve(undefined);
@@ -124,9 +133,77 @@ describe('the host’s GnuPG for the gpg relay (F-1004, brief-personalization §
         NEVER,
       );
       deepStrictEqual(asked, [
+        path.join(home, 'common.conf'),
         path.join(home, 'pubring.kbx'),
         path.join(home, 'trustdb.gpg'),
       ]);
     });
+
+    it('F-1004 BR-4a, AC-18: a host whose common.conf has a line that reads use-keyboxd is in keyboxd mode and gives only trustdb.gpg, though it has pubring.kbx too, and one without such a line is not and gives both', async () => {
+      const home = path.join(folder, 'home');
+      mkdirSync(home);
+      writeFileSync(path.join(home, 'trustdb.gpg'), 'trust');
+      writeFileSync(path.join(home, 'pubring.kbx'), 'keys');
+      await gpgconf({homedir: `${home}\n`});
+      const modes: Array<[boolean, string[]]> = [];
+      for (const text of [undefined, '# use-keyboxd\n', '  use-keyboxd \r\n']) {
+        if (text !== undefined) {
+          writeFileSync(path.join(home, 'common.conf'), text);
+        }
+        const read = await hostGnupg(ports(), NEVER);
+        modes.push([read.keyboxd, read.files.map(file => file.name)]);
+      }
+      deepStrictEqual(modes, [
+        [false, ['pubring.kbx', 'trustdb.gpg']],
+        [false, ['pubring.kbx', 'trustdb.gpg']],
+        [true, ['trustdb.gpg']],
+      ]);
+    });
+
+    it('F-1004 BR-4a: the keyboxd socket is the one absolute line gpgconf prints for it, and none when it prints anything else', async () => {
+      await gpgconf({'keyboxd-socket': '/run/user/1000/gnupg/S.keyboxd\n'});
+      const found = await hostKeyboxdSocket(ports(), NEVER);
+      await gpgconf({'keyboxd-socket': 'relative/S.keyboxd\n'});
+      const relative = await hostKeyboxdSocket(ports(), NEVER);
+      deepStrictEqual(
+        [found, relative],
+        ['/run/user/1000/gnupg/S.keyboxd', undefined],
+      );
+    });
+
+    it('F-1004 BR-4a: starting the host’s keyboxd runs gpgconf with --launch keyboxd', async () => {
+      await localChannel({identity: 'here', platform: 'linux'}).runScript(
+        {
+          script: 'cat > "$PROGRAM_FILE" && chmod 755 "$PROGRAM_FILE"',
+          interpreter: 'posixShell',
+          environment: {PROGRAM_FILE: path.join(folder, 'gpgconf')},
+          input: {
+            kind: 'text',
+            text: `#!/bin/sh\necho "$*" > "${path.join(folder, 'launched')}"\n`,
+          },
+          cancellation: NEVER,
+        },
+        () => undefined,
+      );
+      await launchHostKeyboxd(ports(), NEVER);
+      deepStrictEqual(
+        readFileSync(path.join(folder, 'launched'), 'utf8'),
+        '--launch keyboxd\n',
+      );
+    });
+  });
+
+  it('F-1004 BR-4a: only a line that reads use-keyboxd once trimmed puts the host in keyboxd mode', () => {
+    deepStrictEqual(
+      [
+        'use-keyboxd',
+        'x\n\tuse-keyboxd\t\ny',
+        '# use-keyboxd',
+        'use-keyboxd # now',
+        'no-use-keyboxd',
+        '',
+      ].map(usesKeyboxd),
+      [true, true, false, false, false, false],
+    );
   });
 });

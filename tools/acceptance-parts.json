@@ -242,8 +242,9 @@
     "containers-agent": {
       "agent-reachable.test.ts": 0.6,
       "agent-reconnect.test.ts": 1.5,
-      "gpg-agent.test.ts": 2
+      "gpg-agent.test.ts": 3
     },
+    "containers-agent-keyboxd": {"gpg-keyboxd.test.ts": 3},
     "containers-agent-none": {"agent-none.test.ts": 0.55},
     "containers-agent-dead": {"agent-dead.test.ts": 0.47},
     "containers-no-proposals": {"gate.test.ts": 0.8},

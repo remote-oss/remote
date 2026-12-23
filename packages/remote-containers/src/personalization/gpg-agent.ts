@@ -16,6 +16,8 @@ export interface GpgTarget {
   socket: string;
   /** The absolute path of the home folder, where the keyring files go. */
   home: string;
+  /** The absolute path of the keyboxd socket, when the container's GnuPG names one. */
+  keyboxdSocket?: string;
 }
 
 /** The status the script ends with when a program of GnuPG is not in the container. */
@@ -28,6 +30,8 @@ const TARGET_SCRIPT = [
   'home=$(gpgconf --list-dirs homedir) || exit 5',
   'printf "socket %s\\n" "$socket"',
   'printf "home %s\\n" "$home"',
+  'keyboxd=$(gpgconf --list-dirs keyboxd-socket 2>/dev/null) && [ -n "$keyboxd" ] && printf "keyboxd %s\\n" "$keyboxd"',
+  'exit 0',
 ].join('\n');
 
 /** A directory a line names: an absolute path with no line break in it. */
@@ -66,22 +70,39 @@ export async function gpgTargetOf(
   }
   const socket = directoryOf(ended.lines, 'socket');
   const home = directoryOf(ended.lines, 'home');
+  const keyboxdSocket = directoryOf(ended.lines, 'keyboxd');
   return ended.status === 0 && socket !== undefined && home !== undefined
-    ? {kind: 'found', target: {socket, home}}
+    ? {
+        kind: 'found',
+        target: {
+          socket,
+          home,
+          ...(keyboxdSocket === undefined ? {} : {keyboxdSocket}),
+        },
+      }
     : {
         kind: 'failed',
         detail: `gpgconf did not name the agent socket and the home folder (exit ${String(ended.status)})`,
       };
 }
 
-/** The keyring files the host holds that the container gets. */
-export type KeyringFileName = 'pubring.kbx' | 'trustdb.gpg';
+/** The files the container's GnuPG home gets: the host's keyring files and, in keyboxd mode, a `common.conf`. */
+export type KeyringFileName = 'pubring.kbx' | 'trustdb.gpg' | 'common.conf';
 
-/** One file of the host's keyring. */
+/** One file the container's GnuPG home gets. */
 export interface KeyringFile {
   name: KeyringFileName;
   bytes: Buffer;
+  /** Whether the file is readable by others, as a configuration file is (mode 644); the keyring files are 600. */
+  shared?: boolean;
 }
+
+/** The `common.conf` of a container whose GnuPG is to use the host's keyboxd (the host's keyboxd mode). */
+export const KEYBOXD_COMMON_CONF: KeyringFile = {
+  name: 'common.conf',
+  bytes: Buffer.from('use-keyboxd\n'),
+  shared: true,
+};
 
 /**
  * The write of one file: its base64 is the input, the folder is made as 700 when it is missing, and the file is made
@@ -89,7 +110,7 @@ export interface KeyringFile {
  * it landed.
  */
 const COPY_SCRIPT = [
-  'umask 077',
+  'umask "$REMOTE_OSS_GPG_UMASK"',
   'target="$REMOTE_OSS_GPG_HOME/$REMOTE_OSS_GPG_FILE"',
   'if [ -e "$target" ] || [ -L "$target" ]; then exit 0; fi',
   'read -r data',
@@ -123,6 +144,7 @@ export async function copyKeyring(request: KeyringCopyRequest): Promise<void> {
         environment: {
           REMOTE_OSS_GPG_HOME: request.home,
           REMOTE_OSS_GPG_FILE: file.name,
+          REMOTE_OSS_GPG_UMASK: file.shared === true ? '022' : '077',
         },
         input: {kind: 'text', text: `${file.bytes.toString('base64')}\n`},
         cancellation,

@@ -271,6 +271,11 @@ export interface Scene {
   gpgStatus: number;
   gpgSocket: string;
   gpgHome: string;
+  /** The keyboxd socket the container's gpgconf names, or none. */
+  gpgKeyboxdSocket: string | undefined;
+  /** Whether the machine's GnuPG is in keyboxd mode, and the paths the `keyboxd` kind was made for. */
+  hostKeyboxd: boolean;
+  keyboxdKindsAsked: string[];
   /** How many times the container was asked, the exit status of each copy of a keyring file, and those scripts with their command line and environment. */
   gpgAsks: number;
   gpgCopyStatus: number;
@@ -652,6 +657,9 @@ export function sceneOf(
     gpgStatus: 3,
     gpgSocket: '/home/node/.gnupg/S.gpg-agent',
     gpgHome: '/home/node/.gnupg',
+    gpgKeyboxdSocket: undefined,
+    hostKeyboxd: false,
+    keyboxdKindsAsked: [],
     gpgAsks: 0,
     gpgCopyStatus: 0,
     gpgCopies: [],
@@ -848,6 +856,9 @@ export function sceneOf(
         scene.gpgAsks += 1;
         if (scene.gpgStatus === 0) {
           process.print(`socket ${scene.gpgSocket}\nhome ${scene.gpgHome}\n`);
+          if (scene.gpgKeyboxdSocket !== undefined) {
+            process.print(`keyboxd ${scene.gpgKeyboxdSocket}\n`);
+          }
         }
         process.exit(scene.gpgStatus);
         return;
@@ -1363,7 +1374,17 @@ export function sceneOf(
         connect: () => Promise.reject(new Error('no host agent in a row')),
       };
     },
-    hostKeyring: () => Promise.resolve(scene.hostKeyring),
+    keyboxdRelayKind: socketPath => {
+      scene.keyboxdKindsAsked.push(socketPath);
+      return {
+        kind: 'keyboxd',
+        variables: () => ({}),
+        exactPath: socketPath,
+        connect: () => Promise.reject(new Error('no host keyboxd in a row')),
+      };
+    },
+    hostKeyring: () =>
+      Promise.resolve({keyboxd: scene.hostKeyboxd, files: scene.hostKeyring}),
     hostGitConfig: () => {
       scene.hostConfigAsked += 1;
       return {

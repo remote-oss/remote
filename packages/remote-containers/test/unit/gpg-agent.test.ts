@@ -19,6 +19,7 @@ import {MemorySink} from 'lib-log/testing/memory-sink';
 import {
   copyKeyring,
   gpgTargetOf,
+  KEYBOXD_COMMON_CONF,
   type KeyringFile,
 } from '../../src/personalization/gpg-agent.ts';
 import {describeHostScriptRuns} from '../../../../tools/platform-scope.ts';
@@ -281,6 +282,60 @@ describe('the container’s end of GPG agent forwarding (F-1004, brief-personali
           {kind: 'absent'},
           {kind: 'absent'},
         ]);
+      });
+
+      it('F-1004 BR-4a, AC-18: the container’s gpgconf is asked for the keyboxd socket too, and a socket it prints that is not an absolute path, or none, leaves the target without one', async () => {
+        const results = [];
+        for (const keyboxd of [
+          'echo /run/user/1000/gnupg/S.keyboxd',
+          'echo relative/S.keyboxd',
+          'exit 1',
+        ]) {
+          rmSync(path.join(folder, 'bin'), {recursive: true, force: true});
+          programs(
+            ['gpg', 'gpgconf', 'gpg-agent'],
+            `#!/bin/sh\ncase "$2" in\nagent-socket) echo /run/user/1000/gnupg/S.gpg-agent;;\nhomedir) echo ${home};;\nkeyboxd-socket) ${keyboxd};;\nesac\n`,
+          );
+          results.push(await gpgTargetOf(channel(), NEVER));
+        }
+        const socket = '/run/user/1000/gnupg/S.gpg-agent';
+        deepStrictEqual(results, [
+          {
+            kind: 'found',
+            target: {
+              socket,
+              home,
+              keyboxdSocket: '/run/user/1000/gnupg/S.keyboxd',
+            },
+          },
+          {kind: 'found', target: {socket, home}},
+          {kind: 'found', target: {socket, home}},
+        ]);
+      });
+
+      it('F-1004 AC-18, AC-20, AC-22: the keyboxd configuration is use-keyboxd and a line break, mode 0644, written as a file the container lacks and never over one it has, a link included', async () => {
+        const log = await copy([KEYBOXD_COMMON_CONF]);
+        const written = path.join(home, 'common.conf');
+        const fresh = [
+          readFileSync(written, 'utf8'),
+          (statSync(written).mode & 0o777).toString(8),
+          (statSync(home).mode & 0o777).toString(8),
+        ];
+        writeFileSync(written, 'keyboxd-program-path /x\n');
+        const again = await copy([KEYBOXD_COMMON_CONF]);
+        rmSync(written);
+        symlinkSync(path.join(folder, 'nowhere'), written);
+        const linked = await copy([KEYBOXD_COMMON_CONF]);
+        deepStrictEqual(
+          [log, fresh, again, linked, existsSync(path.join(folder, 'nowhere'))],
+          [
+            ['common.conf was copied into the container'],
+            ['use-keyboxd\n', '644', '700'],
+            [],
+            [],
+            false,
+          ],
+        );
       });
     },
   );

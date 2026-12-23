@@ -245,6 +245,7 @@ const CONTAINERS_LAUNCHES = [
   'containers-user-engine',
   'containers-user-shell',
   'containers-agent',
+  'containers-agent-keyboxd',
   'containers-agent-none',
   'containers-agent-dead',
   'containers-volume',
@@ -937,6 +938,12 @@ describe('the launches of the VSCodium run', () => {
         ],
         ['containers-agent', ['remote-oss.remote-containers'], true, undefined],
         [
+          'containers-agent-keyboxd',
+          ['remote-oss.remote-containers'],
+          true,
+          undefined,
+        ],
+        [
           'containers-agent-none',
           ['remote-oss.remote-containers'],
           true,
@@ -1246,6 +1253,13 @@ describe('the launches of the VSCodium run', () => {
           undefined,
         ],
         ['containers-agent', 'containers-agent', shared, undefined, undefined],
+        [
+          'containers-agent-keyboxd',
+          'containers-agent',
+          shared,
+          undefined,
+          undefined,
+        ],
         [
           'containers-agent-none',
           'containers-agent',
@@ -3712,6 +3726,7 @@ describe('the platform cases (card coverage-12)', () => {
           },
         ],
         ['containers-agent', {GNUPGHOME: '<run>/gnupg'}],
+        ['containers-agent-keyboxd', {GNUPGHOME: '<run>/gnupg-keyboxd'}],
         ['containers-agent-dead', {SSH_AUTH_SOCK: '<run>/dead-agent.sock'}],
         [
           'containers-volume',
