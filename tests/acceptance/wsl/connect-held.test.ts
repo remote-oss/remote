@@ -106,9 +106,12 @@ async function connectedWindow(
   await connectedTo(label, `wsl+${distro}`);
 }
 
+/** What the title of the progress of a WSL connect starts with: a progress toast is not a notice. */
+const PROGRESS_TITLE = 'Starting VS Code in WSL (';
+
 /** What the sampling of a window while core retries kept. */
 interface Observed {
-  /** The messages of the toasts shown, whatever their source (a toast's source is not in its DOM on Windows). */
+  /** The messages of the toasts shown but the connect's progress, whatever their source (a toast's source is not in its DOM on Windows). */
   toasts: string[];
   /** The dialogs that are not core's reconnectBox. */
   strays: string[];
@@ -142,7 +145,10 @@ async function observed(
   let boxAt: number | undefined;
   while (Date.now() - started < milliseconds) {
     for (const fact of await toastFacts(label).catch(() => [])) {
-      if (!seen.toasts.includes(fact.message)) {
+      if (
+        !fact.message.startsWith(PROGRESS_TITLE) &&
+        !seen.toasts.includes(fact.message)
+      ) {
         seen.toasts.push(fact.message);
       }
     }
