@@ -160,6 +160,7 @@ export async function checkAndStart(
       signal => ports.check(signal),
       first.errorText,
       cancellation,
+      firstBegan,
     );
   }
   if (!shouldStartDesktop(data, provider, first.errorText)) {

@@ -550,4 +550,19 @@ describe('check and start (card containers-200, §2)', () => {
     await checkAndStart(ports, signal);
     deepStrictEqual(checkStarts, [0, 10, 20]);
   });
+
+  it('F-0202 AC-47, AC-72: the Podman machine’s re-checks begin from the first check’s start too', async () => {
+    const {ports, checkStarts, signal} = portsOf({
+      data: dataOf({kind: 'count', limit: 1}, {kind: 'count', limit: 3}),
+      provider: 'podman',
+      podman: {state: 'stopped'},
+      checkMillis: 3,
+      results: Array.from({length: 3}, () => ({
+        passed: false as const,
+        errorText: DOWN,
+      })),
+    });
+    await checkAndStart(ports, signal);
+    deepStrictEqual(checkStarts, [0, 10, 20]);
+  });
 });
