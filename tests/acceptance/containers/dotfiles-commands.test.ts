@@ -14,6 +14,7 @@ import {
   connectedToContainer,
   devContainersOf,
   reloadingCommand,
+  writeSetting,
 } from '../windows/harness.ts';
 import {
   clearSettings,
@@ -101,7 +102,8 @@ describe('the install command and target path of the dotfiles block (card #5713,
     await setting('dotfiles.targetPath', target);
     const {window, log} = await windows.connected(name, {image});
     const first = mentions(log, `Cloning into '${target}'`);
-    await setting('dotfiles.repository', served.urlOf('second'));
+    // The container's window answers no read of a setting, so the write waits for none.
+    await writeSetting('dotfiles.repository', served.urlOf('second'));
     const mark = logMark();
     await reloadingCommand(window, 'remote-containers.rebuildContainer');
     await connectedToContainer(window);
