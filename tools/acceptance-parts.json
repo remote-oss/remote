@@ -178,6 +178,7 @@
       "attach-apply.test.ts": 16,
       "attach-connect.test.ts": 0.9,
       "attach-files.test.ts": 5.4,
+      "attach-lifetime.test.ts": 4,
       "attach-merge.test.ts": 12,
       "attach-ports.test.ts": 3.2,
       "attach-states.test.ts": 3.6,
