@@ -5,6 +5,12 @@
 reimplementation:
   extension_id: remote-oss.remote-ssh-edit
   display_name: 'Remote - SSH: Editing Configuration Files'
+  # The suite's SSH-window profiles connect with our Remote - SSH as a companion, and the editor's server for it has
+  # no built-in download location on the recorded editor: as in remote-ssh's identity file, the replay job's stand-in
+  # host (tools/conformance-server.ts) serves the recorded commit's archives. These profiles reach this machine's own
+  # SSH host (ENCODE_SSH_HOST), whose sessions reach the stand-in host on 127.0.0.1.
+  settings:
+    remote.SSH.serverDownloadUrlTemplate: http://127.0.0.1:28473/server/commit:${commit}/server-${os}-${arch}/${quality}
 app_names:
   - Visual Studio Code
   - VSCodium

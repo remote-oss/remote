@@ -1,8 +1,11 @@
-# Replays a recorded conformance suite against our build on linux/x86_64: GitHub's hosted ubuntu-24.04 runners, or the
-# self-hosted runners named by vars.CI_RUNS_ON with the X64 label (the recordings and the editor are x86_64, and the
-# arm64 Mac mini runners carry the runners' shared label too, 2026-10-20). A workflow of its own, so it never shares
-# ci.yml's concurrency groups or slows pull requests. Dispatch only. The suite is a private repository;
-# CONFORMANCE_SUITES_TOKEN reads remote-oss/remote-containers and remote-oss/remote-ssh (contents, read-only).
+# Replays a recorded conformance suite against our build on the platform the suite was recorded on. remote-containers
+# and remote-ssh run on linux/x86_64: GitHub's hosted ubuntu-24.04 runners, or the self-hosted runners named by
+# vars.CI_RUNS_ON with the X64 label (their recordings are x86_64, and the arm64 Mac mini runners carry the runners'
+# shared label too, 2026-10-20). remote-ssh-edit's suite is recorded on linux/arm64, so it lists and replays on the
+# hosted ubuntu-24.04-arm runners, and a case counts there for its recorded platform (decision ebc2855, #5707). A
+# workflow of its own, so it never shares ci.yml's concurrency groups or slows pull requests. Dispatch only. The
+# suites are private repositories; CONFORMANCE_SUITES_TOKEN reads remote-oss/remote-containers, remote-oss/remote-ssh
+# and remote-oss/remote-ssh-edit (contents, read-only).
 name: conformance
 
 on:
@@ -11,7 +14,7 @@ on:
       package:
         description: The package under test
         type: choice
-        options: [remote-containers, remote-ssh]
+        options: [remote-containers, remote-ssh, remote-ssh-edit]
         default: remote-containers
       suite_ref:
         description: The commit of remote-oss/<package> whose tests/conformance is replayed (a full sha, never a branch)
@@ -37,8 +40,11 @@ concurrency:
 env:
   # the extensions a window of the package needs besides the one under test, packaged with it from this commit and
   # installed as its companions (the runner's ENCODE_COMPANIONS): an SSH window needs the Remote - SSH extensions
-  # (#3785), listed in the suite's companion order (the replay step's ENCODE_COMPANION_IDS)
-  COMPANIONS: ${{ inputs.package == 'remote-ssh' && 'remote-ssh-edit remote-explorer' || '' }}
+  # (#3785), listed in the suite's companion order (the replay step's ENCODE_COMPANION_IDS). remote-ssh-edit's
+  # SSH-window and companion profiles install Remote - SSH and Remote Explorer next to it, and name neither by order.
+  COMPANIONS: >-
+    ${{ inputs.package == 'remote-ssh' && 'remote-ssh-edit remote-explorer' ||
+    inputs.package == 'remote-ssh-edit' && 'remote-ssh remote-explorer' || '' }}
   # the VS Code the suite was recorded on (recorded.vscode_version); the list job refuses a suite recorded on another
   # version. A Fedora runner installs the rpm from vars.VSCODE_RPM_BASE_URL (the editor's own yum repository) and an
   # Ubuntu runner the deb of the same build from the editor's download site, each checked against its sha256 first;
@@ -49,6 +55,9 @@ env:
   VSCODE_RPM_SHA256: 'b0676fa039df53589acdd5aa55673267cff910d260e875e7c6118144592d05f0'
   VSCODE_DEB: 'code_1.139.1-1790309529_amd64.deb'
   VSCODE_DEB_SHA256: 'cc8e35cf69ff4c7e515e19fa981bf6aba41f61ddb61c79370e9fe460c5dbaf8b'
+  # the same build for an arm64 runner (remote-ssh-edit's)
+  VSCODE_DEB_ARM64: 'code_1.139.1-1790309508_arm64.deb'
+  VSCODE_DEB_ARM64_SHA256: '53cdf61fd870ec9663ea7baa5e4f79014acafc36d8c45b2678a8ce80d72d737d'
 
 jobs:
   build:
@@ -66,27 +75,61 @@ jobs:
       # the package's own file at the artifact's top, each companion's in companions/
       - id: vsix
         run: |
-          mkdir -p dist/companions
+          mkdir -p dist/companions dist/fixtures
+          # a package's name is followed by its version, which starts with a digit: remote-ssh-*.vsix would match
+          # remote-ssh-edit's too
           for name in $COMPANIONS; do
-            set -- dist/"$name"-*.vsix
-            [ "$#" -eq 1 ] && [ -f "$1" ] || { echo "expected one dist/$name-*.vsix, found: $*" >&2; exit 1; }
+            set -- dist/"$name"-[0-9]*.vsix
+            [ "$#" -eq 1 ] && [ -f "$1" ] || { echo "expected one dist/$name-<version>.vsix, found: $*" >&2; exit 1; }
             mv "$1" dist/companions/
           done
-          set -- dist/"$PACKAGE"-*.vsix
-          [ "$#" -eq 1 ] && [ -f "$1" ] || { echo "expected one dist/$PACKAGE-*.vsix, found: $*" >&2; exit 1; }
+          set -- dist/"$PACKAGE"-[0-9]*.vsix
+          [ "$#" -eq 1 ] && [ -f "$1" ] || { echo "expected one dist/$PACKAGE-<version>.vsix, found: $*" >&2; exit 1; }
           echo "path=$1" >> "$GITHUB_OUTPUT"
         env:
           PACKAGE: ${{ inputs.package }}
+      # the fixture extensions a case adds by package name, in the artifact's fixtures/ (the replay's ENCODE_VSIX_DIR):
+      # remote-ssh-edit's cases add the memfs sample, VS Code's MIT file system provider sample, packaged from the
+      # commit tools/conformance-memfs.ts pins
+      - id: memfs
+        if: inputs.package == 'remote-ssh-edit'
+        run: node tools/conformance-memfs.ts source >> "$GITHUB_OUTPUT"
+      - if: inputs.package == 'remote-ssh-edit'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ steps.memfs.outputs.repository }}
+          ref: ${{ steps.memfs.outputs.ref }}
+          sparse-checkout: ${{ steps.memfs.outputs.folder }}
+          path: memfs-sample
+          persist-credentials: false
+      - name: The memfs sample's package
+        if: inputs.package == 'remote-ssh-edit'
+        working-directory: memfs-sample/${{ steps.memfs.outputs.folder }}
+        run: |
+          npm ci --no-audit --no-fund
+          # vsce refuses the samples' own publisher; the package names the one tools/conformance-memfs.ts gives
+          npm pkg set "publisher=$PUBLISHER"
+          # vsce runs the sample's own vscode:prepublish (its TypeScript build); the sample has no runtime dependencies,
+          # and its licence file is at the top of its repository, not in its folder
+          "$GITHUB_WORKSPACE/node_modules/.bin/vsce" package --no-dependencies --skip-license --out "$GITHUB_WORKSPACE/dist/fixtures/$PACKAGE"
+        env:
+          PACKAGE: ${{ steps.memfs.outputs.package }}
+          PUBLISHER: ${{ steps.memfs.outputs.publisher }}
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: vsix
           path: |
             ${{ steps.vsix.outputs.path }}
             dist/companions/
+            dist/fixtures/
           if-no-files-found: error
 
+  # the list job runs on the replay's runners, so the cases it lists are those valid on their platform
+  # (tools/conformance-shards.ts takes it from the machine, as the runner does)
   list:
-    runs-on: ${{ vars.CI_RUNS_ON && fromJSON(format('["{0}","X64"]', vars.CI_RUNS_ON)) || 'ubuntu-24.04' }}
+    runs-on: >-
+      ${{ inputs.package == 'remote-ssh-edit' && 'ubuntu-24.04-arm' ||
+      (vars.CI_RUNS_ON && fromJSON(format('["{0}","X64"]', vars.CI_RUNS_ON)) || 'ubuntu-24.04') }}
     timeout-minutes: 10
     outputs:
       shards: ${{ steps.list.outputs.shards }}
@@ -105,6 +148,9 @@ jobs:
           token: ${{ secrets.CONFORMANCE_SUITES_TOKEN }}
           sparse-checkout: tests/conformance
           path: suite
+          # the token reads private suites, and nothing after the checkout fetches with it: the replay's editor runs
+          # extensions that are not ours (the memfs sample), so the token is not left in suite/.git/config
+          persist-credentials: false
       - uses: ./.github/actions/setup-pnpm
       - run: pnpm install --frozen-lockfile
       - id: list
@@ -120,7 +166,9 @@ jobs:
   replay:
     needs: [build, list]
     if: needs.list.outputs.count != '0'
-    runs-on: ${{ vars.CI_RUNS_ON && fromJSON(format('["{0}","X64"]', vars.CI_RUNS_ON)) || 'ubuntu-24.04' }}
+    runs-on: >-
+      ${{ inputs.package == 'remote-ssh-edit' && 'ubuntu-24.04-arm' ||
+      (vars.CI_RUNS_ON && fromJSON(format('["{0}","X64"]', vars.CI_RUNS_ON)) || 'ubuntu-24.04') }}
     timeout-minutes: 240
     strategy:
       fail-fast: false
@@ -144,6 +192,9 @@ jobs:
           token: ${{ secrets.CONFORMANCE_SUITES_TOKEN }}
           sparse-checkout: tests/conformance
           path: suite
+          # the token reads private suites, and nothing after the checkout fetches with it: the replay's editor runs
+          # extensions that are not ours (the memfs sample), so the token is not left in suite/.git/config
+          persist-credentials: false
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: vsix
@@ -165,10 +216,16 @@ jobs:
               sudo dnf install -y "$package"
             fi
           else
-            package="$RUNNER_TEMP/$VSCODE_DEB"
+            # the runner's architecture picks the deb of the same build
+            if [ "$(dpkg --print-architecture)" = arm64 ]; then
+              deb=$VSCODE_DEB_ARM64 sha256=$VSCODE_DEB_ARM64_SHA256 download=linux-deb-arm64
+            else
+              deb=$VSCODE_DEB sha256=$VSCODE_DEB_SHA256 download=linux-deb-x64
+            fi
+            package="$RUNNER_TEMP/$deb"
             # the editor's update service redirects to the version's deb; the sha256 is what proves the file
-            curl -fsSL -o "$package" "https://update.code.visualstudio.com/$VSCODE_VERSION/linux-deb-x64/stable"
-            echo "$VSCODE_DEB_SHA256  $package" | sha256sum -c -
+            curl -fsSL -o "$package" "https://update.code.visualstudio.com/$VSCODE_VERSION/$download/stable"
+            echo "$sha256  $package" | sha256sum -c -
             sudo apt-get update -qq
             sudo DEBIAN_FRONTEND=noninteractive apt-get install -y "$package"
           fi
@@ -191,6 +248,15 @@ jobs:
             fi
           fi
           zsh --version
+      # The fixture builds and the replay draw on xvfb-run's display where the runner has one; a hosted Ubuntu image
+      # without it (the arm64 one is not the x64 one) gets it here. A self-hosted runner has a display of its own (:99).
+      - name: xvfb, where a hosted image lacks it
+        run: |
+          if ! command -v xvfb-run >/dev/null && ! command -v dnf >/dev/null; then
+            sudo apt-get update -qq
+            sudo DEBIAN_FRONTEND=noninteractive apt-get install -y xvfb
+          fi
+          command -v xvfb-run || echo "no xvfb-run: the display is DISPLAY=${DISPLAY:-:99}"
       # Ubuntu 24.04 restricts unprivileged user namespaces, which the editor's renderer sandbox needs (as in ci.yml); a
       # kernel without that AppArmor switch (a Fedora runner) has nothing to lift.
       - run: |
@@ -240,8 +306,9 @@ jobs:
           if compgen -G "$CONFORMANCE_SUITE/fixtures/mirror/*.yaml" > /dev/null; then
             verified encode-registry || $conformance build mirror --pull
           fi
-          # every engine, editor and git fixture this suite defines, and no other
-          for kind in engine editor git; do
+          # every engine, editor, git and workspace fixture this suite defines, and no other: remote-ssh-edit's cases
+          # pin workspace fixtures (the folder a case opens), built from their definitions as a deterministic tarball
+          for kind in engine editor git workspace; do
             for definition in "$CONFORMANCE_SUITE"/fixtures/"$kind"/*/fixture.yaml; do
               [ -f "$definition" ] || continue
               name=$(basename "$(dirname "$definition")")
@@ -264,10 +331,17 @@ jobs:
         id: targets
         run: |
           # each profile's system as the runner reads its variant (classify in encode/sshtarget.py): the variant's
-          # element that is one of the runner's systems, else debian; the variant fish is a shell on debian (#4372)
-          systems=$(python3 -c 'import glob, sys, yaml; sys.path.insert(0, sys.argv[1]); import sshtarget; print(" ".join(sorted({sshtarget.classify(e["variant"].split("+"))[0] for f in glob.glob(sys.argv[2] + "/*.yaml") for e in yaml.safe_load(open(f)).get("environments") or [] if e.get("kind") == "sshtarget"})))' \
+          # element that is one of the runner's systems, else debian; the variant fish is a shell on debian (#4372). A
+          # target with no variant is the host's own SSH host (ENCODE_SSH_HOST, caselib.ssh_variant), which no image
+          # makes: remote-ssh-edit's SSH-window profiles name one (#5707)
+          systems=$(python3 -c 'import glob, sys, yaml; sys.path.insert(0, sys.argv[1]); import sshtarget; print(" ".join(sorted({sshtarget.classify(e["variant"].split("+"))[0] for f in glob.glob(sys.argv[2] + "/*.yaml") for e in yaml.safe_load(open(f)).get("environments") or [] if e.get("kind") == "sshtarget" and e.get("variant")})))' \
             tests/conformance/runner/encode "$CONFORMANCE_SUITE/suite/profiles")
           echo "systems=$systems" >> "$GITHUB_OUTPUT"
+          # whether a profile's target names no variant, so its window reaches this machine's own SSH host (the step
+          # before the replay's)
+          host=$(python3 -c 'import glob, sys, yaml; print(str(any(e.get("kind") == "sshtarget" and not e.get("variant") for f in glob.glob(sys.argv[1] + "/*.yaml") for e in yaml.safe_load(open(f)).get("environments") or [])).lower())' \
+            "$CONFORMANCE_SUITE/suite/profiles")
+          echo "host=$host" >> "$GITHUB_OUTPUT"
           [ -n "$systems" ] || exit 0
           # shellcheck disable=SC2086 # the systems are a space-separated list
           tests/conformance/runner/bin/sshtarget build $systems
@@ -354,6 +428,36 @@ jobs:
           fi
           bin=$(tools/install-openssh-replay)
           echo "OPENSSH_REPLAY_BIN=$bin" >> "$GITHUB_ENV"
+      # The profiles whose SSH target names no variant reach this machine's own SSH host, which the runner takes from
+      # ENCODE_SSH_HOST: an alias of this machine whose sessions see the case folders at the same paths
+      # (caselib.ssh_host). It is the runner's own sshd, for the job's account, with a key made for the job and the
+      # host's keys known, as the acceptance launches' SSH host is (athena on #5714). The alias goes in the account's
+      # own SSH configuration, which ssh reads whatever the window's HOME is; the window gets no agent, so the alias
+      # names its key. The step ends with a login through the alias that may ask nothing.
+      - name: This machine's own SSH host, for the profiles whose SSH target names no variant
+        id: sshhost
+        # a self-hosted runner's own sshd and accounts are its owner's, so the step runs on hosted runners only; elsewhere
+        # those profiles' cases stay not provisionable
+        if: runner.environment == 'github-hosted' && steps.targets.outputs.host == 'true'
+        run: |
+          if [ ! -x /usr/sbin/sshd ]; then
+            sudo apt-get update -qq
+            sudo DEBIAN_FRONTEND=noninteractive apt-get install -y openssh-server
+          fi
+          sudo systemctl start ssh
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          key=~/.ssh/conformance-host
+          ssh-keygen -q -t ed25519 -N '' -C conformance-host -f "$key"
+          cat "$key.pub" >> ~/.ssh/authorized_keys
+          chmod 600 ~/.ssh/authorized_keys
+          ssh-keyscan 127.0.0.1 2>/dev/null >> ~/.ssh/known_hosts
+          printf 'Host %s\n  HostName 127.0.0.1\n  User %s\n  IdentityFile %s\n  IdentitiesOnly yes\n' "$ALIAS" "$(id -un)" "$key" >> ~/.ssh/config
+          chmod 600 ~/.ssh/config
+          ssh -o BatchMode=yes "$ALIAS" true
+          echo "alias=$ALIAS" >> "$GITHUB_OUTPUT"
+        env:
+          ALIAS: conformance-host
       - name: Replay this shard's cases
         run: |
           vsix=$(realpath vsix/*.vsix)
@@ -383,6 +487,11 @@ jobs:
           CONFORMANCE_SUITE: ${{ github.workspace }}/suite/tests/conformance
           ENCODE_IDENTITY: ${{ github.workspace }}/tests/conformance/packages/${{ inputs.package }}/identity.yaml
           ENCODE_RULES: ${{ github.workspace }}/tests/conformance/packages/${{ inputs.package }}/rules.json
+          # the fixture extensions the build job packaged (memfs-sample.vsix for remote-ssh-edit)
+          ENCODE_VSIX_DIR: ${{ github.workspace }}/vsix/fixtures
+          # this machine's own SSH host, when a profile's target names no variant (empty otherwise: the runner then has
+          # none)
+          ENCODE_SSH_HOST: ${{ steps.sshhost.outputs.alias }}
           FEATURES: ${{ inputs.features }}
           IDS: ${{ join(matrix.shard, ' ') }}
       - id: results
