@@ -100,6 +100,21 @@ export const REPOSITORIES: readonly RepositorySpec[] = [
     executable: ['install.sh'],
   },
   {
+    name: 'writes-gitconfig',
+    files: {
+      'install.sh': `#!/bin/sh\nprintf '[user]\\n\\tname = c1007-script\\n' > "$HOME/.gitconfig"\n`,
+    },
+    executable: ['install.sh'],
+  },
+  {
+    name: 'second',
+    files: {
+      'install.sh': '#!/bin/sh\necho "c1007 second install in $(pwd)"\n',
+      '.vimrc': 'second vimrc\n',
+    },
+    executable: ['install.sh'],
+  },
+  {
     name: 'environment',
     files: {'install.sh': '#!/bin/sh\nenv > "$HOME/c1007-environment"\n'},
     executable: ['install.sh'],
