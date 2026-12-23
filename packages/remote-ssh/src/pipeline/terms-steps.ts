@@ -105,6 +105,7 @@ export function createTermsSteps(
     decideTerms: async (input, cancellation) => {
       const settings = dependencies.settings();
       const alias = hostAlias(input.target);
+      await dependencies.writePlatform(alias, 'windows');
       const decision = decidePlatform(settings, alias);
       let platform: RemotePlatform | 'unknown' = 'unknown';
       if (decision.kind === 'decided') {
