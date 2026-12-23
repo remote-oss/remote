@@ -65,6 +65,26 @@ describe('the WSL log (card #5631, F-6002 BR-5)', () => {
     );
   });
 
+  it('the time is UTC whatever the zone the process runs in', () => {
+    const zone = process.env.TZ;
+    process.env.TZ = 'Pacific/Auckland';
+    try {
+      deepStrictEqual(
+        paintWslLine(
+          {level: 'info', scope: [], message: 'x', time: NOON},
+          text => text,
+        ),
+        `[${GREEN}2026-12-23 23:59:59.999${RESET}] x`,
+      );
+    } finally {
+      if (zone === undefined) {
+        delete process.env.TZ;
+      } else {
+        process.env.TZ = zone;
+      }
+    }
+  });
+
   it('the time is UTC whatever the local zone: the clock of the log gives it', () => {
     const {port, terminals} = recordingPort();
     const log = wslLogOf(port, 'WSL', () => NOON);

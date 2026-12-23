@@ -10,6 +10,7 @@ import {
   waitFor,
   windowState,
   wslTerminalText,
+  terminalBuffer,
 } from '../windows/harness.ts';
 import {openFolderWindow} from '../windows/folder-windows.ts';
 import {
@@ -20,7 +21,7 @@ import {
   panelShown,
   pressEscape,
   terminalFocused,
-  terminalTabsOf,
+  panelTerminalsOf,
   typeInTerminal,
   waitForQuickPick,
 } from '../windows/renderer.ts';
@@ -36,8 +37,8 @@ const TERMINAL = 'WSL';
 const EMPTY_WINDOW = 'local';
 
 /** A line of the terminal's copy as the log paints it: the UTC time in brackets with green digits, then the text. */
-// eslint-disable-next-line no-control-regex -- the painter's own escapes are what the row reads
 const PAINTED_LINE =
+  // eslint-disable-next-line no-control-regex -- the painter's own escapes are what the row reads
   /^\[\u001b\[32m(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{3})\u001b\[0m\] /;
 
 /** Runs WSL: Show Log in window `name`. */
@@ -45,13 +46,42 @@ function showLog(name: string): Promise<void> {
   return runFromPalette(name, SHOW_LOG);
 }
 
-/** Whether the active terminal of window `name` is the WSL one, with the panel shown and the keyboard in it. */
-async function wslActive(name: string): Promise<boolean> {
-  return (
-    (await panelShown(name)) &&
-    ((await activeTerminalTab(name)) ?? '').startsWith(TERMINAL) &&
-    (await terminalFocused(name))
-  );
+/** What window `name` shows of the WSL terminal: the panel, the active tab, the tabs and whether the keyboard is in a terminal. */
+async function wslFacts(name: string): Promise<{
+  panel: boolean;
+  active: string | undefined;
+  tabs: string[];
+  focused: boolean;
+}> {
+  const tabs = await panelTerminalsOf(name);
+  return {
+    panel: await panelShown(name),
+    // A panel with one terminal hides the tab list and names the terminal in its title: that one is the active one.
+    active:
+      (await activeTerminalTab(name)) ??
+      (tabs.length === 1 ? tabs[0] : undefined),
+    tabs,
+    focused: await terminalFocused(name),
+  };
+}
+
+/** Waits until the active terminal of window `name` is the WSL one, with the panel shown and the keyboard in it; a timeout says what the window showed. */
+async function waitForWslActive(name: string): Promise<void> {
+  let facts = await wslFacts(name);
+  const deadline = Date.now() + 30_000;
+  while (!(
+    facts.panel &&
+    (facts.active ?? '').startsWith(TERMINAL) &&
+    facts.focused
+  )) {
+    if (Date.now() > deadline) {
+      throw new Error(
+        `the WSL terminal did not become active with the focus in window ${name}: ${JSON.stringify(facts)}`,
+      );
+    }
+    await new Promise(resolve => setTimeout(resolve, 500));
+    facts = await wslFacts(name);
+  }
 }
 
 /** The lines of the terminal's copy after its first `mark` characters. */
@@ -97,7 +127,7 @@ describe('the WSL log in a local window (card #5631, F-6002)', function () {
             await paletteItems(EMPTY_WINDOW, 'WSL: Show')
           ).includes(SHOW_LOG),
           keybindings: rows
-            .filter(each => each.command === SHOW_LOG)
+            .filter(each => each.command.includes('Show Log'))
             .map(each => each.keybinding),
         },
         {withFolder: true, withoutFolder: true, keybindings: ['']},
@@ -128,16 +158,12 @@ describe('the WSL log in a local window (card #5631, F-6002)', function () {
         toasts: await notifications(name),
       };
       await showLog(name);
-      await waitFor(
-        'the WSL terminal to be active with the focus',
-        () => wslActive(name),
-        30_000,
-      );
+      await waitForWslActive(name);
       deepStrictEqual(
         {
           before,
           names: await terminalNames(name),
-          tabs: await terminalTabsOf(name),
+          tabs: await panelTerminalsOf(name),
           toasts: await notifications(name),
         },
         {
@@ -181,18 +207,19 @@ describe('the WSL log in a local window (card #5631, F-6002)', function () {
     const name = await openFolderWindow(runFolder('c5631-input'));
     try {
       await showLog(name);
-      await waitFor(
-        'the WSL terminal to have the focus',
-        () => wslActive(name),
-        30_000,
-      );
-      const before = wslTerminalText();
+      await waitForWslActive(name);
+      const file = wslTerminalText();
+      const before = await terminalBuffer(name);
       await typeInTerminal(name, 'hello\n');
       await new Promise(resolve => setTimeout(resolve, 2000));
-      const after = wslTerminalText();
+      const after = await terminalBuffer(name);
       deepStrictEqual(
-        {unchanged: after === before, echoed: after.includes('hello')},
-        {unchanged: true, echoed: false},
+        {
+          fileUnchanged: wslTerminalText() === file,
+          bufferUnchanged: after === before,
+          echoed: after.includes('hello'),
+        },
+        {fileUnchanged: true, bufferUnchanged: true, echoed: false},
       );
     } finally {
       await closeWindow(name);
@@ -203,7 +230,7 @@ describe('the WSL log in a local window (card #5631, F-6002)', function () {
     const name = await openFolderWindow(runFolder('c5631-same'));
     try {
       await showLog(name);
-      await waitFor('the WSL terminal', () => wslActive(name), 30_000);
+      await waitForWslActive(name);
       const content = wslTerminalText();
       const index = (await terminalNames(name)).indexOf(TERMINAL);
       const results: Array<{
@@ -220,14 +247,14 @@ describe('the WSL log in a local window (card #5631, F-6002)', function () {
       for (const prepare of prepares) {
         await prepare();
         await showLog(name);
-        await waitFor('the WSL terminal', () => wslActive(name), 30_000);
+        await waitForWslActive(name);
         const names = (await terminalNames(name)).filter(
           each => each === TERMINAL,
         );
         results.push({
           names,
           index: (await terminalNames(name)).indexOf(TERMINAL),
-          active: await wslActive(name),
+          active: (await wslFacts(name)).focused,
           unchanged: wslTerminalText() === content,
         });
       }
@@ -245,11 +272,40 @@ describe('the WSL log in a local window (card #5631, F-6002)', function () {
     }
   });
 
+  it('F-6002 AC-10 (c5631-after-kill): after the WSL terminal is killed, WSL: Show Log adds a new WSL terminal at the end of the list, with the keyboard focus and nothing replayed into it', async () => {
+    const name = await openFolderWindow(runFolder('c5631-kill'));
+    try {
+      await inWindow(name, 'workbench.action.terminal.new');
+      await showLog(name);
+      await waitForWslActive(name);
+      await inWindow(name, 'workbench.action.terminal.kill');
+      await waitFor(
+        'the WSL terminal to be gone',
+        async () => !(await terminalNames(name)).includes(TERMINAL),
+        30_000,
+      );
+      const mark = wslTerminalText().length;
+      await showLog(name);
+      await waitForWslActive(name);
+      const names = await terminalNames(name);
+      deepStrictEqual(
+        {
+          last: names.at(-1),
+          count: names.filter(each => each === TERMINAL).length,
+          replayed: linesSince(mark),
+        },
+        {last: TERMINAL, count: 1, replayed: []},
+      );
+    } finally {
+      await closeWindow(name);
+    }
+  });
+
   it('F-6002 AC-23 (c5631-no-channel): the list of output channels names no WSL channel after the log was used', async () => {
     const name = await openFolderWindow(runFolder('c5631-channels'));
     try {
       await showLog(name);
-      await waitFor('the WSL terminal', () => wslActive(name), 30_000);
+      await waitForWslActive(name);
       await startInWindow(name, 'workbench.action.showOutputChannels');
       await waitForQuickPick(name, 30_000);
       const labels = (await allQuickPickRows(name)).map(each => each.label);
@@ -270,7 +326,7 @@ describe('the WSL log in a local window (card #5631, F-6002)', function () {
       const mark = wslTerminalText().length;
       for (let run = 0; run < 3; run += 1) {
         await showLog(name);
-        await waitFor('the WSL terminal', () => wslActive(name), 30_000);
+        await waitForWslActive(name);
       }
       deepStrictEqual(
         {
