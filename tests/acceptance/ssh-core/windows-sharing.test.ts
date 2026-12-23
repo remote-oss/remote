@@ -13,6 +13,7 @@ import {
   writeConfig,
 } from '../windows/config-keywords-support.ts';
 import {recordLines, variable} from '../windows/harness.ts';
+import {clientProcesses} from '../windows/host-processes.ts';
 
 const SHARED = 'c-5798-shared';
 const PLAIN = 'c-5798-plain';
@@ -24,6 +25,8 @@ interface Connected {
   connectLog: string[];
   fileBefore: string;
   fileAfter: string;
+  /** The command lines of the client's processes that read the host's own configuration file, while the window is connected. */
+  sshLines: string[];
 }
 
 /** Connects window `name` to the host block with `extra` lines and gives what it asked, showed and wrote. */
@@ -47,6 +50,9 @@ async function connected(
       connectLog: outcome.connectLog,
       fileBefore,
       fileAfter: readFileSync(file, 'utf8'),
+      sshLines: clientProcesses()
+        .map(each => each.commandLine)
+        .filter(line => line.includes(`${name}.config`)),
     }),
     {file},
   );
@@ -88,6 +94,12 @@ describe('a Windows client turns off the connection sharing (F-2102 BR-14)', fun
           /ControlMaster|ControlPath|sharing/iu.test(toast),
         ),
         unchanged: shared.fileBefore === shared.fileAfter,
+        sshRuns: shared.sshLines.length > 0,
+        withoutOptions: shared.sshLines.filter(
+          line =>
+            !line.includes('ControlMaster=no') ||
+            !line.includes('ControlPath=none'),
+        ),
         plainLines: plain.connectLog.filter(line =>
           line.includes('turned off'),
         ),
@@ -100,6 +112,8 @@ describe('a Windows client turns off the connection sharing (F-2102 BR-14)', fun
         sockets: [],
         notices: [],
         unchanged: true,
+        sshRuns: true,
+        withoutOptions: [],
         plainLines: [],
         sharedLines: [
           `the configuration's ControlMaster and ControlPath were turned off for ${SHARED}: the Windows OpenSSH client has no connection sharing`,
