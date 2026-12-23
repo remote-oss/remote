@@ -882,7 +882,7 @@ F-0601.AC-14	todo
 F-0601.AC-15	acceptance	
 F-0601.AC-16	acceptance	
 F-0601.AC-17	todo	
-F-0601.AC-18	todo	
+F-0601.AC-18	open	(c5716-image-label-first), (c5716-image-label-nobody)
 F-0601.AC-19	todo	
 F-0601.AC-20	todo	
 F-0601.AC-21	todo	
@@ -919,10 +919,10 @@ F-0601.AC-51	todo
 F-0601.AC-52	todo	
 F-0601.AC-53	todo	
 F-0601.AC-54	todo	
-F-0601.AC-55	todo	
-F-0601.AC-56	todo	
-F-0601.AC-57	todo	
-F-0601.AC-58	todo	
+F-0601.AC-55	acceptance	
+F-0601.AC-56	acceptance	
+F-0601.AC-57	acceptance	
+F-0601.AC-58	acceptance	
 F-0601.AC-59	todo	
 F-0601.AC-60	todo	
 F-0601.AC-61	todo	
@@ -932,7 +932,7 @@ F-0601.AC-64	todo
 F-0601.AC-65	todo	
 F-0601.AC-66	todo	
 F-0601.AC-67	todo	
-F-0601.AC-68	todo	
+F-0601.AC-68	acceptance	
 F-0601.AC-69	todo	
 F-0601.AC-70	todo	
 F-0602.AC-1	acceptance	

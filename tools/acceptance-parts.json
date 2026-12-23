@@ -176,6 +176,7 @@
     },
     "containers-context": {
       "attach-apply.test.ts": 16,
+      "attach-labels.test.ts": 7.8,
       "attach-connect.test.ts": 0.9,
       "attach-files.test.ts": 5.4,
       "attach-lifetime.test.ts": 4,
