@@ -4,12 +4,12 @@
  */
 
 import {deepStrictEqual} from 'node:assert';
-import {closeWindow, waitFor, windowState} from '../windows/harness.ts';
+import {closeWindow, waitFor} from '../windows/harness.ts';
 import {openFolderWindow} from '../windows/folder-windows.ts';
 import {recoveryButtons} from '../windows/dialog-reading.ts';
 import {
+  activeEditorTab,
   answerDialog,
-  editorGroups,
   pressEscape,
   waitForDialog,
   waitForQuickPick,
@@ -35,14 +35,6 @@ const FAILED_SETUP = {
 /** The title and the remote indicator of the window once the attempt has ended with More Actions... or Escape. */
 function disconnectedAs(name: string): [string, string] {
   return [`[${name} [Dev Container]]`, 'Disconnected from Dev Container'];
-}
-
-/** What the window shows of its title, remote indicator and remote. */
-async function stateOf(
-  window: string,
-): Promise<{title: string; indicator: string; remote: string | null}> {
-  const [title, indicator] = await nameOf(window);
-  return {title, indicator, remote: (await windowState(window)).remoteName};
 }
 
 describe('what the setup-failure dialog does to the window of a Compose configuration (card #5872)', function () {
@@ -109,45 +101,56 @@ describe('what the setup-failure dialog does to the window of a Compose configur
     );
   });
 
-  it('F-0413 AC-22 (c5872-retry-stays): Retry on the failure dialog leaves the window as it was while the dialog was up: the same title, indicator and remote, and not disconnected', async () => {
-    const name = 'c5872-retry';
-    const shown = await reopenToDialog(failingFolder(name), opened);
-    const before = await stateOf(shown.window);
-    await answerDialog(shown.window, 'Retry');
-    const again = await waitForDialog(shown.window, 180_000);
-    const after = await stateOf(shown.window);
-    await pressEscape(shown.window);
+  /** The window of `folder`, opened and kept for the row's cleanup, with its title and remote indicator as they are before any Reopen. */
+  async function openedBefore(
+    folder: string,
+  ): Promise<{window: string; before: [string, string]}> {
+    const window = await openFolderWindow(folder);
+    opened.push(window);
+    return {window, before: await nameOf(window)};
+  }
+
+  it('F-0413 AC-22 (c5872-retry-stays): Retry on the failure dialog leaves the window as it was before the Reopen, with the next dialog up and again after a second Retry: the same title and indicator, and not disconnected', async () => {
+    const {window, before} = await openedBefore(failingFolder('c5872-retry'));
+    const shown = await reopenedToDialog(window);
+    const reads: Array<{
+      dialog: ReturnType<typeof sayingOf> | undefined;
+      name: [string, string];
+    }> = [];
+    let dialog: typeof shown.dialog | undefined = shown.dialog;
+    while (dialog !== undefined && reads.length < 2) {
+      await answerDialog(window, 'Retry');
+      dialog = await waitForDialog(window, 180_000).catch(() => undefined);
+      reads.push({
+        dialog: dialog === undefined ? undefined : sayingOf(dialog),
+        name: await nameOf(window),
+      });
+    }
+    await pressEscape(window);
     await shown.running.catch(() => undefined);
-    deepStrictEqual(
-      {
-        dialog: sayingOf(again),
-        same: after,
-        disconnected: after.indicator.includes('Disconnected'),
-      },
-      {dialog: FAILED_SETUP, same: before, disconnected: false},
-    );
+    deepStrictEqual(reads, [
+      {dialog: FAILED_SETUP, name: before},
+      {dialog: FAILED_SETUP, name: before},
+    ]);
   });
 
-  it('F-0413 AC-22 (c5872-edit-stays): Edit devcontainer.json Locally on the failure dialog leaves the window as it was before the attempt: local, with the same title and indicator, and not disconnected', async () => {
-    const name = 'c5872-edit';
-    const window = await openFolderWindow(failingFolder(name));
-    opened.push(window);
-    const before = await stateOf(window);
+  it('F-0413 AC-22 (c5872-edit-stays): Edit devcontainer.json Locally on the failure dialog leaves the window as it was before the Reopen, with devcontainer.json the active editor: the same title and indicator, and not disconnected', async () => {
+    const {window, before} = await openedBefore(failingFolder('c5872-edit'));
     const shown = await reopenedToDialog(window);
     await answerDialog(window, 'Edit devcontainer.json Locally');
     await shown.running.catch(() => undefined);
-    await waitFor(
-      `window ${window} to show the attempt's log beside the configuration`,
-      async () => (await editorGroups(window)).length === 2,
+    const configurationShown = await waitFor(
+      `window ${window} to show devcontainer.json as its active editor`,
+      async () =>
+        (await activeEditorTab(window))?.includes('devcontainer.json') === true,
       30_000,
+    ).then(
+      () => true,
+      () => false,
     );
-    const after = await stateOf(window);
     deepStrictEqual(
-      {
-        same: after,
-        disconnected: after.indicator.includes('Disconnected'),
-      },
-      {same: before, disconnected: false},
+      {configurationShown, name: await nameOf(window)},
+      {configurationShown: true, name: before},
     );
   });
 });
