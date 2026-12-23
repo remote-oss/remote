@@ -8,7 +8,6 @@ import {
   engineMountSourceOf,
   sharedBindOf,
   engineSuffix,
-  configFileUriOf,
   editorUriOf,
   folderUriOf,
   ioPerformanceRows,
@@ -66,38 +65,20 @@ describe('the forms of a value on the platform of the run (card #2828)', () => {
     );
   });
 
-  it('#4945: a configuration file URI has a lower-case drive letter with its colon written %3A and forward slashes on Windows, and the path as it is elsewhere', () => {
+  it('#4945, #5197: a local path’s URI as the editor writes it, for a configuration file’s label and a window’s folder, has a lower-case drive letter with its colon written %3A and forward slashes on Windows, and the path as it is elsewhere', () => {
     deepStrictEqual(
       [
-        configFileUriOf(
+        editorUriOf(
           'C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\run\\.devcontainer\\devcontainer.json',
           'win32',
         ),
-        configFileUriOf('/tmp/run/.devcontainer/devcontainer.json', 'linux'),
-        configFileUriOf('/tmp/run/.devcontainer/devcontainer.json', 'darwin'),
+        editorUriOf('/tmp/run/.devcontainer/devcontainer.json', 'linux'),
+        editorUriOf('/tmp/run/.devcontainer/devcontainer.json', 'darwin'),
       ],
       [
         'file:///c%3A/Users/RUNNER~1/AppData/Local/Temp/run/.devcontainer/devcontainer.json',
         'file:///tmp/run/.devcontainer/devcontainer.json',
         'file:///tmp/run/.devcontainer/devcontainer.json',
-      ],
-    );
-  });
-
-  it('#5197: a local folder’s URI as the window agent reports it has a lower-case drive letter with its colon written %3A and forward slashes on Windows, and the path as it is elsewhere', () => {
-    deepStrictEqual(
-      [
-        editorUriOf(
-          'C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\run\\c2623-local-folder',
-          'win32',
-        ),
-        editorUriOf('/tmp/run/c2623-local-folder', 'linux'),
-        editorUriOf('/tmp/run/c2623-local-folder', 'darwin'),
-      ],
-      [
-        'file:///c%3A/Users/RUNNER~1/AppData/Local/Temp/run/c2623-local-folder',
-        'file:///tmp/run/c2623-local-folder',
-        'file:///tmp/run/c2623-local-folder',
       ],
     );
   });

@@ -295,8 +295,9 @@ export function folderUriOf(
 
 /**
  * A local path's `file:` URI as the editor's `Uri.toString()` writes it, which is the form the window agent reports a
- * window's folders in: on Windows a third slash, the drive letter in lower case and its colon written `%3A` (observed
- * on the Windows job, `file:///c%3A/Users/…`), and on Linux and macOS the path after `file://`.
+ * window's folders in and the label `devcontainer.config_file` of a container records its file in: on Windows a third
+ * slash, the drive letter in lower case and its colon written `%3A` (observed on the Windows job,
+ * `file:///c%3A/Users/…`), and on Linux and macOS the path after `file://`.
  */
 export function editorUriOf(
   file: string,
@@ -307,14 +308,6 @@ export function editorUriOf(
         .replaceAll('\\', '/')
         .replace(/^([a-z]):/u, '$1%3A')}`
     : `file://${file}`;
-}
-
-/** A file's URI as the label `devcontainer.config_file` of a container records it: the editor's {@link editorUriOf}. */
-export function configFileUriOf(
-  file: string,
-  platform: string = process.platform,
-): string {
-  return editorUriOf(file, platform);
 }
 
 /** The rows the Details view adds under a bind mount on `platform`: the I/O performance hint where the Windows-side CLI runs the engine (F-0708), none elsewhere. */

@@ -18,7 +18,7 @@ import {
 import {closeStrayWindows, setUserSetting} from '../windows/folder-windows.ts';
 import {rowsWhen, VIEW} from '../windows/dev-containers-view.ts';
 import {cloneFailureButtons} from '../windows/dialog-reading.ts';
-import {configFileUriOf, coreButtons} from '../windows/platform-forms.ts';
+import {coreButtons, editorUriOf} from '../windows/platform-forms.ts';
 import {
   startServedRepository,
   startUidUpdateRepository,
@@ -758,7 +758,7 @@ describe('Clone Repository in Container Volume (card containers-151)', function 
     }
     const expected = {
       devContainers: 1,
-      configFile: configFileUriOf(file),
+      configFile: editorUriOf(file),
       workspace: 'volume',
       remoteName: 'dev-container',
     };
