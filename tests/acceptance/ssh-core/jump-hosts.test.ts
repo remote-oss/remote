@@ -61,7 +61,11 @@ import {
 } from '../windows/config-keywords-support.ts';
 import {recordedButtons} from '../windows/platform-forms.ts';
 import {clientProcesses, idsHoldingInOrder} from '../windows/host-processes.ts';
-import {skipWhereNoLocalServer} from '../windows/client-skips.ts';
+import {
+  NO_FDPASS,
+  skipOnWindows,
+  skipWhereNoLocalServer,
+} from '../windows/client-skips.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -606,7 +610,8 @@ describe('jump hosts and proxy commands (card #2601)', function () {
     }
   });
 
-  it('F-2310 AC-17 (c2614-fdpass): ProxyUseFdpass yes with a helper that passes a connected socket back connects', async () => {
+  it('F-2310 AC-17 (c2614-fdpass): ProxyUseFdpass yes with a helper that passes a connected socket back connects', async function () {
+    skipOnWindows(this, NO_FDPASS);
     const alias = 'c2614-fdpass';
     const script = path.join(variable('HARNESS_RUN_FOLDER'), 'fdpass-proxy.py');
     writeFileSync(
