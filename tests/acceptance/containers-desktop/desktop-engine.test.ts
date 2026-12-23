@@ -6,6 +6,7 @@ import {docker, removeGroup, started} from '../windows/attach-support.ts';
 import {
   closeWindow,
   containerConnectionHeld,
+  containersLog,
   devContainerFolder,
   devContainersOf,
   inWindow,
@@ -430,11 +431,17 @@ describe('Dev Containers on Docker Desktop for Windows: the engine and the progr
           // The form fails the call.
         }
         const warm = standIn.calls().length;
+        const logged = containersLog().length;
         const watched = await watchedUntilDialog(name, () => {
           inWindow(name, 'remote-containers.reopenInContainer').catch(
             () => undefined,
           );
         });
+        for (const line of containersLog()
+          .slice(logged)
+          .filter(each => each.includes('engine check:'))) {
+          console.log(`acceptance: c5529 ${group}: ${line}`);
+        }
         const checks = standIn.calls().slice(warm);
         const checkStart = checks[0]?.millis ?? 0;
         // Each end is paired with its own start, so calls that overlap or outlive the check cannot mix their times.

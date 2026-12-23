@@ -33,7 +33,7 @@ export interface SwitchContainerPorts extends Pick<
   | 'config'
   | 'settings'
   | 'engine'
-  | 'platform'
+  | 'platformOf'
   | 'dialogs'
   | 'progress'
   | 'clock'
