@@ -18,6 +18,20 @@ import {
   writeHostConfig,
 } from '../windows/docker-credentials-support.ts';
 
+/** What the host configuration's write and read say on Windows. */
+const WINDOWS_REFUSAL =
+  "the host's Docker configuration on Windows is the account's profile (BR-17, #5758): no row writes it";
+
+/** The message `action` throws; none when it does not. */
+function throwsOf(action: () => unknown): string | undefined {
+  try {
+    action();
+    return undefined;
+  } catch (caught) {
+    return (caught as Error).message;
+  }
+}
+
 describe('the launch of the Docker credentials rows (card #5922)', function () {
   this.timeout(60_000);
 
@@ -62,29 +76,44 @@ describe('the launch of the Docker credentials rows (card #5922)', function () {
     }
   }
 
-  it('tooling-5922 (c5922-launch): the editor’s home and Docker configuration folder are the run’s, the host configuration a row writes is read back byte for byte and removed again, and the host helper answers its one server and no other', () => {
+  it('tooling-5922 (c5922-launch): the editor’s home and Docker configuration folder are the run’s, the host configuration a row writes (not on Windows, where the product reads the account’s profile and the write is refused) reads back byte for byte and is removed again, and the host helper answers its one server and no other', () => {
     const home = variable('HOME');
     const dockerFolder = variable('DOCKER_CONFIG');
     writeDockerConfigFolder('{"credsStore": "none"}');
-    writeHostConfig('{"credsStore": "acc-creds"}');
-    const written = hostConfigBytes()?.toString('utf8');
-    writeHostConfig(undefined);
+    let hostConfig: unknown;
+    if (process.platform === 'win32') {
+      hostConfig = {
+        refused: throwsOf(() => {
+          writeHostConfig('{}');
+        }),
+        readRefused: throwsOf(() => hostConfigBytes()),
+      };
+    } else {
+      writeHostConfig('{"credsStore": "acc-creds"}');
+      const written = hostConfigBytes()?.toString('utf8');
+      writeHostConfig(undefined);
+      hostConfig = {written, removed: hostConfigBytes()};
+    }
     deepStrictEqual(
       {
         runsHome: home.startsWith(variable('HARNESS_RUN_FOLDER')),
         runsDockerFolder: dockerFolder.startsWith(
           variable('HARNESS_RUN_FOLDER'),
         ),
-        written,
-        removed: hostConfigBytes(),
+        hostConfig,
         known: helperOutcome('get', `${HELPER_SERVER}\n`),
         unknown: helperOutcome('get', 'other.invalid\n'),
       },
       {
         runsHome: true,
         runsDockerFolder: true,
-        written: '{"credsStore": "acc-creds"}',
-        removed: undefined,
+        hostConfig:
+          process.platform === 'win32'
+            ? {
+                refused: WINDOWS_REFUSAL,
+                readRefused: WINDOWS_REFUSAL,
+              }
+            : {written: '{"credsStore": "acc-creds"}', removed: undefined},
         known: {
           status: 0,
           stdout: JSON.stringify(HELPER_CREDENTIAL),

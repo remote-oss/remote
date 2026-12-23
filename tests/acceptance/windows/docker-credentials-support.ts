@@ -18,6 +18,10 @@ import {
 import path from 'node:path';
 import {docker, printedInTerminal, terminalOutput} from './attach-support.ts';
 import {variable} from './harness.ts';
+import {
+  compileWindowsProgram,
+  windowsRelaySource,
+} from './windows-stand-ins.ts';
 
 /** The label of the launch whose editor has the run's own home and Docker configuration folder. */
 export const credentialsLaunch = 'containers-creds';
@@ -132,9 +136,9 @@ export function prepareCredentialsLaunch(): void {
   const script = path.join(folder, `docker-credential-${HOST_HELPER}.cjs`);
   writeFileSync(script, HELPER_SOURCE);
   if (process.platform === 'win32') {
-    writeFileSync(
-      path.join(folder, `docker-credential-${HOST_HELPER}.cmd`),
-      `@"${process.execPath}" "${script}" %*\r\n`,
+    compileWindowsProgram(
+      windowsRelaySource(process.execPath, script),
+      path.join(folder, `docker-credential-${HOST_HELPER}.exe`),
     );
   } else {
     const wrapper = path.join(folder, `docker-credential-${HOST_HELPER}`);
@@ -146,8 +150,18 @@ export function prepareCredentialsLaunch(): void {
   }
 }
 
+/** Throws on Windows: the product reads the account's own profile there, not the launch's home (F-1005 BR-17, #5758), so no row writes the host's configuration. */
+function refuseOnWindows(): void {
+  if (process.platform === 'win32') {
+    throw new Error(
+      "the host's Docker configuration on Windows is the account's profile (BR-17, #5758): no row writes it",
+    );
+  }
+}
+
 /** Writes the host's Docker configuration, `.docker/config.json` of the launch's home, with `text`; removes it when `text` is `undefined`. */
 export function writeHostConfig(text: string | undefined): void {
+  refuseOnWindows();
   if (text === undefined) {
     rmSync(hostConfigFile(), {force: true});
     return;
@@ -163,6 +177,7 @@ export function writeDockerConfigFolder(text: string | undefined): void {
 
 /** The bytes of the host's Docker configuration; none when there is no file. */
 export function hostConfigBytes(): Buffer | undefined {
+  refuseOnWindows();
   return existsSync(hostConfigFile())
     ? readFileSync(hostConfigFile())
     : undefined;

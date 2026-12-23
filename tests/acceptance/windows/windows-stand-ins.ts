@@ -93,6 +93,26 @@ static class Answer {
 `;
 }
 
+/**
+ * A program that runs `script` on Node.js `runtime` with the very command line it was given (the text after its own name,
+ * unparsed) and the standard streams it has, and ends with the script's status: a host credential helper on a Windows host,
+ * which the product starts without a shell and so finds only as an `.exe`.
+ */
+export function windowsRelaySource(runtime: string, script: string): string {
+  return String.raw`using System;
+using System.Diagnostics;
+static class Relay {
+  static int Main() {
+    string line = Environment.CommandLine;
+    int end = line.StartsWith("\"") ? line.IndexOf('"', 1) + 1 : line.IndexOf(' ');
+    string tail = end <= 0 || end >= line.Length ? "" : line.Substring(end).TrimStart();
+    var info = new ProcessStartInfo(${csharpString(runtime)}, "\"" + ${csharpString(script)} + "\" " + tail) { UseShellExecute = false };
+    using (var process = Process.Start(info)) { process.WaitForExit(); return process.ExitCode; }
+  }
+}
+`;
+}
+
 /** Compiles `source` into the program `output` with the .NET Framework's compiler, which every Windows client has. */
 export function compileWindowsProgram(source: string, output: string): void {
   const compiler = path.join(
