@@ -5330,7 +5330,10 @@ describe('acceptance', () => {
           HARNESS_EDITOR_LOGS: editorLogsOf(
             path.join('/run', 'extra', 'state'),
           ),
-          PATH: path.join('/run', 'browser-bin'),
+          PATH: [
+            path.join('/run', 'path-extra'),
+            path.join('/run', 'browser-bin'),
+          ].join(path.delimiter),
         },
       );
     });
@@ -6728,6 +6731,7 @@ describe('acceptance', () => {
           HARNESS_CONTAINER: '',
           HARNESS_ROUTED_ADDRESS: '',
           HARNESS_RUN_FOLDER: '',
+          HARNESS_PATH_EXTRA: '',
           HARNESS_RUN_ID: '',
           HARNESS_PASSWORD_FILE: '',
           HARNESS_TOTP_FILE: '',

@@ -32,6 +32,7 @@ import {
   type Launch,
 } from './acceptance-launches.ts';
 import {withBrowserStandIn} from './browser-stand-in.ts';
+import {withPathExtra} from './path-extra.ts';
 import {type CommandRunner, runCommand} from './command-runner.ts';
 import {productFileOf} from './acceptance-cli-editor.ts';
 import {REPOSITORY_ROOT, resolveBinary} from './repository.ts';
@@ -1213,9 +1214,13 @@ export async function runPlainLaunch(
   mkdirSync(path.join(session.runFolder, 'program-files-empty'), {
     recursive: true,
   });
-  const launchEnvironment = withBrowserStandIn(
-    withRunTokens(
-      withHarnessBases(launch.environment, session.environment),
+  const launchEnvironment = withPathExtra(
+    withBrowserStandIn(
+      withRunTokens(
+        withHarnessBases(launch.environment, session.environment),
+        session.runFolder,
+        session.environment.PATH ?? '',
+      ),
       session.runFolder,
       session.environment.PATH ?? '',
     ),
