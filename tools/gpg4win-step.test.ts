@@ -47,8 +47,9 @@ interface InstallEnd extends StepEnd {
 
 /**
  * Stand-ins for the commands the step calls: each records its call; Invoke-WebRequest writes the file, Get-FileHash
- * gives the runner's hash, Start-Process makes GnuPG\bin\gpgconf.exe where the runner says and ends with its exit
- * code, and gpgconf prints its version or the extra socket.
+ * gives the runner's hash, and gpgconf prints its version or the extra socket. Start-Process acts as it does: without
+ * -Wait it returns before the installer has made anything or ended, and only -PassThru returns the process; waited
+ * for, the installer makes GnuPG\bin\gpgconf.exe where the runner says and ends with its exit code.
  */
 const STAND_INS = [
   'function Write-Call([string]$Text) { Add-Content -LiteralPath $env:PROBE_CALLS -Value $Text }',
@@ -65,12 +66,16 @@ const STAND_INS = [
   'function Start-Process {',
   '  [CmdletBinding()] param([string]$FilePath, [string[]]$ArgumentList, [switch]$Wait, [switch]$PassThru)',
   '  Write-Call "install $($ArgumentList -join \' \')"',
-  '  if ($env:PROBE_INSTALLS_IN) {',
-  "    $bin = Join-Path $env:PROBE_INSTALLS_IN 'GnuPG\\bin'",
-  '    New-Item -ItemType Directory -Force $bin | Out-Null',
-  "    Set-Content -LiteralPath (Join-Path $bin 'gpgconf.exe') -Value ''",
+  '  $exitCode = $null',
+  '  if ($Wait) {',
+  '    if ($env:PROBE_INSTALLS_IN) {',
+  "      $bin = Join-Path $env:PROBE_INSTALLS_IN 'GnuPG\\bin'",
+  '      New-Item -ItemType Directory -Force $bin | Out-Null',
+  "      Set-Content -LiteralPath (Join-Path $bin 'gpgconf.exe') -Value ''",
+  '    }',
+  '    $exitCode = [int]$env:PROBE_EXIT',
   '  }',
-  '  [pscustomobject]@{ExitCode = [int]$env:PROBE_EXIT}',
+  '  if ($PassThru) { [pscustomobject]@{ExitCode = $exitCode} }',
   '}',
   'function gpgconf {',
   '  Write-Call "gpgconf $($args -join \' \')"',
