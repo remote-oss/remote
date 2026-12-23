@@ -37,22 +37,26 @@ const GROUP = 'c5716';
 /** The image the run's dev containers are made from. */
 const IMAGE = variable('HARNESS_DEVCONTAINER_IMAGE');
 
+/** The user of the run's image that is not root, which the image does not run as, so only its label can make the attach use it. */
+const LABEL_USER = 'node';
+
 /** What the dialog of an attach that fails to place the server reads: its detail and its buttons (7.E4). */
 const ATTACH_FAILED = [
   'An error occurred attaching to the container.',
   coreButtons(['Close Remote', 'More Actions...', 'Retry']),
 ];
 
-/** Builds the image `reference` from the run's image with the label `devcontainer.metadata` set to `metadata`, and gives the reference. */
+/** Builds the image `reference` from the run's image with the label `devcontainer.metadata` set to `metadata` and, when `user` is given, that user added to it, and gives the reference. */
 async function labelledImage(
   reference: string,
   metadata: string,
+  user?: string,
 ): Promise<string> {
   const folder = mkdtempSync(path.join(tmpdir(), 'c5716-image-'));
   try {
     writeFileSync(
       path.join(folder, 'Dockerfile'),
-      `FROM ${IMAGE}\nLABEL devcontainer.metadata='${metadata}'\n`,
+      `FROM ${IMAGE}\n${user === undefined ? '' : `RUN adduser -D ${user}\n`}LABEL devcontainer.metadata='${metadata}'\n`,
     );
     await docker('build', '--tag', reference, folder);
   } finally {
@@ -115,11 +119,11 @@ describe('The devcontainer.metadata label of an attached container (card #5716, 
     }
   }
 
-  it('F-0601 AC-18 (c5716-image-label-first): the image’s label applies on the first attach: its remoteUser is the user of the server’s processes and its postAttachCommand runs', async () => {
+  it('F-0601 AC-18 (c5716-image-label-first): the image’s label applies on the first attach: its remoteUser, the image’s user that is not root, is the user of the server’s processes and of the file its postAttachCommand makes', async () => {
     const name = 'c5716-image-label-first';
     const image = await labelledImage(
       `${name}:latest`,
-      '[{"remoteUser":"root","postAttachCommand":"touch /tmp/c5716-post-attach"}]',
+      `[{"remoteUser":"${LABEL_USER}","postAttachCommand":"touch /tmp/c5716-post-attach"}]`,
     );
     const before = windowNames();
     try {
@@ -139,11 +143,33 @@ describe('The devcontainer.metadata label of an attached container (card #5716, 
         120_000,
       );
       deepStrictEqual(
-        [await inContainer(name, 'id -un'), await serverUsers(name)],
-        ['root', ['root']],
+        [
+          await inContainer(name, 'stat -c %U /tmp/c5716-post-attach'),
+          await serverUsers(name),
+        ],
+        [LABEL_USER, [LABEL_USER]],
       );
     } finally {
       await closedSince(before);
+      await removeGroup(GROUP);
+      await docker('rmi', '--force', image).catch(() => undefined);
+    }
+  });
+
+  it('F-0601 AC-18 (c5716-image-label-nobody): the image’s label with a remoteUser that cannot write the server location gives the attach error dialog on the first attach', async () => {
+    const name = 'c5716-image-label-nobody';
+    const image = await labelledImage(
+      `${name}:latest`,
+      '[{"remoteUser":"nobody"}]',
+    );
+    try {
+      rmSync(
+        path.join(attachStorage('imageConfigs'), attachFileNameOf(image)),
+        {force: true},
+      );
+      await started(name, GROUP, image);
+      deepStrictEqual(await attachFailure(name), ATTACH_FAILED);
+    } finally {
       await removeGroup(GROUP);
       await docker('rmi', '--force', image).catch(() => undefined);
     }
@@ -218,6 +244,32 @@ describe('The devcontainer.metadata label of an attached container (card #5716, 
       await started(name, GROUP, image);
       deepStrictEqual(await attachFailure(name), ATTACH_FAILED);
     } finally {
+      await removeGroup(GROUP);
+      await docker('rmi', '--force', image).catch(() => undefined);
+    }
+  });
+
+  it('F-0601 AC-68 (c5716-container-user): a container started as root with the label containerUser vscode attaches with the server’s processes running as root and none as vscode', async () => {
+    const name = 'c5716-container-user';
+    const image = await labelledImage(
+      'c5716-vscode-user:latest',
+      '[]',
+      'vscode',
+    );
+    const before = windowNames();
+    try {
+      await started(
+        name,
+        GROUP,
+        image,
+        ['devcontainer.metadata=[{"containerUser":"vscode"}]'],
+        [],
+        ['--user', '0'],
+      );
+      await attachedWindow(name, before);
+      deepStrictEqual(await serverUsers(name), ['root']);
+    } finally {
+      await closedSince(before);
       await removeGroup(GROUP);
       await docker('rmi', '--force', image).catch(() => undefined);
     }
