@@ -51,7 +51,7 @@ export async function projectSourcesOf(
   const composeFolder =
     input.files[0] === undefined ? undefined : path.dirname(input.files[0]);
   return {
-    processName: ports.environment.COMPOSE_PROJECT_NAME,
+    processName: undefined,
     workspaceEnvName: await envNameIn(ports, workspaceFolder),
     composeFolderEnvName:
       composeFolder === undefined || composeFolder === workspaceFolder
