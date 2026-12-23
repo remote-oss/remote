@@ -3859,7 +3859,15 @@ export async function activate(
         }),
       });
       const kubernetes = k8sAttachCommandsOf({
-        warning: () => attachWarningAsked(context.globalState),
+        warning: async () =>
+          (await firstCheck(
+            served.preflightIn('command'),
+            engineBaseOf({
+              folder: firstFolder(),
+              trusted: vscode.workspace.isTrusted,
+            }),
+            new AbortController().signal,
+          )) === 'proceed' && (await attachWarningAsked(context.globalState)),
         listPods: kubectl.listPods,
         currentContext: kubectl.currentContext,
         showProgress: async (title, task) =>
