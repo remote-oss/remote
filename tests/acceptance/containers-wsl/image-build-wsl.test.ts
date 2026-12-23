@@ -26,6 +26,7 @@ import {
   mountPathOf,
 } from '../windows/distro-engine.ts';
 import {nameOf, tagWithHash} from '../windows/image-tags.ts';
+import {engineSuffix} from '../windows/platform-forms.ts';
 import {windowTitle} from '../windows/renderer.ts';
 
 /** The instructions of the build rows' Dockerfile that BuildKit's trace names, as the trace writes them. */
@@ -229,7 +230,7 @@ describe('F-0412 with its engine in a WSL distro (card #5824)', function () {
     }
   });
 
-  it('F-0412 AC-40 (c5824-wsl-uid): a non-root image built with args, a target and an option label runs a -uid image beside the unsuffixed tag through the distro, with the stages of the Linux row, and the window title has no context suffix', async () => {
+  it('F-0412 AC-40 (c5824-wsl-uid): a non-root image built with args, a target and an option label runs a -uid image beside the unsuffixed tag through the distro, with the stages of the Linux row, and the window title carries the engine suffix of the run, as the sibling rows’ do', async () => {
     const folder = devContainerFolder('c5824-wsl-uid', {
       name: 'Uid Build',
       image: undefined,
@@ -267,7 +268,7 @@ describe('F-0412 with its engine in a WSL distro (card #5824)', function () {
             .split('\n')
             .filter(each => each.startsWith(`vsc-${nameOf(folder)}-`))
             .sort(),
-          suffixed: title.includes(' @ ') ? title : false,
+          suffixed: title.includes(' @ '),
         }),
       );
       deepStrictEqual(seen, {
@@ -276,7 +277,8 @@ describe('F-0412 with its engine in a WSL distro (card #5824)', function () {
         arguments: 'one|two words',
         label: 'yes',
         images: [wslTag, `${wslTag}-uid`],
-        suffixed: false,
+        // The Windows job's engine is a named endpoint, which the product adds to the title as on every containers row.
+        suffixed: engineSuffix() !== '',
       });
     } finally {
       await cleanUp(folder);
