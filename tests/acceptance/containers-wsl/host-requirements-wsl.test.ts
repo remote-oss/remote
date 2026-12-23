@@ -1,0 +1,72 @@
+import {deepStrictEqual} from 'node:assert';
+import {
+  closeWindow,
+  devContainerFolder,
+  windowState,
+} from '../windows/harness.ts';
+import {answerDialog} from '../windows/renderer.ts';
+import {openFolderWindow, setUserSetting} from '../windows/folder-windows.ts';
+import {
+  DISTRO,
+  distroContainersOf,
+  inDistro,
+} from '../windows/distro-engine.ts';
+import {
+  daemonLine,
+  figuresOf,
+  listsNvidia,
+  REQUIREMENTS_BUTTONS,
+  REQUIREMENTS_MESSAGE,
+  requirementsDialogOf,
+} from '../windows/host-requirements-support.ts';
+
+describe('Host requirements with the engine in the WSL distro (card #5551, F-0206)', function () {
+  this.timeout(900_000);
+
+  it('F-0206 AC-30 (c5551-wsl-engine): with executeInWSL true and requirements the distro’s engine cannot meet, the dialog has the Linux text and the distro’s own figures in its daemon line, and Continue is primary and listed first', async () => {
+    const folder = devContainerFolder('c5551-wsl-engine', {
+      name: 'c5551-wsl-engine',
+      hostRequirements: {cpus: 4096, memory: '512gb'},
+    });
+    const figures = figuresOf(
+      await inDistro('info', '--format', '{{.NCPU}} {{.MemTotal}}'),
+    );
+    const nvidia = listsNvidia(
+      await inDistro('info', '--format', '{{json .Runtimes}}'),
+    );
+    await setUserSetting('dev.containers.executeInWSL', true);
+    await setUserSetting('dev.containers.executeInWSLDistro', DISTRO);
+    let window: string | undefined;
+    try {
+      const name = await openFolderWindow(folder);
+      window = name;
+      const {reading, running} = await requirementsDialogOf(name);
+      await answerDialog(name, 'Cancel');
+      await running.catch(() => undefined);
+      deepStrictEqual(
+        {
+          reading,
+          remoteName: (await windowState(name)).remoteName,
+          containers: await distroContainersOf(folder),
+        },
+        {
+          reading: {
+            message: REQUIREMENTS_MESSAGE,
+            daemon: daemonLine(figures, nvidia),
+            configuration: 'CPUs 4096, RAM 512gb',
+            buttons: REQUIREMENTS_BUTTONS,
+            primary: 'Continue',
+          },
+          remoteName: null,
+          containers: '',
+        },
+      );
+    } finally {
+      await setUserSetting('dev.containers.executeInWSL', undefined);
+      await setUserSetting('dev.containers.executeInWSLDistro', undefined);
+      if (window !== undefined) {
+        await closeWindow(window);
+      }
+    }
+  });
+});
