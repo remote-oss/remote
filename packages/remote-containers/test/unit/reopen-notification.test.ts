@@ -9,6 +9,7 @@ import {
   REOPEN_NOTIFICATION_KEY,
   type ReopenNotificationPorts,
   resetReopenNotification,
+  workspaceKindOf,
 } from '../../src/open/reopen-notification.ts';
 
 const S426 =
@@ -140,6 +141,18 @@ const S427_S368 =
   'There is a [Dev Container configuration](command:remote-containers.openDevContainerFile) available for this repository. Reopen workspace to develop in a container ([learn more](https://github.com/remote-oss/remote/blob/main/packages/remote-containers/README.md)).';
 
 describe('the reopen notification (card containers-23, F-0402)', () => {
+  it('F-0402 6.2, F-0406 AC-31: a workspace file on this machine or on a host is a saved workspace, an unsaved one is untitled, and none is no workspace', () => {
+    deepStrictEqual(
+      [
+        workspaceKindOf(undefined),
+        workspaceKindOf({scheme: 'file'}),
+        workspaceKindOf({scheme: 'vscode-remote'}),
+        workspaceKindOf({scheme: 'untitled'}),
+      ],
+      ['none', 'saved', 'saved', 'untitled'],
+    );
+  });
+
   it('F-0402 AC-1, AC-10: a local folder with a configuration shows S426 with S186 and the two buttons, and no sentence or button that offers to clone it in a volume, on any host', async () => {
     const scene = sceneOf();
     await offered(scene);

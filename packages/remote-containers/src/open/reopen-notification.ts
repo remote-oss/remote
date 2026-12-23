@@ -153,6 +153,16 @@ interface Offer {
   plain: boolean;
 }
 
+/** The kind of workspace a window shows, by the scheme of its workspace file: a saved one is on a disk of this machine or of the host. */
+export function workspaceKindOf(
+  file: {scheme: string} | undefined,
+): NotificationWindow['workspace'] {
+  if (file === undefined) {
+    return 'none';
+  }
+  return file.scheme === 'untitled' ? 'untitled' : 'saved';
+}
+
 /** The offer a window gets over the configuration kind of each of its roots, or none when nothing is to be shown. */
 function offerFor(
   workspace: NotificationWindow['workspace'],

@@ -457,6 +457,7 @@ import {
   type NotificationVariant,
   offerReopen,
   resetReopenNotification,
+  workspaceKindOf,
 } from './open/reopen-notification.ts';
 import {markdownOfText} from './explorer/markdown-text.ts';
 import {
@@ -1753,12 +1754,7 @@ export async function activate(
       {
         window: {
           remoteName: vscode.env.remoteName,
-          workspace:
-            vscode.workspace.workspaceFile === undefined
-              ? 'none'
-              : vscode.workspace.workspaceFile.scheme === 'file'
-                ? 'saved'
-                : 'untitled',
+          workspace: workspaceKindOf(vscode.workspace.workspaceFile),
           folders: windowFolders(),
         },
         global: context.globalState,

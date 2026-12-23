@@ -144,6 +144,17 @@ describe('Reopen in Container in a Remote - SSH window of a saved workspace (car
     }
   }
 
+  /** How many containers of the local engine, running or not, carry `label`: the host's own container does, so the row counts the change. */
+  async function localContainers(label: string): Promise<number> {
+    const {stdout} = await execFileAsync('docker', [
+      'ps',
+      '-aq',
+      '--filter',
+      `label=${label}`,
+    ]);
+    return stdout.split('\n').filter(each => each !== '').length;
+  }
+
   /** Removes the containers of this run, the window and the folder of `name`. */
   async function clearAway(name: string): Promise<void> {
     await closeWindow(name).catch(() => undefined);
@@ -162,6 +173,7 @@ describe('Reopen in Container in a Remote - SSH window of a saved workspace (car
       const palette = await paletteRows(REOPEN, 'Reopen in Container');
       const everyIndicatorEntry = await wholeIndicatorMenu(REOPEN);
       const label = `remote-oss.acceptance.run=${variable('HARNESS_RUN_ID')}`;
+      const localBefore = await localContainers(label);
       await reopenInContainer(REOPEN);
       const title = withoutAdministratorMark(await windowTitle(REOPEN));
       try {
@@ -182,16 +194,7 @@ describe('Reopen in Container in a Remote - SSH window of a saved workspace (car
             )
               .split('\n')
               .filter(each => each !== '').length,
-            localContainers: (
-              await execFileAsync('docker', [
-                'ps',
-                '-aq',
-                '--filter',
-                `label=${label}`,
-              ])
-            ).stdout
-              .split('\n')
-              .filter(each => each !== '').length,
+            localContainersAdded: (await localContainers(label)) - localBefore,
             workspaceInTitle: title.includes('(Workspace)'),
             hostInTitle: title.includes(engineHost().alias),
           },
@@ -199,7 +202,7 @@ describe('Reopen in Container in a Remote - SSH window of a saved workspace (car
             palette: [PALETTE_ENTRY],
             indicator: [INDICATOR_ENTRY],
             hostContainers: 1,
-            localContainers: 0,
+            localContainersAdded: 0,
             workspaceInTitle: true,
             hostInTitle: true,
           },
