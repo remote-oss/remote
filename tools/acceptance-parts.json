@@ -639,7 +639,7 @@
       "unparsable.test.ts": 0.1,
       "x11.test.ts": 10.2,
       "help-commands.test.ts": 4.0,
-      "host-key.test.ts": 1,
+      "host-key.test.ts": 1.6,
       "askpass-absent.test.ts": 0.2,
       "control-persist.test.ts": 2.3,
       "first-label.test.ts": 0.1,
