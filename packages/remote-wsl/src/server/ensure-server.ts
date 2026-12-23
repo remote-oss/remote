@@ -149,9 +149,7 @@ export async function ensureServer(
     facts: {
       ...platform,
       homeFolder: host.home,
-      existingLayouts: host.installed
-        ? [{kind: 'bin', commit: profile.commit, path: host.installFolder}]
-        : [],
+      existingLayouts: [],
     },
     commit: profile.commit,
     serverDataFolderName: input.serverDataFolderName,
