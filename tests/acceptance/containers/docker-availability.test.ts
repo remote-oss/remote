@@ -20,6 +20,8 @@ import {
   dialogHasMessageLine,
   dialogOf,
   editorGroups,
+  editorTabNames,
+  focusedEditorGroup,
   notificationButtons,
   notificationCentre,
   notificationLinks,
@@ -443,14 +445,31 @@ describe('Docker availability rows (card containers-200, part B)', function () {
       await answerDialog(name, 'More Actions...');
       await waitForQuickPick(name, 30_000);
       await chooseQuickPickRow(name, 'Open Documentation');
+      const confirmation = await waitForDialog(name, 30_000);
+      await answerDialog(name, 'Open');
+      await waitFor(
+        'the documentation page to be opened',
+        () => openedUrls().length > 0,
+        30_000,
+      );
       await new Promise(resolve => setTimeout(resolve, 3000));
       const opened = openedUrls();
       const stillOpen = (await quickPickRows(name)).length > 0;
       await chooseQuickPickRow(name, 'Reload Window');
       const again = await waitForDialog(name, 300_000);
       deepStrictEqual(
-        {opened, stillOpen, again: again.details},
-        {opened: [DOCUMENTATION], stillOpen: true, again: RESOLVE_DETAIL},
+        {
+          confirmation: confirmation.buttons,
+          opened,
+          stillOpen,
+          again: again.details,
+        },
+        {
+          confirmation: ['Configure Trusted Domains', 'Copy', 'Cancel', 'Open'],
+          opened: [DOCUMENTATION],
+          stillOpen: true,
+          again: RESOLVE_DETAIL,
+        },
       );
     } finally {
       docker.steer({});
@@ -468,8 +487,9 @@ describe('Docker availability rows (card containers-200, part B)', function () {
       docker.steer({});
       await answerDialog(name, 'Retry');
       await waitFor(
-        `window ${name} to connect`,
-        async () => (await windowState(name)).remoteName === 'dev-container',
+        `window ${name} to read Dev Container`,
+        async () =>
+          (await indicatorOf(name)).startsWith(`Dev Container: ${label}`),
         300_000,
       );
       const seen = await toastsSeen(name);
@@ -504,25 +524,26 @@ describe('Docker availability rows (card containers-200, part B)', function () {
         120_000,
       );
       const groups = await editorGroups(name);
+      const names = (await editorTabNames(name)).map(entry => entry[0]);
       deepStrictEqual(
         {
           title: (await windowTitle(name)).includes('[Dev Container'),
-          first: groups[0]?.map(entry => [
-            entry.label,
-            entry.preview,
-            entry.active,
-          ]),
-          second: groups[1]?.map(entry => [
-            /^remoteContainers-.+\.log$/.test(entry.label)
-              ? 'log'
-              : entry.label,
-            entry.preview,
-          ]),
+          groups: groups.map(group =>
+            group.map(entry => [entry.active, entry.preview]),
+          ),
+          names: names.map(label =>
+            label?.replace(/^dev-containers-attempt-\d{8}T\d{6}/, 'attempt'),
+          ),
+          focused: await focusedEditorGroup(name),
         },
         {
           title: false,
-          first: [['devcontainer.json', true, true]],
-          second: [['log', true]],
+          groups: [[[true, true]], [[true, true]]],
+          names: [
+            'devcontainer.json, preview',
+            'attempt.log, preview, Editor Group 2',
+          ],
+          focused: 0,
         },
       );
     } finally {
