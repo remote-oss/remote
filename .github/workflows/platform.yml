@@ -681,12 +681,16 @@ jobs:
       # installs on hosted macOS and in none of 1430 on Linux and Windows, and the product's line names no cause. Only
       # names and numbers reach the log: the kernel's out-of-memory lines with their times, the VM's memory in MiB, its
       # own disks (the folders it shares from the runner are left out) and the engine's disk use. A green job skips it.
+      # The kernel's lines about a process that crashed (a segfault names the program and the offset of the fault in
+      # it) and about a disk error say where the extract that exits 139 or reads short fails (#5636).
       - name: The colima VM after a failed launch
         if: failure()
         timeout-minutes: 3
         run: |
           echo "the VM kernel's out-of-memory lines:"
           colima ssh -- sudo dmesg -T | grep -i -E 'out of memory|oom-kill|killed process' | tail -n 40 || true
+          echo "the VM kernel's lines about a crashed process or a disk error:"
+          colima ssh -- sudo dmesg -T | grep -i -E 'segfault|traps:|general protection|i/o error|ext4-fs error|blk_update_request' | tail -n 40 || true
           echo "the VM's memory:"
           colima ssh -- free -m || true
           echo "the VM's disks:"
