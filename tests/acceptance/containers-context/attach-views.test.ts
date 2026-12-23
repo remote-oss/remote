@@ -33,6 +33,7 @@ import {shownLabel} from '../windows/platform-forms.ts';
 import {
   closeWindow,
   containersLog,
+  closeContained,
   containersLogSince,
   hexOf,
   inWindow,
@@ -46,6 +47,7 @@ import {
 } from '../windows/harness.ts';
 import {
   dialogOf,
+  dismissClosing,
   collapsedRow,
   expandedRow,
   pageAddresses,
@@ -153,7 +155,9 @@ describe('The views of attached containers (card containers-165, #2032)', functi
   afterEach(async () => {
     await pressEscape('local').catch(() => undefined);
     for (const name of windows.splice(0)) {
-      await closeWindow(name).catch(() => undefined);
+      // A window of an untitled workspace whose container went away meets a "Cannot reconnect" dialog and then core's
+      // save prompt when it is closed (#5711), which `dismissClosing` answers.
+      await closeContained(name, dismissClosing).catch(() => undefined);
     }
     // The shutdown helper of the closed windows ends after its grace; a window that joins one that is ending waits for it.
     await new Promise(resolve =>
@@ -247,6 +251,8 @@ describe('The views of attached containers (card containers-165, #2032)', functi
       const beforeAppearance = await appearance('local');
       const beforeOwn = await appearance(attached);
       const open = openWindowNames();
+      // The window that the folder opens is this page under the name of its untitled workspace, which no title says.
+      const attachedPage = await pageOf(attached);
       await inWindow(
         attached,
         'acceptance.agent.updateWorkspaceFolders',
@@ -261,6 +267,7 @@ describe('The views of attached containers (card containers-165, #2032)', functi
       );
       const reopened = await reopenedWindow(attached, open);
       windows.push(reopened);
+      await rememberPageAt(reopened, attachedPage);
       const afterOwn = await rowsOfOpenedView(reopened, shown =>
         underDevContainers(shown, imageLabel()),
       );

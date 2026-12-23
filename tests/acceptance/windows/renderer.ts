@@ -64,7 +64,7 @@ import {
   LONG_READ_MILLISECONDS,
   unavailableWhenNoAnswer,
 } from './page-protocol.ts';
-import {dismissalOf} from './close-dismissal.ts';
+import {dismissedWith} from './close-dismissal.ts';
 import {backKeybinding, closeWindowStroke} from './platform-forms.ts';
 import {
   type AgentAnswer,
@@ -4558,12 +4558,14 @@ export async function dialogHasMessageLine(name: string): Promise<boolean> {
  * prompt of a window with unsaved changes), Escape for any other.
  */
 export async function dismissClosing(name: string): Promise<void> {
-  const dismissal = dismissalOf((await dialogOf(name))?.buttons ?? []);
-  if (dismissal === 'escape') {
-    await pressEscape(name);
-  } else {
-    await answerDialog(name, dismissal.button);
-  }
+  await dismissedWith({
+    buttonsOf: async () => (await dialogOf(name))?.buttons ?? [],
+    answer: button => answerDialog(name, button),
+    escape: () => pressEscape(name),
+    wait: milliseconds =>
+      new Promise(resolve => setTimeout(resolve, milliseconds)),
+    now: () => Date.now(),
+  });
 }
 
 /** Clicks the status bar item `itemId` of window `name`, as a user's click on its label does. */
