@@ -10,6 +10,7 @@ import {
   recheckBoundOf,
   shouldStartDesktop,
 } from './docker-desktop.ts';
+import type {EngineProvider} from './providers.ts';
 
 /** What one run of the check came to. */
 export type CheckResult = {passed: true} | {passed: false; errorText: string};
@@ -34,6 +35,8 @@ export interface DesktopPorts {
 export interface CheckAndStartPorts extends DesktopPorts {
   /** Runs the check once. */
   check(cancellation: AbortSignal): Promise<CheckResult>;
+  /** The provider in use, decided when a check has failed and before anything is started. */
+  provider(cancellation: AbortSignal): Promise<EngineProvider>;
 }
 
 /** How the step ended: the check passed, its last failure stands, or the step was cancelled. */
@@ -57,7 +60,11 @@ export async function checkAndStart(
   const {data} = ports;
   if (
     data === undefined ||
-    !shouldStartDesktop(data, await ports.installed(), first.errorText)
+    !shouldStartDesktop(
+      data,
+      await ports.provider(cancellation),
+      first.errorText,
+    )
   ) {
     return {kind: 'failed', errorText: first.errorText};
   }

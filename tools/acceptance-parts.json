@@ -241,7 +241,8 @@
       "explore-missing.test.ts": 0.1,
       "setup-wrapped.test.ts": 0.1,
       "clone-missing.test.ts": 0.3,
-      "windows-missing.test.ts": 0.1
+      "windows-missing.test.ts": 0.1,
+      "offer-podman.test.ts": 1.5
     },
     "containers-user-cli": {
       "cli-bin.test.ts": 1,
