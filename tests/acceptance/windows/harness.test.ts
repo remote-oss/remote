@@ -8,6 +8,7 @@ import {
   readUnlessStopped,
   stoppedWindowLogs,
   withLogTail,
+  withoutStamp,
 } from './harness.ts';
 
 describe('withLogTail', () => {
@@ -233,6 +234,23 @@ describe('stoppedWindowLogs (card #4047)', () => {
     deepStrictEqual(
       stoppedWindowLogs(path.join(folder, 'none.log'), undefined, 0),
       'extension host log since the write: not readable; main log since the write: not readable',
+    );
+  });
+});
+
+describe('withoutStamp (card #5713)', () => {
+  it('tooling-96: a stamped line loses its time and level, and a line with none, the second line of a message, stays whole', () => {
+    deepStrictEqual(
+      [
+        '2026-12-23T10:48:58.405Z [info] Setting current directory to /root',
+        'Setting ~/dotfiles/install.sh as executable',
+        '2026-12-23T10:48:58.406Z [warn] [remote] a bracket ] inside',
+      ].map(withoutStamp),
+      [
+        'Setting current directory to /root',
+        'Setting ~/dotfiles/install.sh as executable',
+        '[remote] a bracket ] inside',
+      ],
     );
   });
 });
