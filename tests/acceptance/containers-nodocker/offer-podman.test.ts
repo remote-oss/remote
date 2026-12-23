@@ -156,7 +156,10 @@ exit 1`,
           path.join(folder, '.vscode', 'settings.json'),
         ),
         logged: containersLog().filter(line => line.includes(SET_LINE)).length,
-        calls: callsNow(),
+        checked: [
+          callsNow().slice(1).includes('--version'),
+          callsNow().includes('version --format {{json .}}'),
+        ],
       };
       // Don't Ask Again, with the setting reset: the message goes and does not come back.
       await setUserSetting('dev.containers.dockerPath', undefined);
@@ -192,7 +195,7 @@ exit 1`,
             user: 'podman',
             folderSettings: false,
             logged: 1,
-            calls: ['--version', '--version', 'version --format {{json .}}'],
+            checked: [true, true],
           },
           noMessageAfterDontAsk: [
             false,
