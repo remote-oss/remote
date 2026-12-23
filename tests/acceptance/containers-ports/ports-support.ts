@@ -3,15 +3,9 @@ import {writeFileSync} from 'node:fs';
 import {connect, createServer, type Server} from 'node:net';
 import path from 'node:path';
 import {promisify} from 'node:util';
-import {openFolderWindow, removeContainers} from '../windows/folder-windows.ts';
 import {
-  closeWindow,
   commandsOf,
-  connectedToContainer,
-  devContainerFolder,
   inWindow,
-  reloadWindow,
-  reopenStarted,
   runLabelArguments,
   variable,
   waitFor,
@@ -26,6 +20,11 @@ import {
 } from '../windows/renderer.ts';
 
 export {freePort} from './free-ports.ts';
+export {
+  folderOf,
+  portsWindows,
+  reloaded,
+} from '../windows/connected-windows.ts';
 
 /** The prompts a window showed: a modal dialog open now, the placeholder of each quick input shown since the watch began, and every notification the centre holds. */
 export interface Prompts {
@@ -132,11 +131,6 @@ export function portsOf(rows: readonly PortsRow[]): string[] {
   return rows.map(shown => shown.port);
 }
 
-/** The folder of the window `name` opened by `connectedWith`. */
-export function folderOf(name: string): string {
-  return path.join(variable('HARNESS_RUN_FOLDER'), name);
-}
-
 /** Writes `configuration` over the folder's devcontainer.json, as an edit of the file the window shows. */
 export function editConfiguration(
   folder: string,
@@ -151,12 +145,6 @@ export function editConfiguration(
       ...configuration,
     }),
   );
-}
-
-/** Reloads window `window` and waits until it is connected to its container again. */
-export async function reloaded(window: string): Promise<void> {
-  await reloadWindow(window);
-  await connectedToContainer(window);
 }
 
 /** The promisified docker runner of this suite. */
@@ -387,49 +375,4 @@ export async function serverPortOf(
   ]);
   const port = stdout.trim();
   return port === '' ? undefined : port;
-}
-
-/**
- * Called inside a `describe`: closes the windows and removes the containers its `connectedWith` made after each row,
- * and gives that function, which opens a folder with `configuration` in a window and connects it to its container.
- */
-export function portsWindows(): {
-  connectedWith: (
-    name: string,
-    configuration: Readonly<Record<string, unknown>>,
-    /** Runs once the window has reloaded into its container's authority and before it is connected, to watch what the connect does. */
-    whileConnecting?: (window: string) => Promise<void>,
-  ) => Promise<string>;
-  /** Closes `window` now, so that the clean-up after the row does not. */
-  closeNow: (window: string) => Promise<void>;
-} {
-  const opened: string[] = [];
-  const folders: string[] = [];
-  afterEach(async () => {
-    for (const window of opened.splice(0)) {
-      await closeWindow(window);
-    }
-    for (const folder of folders.splice(0)) {
-      await removeContainers(folder);
-    }
-  });
-  return {
-    connectedWith: async (name, configuration, whileConnecting) => {
-      const folder = devContainerFolder(name, {
-        name: 'Forwards',
-        ...configuration,
-      });
-      folders.push(folder);
-      const window = await openFolderWindow(folder);
-      opened.push(window);
-      await reopenStarted(window);
-      await whileConnecting?.(window);
-      await connectedToContainer(window);
-      return window;
-    },
-    closeNow: async window => {
-      opened.splice(opened.indexOf(window), 1);
-      await closeWindow(window);
-    },
-  };
 }

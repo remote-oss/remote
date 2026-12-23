@@ -21,16 +21,6 @@
   },
   {
     "launch": "containers-context",
-    "file": "containers-context/attach-merge.test.ts",
-    "title": "F-0602 AC-50 (c3829-lifecycle-markers-part): a container never attached and a file with a post-attach command gets the four markers, a reload changes none, and Start Container after a stop changes the post-start marker alone",
-    "platform": "macos",
-    "card": 5702,
-    "owner": "triton",
-    "evidence": 51198552664,
-    "added": "2026-12-23"
-  },
-  {
-    "launch": "containers-context",
     "file": "containers-context/attach-apply.test.ts",
     "title": "F-0602 AC-5 (c3829-first-attach): settings and extensions of the file before a container’s first attach are applied; added after its first attach, a later attach as the same user does not apply them",
     "platform": "windows",
@@ -257,6 +247,16 @@
     "card": 4917,
     "owner": "themis",
     "evidence": 51198552664,
+    "added": "2026-12-23"
+  },
+  {
+    "launch": "containers-context",
+    "file": "containers-context/context-follow.test.ts",
+    "title": "F-0205 AC-39 (c142-switch): with the view shown, a switch to a context that is broken shows the welcome content of an unreachable engine within 5 s, and the switch back lists the containers again within 5 s, with no action in the editor",
+    "platform": "macos",
+    "card": 3612,
+    "owner": "triton",
+    "evidence": 48224678852,
     "added": "2026-12-23"
   }
 ]

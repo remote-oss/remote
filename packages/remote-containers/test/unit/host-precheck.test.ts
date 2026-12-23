@@ -16,6 +16,7 @@ function hostAnswering(outcome: EngineRunOutcome) {
   }> = [];
   const host: SshHost = {
     alias: 'devbox',
+    shutdown: {send: () => Promise.resolve()},
     engineFor: program => {
       made.push(program);
       return {

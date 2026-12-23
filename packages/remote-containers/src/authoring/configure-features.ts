@@ -21,6 +21,7 @@ import type {AuthoringFiles} from './window-files.ts';
 
 /** The English templates of the command's texts, by their string ids. */
 const FEATURES_TEMPLATES = {
+  attached: 'Features cannot be added to an attached container.',
   S236: 'No container configuration file found.',
   S025: 'Add Files...',
   S303: 'Select a devcontainer.json file.',
@@ -60,6 +61,8 @@ export type FeaturesOutcome =
   | {kind: 'written'; file: string}
   | {kind: 'unchanged'}
   | {kind: 'cancelled'}
+  /** The window is attached to a container, which takes no Features. */
+  | {kind: 'refused'}
   | {kind: 'failed'; detail: string}
   /** The user went to add configuration files instead. */
   | {kind: 'adding'};
@@ -105,6 +108,8 @@ export interface ConfigureFeaturesPorts {
       items: readonly string[],
     ): PromiseLike<string | undefined>;
     revealLog(): void;
+    /** An information notification with no button, which is not waited for. */
+    inform(text: string): void;
   };
   /** Takes the user to the wizard that adds configuration files, as "Add Files..." does. */
   addFiles(): PromiseLike<unknown>;
@@ -252,6 +257,10 @@ export function configureFeaturesOf(
   }
 
   async function attempt(): Promise<FeaturesOutcome> {
+    if (ports.window.remoteName() === 'attached-container') {
+      surfaces.inform(text(FEATURES_TEMPLATES.attached));
+      return {kind: 'refused'};
+    }
     const found = await foundInWindow(ports);
     if (found.length === 0) {
       logger.info(`${TITLE} found no configuration file`);

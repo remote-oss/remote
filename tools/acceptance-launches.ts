@@ -548,6 +548,7 @@ const CONTAINERS_A_FILES: readonly string[] = [
   'attach-container-apple.test.ts',
   'attach-machine-settings.test.ts',
   'attach-rows.test.ts',
+  'attached-features.test.ts',
   'authoring-compose.test.ts',
   'authoring-container.test.ts',
   'authoring-feature-options.test.ts',
@@ -591,6 +592,8 @@ const CONTAINERS_A_FILES: readonly string[] = [
   'docker-context.test.ts',
   'docker-down-surfaces.test.ts',
   'dockerfile.test.ts',
+  'dotfiles-block.test.ts',
+  'dotfiles-edge.test.ts',
   'dotless-configuration.test.ts',
   'edit-session-dormant.test.ts',
   'engine-dialogs.test.ts',
@@ -616,6 +619,7 @@ const CONTAINERS_A_FILES: readonly string[] = [
   'machine-settings.test.ts',
   'mount-settings.test.ts',
   'multi-root.test.ts',
+  'open-folder-arguments.test.ts',
   'open-folder-attached.test.ts',
   'open-folder-dialog.test.ts',
   'open-folder-failure.test.ts',
@@ -656,6 +660,7 @@ const CONTAINERS_B_FILES: readonly string[] = [
   'server-rows.test.ts',
   'setup-failure-actions.test.ts',
   'setup-failure-state.test.ts',
+  'startup-surface.test.ts',
   'switch-container.test.ts',
   'targets-menus.test.ts',
   'template-catalogue.test.ts',
@@ -1728,6 +1733,7 @@ export function launchesOf(root: string): Launch[] {
         'clone.test.ts',
         'explore-volume.test.ts',
         'host-requirements-ssh.test.ts',
+        'host-shutdown.test.ts',
         'missing-docker.test.ts',
         'recovery.test.ts',
         'tag-hash.test.ts',
@@ -1793,6 +1799,7 @@ export function launchesOf(root: string): Launch[] {
         'desktop-ids.test.ts',
         'show-log-local.test.ts',
         'add-distro-local.test.ts',
+        'no-distro-button.test.ts',
       ],
       withExtensions: ['remote-oss.remote-wsl'],
       settings: {...RENDERER_LAUNCH.settings, ...PALETTE_HISTORY_OFF},
@@ -1807,6 +1814,16 @@ export function launchesOf(root: string): Launch[] {
         ...RENDERER_LAUNCH.settings,
         'remote.extensionKind': {'remote-oss.remote-wsl': ['web']},
       },
+    },
+    // remote-wsl in a macOS desktop window: the platform workflow's macOS job runs it.
+    {
+      ...RENDERER_LAUNCH,
+      label: 'wsl-mac',
+      suite: 'wsl',
+      files: ['no-distro-button.test.ts'],
+      withExtensions: ['remote-oss.remote-wsl'],
+      namedOnly: true,
+      settings: {...RENDERER_LAUNCH.settings, ...PALETTE_HISTORY_OFF},
     },
     {
       ...RENDERER_LAUNCH,
@@ -1958,6 +1975,24 @@ export function launchesOf(root: string): Launch[] {
       // The image's own docker.exe drives Windows containers, so Docker Desktop's client comes first.
       environment: {
         PATH: 'C:\\Program Files\\Docker\\Docker\\resources\\bin<pathsep><path>',
+      },
+    },
+    // The same Docker Desktop launch with workspace trust on and core's startup prompt off (#5551): a folder opens
+    // untrusted and silent, so the trust dialog a reopen asks for is the one a row reads before the requirements
+    // dialog. Its label is short because the editor's socket path in the run folder counts it (tooling-66).
+    {
+      ...CONTAINERS_LAUNCH,
+      label: 'containers-desktop-tr',
+      suite: 'containers-desktop-trust',
+      namedOnly: true,
+      windowsClient: true,
+      workspaceTrust: true,
+      environment: {
+        PATH: 'C:\\Program Files\\Docker\\Docker\\resources\\bin<pathsep><path>',
+      },
+      settings: {
+        ...CONTAINERS_LAUNCH.settings,
+        'security.workspace.trust.startupPrompt': 'never',
       },
     },
     {
@@ -2295,11 +2330,17 @@ export function launchesOf(root: string): Launch[] {
     },
     // What a container terminal sees of the host's ssh agent. The run's agent is reachable on the first launch;
     // the second starts with no SSH_AUTH_SOCK at all, the third with one that names a socket where no agent listens.
+    // The first also has the run's GnuPG home as the editor's own, where the rows on GnuPG start their agent.
     {
       ...CONTAINERS_LAUNCH,
       label: 'containers-agent',
       suite: 'containers-agent',
-      files: ['agent-reachable.test.ts', 'agent-reconnect.test.ts'],
+      files: [
+        'agent-reachable.test.ts',
+        'agent-reconnect.test.ts',
+        'gpg-agent.test.ts',
+      ],
+      environment: {GNUPGHOME: `${RUN_FOLDER_TOKEN}/gnupg`},
     },
     {
       ...CONTAINERS_LAUNCH,
