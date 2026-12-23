@@ -55,7 +55,7 @@ export function folderIn(distro: string, label: string): string {
  * The authority of the remote window whose first folder is `folder`, as the editor writes a folder's address: the
  * authority percent-encoded and in lower case. None for a folder that is not remote.
  */
-export function folderAuthorityOf(
+function folderAuthorityOf(
   folder: string | undefined,
 ): string | undefined {
   const match = /^vscode-remote:\/\/([^/]+)/.exec(folder ?? '');
@@ -140,7 +140,7 @@ export async function wslLogOf(name: string): Promise<string[]> {
 }
 
 /** The longest remote indicator label core draws whole; a longer one is cut there and ends in an ellipsis. */
-export const INDICATOR_LABEL_LENGTH = 40;
+const INDICATOR_LABEL_LENGTH = 40;
 
 /** The remote indicator's text for `distro` as core draws it: `WSL: <distro>`, cut to its label length. */
 export function indicatorFor(distro: string): string {
