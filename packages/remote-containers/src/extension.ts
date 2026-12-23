@@ -1889,6 +1889,11 @@ export async function activate(
         process.env,
         os.homedir(),
       );
+      const offerPorts = {
+        global: context.globalState,
+        show: (message: string, buttons: readonly string[]) =>
+          vscode.window.showInformationMessage(message, ...buttons),
+      };
       const dependencies: PreflightDependencies = {
         platform: process.platform,
         ...(process.platform === 'win32'
@@ -1940,10 +1945,9 @@ export async function activate(
         logger,
         searchPath: () => process.env.PATH ?? '',
         dockerHost: () => engineEnvironment(engineSources()).DOCKER_HOST,
+        desktopLinuxOffer: offerPorts,
         podmanOffer: {
-          global: context.globalState,
-          show: (message, buttons) =>
-            vscode.window.showInformationMessage(message, ...buttons),
+          ...offerPorts,
           setPodman: () =>
             vscode.workspace
               .getConfiguration()
@@ -1958,9 +1962,7 @@ export async function activate(
           : {
               rancher,
               rancherOffer: {
-                global: context.globalState,
-                show: (message, buttons) =>
-                  vscode.window.showInformationMessage(message, ...buttons),
+                ...offerPorts,
                 openDocumentation: () =>
                   vscode.env.openExternal(
                     vscode.Uri.parse(RANCHER_ENGINE_DOCUMENTATION),

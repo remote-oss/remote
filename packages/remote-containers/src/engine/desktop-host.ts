@@ -6,7 +6,11 @@
 
 import {execFile, spawn} from 'node:child_process';
 import {access} from 'node:fs/promises';
-import {type DesktopData, desktopDataOf} from './docker-desktop.ts';
+import {
+  type DesktopData,
+  desktopDataOf,
+  type Installation,
+} from './docker-desktop.ts';
 import type {DesktopPorts} from './check-and-start.ts';
 import type {Timing} from './start-ports.ts';
 
@@ -33,28 +37,40 @@ export function desktopPortsOf(platform: string): DesktopPorts | undefined {
   return data === undefined ? undefined : desktopPortsOver(data);
 }
 
+/** Whether `program` run with `parameters` exits with 0 and prints `text`. */
+function lists(
+  program: string,
+  parameters: readonly string[],
+  text: string,
+): Promise<boolean> {
+  return new Promise(resolve => {
+    execFile(program, [...parameters], {windowsHide: true}, (error, stdout) => {
+      resolve(error === null && stdout.includes(text));
+    });
+  });
+}
+
+/** Whether the application of `installation` is installed. */
+function isInstalled(installation: Installation): Promise<boolean> {
+  return installation.kind === 'file'
+    ? access(installation.path).then(
+        () => true,
+        () => false,
+      )
+    : lists(installation.program, installation.parameters, installation.text);
+}
+
 /** The ports over `data`'s programs and paths. */
 export function desktopPortsOver(data: DesktopData): DesktopPorts {
   return {
     data,
-    installed: () =>
-      access(data.application).then(
-        () => true,
-        () => false,
-      ),
+    installed: () => isInstalled(data.installation),
     running: () =>
-      new Promise(resolve => {
-        execFile(
-          data.listing.program,
-          [...data.listing.parameters],
-          {windowsHide: true},
-          (error, stdout) => {
-            resolve(
-              error === null && stdout.includes(data.listing.processName),
-            );
-          },
-        );
-      }),
+      lists(
+        data.listing.program,
+        data.listing.parameters,
+        data.listing.processName,
+      ),
     start: () =>
       new Promise(resolve => {
         const child = spawn(data.start.program, [...data.start.parameters], {

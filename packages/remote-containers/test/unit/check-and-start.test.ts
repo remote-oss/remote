@@ -1,6 +1,7 @@
 import {deepStrictEqual} from 'node:assert';
 import {
   checkAndStart,
+  type CheckAndStartOutcome,
   type CheckAndStartPorts,
   type CheckResult,
 } from '../../src/engine/check-and-start.ts';
@@ -16,7 +17,7 @@ function dataOf(
   started: DesktopData['rechecks']['started'],
 ): DesktopData {
   return {
-    application: '/Applications/Docker.app',
+    installation: {kind: 'file', path: '/Applications/Docker.app'},
     start: {program: 'open', parameters: ['-g', '-a', 'Docker']},
     listing: {
       program: 'pgrep',
@@ -103,17 +104,27 @@ function portsOf(setup: Setup) {
   return {ports, calls, signal: controller.signal};
 }
 
-/** What the step ends with and the calls it makes when the first check fails with `errorText` and `setup` leaves nothing to start. */
-async function keptFailure(
-  setup: Omit<Setup, 'results'>,
-  errorText: string,
-): Promise<[unknown, string[]]> {
-  const {ports, calls, signal} = portsOf({
-    ...setup,
-    results: [{passed: false, errorText}],
-  });
+/** What the step ends with and the calls it makes over `setup`. */
+async function stepRan(
+  setup: Setup,
+): Promise<[CheckAndStartOutcome, string[]]> {
+  const {ports, calls, signal} = portsOf(setup);
   return [await checkAndStart(ports, signal), calls];
 }
+
+/** What the step ends with and the calls it makes when the first check fails with `errorText` and `setup` leaves nothing to start. */
+function keptFailure(
+  setup: Omit<Setup, 'results'>,
+  errorText: string,
+): Promise<[CheckAndStartOutcome, string[]]> {
+  return stepRan({...setup, results: [{passed: false, errorText}]});
+}
+
+/** Docker Desktop for Linux's table: six re-checks for a running service, five minutes for one this check started. */
+const LINUX_DATA = dataOf(
+  {kind: 'count', limit: 6},
+  {kind: 'time', limit: 300_000},
+);
 
 describe('check and start (card containers-200, §2)', () => {
   it('F-0202 AC-24, BR-13: a passing check ends the step at once', async () => {
@@ -152,28 +163,63 @@ describe('check and start (card containers-200, §2)', () => {
     });
   }
 
-  it('F-0202 AC-24, BR-13: a daemon that is down starts the application and the repeated check passes', async () => {
-    const {ports, calls, signal} = portsOf({
-      data: dataOf({kind: 'count', limit: 2}, {kind: 'count', limit: 3}),
-      results: [
-        {passed: false, errorText: DOWN},
-        {passed: false, errorText: DOWN},
-        {passed: true},
-      ],
+  for (const [title, data, provider] of [
+    [
+      'F-0202 AC-24, BR-13: a daemon that is down starts the application and the repeated check passes',
+      dataOf({kind: 'count', limit: 2}, {kind: 'count', limit: 3}),
+      'dockerDesktop',
+    ],
+    [
+      'F-0202 AC-70 (c5623-linux-service): with Docker Desktop for Linux in use and its service not active, a daemon that is down starts the service, and the open goes on once the daemon answers',
+      LINUX_DATA,
+      'dockerDesktopLinux',
+    ],
+  ] as const) {
+    it(title, async () => {
+      deepStrictEqual(
+        await stepRan({
+          data,
+          provider,
+          results: [
+            {passed: false, errorText: DOWN},
+            {passed: false, errorText: DOWN},
+            {passed: true},
+          ],
+        }),
+        [{kind: 'ok'}, ['check', 'start', 'wait', 'check', 'wait', 'check']],
+      );
     });
-    const outcome = await checkAndStart(ports, signal);
+  }
+
+  it('F-0202 AC-70 (c5623-linux-service): a service that is already active is not started again, and six re-checks that fail end the step with the last failure', async () => {
+    const [outcome, calls] = await stepRan({
+      data: LINUX_DATA,
+      provider: 'dockerDesktopLinux',
+      running: true,
+      results: Array.from({length: 7}, () => ({
+        passed: false as const,
+        errorText: DOWN,
+      })),
+    });
     deepStrictEqual(
-      [outcome, calls],
-      [{kind: 'ok'}, ['check', 'start', 'wait', 'check', 'wait', 'check']],
+      [outcome, calls.filter(call => call !== 'wait' && call !== 'check')],
+      [{kind: 'failed', errorText: DOWN}, []],
     );
   });
 
-  for (const provider of [
-    'podman',
-    'rancher',
-    'dockerDesktopLinux',
-    'none',
-  ] as const) {
+  it('F-0202 AC-70 (c5623-linux-service): the Cancel of the notification ends the wait at once and the step is stopped', async () => {
+    deepStrictEqual(
+      await stepRan({
+        data: LINUX_DATA,
+        provider: 'dockerDesktopLinux',
+        abortOnWait: true,
+        results: [{passed: false, errorText: DOWN}],
+      }),
+      [{kind: 'stopped'}, ['check', 'start', 'wait']],
+    );
+  });
+
+  for (const provider of ['podman', 'rancher', 'none'] as const) {
     it(`F-0202 AC-64 (c5622-podman-in-use), BR-14: with ${provider} in use, a daemon that is down starts nothing, though Docker Desktop is installed`, async () => {
       deepStrictEqual(
         await keptFailure(
@@ -221,14 +267,12 @@ describe('check and start (card containers-200, §2)', () => {
   });
 
   it('F-0202 AC-32: cancelling during a wait ends the step without another check', async () => {
-    const {ports, calls, signal} = portsOf({
-      data: dataOf({kind: 'count', limit: 3}, {kind: 'count', limit: 3}),
-      abortOnWait: true,
-      results: [{passed: false, errorText: DOWN}],
-    });
-    const outcome = await checkAndStart(ports, signal);
     deepStrictEqual(
-      [outcome, calls],
+      await stepRan({
+        data: dataOf({kind: 'count', limit: 3}, {kind: 'count', limit: 3}),
+        abortOnWait: true,
+        results: [{passed: false, errorText: DOWN}],
+      }),
       [{kind: 'stopped'}, ['check', 'start', 'wait']],
     );
   });
