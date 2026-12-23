@@ -720,7 +720,7 @@ F-0413.AC-18	acceptance
 F-0413.AC-19	acceptance	
 F-0413.AC-20	acceptance	
 F-0413.AC-21	todo	
-F-0413.AC-22	acceptance	
+F-0413.AC-22	open	(c5872-more-actions), (c5872-escape), (c5872-second-attempt), (c5872-retry-stays), (c5872-edit-stays)
 F-0413.AC-23	acceptance	
 F-0413.AC-24	acceptance	
 F-0413.AC-25	todo	
@@ -728,8 +728,8 @@ F-0413.AC-26	acceptance
 F-0413.AC-27	todo	
 F-0413.AC-28	acceptance	
 F-0413.AC-29	todo	
-F-0413.AC-30	todo	
-F-0413.AC-31	todo	
+F-0413.AC-30	acceptance	
+F-0413.AC-31	open	(c5871-two-none-first), (c5871-two-none-second), (c5871-two-default-first), (c5871-two-default-second)
 F-0413.AC-32	todo	
 F-0413.AC-33	todo	
 F-0413.AC-34	todo	
@@ -1846,7 +1846,7 @@ F-1004.AC-21	todo
 F-1004.AC-22	acceptance	
 F-1004.AC-23	todo	
 F-1004.AC-24	todo	
-F-1004.AC-25	acceptance	
+F-1004.AC-25	open	(c5719-gpg-absent-first), (c5877-gpg-absent-reconnect)
 F-1004.AC-26	todo	
 F-1004.AC-27	todo	
 F-1004.AC-28	todo	

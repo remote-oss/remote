@@ -617,7 +617,7 @@ describe('a dev container with the run’s GnuPG agent reachable (card #5719, F-
     );
   });
 
-  it('F-1004 AC-25 (c5719-gpg-absent-half): a container with no gpg gets no ~/.gnupg, no socket and no copy on its first connect', async () => {
+  it('F-1004 AC-25 (c5719-gpg-absent-first): a container with no gpg gets no ~/.gnupg, no socket and no copy on its first connect', async () => {
     await withContainer(gpgFolder('c5719-no-gnu', ''), async containerId => {
       deepStrictEqual(
         await inContainer(
