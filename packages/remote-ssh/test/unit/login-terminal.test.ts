@@ -272,16 +272,6 @@ describe('loginTerminalsOf (card ssh-18 table)', () => {
     );
   });
 
-  it('F-2310 AC-10 (card #5919): the machine’s port ends the process it is given', async function () {
-    if (process.platform === 'win32') {
-      this.skip();
-    }
-    const {leader, exited} = idleGroupLeader();
-    nodeProcessPort('win32')?.end(leader.pid ?? 0);
-    await exited;
-    deepStrictEqual(leader.signalCode, 'SIGTERM');
-  });
-
   it('F-2310 AC-10 (card #5919): the machine has a port on Windows only', () => {
     deepStrictEqual(
       [
@@ -448,3 +438,12 @@ describePosixClientPaths(
     });
   },
 );
+
+describePosixClientPaths('the machine’s process port (card #5919)', () => {
+  it('F-2310 AC-10: the port ends the process it is given', async () => {
+    const {leader, exited} = idleGroupLeader();
+    nodeProcessPort('win32')?.end(leader.pid ?? 0);
+    await exited;
+    deepStrictEqual(leader.signalCode, 'SIGTERM');
+  });
+});
