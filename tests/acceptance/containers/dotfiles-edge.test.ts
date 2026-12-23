@@ -133,16 +133,16 @@ describe('the edges of the dotfiles block (card #5713, F-1007)', function () {
     );
   });
 
-  it('F-1007 AC-17 (c5713-machine): a repository only in the container’s own machine settings runs the block on the next connection, for the first time', async () => {
+  it('F-1007 AC-17 (c5713-machine): a repository only in the container’s own machine settings runs the block on the next connection, for the first time, with no hooks and before the Git configuration step', async () => {
     const {window, containerId, log} = await windows.connected(
       'c5713-machine',
-      {image, postStartCommand: 'true'},
+      {image},
     );
     const file = `/root/${editorProduct().serverDataFolderName}/data/Machine/settings.json`;
     const url = served.urlOf('basic');
     await runIn(
       containerId,
-      `mkdir -p "$(dirname ${file})"; if [ -s ${file} ]; then sed -i '0,/{/s|{|{"dotfiles.repository": "${url}",|' ${file}; else printf '{"dotfiles.repository": "${url}"}' > ${file}; fi`,
+      `mkdir -p "$(dirname ${file})" && printf '{"dotfiles.repository": "${url}"}' > ${file}`,
     );
     const mark = logMark();
     await reloaded(window);
@@ -151,9 +151,13 @@ describe('the edges of the dotfiles block (card #5713, F-1007)', function () {
       [
         mentions(log, 'dotfiles'),
         mentions(second, "Cloning into '/root/dotfiles'"),
+        second.findIndex(line => line.includes('Cloning into')) <
+          second.findIndex(line =>
+            line.includes('the global Git credential helper is set'),
+          ),
         await runIn(containerId, 'grep url /root/dotfiles/.git/config'),
       ],
-      [false, true, `url = ${url}`],
+      [false, true, true, `url = ${url}`],
     );
   });
 
