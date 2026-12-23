@@ -5,6 +5,7 @@ import {
   activeEditorOf,
   closeWindow,
   containersLog,
+  containersLogSince,
   devContainersOf,
   inWindow,
   reopenStarted,
@@ -29,12 +30,17 @@ import {
   windowTitle,
 } from '../windows/renderer.ts';
 import {
+  builtServiceLines,
   composeContainersOfRun,
   composeFolder,
   composeNetworks,
+  containerNamesOf,
   derivedImagesOf,
+  docker,
   type ComposeFolderOptions,
   removeComposeContainers,
+  serviceLines,
+  volumeNamesOf,
 } from '../windows/compose-support.ts';
 import {coreButtons} from '../windows/platform-forms.ts';
 import {recoveryButtons} from '../windows/dialog-reading.ts';
@@ -392,5 +398,205 @@ describe('the checks of a Compose configuration before and while it connects (ca
         true,
       ],
     );
+  });
+});
+
+describe('a Compose start that fails (F-0413 7.E5–7.E9)', function () {
+  this.timeout(600_000);
+
+  afterEach(async () => {
+    await removeComposeContainers();
+  });
+
+  /** The compose file of a project of the one service `app`, which mounts the workspace as the default folder's does. */
+  function composeOf(
+    name: string,
+    service: {image?: string; command?: string; extra?: readonly string[]},
+    tail: readonly string[] = [],
+  ): string {
+    const lines = serviceLines('app', [
+      '    volumes:',
+      `      - "..:/workspaces/${name}"`,
+      ...(service.extra ?? []),
+    ]).map(line => {
+      if (service.image !== undefined && line.startsWith('    image:')) {
+        return `    image: ${service.image}`;
+      }
+      return service.command !== undefined && line.startsWith('    command:')
+        ? `    command: ${service.command}`
+        : line;
+    });
+    return ['services:', ...lines, ...tail, ''].join('\n');
+  }
+
+  /** The ids of the images whose reference matches `reference`. */
+  async function imagesOf(reference: string): Promise<string[]> {
+    return (
+      await docker(
+        'image',
+        'ls',
+        '--quiet',
+        '--filter',
+        `reference=${reference}`,
+      )
+    )
+      .split('\n')
+      .filter(imageId => imageId !== '');
+  }
+
+  /** What a start that ends in a dialog showed: its text, and the time from the Reopen to it. */
+  interface FailedStart {
+    text: string;
+    milliseconds: number;
+  }
+
+  /** Opens `folder` in its container, reads the dialog the start ends in, `read`s what the host holds, and closes the window. */
+  async function failing<Held>(
+    folder: string,
+    read: (shown: FailedStart) => Promise<Held>,
+  ): Promise<Held> {
+    const name = await openFolderWindow(folder);
+    try {
+      const began = Date.now();
+      await reopenStarted(name);
+      const dialog = await waitForDialog(name, 180_000);
+      return await read({
+        text: [dialog.message, dialog.details]
+          .filter(line => line !== '')
+          .join(' | '),
+        milliseconds: Date.now() - began,
+      });
+    } finally {
+      await closeWindow(name).catch(() => undefined);
+    }
+  }
+
+  it('F-0413 AC-16 (c5841-pull): a service whose image cannot be pulled ends in the generic dialog some time after Reopen, with no container, network or image of the project', async () => {
+    const name = 'c5841-pull';
+    const project = `${name}_devcontainer`;
+    const folder = composeFolder({
+      name,
+      place: 'devcontainer',
+      composeText: composeOf(name, {image: 'localhost:1/c5841-missing:none'}),
+    });
+    const mark = containersLog().length;
+    const read = await failing(folder, async shown => ({
+      text: shown.text,
+      pullFailed: containersLogSince(mark).some(line =>
+        line.includes(
+          'Command failed: docker pull localhost:1/c5841-missing:none',
+        ),
+      ),
+      afterSeveralSeconds: shown.milliseconds >= 3000,
+      containers: await composeContainersOfRun(),
+      networks: await composeNetworks(project),
+      images: [
+        ...(await derivedImagesOf(name)),
+        ...(await imagesOf('localhost:1/c5841*')),
+        ...(await imagesOf(`${project}*`)),
+      ],
+    }));
+    deepStrictEqual(read, {
+      text: GENERIC_DIALOG,
+      pullFailed: true,
+      afterSeveralSeconds: true,
+      containers: [],
+      networks: [],
+      images: [],
+    });
+  });
+
+  it('F-0413 AC-17 (c5841-external-network): a service on a missing external network ends in the generic dialog after its image is built, which remains, with no container of the project', async () => {
+    const name = 'c5841-external-network';
+    const project = `${name}_devcontainer`;
+    const folder = composeFolder({
+      name,
+      place: 'devcontainer',
+      composeText: [
+        'services:',
+        ...builtServiceLines(
+          'app',
+          ['      context: .', '      dockerfile: Dockerfile'],
+          [
+            '    networks: [c5841-absent]',
+            '    volumes:',
+            `      - "..:/workspaces/${name}"`,
+          ],
+        ),
+        'networks:',
+        '  c5841-absent:',
+        '    external: true',
+        '',
+      ].join('\n'),
+    });
+    writeFileSync(
+      path.join(folder, '.devcontainer', 'Dockerfile'),
+      `FROM ${variable('HARNESS_DEVCONTAINER_IMAGE')}\n`,
+    );
+    try {
+      const read = await failing(folder, async shown => ({
+        text: shown.text,
+        containers: await composeContainersOfRun(),
+        projectContainers: await containerNamesOf(project),
+        imageRemains: (await imagesOf(`${project}*`)).length > 0,
+      }));
+      deepStrictEqual(read, {
+        text: GENERIC_DIALOG,
+        containers: [],
+        projectContainers: [],
+        imageRemains: true,
+      });
+    } finally {
+      const images = await imagesOf(`${project}*`);
+      if (images.length > 0) {
+        await docker('image', 'rm', '--force', ...images);
+      }
+    }
+  });
+
+  it('F-0413 AC-19 (c5841-exits): a picked service whose command exits at once, with no overrideCommand, ends in the generic dialog', async () => {
+    const name = 'c5841-exits';
+    const folder = composeFolder({
+      name,
+      place: 'devcontainer',
+      composeText: composeOf(name, {command: '["sh", "-c", "exit 0"]'}),
+    });
+    const read = await failing(folder, shown => Promise.resolve(shown.text));
+    deepStrictEqual(read, GENERIC_DIALOG);
+  });
+
+  it('F-0413 AC-23 (c5841-unknown-service): runServices naming a service the compose file does not define ends in the generic dialog and creates no container, network or volume', async () => {
+    const name = 'c5841-unknown-service';
+    const project = `${name}_devcontainer`;
+    const folder = composeFolder({
+      name,
+      place: 'devcontainer',
+      composeText: composeOf(name, {}),
+      configuration: {runServices: ['nosuch']},
+    });
+    const mark = containersLog().length;
+    const read = await failing(folder, async shown => ({
+      text: shown.text,
+      rejected: containersLogSince(mark).some(line =>
+        line.includes('no such service: nosuch'),
+      ),
+      containers: await composeContainersOfRun(),
+      projectContainers: await containerNamesOf(project),
+      networks: await composeNetworks(project),
+      volumes: await volumeNamesOf(project),
+      images: [
+        ...(await derivedImagesOf(name)),
+        ...(await imagesOf(`${project}*`)),
+      ],
+    }));
+    deepStrictEqual(read, {
+      text: GENERIC_DIALOG,
+      rejected: true,
+      containers: [],
+      projectContainers: [],
+      networks: [],
+      volumes: [],
+      images: [],
+    });
   });
 });
