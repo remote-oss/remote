@@ -20,6 +20,7 @@ import {
   containerGnupgOf,
   copyKeyring,
   gpgTargetOf,
+  importKeys,
   KEYBOXD_COMMON_CONF,
   type KeyringFile,
 } from '../../src/personalization/gpg-agent.ts';
@@ -144,6 +145,69 @@ describe('the container’s end of GPG agent forwarding (F-1004, brief-personali
           ],
         ],
       );
+    });
+  });
+
+  describe('the import and the reading of the container’s home through a channel that fails', () => {
+    const broken = {
+      runScript: () => Promise.reject(new Error('the channel broke')),
+    } as unknown as HostChannel;
+    const failed = (detail: string) =>
+      endingChannel(
+        {kind: 'fail', failure: {kind: 'channelClosed', detail}},
+        [],
+      );
+
+    /** The log of an import of some keys through `channel`, as `level: message` lines. */
+    async function importLog(channel: HostChannel): Promise<string[]> {
+      const sink = new MemorySink();
+      await importKeys({
+        channel,
+        home: '/home/node/.gnupg',
+        keys: 'HOST KEYS',
+        logger: createLogger(sink, {minimumLevel: () => 'info'}),
+        cancellation: NEVER,
+      });
+      return sink.lines.map(line => `${line.level}: ${line.message}`);
+    }
+
+    it('F-1004 AC-20: an import is one log line, an info when it ended with 0, a warning with its status when not, one with the channel’s detail when it failed and one with the error when the channel broke, and none holds key data', async () => {
+      deepStrictEqual(
+        [
+          await importLog(endingChannel({kind: 'exit', status: 0}, [])),
+          await importLog(endingChannel({kind: 'exit', status: 2}, [])),
+          await importLog(failed('the exec broke')),
+          await importLog(broken),
+        ],
+        [
+          ["info: the host's public keys were imported into the container"],
+          [
+            "warn: the host's public keys were not imported: the import ended with status 2",
+          ],
+          ["warn: the host's public keys were not imported: the exec broke"],
+          [
+            "warn: the host's public keys were not imported: Error: the channel broke",
+          ],
+        ],
+      );
+    });
+
+    it('F-1004 AC-20: a reading of the container’s home that fails, breaks or ends with a status is neither keyboxd mode nor a store', async () => {
+      const readings = [];
+      for (const channel of [
+        endingChannel({kind: 'exit', status: 1}, ['store', 'conf use-keyboxd']),
+        failed('the exec broke'),
+        broken,
+      ]) {
+        readings.push(
+          await containerGnupgOf(channel, '/home/node/.gnupg', NEVER),
+        );
+      }
+      deepStrictEqual(readings, [
+        {keyboxd: false, store: false},
+        {keyboxd: false, store: false},
+        {keyboxd: false, store: false},
+      ]);
     });
   });
 
