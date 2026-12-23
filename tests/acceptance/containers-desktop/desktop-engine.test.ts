@@ -361,11 +361,10 @@ describe('Dev Containers on Docker Desktop for Windows: the engine and the progr
           `${group}: check ${String(checkMilliseconds)} ms, of which the CLI calls ${String(cliMilliseconds)} ms and the rest ${String(checkMilliseconds - cliMilliseconds)} ms; dialog ${String(watched.dialogAt - checkEnd)} ms after the check's end`,
         );
         console.log(`acceptance: c5529 ${timings.at(-1) ?? ''}`);
-        const startingSeen =
-          watched.toasts.some(sample => sample.messages.includes(STARTING)) ||
-          (await notificationCentre(name)).some(text =>
-            text.startsWith('Starting Docker'),
-          );
+        // S332 is shown when a toast of the sampled surfaces carries it, and is gone when the check ends: the centre holds none at the dialog.
+        const startingShown = watched.toasts.some(sample =>
+          sample.messages.includes(STARTING),
+        );
         // AC-48: S332 never shows for a check under 1.75 s, and shows for one over 2.7 s; in between, either.
         const band =
           checkMilliseconds < 1_750
@@ -382,7 +381,10 @@ describe('Dev Containers on Docker Desktop for Windows: the engine and the progr
               checks.filter(call => call.text.startsWith('version ')).length -
               1,
             starting:
-              band === 'either' ? band : startingSeen ? 'shown' : 'never',
+              band === 'either' ? band : startingShown ? 'shown' : 'never',
+            startingInCentre: (await notificationCentre(name)).filter(text =>
+              text.startsWith('Starting Docker'),
+            ),
             dialogWithinSecond: watched.dialogAt - checkEnd <= 1_000,
             dialog: watched.dialog,
           },
@@ -402,6 +404,7 @@ describe('Dev Containers on Docker Desktop for Windows: the engine and the progr
         processesUnchanged: true,
         rechecks: 0,
         starting: each.band,
+        startingInCentre: [],
         dialogWithinSecond: true,
         dialog: {
           message: 'Docker returned an error.',
@@ -468,15 +471,29 @@ describe('Dev Containers on Docker Desktop for Windows: the engine and the progr
         ...(await welcomeLinks(name, VIEW)),
         (await welcomeText(name, VIEW)) ?? '',
       ].filter(text => /install(ing)? docker/iu.test(text));
-      await reopenInContainer(name);
+      const running = inWindow(name, 'remote-containers.reopenInContainer');
+      running.catch(() => undefined);
+      const dialogs: string[] = [];
+      await waitFor(
+        'the window to hold its container, with no dialog on the way',
+        async () => {
+          const shown = await dialogOf(name);
+          if (shown !== undefined) {
+            dialogs.push(shown.message);
+            return true;
+          }
+          return containerConnectionHeld(name);
+        },
+        300_000,
+      );
       deepStrictEqual(
         [
           desktopProcesses() > 0,
           installLinks,
-          await dialogOf(name),
+          dialogs,
           (await devContainersOf(folder)).length,
         ],
-        [true, [], undefined, 1],
+        [true, [], [], 1],
       );
     } finally {
       await closeWindow(name).catch(() => undefined);
