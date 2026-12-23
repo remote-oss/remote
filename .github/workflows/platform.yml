@@ -384,6 +384,37 @@ jobs:
           Set-Service ssh-agent -StartupType Manual
           Start-Service ssh-agent
           Get-Service ssh-agent | Format-Table -AutoSize Name, Status, StartType
+      # Gpg4win for the containers-agent launch's gpg relay on a Windows host (#5789): the release's installer, pinned by
+      # version and the sha256 its package-integrity page gives, run silently, and its GnuPG bin folder put on PATH for
+      # the later steps. The step prints gpgconf's version and the agent's extra socket, the file the relay reads. An
+      # installer that fails or leaves no gpgconf.exe fails the step by name: that is a limitation of the hosted runner,
+      # for its issue, never a skip. tools/gpg4win-step.test.ts runs this step's script with stand-ins.
+      - name: Gpg4win, for the containers-agent launch
+        if: contains(env.LAUNCHES, 'containers-agent')
+        timeout-minutes: 15
+        env:
+          GPG4WIN_URL: https://files.gpg4win.org/gpg4win-5.1.2.exe
+          GPG4WIN_SHA256: 6bd36865f951c299e559ecb891f22e19b6fa0f4dfedc596f73d259f8365408eb
+        run: |
+          $installer = Join-Path $env:RUNNER_TEMP 'gpg4win.exe'
+          Invoke-WebRequest $env:GPG4WIN_URL -OutFile $installer
+          $hash = (Get-FileHash $installer -Algorithm SHA256).Hash.ToLower()
+          if ($hash -ne $env:GPG4WIN_SHA256) { "::error::the Gpg4win installer from $env:GPG4WIN_URL has sha256 $hash, not its pin (#5789)"; exit 1 }
+          $install = Start-Process -FilePath $installer -ArgumentList '/S' -Wait -PassThru
+          if ($install.ExitCode -ne 0) {
+            "::error::Gpg4win's installer ended with exit code $($install.ExitCode) on this runner: a limitation of the hosted runner, for its issue (#5789)"
+            exit 1
+          }
+          $folders = @((Join-Path $env:ProgramFiles 'GnuPG\bin'), (Join-Path ${env:ProgramFiles(x86)} 'GnuPG\bin'))
+          $bin = $folders | Where-Object { Test-Path -LiteralPath (Join-Path $_ 'gpgconf.exe') } | Select-Object -First 1
+          if (-not $bin) {
+            "::error::Gpg4win's installer left no gpgconf.exe in $($folders -join ' or ') on this runner: a limitation of the hosted runner, for its issue (#5789)"
+            exit 1
+          }
+          Add-Content -LiteralPath $env:GITHUB_PATH -Value $bin
+          $env:PATH = $bin + [IO.Path]::PathSeparator + $env:PATH
+          gpgconf --version | Select-Object -First 1
+          "the agent's extra socket: $(gpgconf --list-dirs agent-extra-socket)"
       # Windows' OpenSSH Server, for the windows-host launch: the image has it installed and running on its default
       # configuration, so the step backs that up and serves 127.0.0.1 alone on a port of the run, with key authentication
       # for the job's account (an administrator, whose key the server reads from administrators_authorized_keys) and
