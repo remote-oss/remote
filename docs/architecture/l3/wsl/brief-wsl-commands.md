@@ -9,8 +9,9 @@ window-advisories, D8 shell-handoff with the build-time D8g, D11's writing side,
 - **One flow** behind all four entry points (D12). The no-distro notice (STR:S033, with the STR:S005 button when the
   caller asks for it) is one D12 function shared with F-6202 and F-6203.
 - **The picker** lists every entry of `wsl.exe --list --online`, sorted as `sortOnlineCatalogue` does (AC-3 stays
-  provisional on Q7). Friendly names are display text with `$(` escaped. "No distro installed" and "the list failed" are
-  told apart by exit status and row count, never by WSL's localised text (7.E1, 7.E3).
+  provisional on Q7). Friendly names go through `quickPickText` (brief-remote-wsl §2 item 4's quick-pick rule), so
+  `Rocky Linux Plus 10 (CIQ)` shows as it is. "No distro installed" and "the list failed" are told apart by exit status
+  and row count, never by WSL's localised text (7.E1, 7.E3).
 - **The install** types `wsl.exe --install -d <NAME>` into a terminal of the user's default profile, created from the
   local extension host through a narrow terminal port (`create`, `show`, `sendText`). `<NAME>` passes `installCommandLine`'s
   check first. Nothing is installed without a pick, and no watcher follows the install (BR-6, BR-8).
@@ -47,7 +48,7 @@ window-advisories, D8 shell-handoff with the build-time D8g, D11's writing side,
 - **`wsl.noWSLPath`:** D2's pure `pathTranslationAvailable(build)` (build 17063 or later, or unknown) is read once at
   activation and set by `wsl.package`. When it is false, D12 shows STR:S047 with `{0}` = "Windows build 17063".
 - **The reload** uses the opener's new local form for a drive or UNC path (`Uri.file`), and the lifted `open-gate.ts`, so
-  no window is reloaded into an authority nobody can resolve. The picker is F-6202's port (provisional).
+  no window is reloaded into an authority nobody can resolve. The picker is D12's `pickDistro` (brief-wsl-picker §1).
 - **An unregistered distro** (7.E13, AC-36): the window reloads if the name passes `validDistroName`; otherwise there is
   no reload and one log line.
 - **An untitled workspace, `ruling-2348-untitled-workspace`** (Q3, 7.E8, AC-30, AC-31): the command refuses before the

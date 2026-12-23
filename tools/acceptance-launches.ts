@@ -586,6 +586,7 @@ const CONTAINERS_A_FILES: readonly string[] = [
   'details.test.ts',
   'dev-port.test.ts',
   'dev-volumes.test.ts',
+  'docker-answers.test.ts',
   'docker-availability.test.ts',
   'docker-context.test.ts',
   'docker-down-surfaces.test.ts',
@@ -601,6 +602,7 @@ const CONTAINERS_A_FILES: readonly string[] = [
   'host-dialog-lines.test.ts',
   'host-gpu.test.ts',
   'host-image-labels.test.ts',
+  'host-registry.test.ts',
   'host-requirements.test.ts',
   'image-build.test.ts',
   'initialize-input.test.ts',
@@ -1729,6 +1731,8 @@ export function launchesOf(root: string): Launch[] {
         'missing-docker.test.ts',
         'recovery.test.ts',
         'tag-hash.test.ts',
+        'reopen-in-ssh.test.ts',
+        'volume-clone.test.ts',
       ],
     },
     // The SSH clone row asserts a profile that has never given the clone warning, which only a launch of its own starts
@@ -1782,7 +1786,7 @@ export function launchesOf(root: string): Launch[] {
       ...RENDERER_LAUNCH,
       label: 'wsl-linux',
       suite: 'wsl',
-      files: ['activation.test.ts'],
+      files: ['activation.test.ts', 'show-log-local.test.ts'],
       withExtensions: ['remote-oss.remote-wsl'],
       settings: {...RENDERER_LAUNCH.settings, ...PALETTE_HISTORY_OFF},
     },
@@ -2030,6 +2034,14 @@ export function launchesOf(root: string): Launch[] {
         ...PALETTE_HISTORY_OFF,
         // Core's default is never; the rows answer core's startup prompt, so this launch turns it on.
         'security.workspace.trust.startupPrompt': 'once',
+        // Each host the rows connect to, so that a Windows client asks no platform pick that nothing answers: the
+        // connect would be cancelled before ssh starts, and core never asks its question of a folder whose remote does
+        // not resolve (#5324, #5197).
+        'remote.SSH.remotePlatform': {
+          harness: 'linux',
+          'harness-bash': 'linux',
+          nowhere: 'linux',
+        },
       },
       // A recording xdg-open that the rows write into the run's folder comes first on the editor's PATH, as in the
       // ssh-core launch, so that a URL the product of a row opens is recorded there and never handed to a real

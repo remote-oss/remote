@@ -7,7 +7,7 @@ import type {DesktopData} from '../../src/engine/docker-desktop.ts';
 
 /** Data whose programs are this Node, so that a listing finds a name and a start works on any host. */
 const NODE_DATA: DesktopData = {
-  application: process.execPath,
+  installation: {kind: 'file', path: process.execPath},
   start: {program: process.execPath, parameters: ['-e', '']},
   listing: {
     program: process.execPath,
@@ -22,17 +22,19 @@ const NODE_DATA: DesktopData = {
 };
 
 describe('Docker Desktop over child processes (card containers-200, §1)', () => {
-  it('F-0202 BR-9: Linux has no ports, and macOS and Windows have ones with their table data', () => {
+  it('F-0202 BR-9: a host with no table has no ports, and macOS, Windows and Linux have ones with their table data', () => {
     deepStrictEqual(
       [
-        desktopPortsOf('linux'),
-        desktopPortsOf('darwin')?.data?.application,
+        desktopPortsOf('freebsd'),
+        desktopPortsOf('darwin')?.data?.installation,
         desktopPortsOf('win32')?.data?.listing.program,
+        desktopPortsOf('linux')?.data?.listing.program,
       ],
       [
         undefined,
-        '/Applications/Docker.app',
+        {kind: 'file', path: '/Applications/Docker.app'},
         'C:\\Windows\\System32\\tasklist.exe',
+        'systemctl',
       ],
     );
   });
@@ -70,6 +72,32 @@ describe('Docker Desktop over child processes (card containers-200, §1)', () =>
     deepStrictEqual(
       [await ports.installed(), await ports.running()],
       [true, true],
+    );
+  });
+
+  it('F-0202 AC-70: Docker Desktop for Linux is installed when the unit listing names its unit, and not when it prints nothing or fails', async () => {
+    function installedAs(program: string): Promise<boolean> {
+      return desktopPortsOver({
+        ...NODE_DATA,
+        installation: {
+          kind: 'listing',
+          program: process.execPath,
+          parameters: ['-e', program],
+          text: 'docker-desktop.service',
+        },
+      }).installed();
+    }
+    deepStrictEqual(
+      [
+        await installedAs(
+          "console.log('docker-desktop.service disabled enabled')",
+        ),
+        await installedAs("console.log('0 unit files listed.')"),
+        await installedAs(
+          "console.log('docker-desktop.service'); process.exit(1)",
+        ),
+      ],
+      [true, false, false],
     );
   });
 

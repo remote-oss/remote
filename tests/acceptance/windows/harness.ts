@@ -99,6 +99,7 @@ import {
 } from './display.ts';
 import {readsSetting} from './user-settings.ts';
 import {staleFailure} from './stale-windows.ts';
+import {progressStepOf, type WaitProgress} from './wait-progress.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -463,6 +464,15 @@ export function companionCalls(commandId?: string): CompanionCall[] {
 /** The lines of the Dev Containers log, without their time stamps; none before the first is written. */
 export function containersLog(): string[] {
   return logLinesOf('REMOTE_OSS_ACCEPTANCE_CONTAINERS_LOG');
+}
+
+/**
+ * What the WSL extension wrote to its terminal in this launch, as written, escapes and `\r\n` included; empty before
+ * the first write. The file is the launch's, not a window's: a row takes its length before the step it reads.
+ */
+export function wslTerminalText(): string {
+  const file = variable('REMOTE_OSS_ACCEPTANCE_WSL_TERMINAL');
+  return existsSync(file) ? readFileSync(file, 'utf8') : '';
 }
 
 /** The lines of the Dev Containers log after the first `mark` of them, `mark` being a count taken earlier. */
@@ -1430,10 +1440,30 @@ export async function connectedToContainer(
     throw new Error(leftover);
   }
   const mark = containersLog().length;
+  let progress: WaitProgress = {
+    length: mark,
+    reportedAt: Date.now(),
+    startedAt: Date.now(),
+  };
   try {
     await waitFor(
       `window ${name} to connect to its container`,
-      () => containerConnectionHeld(name),
+      async () => {
+        const held = await containerConnectionHeld(name);
+        if (!held) {
+          const step = progressStepOf(
+            name,
+            containersLog(),
+            progress,
+            Date.now(),
+          );
+          progress = step.progress;
+          if (step.line !== undefined) {
+            process.stderr.write(step.line);
+          }
+        }
+        return held;
+      },
       milliseconds,
     );
   } catch (caught) {
