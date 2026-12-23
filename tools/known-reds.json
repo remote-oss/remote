@@ -51,16 +51,6 @@
   },
   {
     "launch": "containers-context",
-    "file": "containers-context/attach-files.test.ts",
-    "title": "F-0602 AC-3 (c4241-title): three fresh containers whose name file has workspaceFolder /root each open a window on /root titled with the container’s image and name once connected, not with the scheme’s bare suffix",
-    "platform": "windows",
-    "card": 4982,
-    "owner": "daedalus",
-    "evidence": 51198552664,
-    "added": "2026-12-23"
-  },
-  {
-    "launch": "containers-context",
     "file": "containers-context/attach-merge.test.ts",
     "title": "F-0602 AC-50 (c3829-lifecycle-markers-part): a container never attached and a file with a post-attach command gets the four markers, a reload changes none, and Start Container after a stop changes the post-start marker alone",
     "platform": "windows",
