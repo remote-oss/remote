@@ -1,7 +1,13 @@
 import {deepStrictEqual} from 'node:assert';
 import {createHash} from 'node:crypto';
+import {readFileSync, rmSync} from 'node:fs';
 import path from 'node:path';
-import {closeWindow, runLabelArguments, waitFor} from '../windows/harness.ts';
+import {
+  closeWindow,
+  runLabelArguments,
+  variable,
+  waitFor,
+} from '../windows/harness.ts';
 import {connectedWindow, removeContainers} from '../windows/folder-windows.ts';
 import {statusItemText, windowTitle} from '../windows/renderer.ts';
 import {docker} from '../windows/dev-containers-view.ts';
@@ -38,6 +44,9 @@ function devcontainerIdOf(labels: Readonly<Record<string, string>>): string {
     .digest('hex');
   return BigInt(`0x${digest}`).toString(32).padStart(52, '0');
 }
+
+/** What `initializeCommand` writes for a `${containerEnv:PATH}` it receives: the reference is not substituted (F-0304 AC-27). */
+const LITERAL_REFERENCE = '[${containerEnv:PATH}]';
 
 describe('Variable substitution in a connected dev container (card coverage-112)', function () {
   this.timeout(900_000);
@@ -196,6 +205,79 @@ describe('Variable substitution in a connected dev container (card coverage-112)
       await closeWindow(name).catch(() => undefined);
       await removeContainers(folder);
     }
+  });
+
+  /** Connects a window whose `initializeCommand` is `command(directory)`, and gives the text of each file of `files` once it has. */
+  async function initializedWith(
+    label: string,
+    command: (directory: string) => unknown,
+    files: readonly string[],
+  ): Promise<string[]> {
+    const directory = variable('HARNESS_RUN_FOLDER');
+    const paths = files.map(file => path.join(directory, file));
+    const {name, folder} = await connectedWindow(label, {
+      initializeCommand: command(directory),
+    });
+    try {
+      return paths.map(file => readFileSync(file, 'utf8'));
+    } finally {
+      await closeWindow(name).catch(() => undefined);
+      await removeContainers(folder);
+      for (const file of paths) {
+        rmSync(file, {force: true});
+      }
+    }
+  }
+
+  it('F-0304 AC-27 (c5683-initialize-array): ${containerEnv:PATH} in the array form of initializeCommand reaches the command as written', async () => {
+    deepStrictEqual(
+      await initializedWith(
+        'c5683-initialize-array',
+        directory => [
+          'sh',
+          '-c',
+          'printf "[%s]" "$1" > "$2"',
+          'sh',
+          '${containerEnv:PATH}',
+          path.join(directory, 'c5683-init-array.txt'),
+        ],
+        ['c5683-init-array.txt'],
+      ),
+      [LITERAL_REFERENCE],
+    );
+  });
+
+  it('F-0304 AC-27 (c5683-initialize-string): ${containerEnv:PATH} in the string form of initializeCommand reaches the shell as written', async () => {
+    deepStrictEqual(
+      await initializedWith(
+        'c5683-initialize-string',
+        directory =>
+          `printf '[%s]' '\${containerEnv:PATH}' > ${path.join(directory, 'c5683-init-string.txt')}`,
+        ['c5683-init-string.txt'],
+      ),
+      [LITERAL_REFERENCE],
+    );
+  });
+
+  it('F-0304 AC-27 (c5683-initialize-object): ${containerEnv:PATH} in each entry of the object form of initializeCommand reaches its command as written', async () => {
+    deepStrictEqual(
+      await initializedWith(
+        'c5683-initialize-object',
+        directory => ({
+          string: `printf '[%s]' '\${containerEnv:PATH}' > ${path.join(directory, 'c5683-init-object-string.txt')}`,
+          array: [
+            'sh',
+            '-c',
+            'printf "[%s]" "$1" > "$2"',
+            'sh',
+            '${containerEnv:PATH}',
+            path.join(directory, 'c5683-init-object-array.txt'),
+          ],
+        }),
+        ['c5683-init-object-string.txt', 'c5683-init-object-array.txt'],
+      ),
+      [LITERAL_REFERENCE, LITERAL_REFERENCE],
+    );
   });
 
   it('F-0304 AC-49, AC-50 (c5660-keys-depth): a remoteEnv key and a settings key with ${localEnv:USER} stay as written, strings resolve at any depth, and a number and a boolean stay unchanged', async () => {
