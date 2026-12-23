@@ -26,20 +26,15 @@ export const RECOVERY_PLACEHOLDER =
   'Pick an action to help resolve the problem.';
 
 /**
- * Opens `folder`'s window, adds it to `opened` for the row's cleanup, and runs Reopen in Container, which waits on its
- * dialog. `mark` is the length of the containers log before the attempt.
+ * Runs Reopen in Container in the already open `window` and waits on its dialog. `mark` is the length of the
+ * containers log before the attempt.
  */
-export async function reopenToDialog(
-  folder: string,
-  opened: string[],
-): Promise<{
+export async function reopenedToDialog(window: string): Promise<{
   window: string;
   running: Promise<unknown>;
   dialog: ShownDialog;
   mark: number;
 }> {
-  const window = await openFolderWindow(folder);
-  opened.push(window);
   const mark = containersLog().length;
   const running = inWindow(window, 'remote-containers.reopenInContainer');
   return {
@@ -48,6 +43,16 @@ export async function reopenToDialog(
     dialog: await waitForDialog(window, 180_000),
     mark,
   };
+}
+
+/** Opens `folder`'s window, adds it to `opened` for the row's cleanup, and runs Reopen in Container, which waits on its dialog. */
+export async function reopenToDialog(
+  folder: string,
+  opened: string[],
+): ReturnType<typeof reopenedToDialog> {
+  const window = await openFolderWindow(folder);
+  opened.push(window);
+  return reopenedToDialog(window);
 }
 
 /** The dialog's detail and buttons. */
