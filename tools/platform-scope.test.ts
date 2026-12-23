@@ -1,13 +1,17 @@
 import {deepStrictEqual} from 'node:assert';
 import {
   describeHostScriptRuns,
+  describePlayedWindowsHost,
   describePosixClientPaths,
+  describeWindowsClientRuns,
   HAS_CLI_PTY,
   HAS_PROCESS_GROUPS,
   HOST_SCRIPT_SUFFIX,
   IS_LINUX_CLIENT,
   KEEPS_MODES,
+  PLAYED_WINDOWS_HOST_SUFFIX,
   POSIX_CLIENT_PATH_SUFFIX,
+  WINDOWS_CLIENT_SUFFIX,
   whereModesAreKept,
 } from './platform-scope.ts';
 
@@ -32,8 +36,28 @@ describe('the platform scope of the unit rows (card #4121)', () => {
     () => undefined,
     'darwin',
   );
+  describePlayedWindowsHost(
+    'a played Windows host on a Windows client',
+    () => undefined,
+    'win32',
+  );
+  describePlayedWindowsHost(
+    'a played Windows host on a Linux client',
+    () => undefined,
+    'linux',
+  );
+  describeWindowsClientRuns(
+    'a real Windows host on a Windows client',
+    () => undefined,
+    'win32',
+  );
+  describeWindowsClientRuns(
+    'a real Windows host on a macOS client',
+    () => undefined,
+    'darwin',
+  );
 
-  it('#4120: on a Windows client each helper skips its suite under its title and its own suffix, and on Linux and macOS the suite runs as itself', function () {
+  it('#4120, #5763: on a Windows client each POSIX helper skips its suite under its title and its own suffix and the Windows helper runs it as itself, and on Linux and macOS the reverse', function () {
     deepStrictEqual(
       this.test?.parent?.suites.map(suite => [
         suite.title,
@@ -47,16 +71,33 @@ describe('the platform scope of the unit rows (card #4121)', () => {
           'skipped',
         ],
         ['a POSIX client path on a macOS client', 'runs'],
+        [
+          `a played Windows host on a Windows client${PLAYED_WINDOWS_HOST_SUFFIX}`,
+          'skipped',
+        ],
+        ['a played Windows host on a Linux client', 'runs'],
+        ['a real Windows host on a Windows client', 'runs'],
+        [
+          `a real Windows host on a macOS client${WINDOWS_CLIENT_SUFFIX}`,
+          'skipped',
+        ],
       ],
     );
   });
 
-  it('#4120: the suffixes name the reason and the ruling', () => {
+  it('#4120, #5763: the suffixes name the reason and the ruling', () => {
     deepStrictEqual(
-      [HOST_SCRIPT_SUFFIX, POSIX_CLIENT_PATH_SUFFIX],
+      [
+        HOST_SCRIPT_SUFFIX,
+        POSIX_CLIENT_PATH_SUFFIX,
+        PLAYED_WINDOWS_HOST_SUFFIX,
+        WINDOWS_CLIENT_SUFFIX,
+      ],
       [
         ' [host script: POSIX clients only, #4120]',
         ' [POSIX client path, #4120]',
+        ' [Windows host played on a POSIX client, #5763]',
+        ' [Windows client only, #5763]',
       ],
     );
   });

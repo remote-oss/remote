@@ -137,5 +137,8 @@
       "rows": 6,
       "linuxRunnerJob": ".github/workflows/ci.yml#acceptance-genuine"
     }
+  },
+  "playedWindowsHosts": {
+    "packages/lib-server/test/unit/powershell-script.test.ts": 97
   }
 }
