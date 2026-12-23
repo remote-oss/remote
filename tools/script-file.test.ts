@@ -16,7 +16,14 @@ import {
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {Worker} from 'node:worker_threads';
-import {appendScriptTo, signalFile, type AppendedEntry} from './script-file.ts';
+import {
+  appendScriptTo,
+  rewriteScript,
+  scriptTextOf,
+  signalFile,
+  startScript,
+  type AppendedEntry,
+} from './script-file.ts';
 
 describe('script-file (card tooling-26)', () => {
   let workspace: string;
@@ -27,6 +34,60 @@ describe('script-file (card tooling-26)', () => {
 
   afterEach(() => {
     rmSync(workspace, {recursive: true, force: true});
+  });
+
+  describe("the script's defaults on the client (athena's ruling on #5197, Q4)", () => {
+    const ENTRY: AppendedEntry = {surface: 'pick', match: 'sure', answer: 'no'};
+
+    it('a new script on a Windows client answers the platform pick with linux by default; on Linux and macOS it has no defaults', () => {
+      deepStrictEqual(
+        ['win32', 'linux', 'darwin'].map(
+          platform =>
+            JSON.parse(
+              scriptTextOf([ENTRY], platform as NodeJS.Platform),
+            ) as unknown,
+        ),
+        [
+          {defaults: {platformPick: 'linux'}, entries: [ENTRY]},
+          {entries: [ENTRY]},
+          {entries: [ENTRY]},
+        ],
+      );
+    });
+
+    it("a launch's script starts empty with the client's defaults, and a script the run wrote before is kept", () => {
+      const fresh = path.join(workspace, 'fresh-script.json');
+      const written = path.join(workspace, 'written-script.json');
+      writeFileSync(written, JSON.stringify({entries: [ENTRY]}));
+      startScript(fresh, 'win32');
+      startScript(written, 'win32');
+      deepStrictEqual(
+        [fresh, written].map(
+          file => JSON.parse(readFileSync(file, 'utf8')) as unknown,
+        ),
+        [{defaults: {platformPick: 'linux'}, entries: []}, {entries: [ENTRY]}],
+      );
+    });
+
+    it('a rewrite and an append keep the defaults the script holds, and a script written without them stays without', () => {
+      const withDefaults = path.join(workspace, 'defaults-script.json');
+      const without = path.join(workspace, 'plain-script.json');
+      writeFileSync(withDefaults, scriptTextOf([ENTRY], 'win32'));
+      writeFileSync(without, scriptTextOf([ENTRY], 'linux'));
+      for (const file of [withDefaults, without]) {
+        rewriteScript(file, () => []);
+        appendScriptTo(file, [ENTRY]);
+      }
+      deepStrictEqual(
+        [withDefaults, without].map(
+          file => JSON.parse(readFileSync(file, 'utf8')) as unknown,
+        ),
+        [
+          {defaults: {platformPick: 'linux'}, entries: [ENTRY]},
+          {entries: [ENTRY]},
+        ],
+      );
+    });
   });
 
   describe('appendScriptTo', () => {
