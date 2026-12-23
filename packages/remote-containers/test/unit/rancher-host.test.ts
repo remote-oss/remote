@@ -193,7 +193,13 @@ describe('Rancher Desktop over child processes (card #5624, F-0202 6.4)', () => 
       } else {
         process.env.NODE_OPTIONS = savedOptions;
       }
-      rmSync(folder, {recursive: true, force: true});
+      // The detached start may still be running its copy of node, which Windows will not delete until it ends.
+      rmSync(folder, {
+        recursive: true,
+        force: true,
+        maxRetries: 20,
+        retryDelay: 250,
+      });
     }
   });
 });
