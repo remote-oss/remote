@@ -110,6 +110,7 @@ export async function resolveRecovery(
     outcome,
     bootstrap: undefined,
     volumeName,
+    volumeCreated: false,
     request,
     configText,
     shallow: false,

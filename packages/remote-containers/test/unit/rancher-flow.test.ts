@@ -19,12 +19,17 @@ async function flowOf(
     answer?: string | undefined;
     results?: CheckResult[];
     flagSet?: boolean;
+    /** How long the answer to the offer takes on the clock, in milliseconds. */
+    answerMillis?: number;
+    /** Receives each wait of the re-checks. */
+    waits?: number[];
   } = {},
 ) {
   const calls: string[] = [];
   const shown: string[] = [];
   const flags = new Map<string, unknown>();
   const results = options.results ?? [{passed: true}];
+  let clock = 0;
   const rancher: RancherPorts = {
     schedule: {
       recheckIntervalMilliseconds: 1,
@@ -48,8 +53,11 @@ async function flowOf(
       calls.push('start');
       return Promise.resolve();
     },
-    wait: () => Promise.resolve(),
-    now: () => 0,
+    wait: milliseconds => {
+      options.waits?.push(milliseconds);
+      return Promise.resolve();
+    },
+    now: () => clock,
   };
   const outcome = await rancherFlow(
     {
@@ -64,6 +72,7 @@ async function flowOf(
         },
         show: message => {
           shown.push(message);
+          clock += options.answerMillis ?? 0;
           return Promise.resolve(options.answer);
         },
         openDocumentation: () => {
@@ -93,6 +102,16 @@ describe('what follows a failed first check for Rancher Desktop (card #5624, F-0
       calls: ['installed', 'mode', 'start', 'check'],
       shown: ["Docker isn't running, an"],
     });
+  });
+
+  it('F-0202 AC-66, AC-47: after an accepted offer, the first re-check waits the whole interval, however long the answer took', async () => {
+    const waits: number[] = [];
+    await flowOf('none', {
+      answer: 'Start Rancher Desktop',
+      answerMillis: 5000,
+      waits,
+    });
+    deepStrictEqual(waits, [1]);
   });
 
   it('F-0202 AC-66: a start whose re-checks all fail is declined with the last failure left to the dialog', async () => {

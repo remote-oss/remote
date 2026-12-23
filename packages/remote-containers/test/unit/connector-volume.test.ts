@@ -665,6 +665,52 @@ describe('the connector of a clone in a volume (card containers-151)', () => {
     );
   });
 
+  it('F-0504 AC-10, AC-11 (card #5810): a clone tells the connector whether its connect created the volume, and a connect that begins again forgets it', async () => {
+    const fresh = volumeScene();
+    const present = volumeScene(
+      plainPass(argv =>
+        argv.join(' ').startsWith('volume inspect') ? exited(0) : undefined,
+      ),
+    );
+    const before = fresh.connector.volumeFacts();
+    await fresh.connector.connect(inputOf(VOLUME_PAYLOAD));
+    await present.connector.connect(inputOf(VOLUME_PAYLOAD));
+    deepStrictEqual(
+      [before, fresh.connector.volumeFacts(), present.connector.volumeFacts()],
+      [
+        undefined,
+        {kind: 'clone', created: true},
+        {kind: 'clone', created: false},
+      ],
+    );
+  });
+
+  it('F-0504 AC-12, AC-13 (card #5810): an explored volume is told empty by a listing of nothing, not empty by one that names anything, and unread by a listing that fails', async () => {
+    function listing(answer: EngineRunOutcome): Scene {
+      return volumeScene(
+        plainPass(argv =>
+          argv.join(' ').endsWith('ls -A /volume') ? answer : undefined,
+        ),
+      );
+    }
+    const scenes = [
+      listing(exited(0, '')),
+      listing(exited(0, 'README.md\n')),
+      listing(exited(127)),
+    ];
+    for (const scene of scenes) {
+      await scene.connector.connect(inputOf(EXPLORED_PAYLOAD));
+    }
+    deepStrictEqual(
+      scenes.map(scene => scene.connector.volumeFacts()),
+      [
+        {kind: 'explore', empty: true},
+        {kind: 'explore', empty: false},
+        {kind: 'explore', empty: undefined},
+      ],
+    );
+  });
+
   it('F-0502 (card containers-155): the rebuild an explored volume’s window asked for goes to its preparation, and the same holds for a clone’s', async () => {
     const explored = volumeScene();
     const cloned = volumeScene();
