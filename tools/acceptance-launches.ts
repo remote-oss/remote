@@ -1810,6 +1810,7 @@ export function launchesOf(root: string): Launch[] {
       label: 'wsl',
       suite: 'wsl',
       files: [
+        'add-distro.test.ts',
         'channel-contract.test.ts',
         'detached-readout.test.ts',
         'distros.test.ts',
