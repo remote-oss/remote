@@ -140,6 +140,14 @@ function emptyFolder(parent: string, name: string): string {
   return folder;
 }
 
+/**
+ * The title of a u8 window: its folder, the container, and on Windows, where the run's user is an administrator, core's
+ * own ` [Administrator]` after them (the title of the Windows job's windows).
+ */
+const TITLE_OF_U8 = new RegExp(
+  `^\\[u8-[a-z-]+ \\[Dev Container: .+\\]\\]${process.platform === 'win32' ? '( \\[Administrator\\])?' : ''}$`,
+);
+
 describe('the location pick and the store of user data (card containers-91)', function () {
   this.timeout(900_000);
 
@@ -502,9 +510,7 @@ describe('the location pick and the store of user data (card containers-91)', fu
           await labelOfContainer(folder, 'devcontainer.config_file'),
           existing(folder, '.devcontainer').length,
           slotNames().includes(name),
-          /^\[u8-[a-z-]+ \[Dev Container: .+\]\]$/.test(
-            await windowTitle(name),
-          ),
+          TITLE_OF_U8.test(await windowTitle(name)),
         ]);
       } finally {
         await closeWindow(name).catch(() => undefined);
