@@ -22,6 +22,7 @@ import {
 import {setUserSetting} from '../windows/folder-windows.ts';
 import {
   closeWindow,
+  containersStorage,
   editorProduct,
   inWindow,
   openEmptyWindows,
@@ -67,17 +68,6 @@ const NAME = 'c3829-window';
 /** The item of core's that the attached window's menu draws in the last group of the Dev Containers section, which the criterion leaves unchecked. */
 const CORE_ITEM = 'Close Remote Connection';
 
-/** The folder of the files of `kind` in the extension's global storage. */
-function storage(kind: string): string {
-  return path.join(
-    variable('HARNESS_USER_DATA'),
-    'User',
-    'globalStorage',
-    'remote-oss.remote-containers',
-    kind,
-  );
-}
-
 /** The path a folder URI holds — the part after the scheme and the authority — as the container sees it. */
 function folderPathOf(folderUri: string): string {
   return folderUri.replace(/^[a-z][a-z0-9+.-]*:\/\/[^/]*(\/|$)/i, '$1');
@@ -85,8 +75,8 @@ function folderPathOf(folderUri: string): string {
 
 /** Removes every attach file of the profile, so that each row starts from none. */
 function clearedFiles(): void {
-  rmSync(storage('imageConfigs'), {recursive: true, force: true});
-  rmSync(storage('nameConfigs'), {recursive: true, force: true});
+  rmSync(containersStorage('imageConfigs'), {recursive: true, force: true});
+  rmSync(containersStorage('nameConfigs'), {recursive: true, force: true});
 }
 
 /**
@@ -120,9 +110,9 @@ async function attachedTo(
   const before = windowNames();
   const containerId = await startedFresh(name, group, image, labels, envs);
   await setUserSetting('dev.containers.dockerPath', listingOnly(name, group));
-  const namedFile = path.join(storage('nameConfigs'), `${name}.json`);
+  const namedFile = path.join(containersStorage('nameConfigs'), `${name}.json`);
   if (file !== undefined) {
-    mkdirSync(storage('nameConfigs'), {recursive: true});
+    mkdirSync(containersStorage('nameConfigs'), {recursive: true});
     writeFileSync(namedFile, file);
   }
   const window = await attachedWindow(name, before);
@@ -324,7 +314,7 @@ describe('The window and the user at attach (card #3829 part F, F-0602)', functi
           secondNameFile: existsSync(second.namedFile),
           secondImageFile: existsSync(
             path.join(
-              storage('imageConfigs'),
+              containersStorage('imageConfigs'),
               `${image.replaceAll(':', '%3a').replaceAll('/', '%2f')}.json`,
             ),
           ),
@@ -357,8 +347,11 @@ describe('The window and the user at attach (card #3829 part F, F-0602)', functi
         'dev.containers.dockerPath',
         listingOnly(NAME, 'missing'),
       );
-      const namedFile = path.join(storage('nameConfigs'), `${NAME}.json`);
-      mkdirSync(storage('nameConfigs'), {recursive: true});
+      const namedFile = path.join(
+        containersStorage('nameConfigs'),
+        `${NAME}.json`,
+      );
+      mkdirSync(containersStorage('nameConfigs'), {recursive: true});
       writeFileSync(namedFile, '{"workspaceFolder": "/no/such/dir"}');
       const first = await attachedWindow(NAME, before);
       const shown = await waitForDialog(first, 120_000);
@@ -770,8 +763,11 @@ describe('The window and the user at attach (card #3829 part F, F-0602)', functi
         'dev.containers.dockerPath',
         listingOnly(NAME, 'nosuchuser'),
       );
-      const namedFile = path.join(storage('nameConfigs'), `${NAME}.json`);
-      mkdirSync(storage('nameConfigs'), {recursive: true});
+      const namedFile = path.join(
+        containersStorage('nameConfigs'),
+        `${NAME}.json`,
+      );
+      mkdirSync(containersStorage('nameConfigs'), {recursive: true});
       writeFileSync(namedFile, '{"remoteUser": "nosuchuser"}');
       await pickedContainerAmong(`/${NAME}`);
       const shown = await waitForDialogElsewhere(
@@ -894,8 +890,11 @@ describe('The window and the user at attach (card #3829 part F, F-0602)', functi
           'dev.containers.dockerPath',
           listingOnly(name, group),
         );
-        const namedFile = path.join(storage('nameConfigs'), `${name}.json`);
-        mkdirSync(storage('nameConfigs'), {recursive: true});
+        const namedFile = path.join(
+          containersStorage('nameConfigs'),
+          `${name}.json`,
+        );
+        mkdirSync(containersStorage('nameConfigs'), {recursive: true});
         writeFileSync(namedFile, file);
         const window = await attachedWindow(name, windowNames());
         const command = await containerFile(containerId, '/tmp/probe-env');

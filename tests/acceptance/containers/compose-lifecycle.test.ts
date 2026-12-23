@@ -1,10 +1,18 @@
 import {deepStrictEqual} from 'node:assert';
-import {mkdirSync, writeFileSync} from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import path from 'node:path';
 import {
   closeWindow,
   connectedToContainer,
   containersLog,
+  containersStorage,
   reloadingCommand,
   reopenStarted,
   variable,
@@ -19,6 +27,7 @@ import {
   openedCompose,
   printedIn,
   removeComposeContainers,
+  runningServicesOf,
   serviceContainerOf,
 } from '../windows/compose-support.ts';
 
@@ -33,6 +42,66 @@ async function idsOf(
     primary: await serviceContainerOf(project, 'app'),
     sibling: await serviceContainerOf(project, 'db'),
   };
+}
+
+/** The ids of the project's two containers once the window is closed, which stops the project: the ids before, when nothing runs. */
+async function stoppedProject(
+  window: string,
+  project: string,
+): Promise<{primary: string; sibling: string}> {
+  const held = await idsOf(project);
+  await closeWindow(window);
+  await waitFor(
+    `the shutdown stop of project ${project}`,
+    async () => (await runningServicesOf(project)).length === 0,
+    60_000,
+  );
+  return held;
+}
+
+/** The files the extension keeps its Compose override files in, sorted; none before the first one is written. */
+function overrideFiles(): string[] {
+  const folder = containersStorage('data', 'docker-compose');
+  return existsSync(folder) ? readdirSync(folder).sort() : [];
+}
+
+/** The ids of the images of the engine, sorted. */
+async function imageIds(): Promise<string[]> {
+  return (await dockerRun('image', 'ls', '--quiet'))
+    .split('\n')
+    .filter(line => line !== '')
+    .sort();
+}
+
+/** The compose files that container `containerId` was created with, in order, as its label names them. */
+async function configFilesOf(containerId: string): Promise<string[]> {
+  return (
+    await dockerRun(
+      'inspect',
+      '-f',
+      '{{index .Config.Labels "com.docker.compose.project.config_files"}}',
+      containerId,
+    )
+  ).split(',');
+}
+
+/** The state of container `containerId`: `running`, `exited` and the like. */
+function stateOf(containerId: string): Promise<string> {
+  return dockerRun('inspect', '-f', '{{.State.Status}}', containerId);
+}
+
+/** The folder's devcontainer.json, read, `change` applied and written back. */
+function changeConfiguration(
+  folder: string,
+  change: (configuration: Record<string, unknown>) => void,
+): void {
+  const file = path.join(folder, '.devcontainer', 'devcontainer.json');
+  const configuration = JSON.parse(readFileSync(file, 'utf8')) as Record<
+    string,
+    unknown
+  >;
+  change(configuration);
+  writeFileSync(file, JSON.stringify(configuration));
 }
 
 describe('the containers of a Compose project that a window finds again (card containers-143, part C)', function () {
@@ -212,6 +281,241 @@ describe('the containers of a Compose project that a window finds again (card co
         freshImagesAfterNoCache: true,
         dangling: '',
         siblingDerived: false,
+      },
+    );
+  });
+});
+
+describe('a stopped Compose project reopened (F-0413 6.9, card #5845)', function () {
+  this.timeout(900_000);
+
+  afterEach(async () => {
+    await removeComposeContainers();
+  });
+
+  it('F-0413 AC-44 (c5845-same-ids): the reopen of a project stopped by the shutdown stop runs the same containers, makes no image and no override file', async () => {
+    const folder = composeFolder({
+      name: 'c5845-same-ids',
+      place: 'devcontainer',
+    });
+    const first = await openedCompose(folder);
+    const original = await stoppedProject(first.name, first.project);
+    const imagesBefore = await imageIds();
+    const filesBefore = overrideFiles();
+    const second = await openedCompose(folder);
+    const reopened = await idsOf(first.project);
+    const running = await runningServicesOf(first.project);
+    const imagesAfter = await imageIds();
+    const filesAfter = overrideFiles();
+    await closeWindow(second.name);
+    deepStrictEqual(
+      {reopened, running, imagesAfter, filesAfter},
+      {
+        reopened: original,
+        running: ['app', 'db'],
+        imagesAfter: imagesBefore,
+        filesAfter: filesBefore,
+      },
+    );
+  });
+
+  it('F-0413 AC-45 (c5845-run-services-added): with runServices naming only app the reopen runs app with its old id and leaves db exited', async () => {
+    const folder = composeFolder({
+      name: 'c5845-run-services-added',
+      place: 'devcontainer',
+    });
+    const first = await openedCompose(folder);
+    const original = await stoppedProject(first.name, first.project);
+    changeConfiguration(folder, configuration => {
+      configuration.runServices = ['app'];
+    });
+    const second = await openedCompose(folder);
+    const reopened = await idsOf(first.project);
+    const running = await runningServicesOf(first.project);
+    const dbState = await stateOf(original.sibling);
+    await closeWindow(second.name);
+    deepStrictEqual(
+      {reopened, running, dbState},
+      {reopened: original, running: ['app'], dbState: 'exited'},
+    );
+  });
+
+  it('F-0413 AC-46 (c5845-primary-removed): a removed picked container is made again while the old db runs again', async () => {
+    const folder = composeFolder({
+      name: 'c5845-primary-removed',
+      place: 'devcontainer',
+    });
+    const first = await openedCompose(folder);
+    const original = await stoppedProject(first.name, first.project);
+    await dockerRun('rm', '--force', original.primary);
+    const second = await openedCompose(folder);
+    const reopened = await idsOf(first.project);
+    const running = await runningServicesOf(first.project);
+    await closeWindow(second.name);
+    deepStrictEqual(
+      {
+        primaryIsNew:
+          reopened.primary !== '' && reopened.primary !== original.primary,
+        siblingKept: reopened.sibling === original.sibling,
+        running,
+      },
+      {primaryIsNew: true, siblingKept: true, running: ['app', 'db']},
+    );
+  });
+
+  it('F-0413 AC-47 (c5845-foreign-set): services running by hand under another project name are left alone, a second set is made with no dialog, and the close stops only that set', async () => {
+    const folder = composeFolder({
+      name: 'c5845-foreign-set',
+      place: 'devcontainer',
+    });
+    const foreign = 'c5845-foreign';
+    const composeFile = path.join(
+      folder,
+      '.devcontainer',
+      'docker-compose.yml',
+    );
+    await dockerRun(
+      'compose',
+      '-p',
+      foreign,
+      '-f',
+      composeFile,
+      'up',
+      '--detach',
+    );
+    try {
+      const foreignBefore = await runningServicesOf(foreign);
+      const opened = await openedCompose(folder);
+      const dialog = await dialogOf(opened.name);
+      const running = await runningServicesOf(opened.project);
+      const foreignDuring = await runningServicesOf(foreign);
+      await closeWindow(opened.name);
+      await waitFor(
+        `the shutdown stop of project ${opened.project}`,
+        async () => (await runningServicesOf(opened.project)).length === 0,
+        60_000,
+      );
+      deepStrictEqual(
+        {
+          foreignBefore,
+          distinct: opened.project !== foreign,
+          dialog,
+          running,
+          foreignDuring,
+          foreignAfter: await runningServicesOf(foreign),
+        },
+        {
+          foreignBefore: ['app', 'db'],
+          distinct: true,
+          dialog: undefined,
+          running: ['app', 'db'],
+          foreignDuring: ['app', 'db'],
+          foreignAfter: ['app', 'db'],
+        },
+      );
+    } finally {
+      await dockerRun(
+        'compose',
+        '-p',
+        foreign,
+        '-f',
+        composeFile,
+        'down',
+      ).catch(() => '');
+    }
+  });
+
+  it('F-0413 AC-55 (c5845-sibling-removed): a removed db is made again with the earlier override file in its label and no new file, and with a new file when that one is gone too', async () => {
+    const folder = composeFolder({
+      name: 'c5845-sibling-removed',
+      place: 'devcontainer',
+    });
+    const first = await openedCompose(folder);
+    const earlier = (
+      await configFilesOf((await idsOf(first.project)).primary)
+    ).at(-1);
+    const original = await stoppedProject(first.name, first.project);
+    const filesBefore = overrideFiles();
+    await dockerRun('rm', '--force', original.sibling);
+    const second = await openedCompose(folder);
+    const afterRemoval = await idsOf(first.project);
+    const labelAfterRemoval = (await configFilesOf(afterRemoval.sibling)).at(
+      -1,
+    );
+    const filesAfterRemoval = overrideFiles();
+    const runningAfterRemoval = await runningServicesOf(first.project);
+    await stoppedProject(second.name, first.project);
+    await dockerRun('rm', '--force', afterRemoval.sibling);
+    rmSync(labelAfterRemoval ?? '', {force: true});
+    const third = await openedCompose(folder);
+    const afterDeletion = await idsOf(first.project);
+    const labelAfterDeletion = (await configFilesOf(afterDeletion.sibling)).at(
+      -1,
+    );
+    const filesAfterDeletion = overrideFiles();
+    await closeWindow(third.name);
+    deepStrictEqual(
+      {
+        primaryKept: [
+          afterRemoval.primary === original.primary,
+          afterDeletion.primary === original.primary,
+        ],
+        siblingNew: [
+          afterRemoval.sibling !== '' &&
+            afterRemoval.sibling !== original.sibling,
+          afterDeletion.sibling !== '' &&
+            afterDeletion.sibling !== afterRemoval.sibling,
+        ],
+        runningAfterRemoval,
+        labelEndsWithEarlier: labelAfterRemoval === earlier,
+        filesKept: filesAfterRemoval,
+        newFile: filesAfterDeletion.filter(file => !filesBefore.includes(file))
+          .length,
+        labelIsNewFile:
+          labelAfterDeletion !== undefined &&
+          filesAfterDeletion.some(file => labelAfterDeletion.endsWith(file)) &&
+          labelAfterDeletion !== earlier,
+      },
+      {
+        primaryKept: [true, true],
+        siblingNew: [true, true],
+        runningAfterRemoval: ['app', 'db'],
+        labelEndsWithEarlier: true,
+        filesKept: filesBefore,
+        newFile: 1,
+        labelIsNewFile: true,
+      },
+    );
+  });
+
+  it('F-0413 AC-56 (c5845-run-services-removed): a project first started with runServices app gets its db made when runServices is removed, and app keeps its id', async () => {
+    const folder = composeFolder({
+      name: 'c5845-run-services-removed',
+      place: 'devcontainer',
+      configuration: {runServices: ['app']},
+    });
+    const first = await openedCompose(folder);
+    const neverMade = await serviceContainerOf(first.project, 'db');
+    const original = await stoppedProject(first.name, first.project);
+    changeConfiguration(folder, configuration => {
+      delete configuration.runServices;
+    });
+    const second = await openedCompose(folder);
+    const reopened = await idsOf(first.project);
+    const running = await runningServicesOf(first.project);
+    await closeWindow(second.name);
+    deepStrictEqual(
+      {
+        neverMade,
+        primaryKept: reopened.primary === original.primary,
+        siblingMade: reopened.sibling !== '',
+        running,
+      },
+      {
+        neverMade: '',
+        primaryKept: true,
+        siblingMade: true,
+        running: ['app', 'db'],
       },
     );
   });
