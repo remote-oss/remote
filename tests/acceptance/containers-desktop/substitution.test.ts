@@ -66,6 +66,9 @@ describe('Variable substitution in a plain Windows window on Docker Desktop (car
         ),
       ) as Record<string, string>;
       const localFolder = labels['devcontainer.local_folder'] ?? '';
+      console.log(
+        `acceptance: c5664 plain labels ${JSON.stringify({localFolder, configFile: labels['devcontainer.config_file']})}, id ${String(environment.C5664_ID)}`,
+      );
       deepStrictEqual(
         {
           home: environment.C5664_HOME,

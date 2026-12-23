@@ -70,6 +70,9 @@ describe('Variable substitution with executeInWSL, the distro’s own engine (ca
           '{{json .Config.Labels}}',
         ),
       ) as Record<string, string>;
+      console.log(
+        `acceptance: c5664 execinwsl labels ${JSON.stringify({localFolder: labels['devcontainer.local_folder'], configFile: labels['devcontainer.config_file']})}, id ${String(environment.C5664_ID)}`,
+      );
       deepStrictEqual(
         {
           home: environment.C5664_HOME,
