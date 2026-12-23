@@ -368,7 +368,7 @@ describe('a dev container with the run’s GnuPG agent reachable (card #5719, F-
     });
   });
 
-  it('F-1004 AC-20 (c5877-classic-host-keyboxd-image): a classic host and an image whose common.conf is set up for keyboxd leave that file as the image has it, copy trustdb.gpg, and the container’s own keyboxd lists the host’s key with the host’s validity', async () => {
+  it('F-1004 AC-20 (c5877-classic-host-keyboxd-image): a classic host and an image whose common.conf is set up for keyboxd leave that file as the image has it, copy trustdb.gpg and no pubring.kbx, and the container’s own keyboxd lists the host’s key, imported from the host, with the host’s validity', async () => {
     await withContainer(
       gpgFolder(
         'c5877-baked-conf',
@@ -401,6 +401,11 @@ describe('a dev container with the run’s GnuPG agent reachable (card #5719, F-
             listed.includes(fingerprint),
             validityOf(listed),
             await keyboxdProcesses(containerId),
+            await inContainer(
+              containerId,
+              'root',
+              'test -e /root/.gnupg/pubring.kbx && echo yes || echo no',
+            ),
           ],
           [
             BAKED_COMMON_CONF_TEXT.trimEnd(),
@@ -409,6 +414,7 @@ describe('a dev container with the run’s GnuPG agent reachable (card #5719, F-
             true,
             validityOf(await hostColons()),
             '1',
+            'no',
           ],
         );
       },

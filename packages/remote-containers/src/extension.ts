@@ -327,6 +327,7 @@ import {gpgRelayKind, type GpgRelayDependencies} from './relays/gpg-relay.ts';
 import {
   hostAgentExtraSocket,
   type HostGnupgPorts,
+  exportHostKeys,
   hostGnupg,
   hostKeyboxdSocket,
   launchHostKeyboxd,
@@ -5079,6 +5080,7 @@ export async function activate(
           'keyboxd',
         ),
       hostKeyring: cancellation => hostGnupg(hostGnupgPorts(), cancellation),
+      hostKeys: cancellation => exportHostKeys(hostGnupgPorts(), cancellation),
       hostDockerConfiguration: () => readHostDockerConfiguration(os.homedir()),
       hostGitConfig: () =>
         hostGitConfigOf({

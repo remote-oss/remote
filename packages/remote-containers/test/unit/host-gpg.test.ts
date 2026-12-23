@@ -11,12 +11,13 @@ import path from 'node:path';
 import {localChannel} from 'lib-host';
 import {describeHostScriptRuns} from '../../../../tools/platform-scope.ts';
 import {
+  exportHostKeys,
   hostAgentExtraSocket,
   hostGnupg,
   hostKeyboxdSocket,
   launchHostKeyboxd,
-  usesKeyboxd,
 } from '../../src/relays/host-gpg.ts';
+import {usesKeyboxd} from '../../src/personalization/gpg-agent.ts';
 
 const NEVER = new AbortController().signal;
 
@@ -189,6 +190,33 @@ describe('the host’s GnuPG for the gpg relay (F-1004, brief-personalization §
       deepStrictEqual(
         readFileSync(path.join(folder, 'launched'), 'utf8'),
         '--launch keyboxd\n',
+      );
+    });
+    it('F-1004 AC-20: the host’s keys are the armored text of gpg --batch --export, asked with exactly those arguments, and none when it prints nothing or fails', async () => {
+      const results: Array<string | undefined> = [];
+      for (const [output, status] of [
+        ['KEY BLOCK', 0],
+        ['', 0],
+        ['KEY BLOCK', 2],
+      ] as const) {
+        await localChannel({identity: 'here', platform: 'linux'}).runScript(
+          {
+            script: 'cat > "$PROGRAM_FILE" && chmod 755 "$PROGRAM_FILE"',
+            interpreter: 'posixShell',
+            environment: {PROGRAM_FILE: path.join(folder, 'gpg')},
+            input: {
+              kind: 'text',
+              text: `#!/bin/sh\necho "$*" > "${path.join(folder, 'asked')}"\nprintf '%s' '${output}'\nexit ${String(status)}\n`,
+            },
+            cancellation: NEVER,
+          },
+          () => undefined,
+        );
+        results.push(await exportHostKeys(ports(), NEVER));
+      }
+      deepStrictEqual(
+        [results, readFileSync(path.join(folder, 'asked'), 'utf8')],
+        [['KEY BLOCK', undefined, undefined], '--batch --armor --export\n'],
       );
     });
   });

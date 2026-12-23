@@ -276,6 +276,13 @@ export interface Scene {
   /** Whether the machine's GnuPG is in keyboxd mode, and the paths the `keyboxd` kind was made for. */
   hostKeyboxd: boolean;
   keyboxdKindsAsked: string[];
+  /** The lines the reading of the container's GnuPG home prints, the host's exported keys (none by default) and how often they were asked, the exit status of the import and the imports' scripts, and the order of the reading, the copies and the import. */
+  containerGnupg: string[];
+  hostKeysText: string | undefined;
+  hostKeysAsked: number;
+  gpgImportStatus: number;
+  gpgImports: string[];
+  gpgOrder: string[];
   /** How many times the container was asked, the exit status of each copy of a keyring file, and those scripts with their command line and environment. */
   gpgAsks: number;
   gpgCopyStatus: number;
@@ -660,6 +667,12 @@ export function sceneOf(
     gpgKeyboxdSocket: undefined,
     hostKeyboxd: false,
     keyboxdKindsAsked: [],
+    containerGnupg: [],
+    hostKeysText: undefined,
+    hostKeysAsked: 0,
+    gpgImportStatus: 0,
+    gpgImports: [],
+    gpgOrder: [],
     gpgAsks: 0,
     gpgCopyStatus: 0,
     gpgCopies: [],
@@ -862,6 +875,27 @@ export function sceneOf(
         }
         process.exit(scene.gpgStatus);
         return;
+      }
+      if (script.includes('public-keys.d/pubring.db')) {
+        scene.gpgOrder.push('read');
+        for (const line of scene.containerGnupg) {
+          process.print(`${line}\n`);
+        }
+        process.exit(0);
+        return;
+      }
+      if (script.includes('gpg --homedir')) {
+        scene.gpgOrder.push('import');
+        scene.gpgImports.push(
+          `${process.argv.join(' ')} ${JSON.stringify(process.environment)}\n${script}`,
+        );
+        process.exit(scene.gpgImportStatus);
+        return;
+      }
+      if (script.includes('REMOTE_OSS_GPG_FILE')) {
+        scene.gpgOrder.push(
+          `copy ${/"REMOTE_OSS_GPG_FILE":"([^"]+)"/u.exec(JSON.stringify(process.environment))?.[1] ?? ''}`,
+        );
       }
       if (script.includes('REMOTE_OSS_GPG_HOME')) {
         scene.gpgCopies.push(
@@ -1373,6 +1407,10 @@ export function sceneOf(
         exactPath: socketPath,
         connect: () => Promise.reject(new Error('no host agent in a row')),
       };
+    },
+    hostKeys: () => {
+      scene.hostKeysAsked += 1;
+      return Promise.resolve(scene.hostKeysText);
     },
     keyboxdRelayKind: socketPath => {
       scene.keyboxdKindsAsked.push(socketPath);

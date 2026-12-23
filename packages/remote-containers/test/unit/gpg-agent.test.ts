@@ -17,6 +17,7 @@ import {type HostChannel, localChannel} from 'lib-host';
 import {createLogger} from 'lib-log';
 import {MemorySink} from 'lib-log/testing/memory-sink';
 import {
+  containerGnupgOf,
   copyKeyring,
   gpgTargetOf,
   KEYBOXD_COMMON_CONF,
@@ -336,6 +337,32 @@ describe('the container’s end of GPG agent forwarding (F-1004, brief-personali
             false,
           ],
         );
+      });
+
+      it('F-1004 AC-20: the container’s home reading is keyboxd mode when a line of its common.conf reads use-keyboxd, whatever the lines around it, and the store when public-keys.d has pubring.db, and a home with neither, or no home, reads as neither', async () => {
+        const results = [];
+        for (const files of [
+          {},
+          {'common.conf': '# use-keyboxd\n'},
+          {'common.conf': 'x\n  use-keyboxd  \ny\n'},
+          {'common.conf': 'use-keyboxd\n', 'public-keys.d/pubring.db': 'db'},
+        ] as Array<Record<string, string>>) {
+          rmSync(home, {recursive: true, force: true});
+          mkdirSync(path.join(home, 'public-keys.d'), {recursive: true});
+          for (const [name, text] of Object.entries(files)) {
+            writeFileSync(path.join(home, name), text);
+          }
+          results.push(await containerGnupgOf(channel(), home, NEVER));
+        }
+        rmSync(home, {recursive: true, force: true});
+        results.push(await containerGnupgOf(channel(), home, NEVER));
+        deepStrictEqual(results, [
+          {keyboxd: false, store: false},
+          {keyboxd: false, store: false},
+          {keyboxd: true, store: false},
+          {keyboxd: true, store: true},
+          {keyboxd: false, store: false},
+        ]);
       });
     },
   );

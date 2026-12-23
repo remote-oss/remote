@@ -236,4 +236,109 @@ describe('the GPG agent in the connect (F-1004, card #5719)', () => {
     await connected(scene);
     deepStrictEqual([scene.keyboxdKindsAsked, scene.gpgCopies], [[], []]);
   });
+
+  /** A scene whose host is classic and whose container's GnuPG home has the lines `containerLines` of the reading, with keys to export. */
+  function importScene(containerLines: string[]): Scene {
+    const scene = gpgScene();
+    scene.containerGnupg = containerLines;
+    scene.hostKeysText = '-----BEGIN PGP PUBLIC KEY BLOCK-----\nHOST KEYS\n';
+    return scene;
+  }
+
+  it('F-1004 AC-20: a classic host and a container whose common.conf reads use-keyboxd get trustdb.gpg and no pubring.kbx, and then the host’s exported keys are imported as the remote user into the home, in that order', async () => {
+    const scene = importScene(['conf # a comment', 'conf use-keyboxd']);
+    await connected(scene);
+    deepStrictEqual(
+      [
+        scene.gpgOrder,
+        scene.hostKeysAsked,
+        scene.gpgImports.length,
+        scene.gpgImports[0]?.includes('--user node'),
+        scene.gpgImports[0]?.includes(
+          '"REMOTE_OSS_GPG_HOME":"/home/node/.gnupg"',
+        ),
+        scene.gpgImports[0]?.includes(
+          Buffer.from(scene.hostKeysText ?? '').toString('base64'),
+        ),
+        loggedAt(scene, 'info').filter(line => line.includes('imported')),
+      ],
+      [
+        ['read', 'copy trustdb.gpg', 'import'],
+        1,
+        1,
+        true,
+        true,
+        true,
+        ["the host's public keys were imported into the container"],
+      ],
+    );
+  });
+
+  it('F-1004 AC-20: a container that has keyboxd’s store gets no import and no key export, though its trustdb.gpg is still copied', async () => {
+    const scene = importScene(['store', 'conf use-keyboxd']);
+    await connected(scene);
+    deepStrictEqual(
+      [scene.gpgOrder, scene.hostKeysAsked, scene.gpgImports.length],
+      [['read', 'copy trustdb.gpg'], 0, 0],
+    );
+  });
+
+  it('F-1004 AC-20: a container whose common.conf has use-keyboxd only in a comment, or none, gets both files and no import', async () => {
+    const orders: string[][] = [];
+    const imports: number[] = [];
+    for (const lines of [['conf # use-keyboxd'], []]) {
+      const scene = importScene(lines);
+      await connected(scene);
+      orders.push(scene.gpgOrder);
+      imports.push(scene.gpgImports.length + scene.hostKeysAsked);
+    }
+    deepStrictEqual(
+      [orders, imports],
+      [
+        [
+          ['read', 'copy pubring.kbx', 'copy trustdb.gpg'],
+          ['read', 'copy pubring.kbx', 'copy trustdb.gpg'],
+        ],
+        [0, 0],
+      ],
+    );
+  });
+
+  it('F-1004 AC-20: a host that has no keys to export gets no import and no log line about one', async () => {
+    const scene = importScene(['conf use-keyboxd']);
+    scene.hostKeysText = undefined;
+    await connected(scene);
+    deepStrictEqual(
+      [
+        scene.hostKeysAsked,
+        scene.gpgImports.length,
+        loggedAt(scene, 'info')
+          .concat(loggedAt(scene, 'warn'))
+          .filter(line => line.includes('imported')),
+      ],
+      [1, 0, []],
+    );
+  });
+
+  it('F-1004 AC-20: an import that fails is one warning that says its status and has no key data, and the connect completes', async () => {
+    const scene = importScene(['conf use-keyboxd']);
+    scene.gpgImportStatus = 2;
+    await connected(scene);
+    deepStrictEqual(
+      loggedAt(scene, 'warn').filter(line => line.includes('imported')),
+      [
+        "the host's public keys were not imported: the import ended with status 2",
+      ],
+    );
+  });
+
+  it('F-1004 AC-18, AC-22: a host in keyboxd mode reads nothing of the container’s home, imports nothing, and copies trustdb.gpg and the common.conf', async () => {
+    const scene = keyboxdScene();
+    scene.hostKeysText = 'HOST KEYS';
+    await connected(scene);
+    deepStrictEqual(
+      [scene.gpgOrder, scene.hostKeysAsked, scene.gpgImports.length],
+      [['copy trustdb.gpg', 'copy common.conf'], 0, 0],
+    );
+  });
 });

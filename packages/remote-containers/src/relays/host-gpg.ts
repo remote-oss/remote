@@ -8,9 +8,10 @@
 import {readFile} from 'node:fs/promises';
 import path from 'node:path';
 import type {ProgramLookup} from 'lib-host';
-import type {
-  KeyringFile,
-  KeyringFileName,
+import {
+  type KeyringFile,
+  type KeyringFileName,
+  usesKeyboxd,
 } from '../personalization/gpg-agent.ts';
 import {type HostGit, runHostProgram} from './host-git-credential.ts';
 
@@ -24,18 +25,10 @@ const KEYRING_FILES: readonly KeyringFileName[] = [
 ];
 const KEYBOXD_KEYRING_FILES: readonly KeyringFileName[] = ['trustdb.gpg'];
 
-/** The line of a host's `common.conf` that puts its GnuPG in keyboxd mode. */
-const KEYBOXD_LINE = 'use-keyboxd';
-
 /** What a host's GnuPG holds for the container: whether it stores its keys in keyboxd, and the keyring files that are there to copy. */
 export interface HostGnupg {
   keyboxd: boolean;
   files: KeyringFile[];
-}
-
-/** Whether the text of a `common.conf` has a line that reads `use-keyboxd` once its whitespace is trimmed; a comment line does not. */
-export function usesKeyboxd(commonConf: string): boolean {
-  return commonConf.split(/\r?\n/u).some(line => line.trim() === KEYBOXD_LINE);
 }
 
 /** What a host reading needs of this machine. */
@@ -99,6 +92,22 @@ export async function launchHostKeyboxd(
     {...ports.host, milliseconds: GPGCONF_MILLISECONDS},
     ports.lookup,
   );
+}
+
+/** The host's public keys as armored text, from the host's `gpg --export`; none when the host has no keys or does not answer. */
+export async function exportHostKeys(
+  ports: HostGnupgPorts,
+  cancellation: AbortSignal,
+): Promise<string | undefined> {
+  const run = await runHostProgram(
+    'gpg',
+    ['--batch', '--armor', '--export'],
+    '',
+    cancellation,
+    {...ports.host, milliseconds: GPGCONF_MILLISECONDS},
+    ports.lookup,
+  );
+  return run.status === 0 && run.stdout.trim() !== '' ? run.stdout : undefined;
 }
 
 /** The bytes of `file` or nothing: a file that is not there, or that cannot be read, is not copied. */
