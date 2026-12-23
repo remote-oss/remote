@@ -258,6 +258,9 @@ describe('Variable substitution in a connected dev container (card coverage-112)
           envSubstitutedKey: environment
             .split('\n')
             .some(line => line.startsWith(`${user}_KEY=`)),
+          envKeyAsWritten: environment
+            .split('\n')
+            .includes('${localEnv:USER}_KEY=k'),
         },
         {
           literalKey: 'kept',
@@ -268,6 +271,7 @@ describe('Variable substitution in a connected dev container (card coverage-112)
           number: 7,
           flag: true,
           envSubstitutedKey: false,
+          envKeyAsWritten: true,
         },
       );
     } finally {
