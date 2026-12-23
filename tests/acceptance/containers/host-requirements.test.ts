@@ -171,21 +171,23 @@ async function rebuiltBy(
   return [dialogs, after !== before];
 }
 
-/** What the window that opened the container of `folder` shows: the dialogs seen until it is connected, its host-requirements notices and the container's state. */
+/** What the window that opened the container of `containerId` shows: the dialogs seen until it is connected, its host-requirements notices and the container's state; the notices are not read once a dialog stood. */
 async function connectedWindowOf(
   names: readonly string[],
   window: string,
   containerId: string,
 ): Promise<[string[], string[], string]> {
-  await waitFor(
-    `window ${window}`,
-    () => Promise.resolve(windowNames().includes(window)),
-    120_000,
+  const dialogs = await dialogBefore(
+    names,
+    waitFor(
+      `window ${window}`,
+      () => Promise.resolve(windowNames().includes(window)),
+      120_000,
+    ).then(() => connectedToContainer(window)),
   );
-  const dialogs = await dialogBefore(names, connectedToContainer(window));
   return [
     dialogs,
-    await requirementNotices(window),
+    dialogs.length > 0 ? [] : await requirementNotices(window),
     await stateOf(containerId),
   ];
 }
@@ -506,28 +508,42 @@ describe('Host requirements rows (card containers-202, F-0206)', function () {
     );
   });
 
-  it('F-0206 AC-15 (c5526-rebuild): Rebuild Container and Rebuild Container Without Cache in a connected window whose requirements are unmet rebuild the container and ask nothing', async () => {
-    const folder = devContainerFolder('c5526-rebuild', {
-      name: 'c5526-rebuild',
-      hostRequirements: {cpus: 4096},
-    });
+  it('F-0206 AC-15 (c5526-rebuild): Rebuild Container and Rebuild Container Without Cache in a connected window whose cpus or memory are unmet rebuild the container and ask nothing', async () => {
+    const folders = [
+      devContainerFolder('c5526-rebuild', {
+        name: 'c5526-rebuild',
+        hostRequirements: {cpus: 4096},
+      }),
+      devContainerFolder('c5526-rebuild-memory', {
+        name: 'c5526-rebuild-memory',
+        hostRequirements: {memory: '512gb'},
+      }),
+    ];
     try {
-      const name = await connectedAnyway(folder);
-      const [first, second] = [
-        await rebuiltBy(name, folder, 'remote-containers.rebuildContainer'),
-        await rebuiltBy(
+      const results: unknown[] = [];
+      for (const folder of folders) {
+        const name = await connectedAnyway(folder);
+        const first = await rebuiltBy(
+          name,
+          folder,
+          'remote-containers.rebuildContainer',
+        );
+        const second = await rebuiltBy(
           name,
           folder,
           'remote-containers.rebuildContainerNoCache',
-        ),
-      ];
-      await closeWindow(name);
-      deepStrictEqual(
-        [first[0], first[1], second[0], second[1]],
+        );
+        await closeWindow(name);
+        results.push([first[0], first[1], second[0], second[1]]);
+      }
+      deepStrictEqual(results, [
         [[], true, [], true],
-      );
+        [[], true, [], true],
+      ]);
     } finally {
-      await removeContainers(folder);
+      for (const folder of folders) {
+        await removeContainers(folder);
+      }
     }
   });
 
@@ -544,15 +560,18 @@ describe('Host requirements rows (card containers-202, F-0206)', function () {
     const attachedWindows: string[] = [];
     try {
       await pickedContainerReporting(`/${container}`);
-      await waitFor(
-        'the attached window',
-        () => Promise.resolve(windowNames().length > before.length),
-        120_000,
+      const picked = await dialogBefore(
+        ['local'],
+        waitFor(
+          'the attached window',
+          () => Promise.resolve(windowNames().length > before.length),
+          120_000,
+        ),
       );
       const attached = windowNames().find(each => !before.includes(each)) ?? '';
       attachedWindows.push(attached);
-      const dialogs = await dialogBefore(
-        [attached],
+      const connecting = await dialogBefore(
+        ['local', attached],
         waitFor(
           'the attached window to connect',
           async () =>
@@ -564,7 +583,14 @@ describe('Host requirements rows (card containers-202, F-0206)', function () {
         .slice(mark)
         .filter(line => /host ?requirement/i.test(line));
       deepStrictEqual(
-        [dialogs, await requirementNotices(attached), lines],
+        [
+          [...picked, ...connecting],
+          [
+            ...(await requirementNotices('local')),
+            ...(await requirementNotices(attached)),
+          ],
+          lines,
+        ],
         [[], [], []],
       );
     } finally {
@@ -601,7 +627,7 @@ describe('Host requirements rows (card containers-202, F-0206)', function () {
         results.push(
           await connectedWindowOf([starter, label], label, containerId),
         );
-        await closeWindow(label);
+        await closeWindow(label).catch(() => undefined);
       }
       deepStrictEqual(results, [
         [[], [], 'running'],
@@ -632,19 +658,26 @@ describe('Host requirements rows (card containers-202, F-0206)', function () {
       starters.push(starter);
       await startInWindow(starter, 'workbench.action.openRecent');
       await waitForQuickPick(starter, 30_000);
-      await new Promise(resolve => setTimeout(resolve, 2000));
-      const entry = (await detailedQuickPickRows(starter)).find(each =>
-        each.label.startsWith(`${label} [Dev Container`),
-      );
-      await chooseQuickPickRow(starter, entry?.label ?? '');
+      let entry = '';
       await waitFor(
-        `window ${label}`,
-        () => Promise.resolve(windowNames().includes(label)),
-        120_000,
+        `the Open Recent entry of ${label}`,
+        async () => {
+          entry =
+            (await detailedQuickPickRows(starter)).find(each =>
+              each.label.startsWith(`${label} [Dev Container`),
+            )?.label ?? '';
+          return entry !== '';
+        },
+        30_000,
       );
+      await chooseQuickPickRow(starter, entry);
       const dialogs = await dialogBefore(
         [starter, label],
-        connectedToContainer(label),
+        waitFor(
+          `window ${label}`,
+          () => Promise.resolve(windowNames().includes(label)),
+          120_000,
+        ).then(() => connectedToContainer(label)),
       );
       const containers = (await devContainersOf(folder)).length;
       deepStrictEqual([dialogs, containers], [[], 1]);
