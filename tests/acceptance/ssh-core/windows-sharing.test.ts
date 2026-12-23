@@ -12,7 +12,7 @@ import {
   hostBlock,
   writeConfig,
 } from '../windows/config-keywords-support.ts';
-import {recordLines, variable} from '../windows/harness.ts';
+import {connectionLog, recordLines, variable} from '../windows/harness.ts';
 import {clientProcesses} from '../windows/host-processes.ts';
 
 const SHARED = 'c-5798-shared';
@@ -20,16 +20,28 @@ const PLAIN = 'c-5798-plain';
 
 /** What a connect of window `name` to its own block of `extra` lines showed the user, and what it left. */
 interface Connected {
+  /** Why the connect did not end connected; none when it did. */
+  failure: string | undefined;
   prompts: string[];
   toasts: string[];
   connectLog: string[];
   fileBefore: string;
   fileAfter: string;
-  /** The command lines of the client's processes that read the host's own configuration file, while the window is connected. */
+  /** The command lines of the client's processes that read the host's own configuration file, as seen while the window connected. */
   sshLines: string[];
 }
 
-/** Connects window `name` to the host block with `extra` lines and gives what it asked, showed and wrote. */
+/** The command lines of the client's processes that read the configuration file named after `name`. */
+function readingConfigOf(name: string): string[] {
+  return clientProcesses()
+    .map(each => each.commandLine)
+    .filter(line => line.includes(`${name}.config`));
+}
+
+/**
+ * Connects window `name` to the host block with `extra` lines and gives what it asked, showed and wrote. The command
+ * lines of the ssh processes are sampled while the window connects, so a connect that fails still has its lines read.
+ */
 async function connected(
   name: string,
   extra: readonly string[],
@@ -38,24 +50,48 @@ async function connected(
   const fileBefore = readFileSync(file, 'utf8');
   // A window of the same name keeps the lines of its earlier connects; this connect's are the ones after them.
   const recordedBefore = recordLines(undefined, name).length;
-  return connectWith(
-    name,
-    extra,
-    'connects',
-    outcome => ({
-      prompts: recordLines(undefined, name)
-        .slice(recordedBefore)
-        .map(line => `${line.surface}:${line.question}`),
-      toasts: outcome.toasts,
-      connectLog: outcome.connectLog,
+  const sampled = new Set<string>();
+  let sampling = true;
+  const sampler = (async () => {
+    while (sampling) {
+      for (const line of readingConfigOf(name)) {
+        sampled.add(line);
+      }
+      await new Promise(resolve => setTimeout(resolve, 500));
+    }
+  })();
+  try {
+    return await connectWith(
+      name,
+      extra,
+      'connects',
+      outcome => ({
+        failure: undefined,
+        prompts: recordLines(undefined, name)
+          .slice(recordedBefore)
+          .map(line => `${line.surface}:${line.question}`),
+        toasts: outcome.toasts,
+        connectLog: outcome.connectLog,
+        fileBefore,
+        fileAfter: readFileSync(file, 'utf8'),
+        sshLines: [...sampled, ...readingConfigOf(name)],
+      }),
+      {file},
+    );
+  } catch (failure) {
+    return {
+      failure: String(failure).split('\n')[0] ?? '',
+      prompts: [],
+      toasts: [],
+      connectLog: connectionLog().filter(line => line.includes(name)),
       fileBefore,
       fileAfter: readFileSync(file, 'utf8'),
-      sshLines: clientProcesses()
-        .map(each => each.commandLine)
-        .filter(line => line.includes(`${name}.config`)),
-    }),
-    {file},
-  );
+      sshLines: [...sampled],
+    };
+  } finally {
+    sampling = false;
+    await sampler;
+  }
 }
 
 /** Skips the suite off a Windows client: F-2102 BR-14 is a Windows client criterion. */
@@ -88,6 +124,7 @@ describe('a Windows client turns off the connection sharing (F-2102 BR-14)', fun
     );
     deepStrictEqual(
       {
+        failures: [plain.failure, shared.failure],
         prompts: shared.prompts,
         sockets,
         notices: shared.toasts.filter(toast =>
@@ -108,6 +145,7 @@ describe('a Windows client turns off the connection sharing (F-2102 BR-14)', fun
         ),
       },
       {
+        failures: [undefined, undefined],
         prompts: plain.prompts.map(prompt => prompt.replace(PLAIN, SHARED)),
         sockets: [],
         notices: [],
