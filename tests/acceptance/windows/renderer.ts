@@ -3727,19 +3727,9 @@ export async function notificationProgress(
   ).then(found => found ?? undefined);
 }
 
-/**
- * Starts recording, in the page of window `name`, each toast that starts with `messageStart` as it is drawn and
- * each state of its progress bar (`message | bar`), so a toast that is gone before a read of the page comes round is
- * still seen. A page that reloads loses its record, so a row that waits across a reload calls this again, and
- * calling it again keeps the record.
- */
-export async function watchToasts(
-  name: string,
-  messageStart: string,
-): Promise<void> {
-  await evaluate<null>(
-    name,
-    `(() => {
+/** The page expression that starts the record of {@link watchToasts}, once per page. */
+function toastWatchExpression(messageStart: string): string {
+  return `(() => {
       if (window.__toastLog === undefined) {
         const log = new Set();
         window.__toastLog = log;
@@ -3761,7 +3751,31 @@ export async function watchToasts(
         read();
       }
       return null;
-    })()`,
+    })()`;
+}
+
+/**
+ * Starts recording, in the page of window `name`, each toast that starts with `messageStart` as it is drawn and
+ * each state of its progress bar (`message | bar`), so a toast that is gone before a read of the page comes round is
+ * still seen. A page that reloads loses its record, so a row that waits across a reload calls this again, and
+ * calling it again keeps the record.
+ */
+export async function watchToasts(
+  name: string,
+  messageStart: string,
+): Promise<void> {
+  await evaluate<null>(name, toastWatchExpression(messageStart));
+}
+
+/** {@link watchToasts} in the page at `address`, for a window that has no name yet: one still resolving its remote. */
+export async function watchToastsAt(
+  address: string,
+  messageStart: string,
+): Promise<void> {
+  await evaluateAt<null>(
+    address,
+    `page ${address}`,
+    toastWatchExpression(messageStart),
   );
 }
 
@@ -3795,9 +3809,17 @@ export async function titlesSeen(name: string): Promise<string[]> {
   return evaluate<string[]>(name, `[...(window.__titleLog ?? [])]`);
 }
 
+/** The page expression that reads the record of {@link watchToasts}. */
+const TOASTS_SEEN = `[...(window.__toastLog ?? [])]`;
+
 /** The toasts that {@link watchToasts} recorded in window `name`, as `message | bar`. */
 export async function toastsSeen(name: string): Promise<string[]> {
-  return evaluate<string[]>(name, `[...(window.__toastLog ?? [])]`);
+  return evaluate<string[]>(name, TOASTS_SEEN);
+}
+
+/** {@link toastsSeen} in the page at `address`. */
+export async function toastsSeenAt(address: string): Promise<string[]> {
+  return evaluateAt<string[]>(address, `page ${address}`, TOASTS_SEEN);
 }
 
 /** Empties the record of {@link watchToasts} in window `name`, for a row that reads one attempt at a time. */

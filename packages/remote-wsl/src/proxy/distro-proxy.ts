@@ -2,7 +2,8 @@
  * @fileoverview The window's side of the WSL proxy (D5h, brief-wsl-connect §4): it takes a lease on the helper that holds
  * the port of a product and a registered distro, starts that helper when there is none, and gives the connect the
  * `127.0.0.1` port and the connection token. A window joins a helper only when its `/version` answers the client's commit
- * within a second; any other helper is taken over.
+ * within a second and it relays to the server the window found, by that server's port, process id and token; any other
+ * helper is taken over. A reload, which has found no server, joins only when one relay of the helper reaches its server.
  */
 
 import {
@@ -17,6 +18,7 @@ import {
 } from 'lib-helper';
 import {
   END_GRACE_MILLISECONDS,
+  READY_LIMIT_MILLISECONDS,
   STOP_ACTION_BOUND_MILLISECONDS,
   STOP_SERVER_ACTION,
 } from './proxy-helper.ts';
@@ -55,6 +57,8 @@ interface ReadyProxy {
   port: number;
   /** The token the window connects with: the helper's, so a joining window gets the owner's. */
   connectionToken: string;
+  /** Whether one relay of the helper reaches its server now, by the helper's probe over this lease. */
+  reachesServer: () => Promise<boolean>;
   /** Ends this window's lease (Close Remote Connection, or the extension host's end). */
   release: () => void;
 }
@@ -66,7 +70,10 @@ export type ProxyOutcome =
 /** The proxy a window uses. */
 export interface DistroProxy {
   ownOrJoin(request: ProxyRequest): Promise<ProxyOutcome>;
-  /** Joins the helper this product and distro already have when its /version answers `commit` within 1 s; never starts one. */
+  /**
+   * Joins the helper this product and distro already have when its /version answers `commit` within 1 s and one of its
+   * relays reaches its server; never starts one.
+   */
   rejoin(request: RejoinRequest): Promise<ReadyProxy | {kind: 'none'}>;
 }
 
@@ -98,6 +105,10 @@ export const VERSION_LIMIT_MILLISECONDS = 1000;
 /** The longest a request to the helper may take, in milliseconds. */
 const REQUEST_LIMIT_MILLISECONDS = 2000;
 
+/** The longest a probe of the helper's server may take: a relay's ready limit, and the request's own. */
+const PROBE_LIMIT_MILLISECONDS =
+  READY_LIMIT_MILLISECONDS + REQUEST_LIMIT_MILLISECONDS;
+
 /** How many times a window asks a helper for a token its starter has not yet given, and how long it waits between. */
 const TOKEN_ATTEMPTS = 5;
 const TOKEN_WAIT_MILLISECONDS = 200;
@@ -123,6 +134,9 @@ interface HelperInfo {
   port: number;
   token: string;
   commit: string;
+  /** The port and the process id of the server in the distro that the helper relays to. */
+  serverPort: number;
+  serverProcessId: number;
 }
 
 /** The helper's answer to `info`, or why there is none. */
@@ -134,12 +148,21 @@ async function infoOf(lease: HelperLease): Promise<HelperInfo | undefined> {
   if (outcome.kind !== 'reply') {
     return undefined;
   }
-  const {port, token, commit} = outcome.body as Partial<HelperInfo>;
+  const {port, token, commit, serverPort, serverProcessId} =
+    outcome.body as Partial<HelperInfo>;
   return typeof port === 'number' &&
     typeof token === 'string' &&
-    typeof commit === 'string'
-    ? {port, token, commit}
+    typeof commit === 'string' &&
+    typeof serverPort === 'number' &&
+    typeof serverProcessId === 'number'
+    ? {port, token, commit, serverPort, serverProcessId}
     : undefined;
+}
+
+/** Why a helper is not joined but taken over: it answers another commit or none, or it relays to another server. */
+interface Replace {
+  kind: 'replace';
+  reason: 'wrongCommit' | 'otherServer';
 }
 
 /** The proxy over `ports`. */
@@ -173,13 +196,18 @@ export function distroProxyOf(ports: DistroProxyPorts): DistroProxy {
     });
   }
 
-  /** The port and token of a helper whose `/version` answers `commit`, or why not. */
+  /**
+   * The port and token of a helper whose `/version` answers `commit` and, when `server` is given, that relays to that
+   * server; or why not. A helper of another server is one a distro's restart left behind: its server is gone.
+   */
   async function verified(
     held: HelperLease,
     commit: string,
+    server?: {port: number; processId: number; token: string},
   ): Promise<
     | {kind: 'ok'; info: HelperInfo}
     | {kind: 'wrongCommit'}
+    | {kind: 'otherServer'}
     | {kind: 'unreachable'}
   > {
     let info = await infoOf(held);
@@ -194,8 +222,31 @@ export function distroProxyOf(ports: DistroProxyPorts): DistroProxy {
     if (info === undefined || info.token === '') {
       return {kind: 'unreachable'};
     }
+    if (
+      server !== undefined &&
+      (info.serverPort !== server.port ||
+        info.serverProcessId !== server.processId ||
+        info.token !== server.token)
+    ) {
+      return {kind: 'otherServer'};
+    }
     const version = await fetchVersion(info.port, VERSION_LIMIT_MILLISECONDS);
     return version === commit ? {kind: 'ok', info} : {kind: 'wrongCommit'};
+  }
+
+  /** Whether one relay of the helper reaches its server: a helper whose server is gone still answers `/version`. */
+  async function reachesServer(held: HelperLease): Promise<boolean> {
+    const probed = await held.request(
+      {kind: 'probe'},
+      PROBE_LIMIT_MILLISECONDS,
+    );
+    const live =
+      probed.kind === 'reply' &&
+      (probed.body as {live?: unknown}).live === true;
+    if (!live) {
+      logLine('the proxy of this distro does not reach its server');
+    }
+    return live;
   }
 
   function readyOf(held: HelperLease, info: HelperInfo): ReadyProxy {
@@ -203,6 +254,7 @@ export function distroProxyOf(ports: DistroProxyPorts): DistroProxy {
       kind: 'ready',
       port: info.port,
       connectionToken: info.token,
+      reachesServer: () => reachesServer(held),
       release: () => {
         held.release();
       },
@@ -217,11 +269,11 @@ export function distroProxyOf(ports: DistroProxyPorts): DistroProxy {
 
   /**
    * One try to hold a lease on a helper of the request's commit: a join, or a start whose first lease gives the token. A
-   * helper that answers another version or none is `wrongCommit`, its lease given back.
+   * helper that answers another version or none, or relays to another server, is `replace`, its lease given back.
    */
   async function attempt(
     request: ProxyRequest,
-  ): Promise<ProxyOutcome | {kind: 'wrongCommit'}> {
+  ): Promise<ProxyOutcome | Replace> {
     const acquired = await acquireHelper<never>(request, () =>
       Promise.resolve({
         kind: 'ready' as const,
@@ -256,22 +308,34 @@ export function distroProxyOf(ports: DistroProxyPorts): DistroProxy {
         };
       }
     }
-    const checked = await verified(held, request.commit);
+    const checked = await verified(held, request.commit, {
+      port: request.serverPort,
+      processId: request.serverProcessId,
+      token: request.connectionToken,
+    });
     if (checked.kind === 'ok') {
       return readyOf(held, checked.info);
     }
     held.release();
-    return {kind: 'wrongCommit'};
+    return {
+      kind: 'replace',
+      reason: checked.kind === 'otherServer' ? 'otherServer' : 'wrongCommit',
+    };
   }
 
-  /** The proxy of the request: the helper joined when it answers the client's commit, else a helper started in its place. */
+  /**
+   * The proxy of the request: the helper joined when it answers the client's commit and relays to the server the request
+   * names, else a helper started in its place.
+   */
   async function ownOrJoin(request: ProxyRequest): Promise<ProxyOutcome> {
     const first = await attempt(request);
-    if (first.kind !== 'wrongCommit') {
+    if (first.kind !== 'replace') {
       return first;
     }
     logLine(
-      'the proxy of this distro answered another version or none: it is replaced',
+      first.reason === 'otherServer'
+        ? 'the proxy of this distro relays to another server: it is replaced'
+        : 'the proxy of this distro answered another version or none: it is replaced',
     );
     await stop(
       environment,
@@ -280,7 +344,7 @@ export function distroProxyOf(ports: DistroProxyPorts): DistroProxy {
       proxyHelperKey(request.product, request.distro),
     );
     const second = await attempt(request);
-    return second.kind === 'wrongCommit'
+    return second.kind === 'replace'
       ? {
           kind: 'proxyFailed',
           reason: 'the proxy helper does not answer this client',
@@ -298,7 +362,7 @@ export function distroProxyOf(ports: DistroProxyPorts): DistroProxy {
       return {kind: 'none'};
     }
     const checked = await verified(acquired.lease, request.commit);
-    if (checked.kind !== 'ok') {
+    if (checked.kind !== 'ok' || !(await reachesServer(acquired.lease))) {
       acquired.lease.release();
       return {kind: 'none'};
     }

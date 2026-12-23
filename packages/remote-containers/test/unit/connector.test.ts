@@ -17,6 +17,7 @@ import {
   IPC_KIND,
   FOLDER,
   containerReadsFail,
+  connected,
   inputOf,
   preparedAroundRegister,
   leaveRebuildIntent,
@@ -68,14 +69,6 @@ function heldPreparation(scene: Scene): () => void {
   return () => {
     release?.();
   };
-}
-
-async function connected(scene: Scene) {
-  const result = await scene.connector.connect(inputOf(PAYLOAD));
-  if (!('connectionToken' in result)) {
-    throw new Error(`the connect failed: ${JSON.stringify(result)}`);
-  }
-  return result;
 }
 
 /** The CLI's answer for a configuration whose merged form is `merged`. */
@@ -3657,6 +3650,33 @@ describe('the container connector: the extensions cache after the start (#1810)'
       'server start',
       'background {}',
     ]);
+  });
+
+  it('F-1007 AC-1, AC-17: the background run gets the dotfiles the user’s settings name, and the container’s machine file’s over them; with no repository it gets none', async () => {
+    const byUser = sceneOf();
+    byUser.personalization.dotfilesRepository = 'owner/user';
+    byUser.personalization.dotfilesInstallCommand = 'make-setup';
+    const byMachine = sceneOf();
+    byMachine.personalization.dotfilesRepository = 'owner/user';
+    byMachine.machineSettingsFile = '{"dotfiles.repository": "owner/machine"}';
+    const none = sceneOf();
+    await Promise.all([
+      connected(byUser),
+      connected(byMachine),
+      connected(none),
+    ]);
+    deepStrictEqual(
+      [
+        byUser.backgroundDotfiles,
+        byMachine.backgroundDotfiles,
+        none.backgroundDotfiles,
+      ],
+      [
+        [{repository: 'owner/user', installCommand: 'make-setup'}],
+        [{repository: 'owner/machine'}],
+        [undefined],
+      ],
+    );
   });
 
   it('F-0410 with brief-personalization §1 step 4: a failed blocking command ends the connect with the setup failure, and the server never starts', async () => {
