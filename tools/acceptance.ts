@@ -162,6 +162,7 @@ import {
   withBrowserStandIn,
   writeBrowserStandIn,
 } from './browser-stand-in.ts';
+import {makePathExtra, pathExtraOf, withPathExtra} from './path-extra.ts';
 import {
   editorArguments,
   editorLogsEnvironment,
@@ -314,6 +315,8 @@ export interface HarnessVariables {
   HARNESS_ROUTED_ADDRESS?: string;
   /** The run's folder: user data, extensions, keys. */
   HARNESS_RUN_FOLDER: string;
+  /** The run's folder of stand-in programs, first on the PATH of every launch and empty until a row writes into it. */
+  HARNESS_PATH_EXTRA: string;
   /** The run's id, which every Docker object of the run carries in its run label. */
   HARNESS_RUN_ID: string;
   /** The run's dev container image tag, when a launch of the run installs Dev Containers; VSCodium run only. */
@@ -1784,6 +1787,7 @@ async function prepare(
     REMOTE_OSS_ACCEPTANCE: '1',
     ...hostVariables,
     HARNESS_RUN_FOLDER: runFolder,
+    HARNESS_PATH_EXTRA: pathExtraOf(runFolder),
     HARNESS_RUN_ID: runId,
     ...(devContainerImage === undefined
       ? {}
@@ -2263,6 +2267,7 @@ export async function runAcceptance(
   );
   // No launch may reach the runner's real browser: its PATH starts with the recording one (#3545).
   writeBrowserStandIn(runFolder);
+  makePathExtra(runFolder);
   const started: string[] = [];
   const stops: Array<() => Promise<void>> = [];
   const launchEnds: Array<(launch: Launch) => Promise<void>> = [];
@@ -2525,8 +2530,12 @@ export function vscodiumConfiguration(
   const files = launchFiles(runFolder, launch.label);
   const acceptance = path.join(root, 'tests', 'acceptance');
   const runner = path.join(acceptance, launch.runner);
-  const launchEnvironment = withBrowserStandIn(
-    withRunTokens(launch.environment, runFolder, environment.PATH ?? ''),
+  const launchEnvironment = withPathExtra(
+    withBrowserStandIn(
+      withRunTokens(launch.environment, runFolder, environment.PATH ?? ''),
+      runFolder,
+      environment.PATH ?? '',
+    ),
     runFolder,
     environment.PATH ?? '',
   );

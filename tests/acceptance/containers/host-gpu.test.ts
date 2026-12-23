@@ -20,7 +20,14 @@ import {
   removeContainers,
   setUserSetting,
 } from '../windows/folder-windows.ts';
-import {dialogOf, waitForDialog} from '../windows/renderer.ts';
+import {
+  answerDialog,
+  chooseQuickPickRow,
+  dialogOf,
+  pressEscape,
+  waitForDialog,
+  waitForQuickPick,
+} from '../windows/renderer.ts';
 import {recoveryButtons} from '../windows/dialog-reading.ts';
 
 /** The key the dev container format gives the GPU requirement, which is shorter than a name may be. */
@@ -250,6 +257,135 @@ describe('The GPU requirement on a daemon without a GPU (card #5537, F-0206)', f
       );
       await closeWindow(name);
     } finally {
+      await setUserSetting('dev.containers.gpuAvailability', undefined);
+      await removeContainers(folder);
+    }
+  });
+
+  it('F-0206 AC-9 (c5565-gpu-listed-any-setting): the requirements dialog\u2019s configuration line ends with ", GPU" whatever `dev.containers.gpuAvailability` is', async () => {
+    const lines: Array<string | undefined> = [];
+    try {
+      for (const availability of [undefined, 'all', 'none']) {
+        await setUserSetting('dev.containers.gpuAvailability', availability);
+        const folder = devContainerFolder('c5565-gpu-listed', {
+          name: 'c5565-gpu-listed',
+          hostRequirements: {cpus: 4096, [GPU_KEY]: true},
+        });
+        try {
+          const name = await openFolderWindow(folder);
+          inWindow(name, 'remote-containers.reopenInContainer').catch(
+            () => undefined,
+          );
+          const dialog = await waitForDialog(name, 120_000);
+          lines.push(/devcontainer\.json: (.+)$/.exec(dialog.details)?.[1]);
+          await answerDialog(name, 'Cancel');
+          await closeWindow(name);
+        } finally {
+          await removeContainers(folder);
+        }
+      }
+    } finally {
+      await setUserSetting('dev.containers.gpuAvailability', undefined);
+    }
+    deepStrictEqual(lines, [
+      'CPUs 4096, GPU',
+      'CPUs 4096, GPU',
+      'CPUs 4096, GPU',
+    ]);
+  });
+
+  it('F-0206 AC-26 (c5565-invalid-setting): a `dev.containers.gpuAvailability` outside `all`, `detect` and `none`, as text or as a number, ends a reopen in the error dialog with no container, and the log shows the setup rejecting it', async () => {
+    const outcomes: unknown[] = [];
+    try {
+      for (const form of ['sometimes', 1]) {
+        await setUserSetting('dev.containers.gpuAvailability', form);
+        const folder = devContainerFolder('c5565-invalid', {
+          name: 'c5565-invalid',
+        });
+        try {
+          const mark = containersLog().length;
+          const name = await openFolderWindow(folder);
+          inWindow(name, 'remote-containers.reopenInContainer').catch(
+            () => undefined,
+          );
+          const dialog = await waitForDialog(name, 300_000);
+          const logged = containersLog()
+            .slice(mark)
+            .filter(line => /gpu-availability/i.test(line));
+          process.stdout.write(
+            `c5565-invalid-setting ${JSON.stringify(form)}: ${JSON.stringify(logged)}\n`,
+          );
+          outcomes.push([
+            dialog.details,
+            await devContainersOf(folder),
+            logged.length > 0,
+          ]);
+          await closeWindow(name);
+        } finally {
+          await removeContainers(folder);
+        }
+      }
+    } finally {
+      await setUserSetting('dev.containers.gpuAvailability', undefined);
+    }
+    const refused = ['An error occurred setting up the container.', [], true];
+    deepStrictEqual(outcomes, [refused, refused]);
+  });
+
+  it('F-0206 AC-38 (c5565-gpu-retry-rebuild): after the GPU failure of `all`, Retry returns the same dialog with the same container, and Rebuild Container replaces it with a new created one', async () => {
+    await setUserSetting('dev.containers.gpuAvailability', 'all');
+    const folder = devContainerFolder('c5565-retry', {
+      name: 'c5565-retry',
+      hostRequirements: {[GPU_KEY]: true},
+    });
+    const name = await openFolderWindow(folder);
+    try {
+      inWindow(name, 'remote-containers.reopenInContainer').catch(
+        () => undefined,
+      );
+      await waitForDialog(name, 300_000);
+      const [firstId = ''] = await devContainersOf(folder);
+      await answerDialog(name, 'Retry');
+      const again = await waitForDialog(name, 300_000);
+      const afterRetry = await devContainersOf(folder);
+      await answerDialog(name, 'More Actions...');
+      await waitForQuickPick(name, 30_000);
+      await chooseQuickPickRow(name, 'Rebuild Container');
+      await waitFor(
+        'a new container to replace the first',
+        async () => {
+          const containerIds = await devContainersOf(folder);
+          return containerIds.length === 1 && containerIds[0] !== firstId;
+        },
+        300_000,
+      );
+      const [replacement = ''] = await devContainersOf(folder);
+      deepStrictEqual(
+        {
+          retryDetails: again.details,
+          afterRetry,
+          replaced: replacement !== firstId && replacement !== '',
+          status: JSON.parse(
+            await docker(
+              'inspect',
+              '--format',
+              '{{json .State.Status}}',
+              replacement,
+            ),
+          ) as string,
+        },
+        {
+          retryDetails: 'An error occurred setting up the container.',
+          afterRetry: [firstId],
+          replaced: true,
+          status: 'created',
+        },
+      );
+    } finally {
+      if ((await dialogOf(name).catch(() => undefined)) !== undefined) {
+        await pressEscape(name);
+      }
+      await closeWindow(name);
       await setUserSetting('dev.containers.gpuAvailability', undefined);
       await removeContainers(folder);
     }

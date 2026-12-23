@@ -8,26 +8,42 @@ import {scriptProgram} from './script-program.ts';
  * time it came, and is steered by files next to it: `delay` holds seconds to wait before the call goes on, `host` the
  * DOCKER_HOST the real docker gets (a named pipe that does not exist makes every call fail as a stopped engine's would),
  * `config` the DOCKER_CONFIG it gets, a file `broken` the same unreachable DOCKER_HOST for a call that names no
- * DOCKER_CONTEXT, and `real` the path of the real docker.exe.
+ * DOCKER_CONTEXT, a file `silent` makes a `version` call exit 1 with no output, a file `timed` keeps the stand-in from handing its
+ * process over to the real docker so that it records when each call ended (file `ends`, one line per call: the time it
+ * started, as `calls` has it, and the time it ended), and `real` the path of the real docker.exe.
  */
 
 /** The stand-in's script text: the folder it is in is the folder of `$0`, the script's own path. */
 const STAND_IN_BODY = `export MSYS2_ENV_CONV_EXCL=DOCKER_HOST:DOCKER_CONFIG
 folder=$(dirname "$0")
-echo "$(date +%s%3N) $*" >>"$folder/calls"
+started=$(date +%s%3N)
+echo "$started $*" >>"$folder/calls"
+if [ -f "$folder/silent" ] && [ "$1" = version ]; then echo "$started $(date +%s%3N)" >>"$folder/ends"; exit 1; fi
 if [ -f "$folder/delay" ]; then sleep "$(cat "$folder/delay")"; fi
 if [ -f "$folder/host" ]; then export DOCKER_HOST="$(cat "$folder/host")"; fi
 if [ -f "$folder/config" ]; then export DOCKER_CONFIG="$(cat "$folder/config")"; fi
 if [ -f "$folder/broken" ] && [ -z "$DOCKER_CONTEXT" ]; then export DOCKER_HOST=npipe:////./pipe/remote-oss-no-daemon; fi
+if [ -f "$folder/timed" ]; then
+  "$(cat "$folder/real")" "$@"
+  code=$?
+  echo "$started $(date +%s%3N)" >>"$folder/ends"
+  exit $code
+fi
 exec "$(cat "$folder/real")" "$@"`;
 
 /** The names of the files that steer the stand-in. */
-const STEERING = ['delay', 'host', 'config'];
+const STEERING = ['delay', 'host', 'config', 'silent', 'timed'];
 
 /** A call the stand-in recorded: when it came (milliseconds since the epoch) and its arguments, as one line. */
 export interface RecordedCall {
   millis: number;
   text: string;
+}
+
+/** A call the stand-in recorded the end of: when it started, as its line in `calls` has it, and when it ended. */
+export interface EndedCall {
+  started: number;
+  ended: number;
 }
 
 /** A compiled stand-in docker and what steers and records it. */
@@ -38,6 +54,8 @@ export interface DockerExeStandIn {
   steer(files: Readonly<Record<string, string | undefined>>): void;
   /** The calls the stand-in got so far, oldest first. */
   calls(): RecordedCall[];
+  /** When the calls made while `timed` was steered started and ended (milliseconds since the epoch), in the order they ended. */
+  ends(): EndedCall[];
   /** Removes the stand-in's folder. */
   remove(): void;
 }
@@ -75,6 +93,21 @@ export function callsIn(folder: string): RecordedCall[] {
     });
 }
 
+/** The end times recorded in `folder`'s `ends` file; none when no timed call was made. */
+export function endsIn(folder: string): EndedCall[] {
+  const file = path.join(folder, 'ends');
+  if (!existsSync(file)) {
+    return [];
+  }
+  return readFileSync(file, 'utf8')
+    .split('\n')
+    .filter(line => line !== '')
+    .map(line => {
+      const [started = '', ended = ''] = line.split(' ');
+      return {started: Number(started), ended: Number(ended)};
+    });
+}
+
 /** The docker.exe found on the search path `searchPath`; it fails when there is none. */
 export function realDockerExe(
   searchPath: string = process.env.PATH ?? '',
@@ -100,12 +133,14 @@ export function dockerExeStandIn(
   const program = scriptProgram(folder, 'docker', STAND_IN_BODY);
   writeFileSync(path.join(folder, 'real'), real);
   rmSync(path.join(folder, 'calls'), {force: true});
+  rmSync(path.join(folder, 'ends'), {force: true});
   return {
     program,
     steer: files => {
       steerFolder(folder, files);
     },
     calls: () => callsIn(folder),
+    ends: () => endsIn(folder),
     remove: () => {
       try {
         rmSync(folder, {

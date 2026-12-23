@@ -32,6 +32,7 @@ import {
   type Launch,
 } from './acceptance-launches.ts';
 import {withBrowserStandIn} from './browser-stand-in.ts';
+import {withPathExtra} from './path-extra.ts';
 import {type CommandRunner, runCommand} from './command-runner.ts';
 import {productFileOf} from './acceptance-cli-editor.ts';
 import {REPOSITORY_ROOT, resolveBinary} from './repository.ts';
@@ -253,7 +254,8 @@ export function debuggingPortFile(runFolder: string, launch: Launch): string {
 
 /**
  * The script, record and log files of a launch: the run's own, or a failing connect's. `containersLogFile` is the log
- * of Dev Containers, for the launches that install it.
+ * of Dev Containers, for the launches that install it; `wslTerminalFile` holds what the WSL extension wrote to its
+ * terminal, as written.
  */
 export function launchFiles(
   runFolder: string,
@@ -263,12 +265,14 @@ export function launchFiles(
   record: string;
   logFile: string;
   containersLogFile: string;
+  wslTerminalFile: string;
 } {
   return {
     script: path.join(runFolder, `${label}-script.json`),
     record: path.join(runFolder, `${label}-record.jsonl`),
     logFile: path.join(runFolder, `${label}-log.txt`),
     containersLogFile: path.join(runFolder, `${label}-containers-log.txt`),
+    wslTerminalFile: path.join(runFolder, `${label}-wsl-terminal.txt`),
   };
 }
 
@@ -1214,9 +1218,13 @@ export async function runPlainLaunch(
   mkdirSync(path.join(session.runFolder, 'program-files-empty'), {
     recursive: true,
   });
-  const launchEnvironment = withBrowserStandIn(
-    withRunTokens(
-      withHarnessBases(launch.environment, session.environment),
+  const launchEnvironment = withPathExtra(
+    withBrowserStandIn(
+      withRunTokens(
+        withHarnessBases(launch.environment, session.environment),
+        session.runFolder,
+        session.environment.PATH ?? '',
+      ),
       session.runFolder,
       session.environment.PATH ?? '',
     ),
@@ -1240,6 +1248,7 @@ export async function runPlainLaunch(
     REMOTE_OSS_ACCEPTANCE_SCRIPT: files.script,
     REMOTE_OSS_ACCEPTANCE_RECORD: files.record,
     REMOTE_OSS_ACCEPTANCE_LOG: files.logFile,
+    REMOTE_OSS_ACCEPTANCE_WSL_TERMINAL: files.wslTerminalFile,
     ...(needsDevContainerImage(launch)
       ? {REMOTE_OSS_ACCEPTANCE_CONTAINERS_LOG: files.containersLogFile}
       : {}),
