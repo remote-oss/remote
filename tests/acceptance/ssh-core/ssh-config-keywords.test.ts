@@ -479,6 +479,7 @@ describe('ssh_config keywords passed through to ssh (card #2593)', function () {
       ['LogLevel ERROR', 'Compression yes', 'LogVerbose kex.c:*'],
       'connects',
       outcome => outcome,
+      {settings: {'remote.SSH.remotePlatform': {'c2593-nothing': 'linux'}}},
     );
     deepStrictEqual(
       [result.settingsAfter, result.toasts],
