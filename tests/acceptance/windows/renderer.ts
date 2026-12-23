@@ -6656,6 +6656,14 @@ export async function activeSideBar(name: string): Promise<string> {
   );
 }
 
+/** The labels of every activity bar item in window `name`, in order. */
+export async function activityBarLabels(name: string): Promise<string[]> {
+  return evaluate<string[]>(
+    name,
+    `[...document.querySelectorAll('.activitybar .action-item .action-label')].map(each => each.getAttribute('aria-label') ?? '')`,
+  );
+}
+
 /** Types `folder` into window `name`'s folder dialog and confirms it, as Enter does with no item focused. */
 export function answerFolderDialog(
   name: string,
