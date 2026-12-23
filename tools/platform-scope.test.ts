@@ -2,12 +2,14 @@ import {deepStrictEqual} from 'node:assert';
 import {
   describeHostScriptRuns,
   describePosixClientPaths,
+  describeWindowsClientOnly,
   HAS_CLI_PTY,
   HAS_PROCESS_GROUPS,
   HOST_SCRIPT_SUFFIX,
   IS_LINUX_CLIENT,
   KEEPS_MODES,
   POSIX_CLIENT_PATH_SUFFIX,
+  WINDOWS_CLIENT_SUFFIX,
   whereModesAreKept,
 } from './platform-scope.ts';
 
@@ -33,6 +35,32 @@ describe('the platform scope of the unit rows (card #4121)', () => {
     'darwin',
   );
 
+  describeWindowsClientOnly(
+    'a Windows criterion on a Windows client',
+    () => undefined,
+    'win32',
+  );
+  describeWindowsClientOnly(
+    'a Windows criterion on a Linux client',
+    () => undefined,
+    'linux',
+  );
+
+  it('F-2102 BR-14: the Windows-only helper runs its suite on a Windows client and skips it elsewhere under its suffix', function () {
+    deepStrictEqual(
+      this.test?.parent?.suites
+        .filter(suite => suite.title.startsWith('a Windows criterion'))
+        .map(suite => [suite.title, suite.isPending() ? 'skipped' : 'runs']),
+      [
+        ['a Windows criterion on a Windows client', 'runs'],
+        [
+          `a Windows criterion on a Linux client${WINDOWS_CLIENT_SUFFIX}`,
+          'skipped',
+        ],
+      ],
+    );
+  });
+
   it('#4120: on a Windows client each helper skips its suite under its title and its own suffix, and on Linux and macOS the suite runs as itself', function () {
     deepStrictEqual(
       this.test?.parent?.suites.map(suite => [
@@ -47,6 +75,11 @@ describe('the platform scope of the unit rows (card #4121)', () => {
           'skipped',
         ],
         ['a POSIX client path on a macOS client', 'runs'],
+        ['a Windows criterion on a Windows client', 'runs'],
+        [
+          `a Windows criterion on a Linux client${WINDOWS_CLIENT_SUFFIX}`,
+          'skipped',
+        ],
       ],
     );
   });

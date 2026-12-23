@@ -1,0 +1,98 @@
+/**
+ * @fileoverview A Windows client turns off the connection sharing of the user's configuration for the connection (card
+ * #5798, F-2102 BR-14, AC-41): the Windows OpenSSH client has no connection sharing, so a host that asks for it
+ * connects as one that does not, with no control socket, no notification and the configuration file unchanged.
+ */
+
+import {deepStrictEqual} from 'node:assert';
+import {readdirSync, readFileSync} from 'node:fs';
+import path from 'node:path';
+import {describeWindowsClientOnly} from '../../../tools/platform-scope.ts';
+import {
+  connectWith,
+  hostBlock,
+  writeConfig,
+} from '../windows/config-keywords-support.ts';
+import {recordLines, variable} from '../windows/harness.ts';
+
+const SHARED = 'c-5798-shared';
+const PLAIN = 'c-5798-plain';
+
+/** What a connect of window `name` to its own block of `extra` lines showed the user, and what it left. */
+interface Connected {
+  prompts: string[];
+  toasts: string[];
+  connectLog: string[];
+  fileBefore: string;
+  fileAfter: string;
+}
+
+/** Connects window `name` to the host block with `extra` lines and gives what it asked, showed and wrote. */
+async function connected(
+  name: string,
+  extra: readonly string[],
+): Promise<Connected> {
+  const file = writeConfig(name, [hostBlock(name, extra)]);
+  const fileBefore = readFileSync(file, 'utf8');
+  return connectWith(
+    name,
+    extra,
+    'connects',
+    outcome => ({
+      prompts: recordLines(undefined, name).map(
+        line => `${line.surface}:${line.question}`,
+      ),
+      toasts: outcome.toasts,
+      connectLog: outcome.connectLog,
+      fileBefore,
+      fileAfter: readFileSync(file, 'utf8'),
+    }),
+    {file},
+  );
+}
+
+describeWindowsClientOnly(
+  'a Windows client turns off the connection sharing (F-2102 BR-14)',
+  function () {
+    this.timeout(300_000);
+
+    it('F-2102 AC-41 (c-5798-sharing-off): a host with ControlMaster auto, a ControlPath and ControlPersist 600 connects with the same prompts as without them, creates no socket, shows no notice about them, leaves its file as it was, and the log names the keywords turned off', async () => {
+      const folder = variable('HARNESS_RUN_FOLDER');
+      const plain = await connected(PLAIN, []);
+      const shared = await connected(SHARED, [
+        'ControlMaster auto',
+        `ControlPath ${path.win32.join(folder, 'cm-%r@%h-%p')}`,
+        'ControlPersist 600',
+      ]);
+      const sockets = readdirSync(folder).filter(entry =>
+        entry.startsWith('cm-'),
+      );
+      deepStrictEqual(
+        {
+          prompts: shared.prompts,
+          sockets,
+          notices: shared.toasts.filter(toast =>
+            /ControlMaster|ControlPath|sharing/iu.test(toast),
+          ),
+          unchanged: shared.fileBefore === shared.fileAfter,
+          plainLines: plain.connectLog.filter(line =>
+            line.includes('turned off'),
+          ),
+          sharedLines: shared.connectLog.filter(line =>
+            line.includes('turned off'),
+          ),
+        },
+        {
+          prompts: plain.prompts.map(prompt => prompt.replace(PLAIN, SHARED)),
+          sockets: [],
+          notices: [],
+          unchanged: true,
+          plainLines: [],
+          sharedLines: [
+            `the configuration's ControlMaster and ControlPath were turned off for ${SHARED}: the Windows OpenSSH client has no connection sharing`,
+          ],
+        },
+      );
+    });
+  },
+);

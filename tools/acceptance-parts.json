@@ -662,6 +662,7 @@
       "troubleshooting-mitigations.test.ts": 1,
       "troubleshooting.test.ts": 1.2,
       "tunnel-ranges.test.ts": 2.4,
+      "windows-sharing.test.ts": 1,
       "tunnel-reconnect.test.ts": 2.5,
       "tunnel-refusals.test.ts": 6.8,
       "unparsable.test.ts": 0.1,

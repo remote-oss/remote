@@ -36,6 +36,7 @@ export type {
   EffectiveOptionsResult,
 } from './config/effective.ts';
 export {parseEffectiveOptions} from './config/effective.ts';
+export {type SharingKeyword, sharingTurnedOff} from './config/sharing.ts';
 export type {
   ForwardingBlock,
   ForwardingPath,
