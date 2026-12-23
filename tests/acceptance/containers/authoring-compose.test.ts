@@ -1,5 +1,5 @@
 import {deepStrictEqual} from 'node:assert';
-import {readFileSync} from 'node:fs';
+import {readFileSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
 import {
   answerDialog,
@@ -27,11 +27,22 @@ import {
   withWindow,
   written,
 } from '../windows/authoring-support.ts';
-import {withComposeString} from '../windows/compose-support.ts';
+import {
+  removeComposeContainers,
+  withComposeString,
+} from '../windows/compose-support.ts';
+import {
+  containersLog,
+  containersLogSince,
+  reopenStarted,
+} from '../windows/harness.ts';
 
 /** The wizard's command, as the Command Palette lists it: core shows a command-error dialog for a command picked there. */
 const WIZARD_COMMAND =
   'Dev Containers: Add Dev Container Configuration Files...';
+
+/** The generic dialog of a setup that fails (F-0410's). */
+const GENERIC_DIALOG = 'An error occurred setting up the container.';
 
 /** The placeholder of the service pick. */
 const SERVICE_PLACEHOLDER = 'Select a service';
@@ -46,6 +57,11 @@ const GENERATED = '.devcontainer/docker-compose.yml';
 /** A compose file with the services `names`, each a keep-alive Alpine. */
 function composeWith(...names: string[]): string {
   return `services:\n${names.map(name => `  ${name}:\n    image: alpine\n    command: sleep infinity\n`).join('')}`;
+}
+
+/** The lines of the Dev Containers log that name the generated compose file. */
+function naming(lines: readonly string[]): string[] {
+  return lines.filter(line => line.includes(GENERATED));
 }
 
 /** The key line of the generated compose file's first service. */
@@ -165,6 +181,78 @@ describe('the wizard on an existing Compose file (card containers-145)', functio
         );
       },
     );
+  });
+
+  it('F-0413 AC-27 (c5920-unnamed-service): the zero-service configuration of the wizard fails Reopen with the generic dialog and a log-only parse error naming the generated file, and naming the service ends that error', async () => {
+    try {
+      await withWindow(
+        'c5920-unnamed-service',
+        {'docker-compose.yml': 'services: {}\n'},
+        async (window, folder) => {
+          await fromEntry(window, 'docker-compose.yml');
+          await takeFeatureScreen(window);
+          await written(path.join(folder, GENERATED));
+          const firstMark = containersLog().length;
+          await reopenStarted(window);
+          const first = await waitForDialog(window, 90_000);
+          const firstLines = containersLogSince(firstMark);
+          await answerDialog(window, 'Edit devcontainer.json Locally');
+          const generated = path.join(folder, GENERATED);
+          writeFileSync(
+            generated,
+            readFileSync(generated, 'utf8').replace(
+              /^ {2}:$/mu,
+              '  c5920-named:',
+            ),
+          );
+          const configurationFile = path.join(
+            folder,
+            '.devcontainer',
+            'devcontainer.json',
+          );
+          writeFileSync(
+            configurationFile,
+            readFileSync(configurationFile, 'utf8').replace(
+              /"service":\s*""/u,
+              '"service": "c5920-named"',
+            ),
+          );
+          const secondMark = containersLog().length;
+          await reopenStarted(window);
+          const second = await waitForDialog(window, 90_000).catch(
+            () => undefined,
+          );
+          const secondLines = containersLogSince(secondMark);
+          if (second !== undefined) {
+            await pressEscape(window);
+          }
+          deepStrictEqual(
+            {
+              text: [first.message, first.details]
+                .filter(line => line !== '')
+                .join(' | '),
+              named: naming(firstLines).length > 0,
+              parseError: naming(firstLines).some(line => /yaml/iu.test(line)),
+              invalidFile: firstLines.some(line =>
+                line.includes('Invalid docker-compose file'),
+              ),
+              afterNaming: naming(secondLines).filter(line =>
+                /yaml/iu.test(line),
+              ),
+            },
+            {
+              text: GENERIC_DIALOG,
+              named: true,
+              parseError: true,
+              invalidFile: false,
+              afterNaming: [],
+            },
+          );
+        },
+      );
+    } finally {
+      await removeComposeContainers();
+    }
   });
 
   it('F-0413 AC-13 (c5894-wizard-yaml-part): a compose file with a YAML error picked in the wizard gives core’s command-error dialog with the YAML diagnostic and one OK, and nothing is written', async () => {
