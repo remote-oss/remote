@@ -41,6 +41,7 @@ import {
   serverSessionSocket,
   settledBarItems,
 } from '../windows/agent-links.ts';
+import {skipWhereNoLocalServer} from '../windows/client-skips.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -474,7 +475,8 @@ describe('F-2311, SSH agent forwarding into the remote environment (card coverag
     return (await onHost('cat', written)).trim().split('\n');
   }
 
-  it('F-2311 AC-15 (c134-own-link): a second window of the host has a link name of its own pointing at the same socket, a shell task of it has that link, and after the first window closes a task of it still lists the keys', async () => {
+  it('F-2311 AC-15 (c134-own-link): a second window of the host has a link name of its own pointing at the same socket, a shell task of it has that link, and after the first window closes a task of it still lists the keys', async function () {
+    skipWhereNoLocalServer(this);
     await agentAdd(keyFile(), {confirm: false});
     await connectedOn(FORWARDING, 'c134-a');
     let second = '';
@@ -523,7 +525,8 @@ describe('F-2311, SSH agent forwarding into the remote environment (card coverag
     }
   });
 
-  it('F-2311 AC-18 (c134-setting-off): with the setting true at connect and then false, nothing is shown and new terminals keep the link until a reload with the local server running, after which they get a new link name, the connect’s link stays and the agent lists the keys', async () => {
+  it('F-2311 AC-18 (c134-setting-off): with the setting true at connect and then false, nothing is shown and new terminals keep the link until a reload with the local server running, after which they get a new link name, the connect’s link stays and the agent lists the keys', async function () {
+    skipWhereNoLocalServer(this);
     await agentAdd(keyFile(), {confirm: false});
     await keepingSettings(async () => {
       await userSettings({'remote.SSH.enableAgentForwarding': true});

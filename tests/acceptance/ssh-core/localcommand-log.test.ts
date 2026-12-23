@@ -6,6 +6,7 @@
 
 import {deepStrictEqual} from 'node:assert';
 import {connectWith} from '../windows/config-keywords-support.ts';
+import {skipWhereNoLocalServer} from '../windows/client-skips.ts';
 
 describe('a LocalCommand’s output in the log (card #2598)', function () {
   this.timeout(300_000);
@@ -31,7 +32,8 @@ describe('a LocalCommand’s output in the log (card #2598)', function () {
     return lines.sort();
   }
 
-  it('F-2109 AC-12 (c2598-localcommand-log-server): in the local-server mode the output of the LocalCommand is in the log, its standard output as a [local command] line and its standard error as an [ssh] line', async () => {
+  it('F-2109 AC-12 (c2598-localcommand-log-server): in the local-server mode the output of the LocalCommand is in the log, its standard output as a [local command] line and its standard error as an [ssh] line', async function () {
+    skipWhereNoLocalServer(this);
     deepStrictEqual(await markersIn('server'), [
       '[local command] out-marker-server',
       '[ssh] err-marker-server',

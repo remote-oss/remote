@@ -11,6 +11,7 @@ import {
   recordLines,
   waitFor,
 } from '../windows/harness.ts';
+import {skipWhereNoLocalServer} from '../windows/client-skips.ts';
 
 /** The password-only alias of the run's host. */
 const PASSWORD_HOST = 'password';
@@ -54,7 +55,8 @@ async function withWindows(
 describe('connection sharing at a host’s prompts (card #3867, F-2102)', function () {
   this.timeout(300_000);
 
-  it('F-2102 AC-9, AC-10 (c3867-join-password): a window that starts connecting while another waits at the host’s password input shows the wait without a details link and a mirror of the input, and the password entered there connects both windows, neither asks again, and the host accepts one password', async () => {
+  it('F-2102 AC-9, AC-10 (c3867-join-password): a window that starts connecting while another waits at the host’s password input shows the wait without a details link and a mirror of the input, and the password entered there connects both windows, neither asks again, and the host accepts one password', async function () {
+    skipWhereNoLocalServer(this);
     const owner = 'c3867-join-owner';
     const joiner = 'c3867-join-joiner';
     const accepted = await acceptedPasswords();

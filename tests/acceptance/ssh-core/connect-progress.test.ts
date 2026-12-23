@@ -28,6 +28,7 @@ import {
   withoutAdministratorMark,
 } from '../windows/renderer.ts';
 import {PLATFORMS} from '../windows/tunnel-support.ts';
+import {skipWhereNoLocalServer} from '../windows/client-skips.ts';
 
 /** The start of the message of the progress notification. */
 const PROGRESS = 'Setting up SSH Host';
@@ -67,7 +68,8 @@ describe('the progress of a connect in the window (audit #3866, F-2304)', functi
     );
   });
 
-  it('F-2304 AC-9 (c3866-reload): a reload of a connected window with the local server running comes back connected with no progress notification at any time', async () => {
+  it('F-2304 AC-9 (c3866-reload): a reload of a connected window with the local server running comes back connected with no progress notification at any time', async function () {
+    skipWhereNoLocalServer(this);
     const name = 'c3866-reload';
     await openWindow('harness', name);
     await connectedWithin(name, 120_000);

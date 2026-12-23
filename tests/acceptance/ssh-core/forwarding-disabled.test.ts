@@ -32,6 +32,7 @@ import {tableShown} from '../windows/troubleshooting-support.ts';
 import {keepingSettings, PLATFORMS} from '../windows/tunnel-support.ts';
 import {changedKeyHostsFile} from '../../../tools/acceptance-keys.ts';
 import {recordedButtons} from '../windows/platform-forms.ts';
+import {skipWhereNoLocalServer} from '../windows/client-skips.ts';
 
 /** The text of the log line that names the forwarding setting. */
 const SETTING_LINE = 'TCP port forwarding appears to be disabled';
@@ -551,7 +552,8 @@ describe('F-2604: TCP forwarding disabled on the server', function () {
     );
   });
 
-  it('F-2604 AC-15 (c85-reload): after a reload of the failed window with the local server running the refusal fails the connect again, and the log does not repeat the setting line', async () => {
+  it('F-2604 AC-15 (c85-reload): after a reload of the failed window with the local server running the refusal fails the connect again, and the log does not repeat the setting line', async function () {
+    skipWhereNoLocalServer(this);
     await keepingSettings(async () => {
       await userSettings({...PLATFORMS});
       const name = 'c85-reload';

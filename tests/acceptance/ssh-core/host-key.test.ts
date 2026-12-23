@@ -37,6 +37,7 @@ import {
   waitFor,
 } from '../windows/harness.ts';
 import {INSTALL_MILLISECONDS, setting} from '../windows/maintenance.ts';
+import {skipWhereNoLocalServer} from '../windows/client-skips.ts';
 
 const HOST_KEY_FILE = '/etc/ssh/ssh_host_ed25519_key.pub';
 
@@ -646,7 +647,8 @@ describe('host-key questions across two windows (card #3023, F-2305)', function 
     restoreUserSettings(saved);
   });
 
-  it('F-2305 AC-44 (c3023-shared-known): with the first window connected through the shared local server and the key removed from the known-hosts file, the second connects to the same host without any host-key question', async () => {
+  it('F-2305 AC-44 (c3023-shared-known): with the first window connected through the shared local server and the key removed from the known-hosts file, the second connects to the same host without any host-key question', async function () {
+    skipWhereNoLocalServer(this);
     const alias = 'c3023-shared-known';
     const before = readUserSettings();
     const known = await asking(alias, [

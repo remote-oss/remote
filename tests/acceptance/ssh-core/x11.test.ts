@@ -36,6 +36,7 @@ import {
   x11Close,
   x11Window,
 } from '../windows/x11-support.ts';
+import {skipWhereNoLocalServer} from '../windows/client-skips.ts';
 
 /** The first line the probe prints, a display of the forwarded kind. */
 const DISPLAY_LINE = /^DISPLAY=localhost:\d+\.0\n/;
@@ -288,7 +289,8 @@ describe('F-2312: X11 forwarding into the remote environment', function () {
     });
   });
 
-  it('F-2312 AC-14 (c84-second-window): a second window on the active host gets the same display, and its clients work after the first window closes', async () => {
+  it('F-2312 AC-14 (c84-second-window): a second window on the active host gets the same display, and its clients work after the first window closes', async function () {
+    skipWhereNoLocalServer(this);
     await keepingSettings(async () => {
       await x11Window('c84-first', 'x11fwd');
       const first = await inTerminal('c84-first', DISPLAY_PROBE);
@@ -457,7 +459,8 @@ describe('F-2312: X11 forwarding into the remote environment', function () {
     });
   });
 
-  it('F-2312 AC-26 (c84-reload): with the setting turned off in the window, after Reload Window with the local server running the contribution and new terminals still have the display', async () => {
+  it('F-2312 AC-26 (c84-reload): with the setting turned off in the window, after Reload Window with the local server running the contribution and new terminals still have the display', async function () {
+    skipWhereNoLocalServer(this);
     await keepingSettings(async () => {
       await x11Window('c84-reload', 'x11fwd');
       const before = await inTerminal('c84-reload', DISPLAY_PROBE);
@@ -554,7 +557,8 @@ describe('F-2312: X11 forwarding into the remote environment', function () {
     });
   });
 
-  it('F-2312 AC-27 (c84-new-connection): with the setting turned off, a new connection after Kill Local Connection Server contributes no DISPLAY', async () => {
+  it('F-2312 AC-27 (c84-new-connection): with the setting turned off, a new connection after Kill Local Connection Server contributes no DISPLAY', async function () {
+    skipWhereNoLocalServer(this);
     await keepingSettings(async () => {
       await x11Window('c84-new-connection', 'x11fwd');
       await inTerminal('c84-new-connection', 'true');
@@ -587,7 +591,8 @@ describe('F-2312: X11 forwarding into the remote environment', function () {
     });
   });
 
-  it('F-2312 AC-29, AC-30 (c84-new-display): after Kill Local Connection Server the window reconnects with another display and no UI; the contribution is exactly the new display, a new terminal and a shell task get it, and two older terminals, one typed into and one not, keep the old display until each is relaunched', async () => {
+  it('F-2312 AC-29, AC-30 (c84-new-display): after Kill Local Connection Server the window reconnects with another display and no UI; the contribution is exactly the new display, a new terminal and a shell task get it, and two older terminals, one typed into and one not, keep the old display until each is relaunched', async function () {
+    skipWhereNoLocalServer(this);
     await keepingSettings(async () => {
       await userSettings({...PLATFORMS});
       await freshHost();

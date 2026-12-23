@@ -23,6 +23,7 @@ import {
   MODES,
   plainSsh,
 } from '../windows/config-keywords-support.ts';
+import {skipWhereNoLocalServer} from '../windows/client-skips.ts';
 
 const CIPHER_LINES = [
   'Ciphers aes256-ctr',
@@ -324,8 +325,10 @@ describe('ssh_config keywords passed through to ssh (card #2593)', function () {
   it('F-2109 AC-4 (c2593-logverbose-terminal): LogVerbose naming ssh source functions puts debug2 or debug3 lines in the log in terminal mode', () =>
     logVerboseIn('terminal'));
 
-  it('F-2109 AC-12 (c2593-localcommand-server-part): PermitLocalCommand runs the LocalCommand once in server mode with the tokens expanded, its failing exit leaves the connection working, and a reload does not run it again', () =>
-    localCommandIn('server'));
+  it('F-2109 AC-12 (c2593-localcommand-server-part): PermitLocalCommand runs the LocalCommand once in server mode with the tokens expanded, its failing exit leaves the connection working, and a reload does not run it again', async function () {
+    skipWhereNoLocalServer(this);
+    await localCommandIn('server');
+  });
 
   it('F-2109 AC-18 (c2593-localcommand-terminal): with useLocalServer false, PermitLocalCommand runs the LocalCommand once with the tokens expanded, its failing exit leaves the connection working, and the window connects', () =>
     localCommandIn('terminal'));
