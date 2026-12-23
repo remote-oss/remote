@@ -3,32 +3,25 @@ import {mkdtempSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {
+  ATTACH_FAILED,
   attachedWindow,
+  attachFailure,
   attachFileNameOf,
   attachStorage,
   closedSince,
   docker,
   inContainer,
-  pickedAfter,
   removeGroup,
   started,
 } from '../windows/attach-support.ts';
+import {variable, waitFor, windowNames} from '../windows/harness.ts';
+import {shownLabel} from '../windows/platform-forms.ts';
 import {
-  openWindowNames,
-  variable,
-  waitFor,
-  windowNames,
-} from '../windows/harness.ts';
-import {coreButtons, shownLabel} from '../windows/platform-forms.ts';
-import {
-  answerDialogAt,
   dialogOf,
   notificationCentre,
-  pageAddresses,
   pressEscape,
   rememberPage,
   statusItemText,
-  waitForDialogElsewhere,
 } from '../windows/renderer.ts';
 
 /** The label of the attach rows' containers and images. */
@@ -39,12 +32,6 @@ const IMAGE = variable('HARNESS_DEVCONTAINER_IMAGE');
 
 /** The user of the run's image that is not root, which the image does not run as, so only its label can make the attach use it. */
 const LABEL_USER = 'node';
-
-/** What the dialog of an attach that fails to place the server reads: its detail and its buttons (7.E4). */
-const ATTACH_FAILED = [
-  'An error occurred attaching to the container.',
-  coreButtons(['Close Remote', 'More Actions...', 'Retry']),
-];
 
 /** Builds the image `reference` from the run's image with the label `devcontainer.metadata` set to `metadata` and, when `user` is given, that user added to it, and gives the reference. */
 async function labelledImage(
@@ -87,37 +74,6 @@ describe('The devcontainer.metadata label of an attached container (card #5716, 
   afterEach(async () => {
     await pressEscape('local').catch(() => undefined);
   });
-
-  /** Picks the container `name` after it started, and gives the dialog of the new window (7.E4), answered with Close Remote. */
-  async function attachFailure(name: string): Promise<unknown[]> {
-    const before = windowNames();
-    const earlierPages = await pageAddresses();
-    try {
-      await pickedAfter(`/${name}`, () => Promise.resolve());
-      const {dialog, address} = await waitForDialogElsewhere(
-        'local',
-        240_000,
-        earlierPages,
-      );
-      const failed = windowNames().find(each => !before.includes(each));
-      await answerDialogAt(address, 'Close Remote');
-      // Close Remote reloads the failed window as an empty local one under a new name; the cleanup must see it, or the
-      // next row or file takes it for the window its own attach opens.
-      await waitFor(
-        'the empty window Close Remote opens',
-        () =>
-          Promise.resolve(
-            openWindowNames().some(
-              each => !before.includes(each) && each !== failed,
-            ),
-          ),
-        60_000,
-      );
-      return [dialog.details, dialog.buttons];
-    } finally {
-      await closedSince(before);
-    }
-  }
 
   it('F-0601 AC-18 (c5716-image-label-first): the image’s label applies on the first attach: its remoteUser, the image’s user that is not root, is the user of the server’s processes and of the file its postAttachCommand makes', async () => {
     const name = 'c5716-image-label-first';

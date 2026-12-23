@@ -32,6 +32,7 @@ import {
   setUserSetting,
 } from '../windows/folder-windows.ts';
 import {indicatorRows, ownMenuPartOf} from '../windows/authoring-support.ts';
+import {engineSuffix} from '../windows/platform-forms.ts';
 import {
   callCommand,
   devContainerFolder,
@@ -636,7 +637,7 @@ describe('Attach configuration files (card #3829, F-0602)', function () {
           '{{.Config.Image}}',
           name,
         );
-        expected.push(`[root [Container ${image} (${name})]]`);
+        expected.push(`[root [Container ${image} (${name})${engineSuffix()}]]`);
         await pickedContainerAmong(`/${name}`);
         let window = '';
         await waitFor(
