@@ -352,6 +352,21 @@ describe('choosing the configuration (card containers-13)', () => {
     );
   });
 
+  it('F-0206 AC-17, AC-29, AC-46: a merged read whose cpus is the merge’s default of 0 reports the memory alone', async () => {
+    const merged = sceneOf({[ONLY]: IMAGE});
+    merged.read = {
+      ...configurationOf('/workspaces/p'),
+      mergedConfiguration: {
+        hostRequirements: {cpus: 0, memory: '68719476736'},
+      },
+    };
+    const choice = await choose(merged, undefined, undefined, undefined, true);
+    deepStrictEqual(choice.kind === 'chosen' && choice.hostRequirements, {
+      memory: 64 * 1024 ** 3,
+      needsGpu: false,
+    });
+  });
+
   it('F-0403 AC-4: a configuration file given by the request is the only candidate: the folder is not searched, and the CLI reads it with the folder as the workspace', async () => {
     const stored = '/store/configs/p/.devcontainer/devcontainer.json';
     const scene = sceneOf({[stored]: IMAGE, [ONLY]: IMAGE});

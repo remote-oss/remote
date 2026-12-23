@@ -20,7 +20,7 @@ import {filled} from '../surfaces/filled.ts';
 import type {EngineDialogPort, FirstCheckResult} from '../engine/preflight.ts';
 import {
   type HostRequirements,
-  requirementsOf,
+  requirementsOfMerged,
 } from '../engine/host-requirements.ts';
 import {
   decodeConfiguration,
@@ -488,7 +488,7 @@ export async function chooseConfiguration(
     ...(read.mergedConfiguration === undefined
       ? {}
       : {
-          hostRequirements: requirementsOf(
+          hostRequirements: requirementsOfMerged(
             read.mergedConfiguration.hostRequirements,
           ),
         }),

@@ -7,6 +7,7 @@ import {
   mergedRequirements,
   requirementsOf,
   requirementsOfLabel,
+  requirementsOfMerged,
   requirementsOfText,
   unmetDetail,
 } from '../../src/engine/host-requirements.ts';
@@ -278,6 +279,25 @@ describe('the daemon’s figures and the dialog’s lines (card containers-202, 
     deepStrictEqual(
       detailOf({memory: 17 * BYTES_PER_GIB}),
       'Docker daemon: CPUs 4, RAM 16gb\ndevcontainer.json: RAM 17gb',
+    );
+  });
+
+  it('F-0206 AC-17, AC-29, AC-46: the merged configuration’s cpus of 0 is its default and counts as absent, any other cpus is kept, and a value that is no object states nothing', () => {
+    deepStrictEqual(
+      [
+        requirementsOfMerged({cpus: 0, memory: '68719476736'}),
+        requirementsOfMerged({cpus: 4, memory: '1'}),
+        requirementsOfMerged({cpus: 0}),
+        requirementsOfMerged('x'),
+        requirementsOf({cpus: 0, memory: '68719476736'}),
+      ],
+      [
+        {memory: 68719476736, needsGpu: false},
+        {cpus: 4, memory: 1, needsGpu: false},
+        {needsGpu: false},
+        {needsGpu: false},
+        {cpus: 0, memory: 68719476736, needsGpu: false},
+      ],
     );
   });
 });
