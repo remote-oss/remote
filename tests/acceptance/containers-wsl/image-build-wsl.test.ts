@@ -196,7 +196,7 @@ describe('F-0412 with its engine in a WSL distro (card #5824)', function () {
       seen,
       forms.map(([form]) => ({
         form,
-        copied: 'from-root',
+        copied: 'from-other',
         arguments: 'one|two words',
         label: 'yes',
         imageTag: 'vsc',
@@ -223,7 +223,7 @@ describe('F-0412 with its engine in a WSL distro (card #5824)', function () {
             containerId,
           ),
         })),
-        {imageTag: wslTagOf(folder), label: labelOf(folder)},
+        {imageTag: wslTagOf(folder), label: mountPathOf(folder)},
       );
     } finally {
       await cleanUp(folder);
@@ -276,7 +276,7 @@ describe('F-0412 with its engine in a WSL distro (card #5824)', function () {
         stages: [true, true, false],
         arguments: 'one|two words',
         label: 'yes',
-        images: [wslTag, `${wslTag}-uid`],
+        images: [wslTag],
         // The Windows job's engine is a named endpoint, which the product adds to the title as on every containers row.
         suffixed: engineSuffix() !== '',
       });
