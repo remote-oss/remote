@@ -184,6 +184,23 @@ const RECONNECT_DIALOG = {
   buttons: coreButtons(['Cancel', 'Reload Window']),
 };
 
+/**
+ * Waits until core's renderer log of window `label` has the handled NotAvailable line; a wait that ends says the last
+ * lines of that log, which the failure of the row quotes.
+ */
+async function handledLine(label: string, milliseconds: number): Promise<void> {
+  await waitFor(
+    `the handled NotAvailable line of ${label}`,
+    () => rendererLines(label).some(line => line.includes(HANDLED)),
+    milliseconds,
+  ).catch((caught: unknown) => {
+    throw new Error(
+      `${caught instanceof Error ? caught.message : String(caught)}; the last lines of the renderer log: ${JSON.stringify(rendererLines(label).slice(-25))}`,
+      {cause: caught},
+    );
+  });
+}
+
 /** The lines of the WSL log of window `label` that tell of a download. */
 async function downloadsOf(label: string): Promise<string[]> {
   return (await wslLogOf(label)).filter(line => line.includes('Download'));
@@ -296,11 +313,7 @@ describe('the WSL window whose distro goes while it is connected (card #5543)', 
       );
       await answerDialog(label, 'Reload Window');
       const notices = await unknownNotices(label);
-      await waitFor(
-        `the handled NotAvailable line of ${label}`,
-        () => rendererLines(label).some(line => line.includes(HANDLED)),
-        90_000,
-      );
+      await handledLine(label, 90_000);
       deepStrictEqual(
         {
           held: [
@@ -336,11 +349,7 @@ describe('the WSL window whose distro goes while it is connected (card #5543)', 
         `vscode-remote://wsl+${typed}/home/user/${label}`,
         label,
       );
-      await waitFor(
-        `the handled NotAvailable line of ${label}`,
-        () => rendererLines(label).some(line => line.includes(HANDLED)),
-        120_000,
-      );
+      await handledLine(label, 120_000);
       const notices = await unknownNotices(label);
       const facts = await toastFacts(label);
       deepStrictEqual(
