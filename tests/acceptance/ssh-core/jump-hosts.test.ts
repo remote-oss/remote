@@ -729,9 +729,13 @@ describe('jump hosts and proxy commands (card #2601)', function () {
       outcome => outcome.dialog,
       {file},
     );
+    // The changed key's reason is shown in local server mode only; a Windows client has no local server (#3943), and
+    // in terminal mode no reason is given (F-2305 BR-6, AC-18).
     deepStrictEqual(
       result,
-      `Could not establish connection to "${alias}": Remote host key has changed, port forwarding is disabled.`,
+      process.platform === 'win32'
+        ? reasonless(alias)
+        : `Could not establish connection to "${alias}": Remote host key has changed, port forwarding is disabled.`,
     );
   });
 
