@@ -139,11 +139,11 @@ describe('the dotfiles block through a rebuild, an attach and the repository for
           blockLines: log.filter(line => /dotfiles/iu.test(line)),
           folder: await runIn(
             containerId,
-            'ls -d /root/dotfiles 2>&1 | grep -c "^/root/dotfiles$"',
+            '[ -e /root/dotfiles ] && echo present || echo absent',
           ),
           marker: await fileIn(containerId, `/root/${MARKER}`),
         },
-        {cloned: false, blockLines: [], folder: '0', marker: undefined},
+        {cloned: false, blockLines: [], folder: 'absent', marker: undefined},
       );
     } finally {
       await closeWindow(window).catch(() => undefined);
