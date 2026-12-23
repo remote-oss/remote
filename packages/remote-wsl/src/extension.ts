@@ -3,6 +3,7 @@
  */
 
 import {randomBytes} from 'node:crypto';
+import {appendFileSync} from 'node:fs';
 import {readFile} from 'node:fs/promises';
 import {homedir, release, tmpdir} from 'node:os';
 import path from 'node:path';
@@ -94,7 +95,18 @@ export async function activate(
     runner,
     windowsBuild: windowsBuildFromRelease(release()),
   });
-  const logger = createLogger(undefined, {minimumLevel: () => 'info'});
+  const proofLog = path.join(tmpdir(), 'remote-oss-wsl-proof.log');
+  const logger = createLogger(
+    {
+      write: line => {
+        appendFileSync(
+          proofLog,
+          `${new Date(line.time).toISOString()} [${line.level}] ${line.scope.join('/')} ${line.message}\n`,
+        );
+      },
+    },
+    {minimumLevel: () => 'debug', clock: () => Date.now()},
+  );
   const closing = new AbortController();
   context.subscriptions.push({
     dispose: () => {

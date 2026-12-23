@@ -1,4 +1,7 @@
 import {deepStrictEqual} from 'node:assert';
+import {readdirSync, readFileSync, statSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import path from 'node:path';
 import {type WslDistros, wslText} from '../../../tools/acceptance-wsl.ts';
 import {runCommand} from '../../../tools/command-runner.ts';
 import {
@@ -72,6 +75,66 @@ function titleOf(distro: string): string {
   return `Starting VS Code in WSL (${distro})`;
 }
 
+/** Proof only: prints the window logs of the last minutes and the distro's server state into the job log. */
+function proofDiagnosis(distro: string, label: string): void {
+  const root = path.join(variable('HARNESS_USER_DATA'), 'logs');
+  const files: string[] = [];
+  function walk(folder: string): void {
+    for (const entry of readdirSync(folder, {withFileTypes: true})) {
+      const full = path.join(folder, entry.name);
+      if (entry.isDirectory()) {
+        walk(full);
+      } else {
+        files.push(full);
+      }
+    }
+  }
+  try {
+    walk(root);
+  } catch (caught) {
+    console.log(`proof: no logs under ${root}: ${String(caught)}`);
+  }
+  const since = Date.now() - 8 * 60_000;
+  for (const file of files) {
+    if (!/renderer|exthost|WSL/i.test(file) || statSync(file).mtimeMs < since) {
+      continue;
+    }
+    const lines = readFileSync(file, 'utf8').split('\n');
+    console.log(
+      `proof: ${label}: == ${file} (${String(lines.length)} lines)\n${lines.slice(-200).join('\n')}`,
+    );
+  }
+  const proofLog = path.join(tmpdir(), 'remote-oss-wsl-proof.log');
+  try {
+    const lines = readFileSync(proofLog, 'utf8').split('\n');
+    console.log(
+      `proof: ${label}: == ${proofLog} (${String(lines.length)} lines)\n${lines.slice(-300).join('\n')}`,
+    );
+  } catch (caught) {
+    console.log(`proof: no ${proofLog}: ${String(caught)}`);
+  }
+  const {serverDataFolderName} = editorProduct();
+  const home = `/home/${distros().user}/${serverDataFolderName}`;
+  const script = [
+    'id',
+    'echo "== ps"; ps -eo pid,ppid,pgid,sid,stat,etime,args | head -60',
+    'echo "== listening"; (ss -ltnp 2>/dev/null || netstat -ltn 2>/dev/null || cat /proc/net/tcp) | head -30',
+    `echo "== folder"; ls -la ${home} ${home}/bin 2>&1 | head -40`,
+    `for f in ${home}/.*.log ${home}/*.log ${home}/.*.pid ${home}/data/logs/*/*.log; do [ -f "$f" ] && { echo "== $f"; tail -n 80 "$f"; }; done`,
+  ].join('; ');
+  const result = runCommand('wsl.exe', [
+    '-d',
+    distro,
+    '--exec',
+    'sh',
+    '-c',
+    script,
+  ]);
+  console.log(
+    `proof: ${label}: distro ${distro} (status ${String(result.status)}):\n${wslText(`${result.stdout}${result.stderr}`)}`,
+  );
+}
+
 /** Waits until window `name` is connected to `authority`: its remote indicator no longer reads that it is opening. */
 async function connectedTo(name: string, authority: string): Promise<string> {
   let indicator = '';
@@ -127,7 +190,12 @@ async function connectWatched(
       () => windowEvents(label).some(each => each.event === 'activated'),
       CONNECT_MILLISECONDS,
     );
-    const indicator = await connectedTo(label, authority);
+    const indicator = await connectedTo(label, authority).catch(
+      (caught: unknown) => {
+        proofDiagnosis(distro, label);
+        throw caught;
+      },
+    );
     return {
       indicator,
       stages: [...stages],
