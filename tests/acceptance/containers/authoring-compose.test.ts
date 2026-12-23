@@ -1,4 +1,4 @@
-import {deepStrictEqual} from 'node:assert';
+import {deepStrictEqual, strictEqual} from 'node:assert';
 import {readFileSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
 import {
@@ -57,6 +57,16 @@ const GENERATED = '.devcontainer/docker-compose.yml';
 /** A compose file with the services `names`, each a keep-alive Alpine. */
 function composeWith(...names: string[]): string {
   return `services:\n${names.map(name => `  ${name}:\n    image: alpine\n    command: sleep infinity\n`).join('')}`;
+}
+
+/** Compose's diagnostic of a service with no name: the wizard's zero-service file has a bare colon for a key. */
+const NAMELESS_KEY = 'non-string key in services';
+
+/** Replaces `from` with `becomes` in `file`, which must hold `from` exactly once. */
+function replacedOnce(file: string, from: string, becomes: string): void {
+  const parts = readFileSync(file, 'utf8').split(from);
+  strictEqual(parts.length, 2, `${file} holds ${JSON.stringify(from)} once`);
+  writeFileSync(file, parts.join(becomes));
 }
 
 /** The lines of the Dev Containers log that name the generated compose file. */
@@ -197,25 +207,15 @@ describe('the wizard on an existing Compose file (card containers-145)', functio
           const first = await waitForDialog(window, 90_000);
           const firstLines = containersLogSince(firstMark);
           await answerDialog(window, 'Edit devcontainer.json Locally');
-          const generated = path.join(folder, GENERATED);
-          writeFileSync(
-            generated,
-            readFileSync(generated, 'utf8').replace(
-              /^ {2}:$/mu,
-              '  c5920-named:',
-            ),
+          replacedOnce(
+            path.join(folder, GENERATED),
+            '\n  :\n',
+            '\n  c5920-named:\n',
           );
-          const configurationFile = path.join(
-            folder,
-            '.devcontainer',
-            'devcontainer.json',
-          );
-          writeFileSync(
-            configurationFile,
-            readFileSync(configurationFile, 'utf8').replace(
-              /"service":\s*""/u,
-              '"service": "c5920-named"',
-            ),
+          replacedOnce(
+            path.join(folder, '.devcontainer', 'devcontainer.json'),
+            '"service": ""',
+            '"service": "c5920-named"',
           );
           const secondMark = containersLog().length;
           await reopenStarted(window);
@@ -232,18 +232,20 @@ describe('the wizard on an existing Compose file (card containers-145)', functio
                 .filter(line => line !== '')
                 .join(' | '),
               named: naming(firstLines).length > 0,
-              parseError: naming(firstLines).some(line => /yaml/iu.test(line)),
+              nonStringKey: firstLines.some(line =>
+                line.includes(NAMELESS_KEY),
+              ),
               invalidFile: firstLines.some(line =>
                 line.includes('Invalid docker-compose file'),
               ),
-              afterNaming: naming(secondLines).filter(line =>
-                /yaml/iu.test(line),
+              afterNaming: secondLines.filter(line =>
+                line.includes(NAMELESS_KEY),
               ),
             },
             {
               text: GENERIC_DIALOG,
               named: true,
-              parseError: true,
+              nonStringKey: true,
               invalidFile: false,
               afterNaming: [],
             },
