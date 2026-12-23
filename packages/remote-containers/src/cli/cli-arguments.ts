@@ -156,7 +156,7 @@ export interface RunUserCommandsOptions {
  * `path` as the shell of the CLI's dotfiles script reads it as one literal path: a leading `~/` (or a lone `~`) stays
  * for the shell to expand, and every other character outside the plain path characters gets a backslash, so that
  * `;`, `$`, a backquote, a quote, `*` and a space are never taken as shell syntax, and a new line, which a backslash
- * would only join, stands in quotes (F-1007 AC-41).
+ * would only join, stands in quotes.
  */
 function literalPathOf(path: string): string {
   const home = path === '~' || path.startsWith('~/') ? '~' : '';
