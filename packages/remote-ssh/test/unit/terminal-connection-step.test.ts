@@ -581,6 +581,42 @@ describe('the connection in terminal mode (card connect-17 table)', () => {
     );
   });
 
+  it('#5919 (F-2310 AC-10, AC-34): the line ssh prints for a timed-out proxied hop ends the attempt with no reason, disposes the terminal and drops the held question, though the terminal has not ended', async () => {
+    const made = fixture();
+    const {result, terminal} = await started(made);
+    terminal.write(
+      'Are you sure you want to continue connecting (yes/no/[fingerprint])? Connection timed out during banner exchange\n',
+    );
+    terminal.write('Connection to UNKNOWN port 65535 timed out\n');
+    const outcome = await Promise.race([
+      result,
+      settled().then(() => 'still-open' as const),
+    ]);
+    deepStrictEqual(
+      [
+        typeof outcome !== 'string' && outcome.kind === 'failed'
+          ? [outcome.failure.kind, outcome.failure.reason]
+          : outcome,
+        terminal.disposed,
+      ],
+      [['unknown', undefined], true],
+    );
+  });
+
+  it('#5919: only that line on a line of its own ends the attempt: the words inside a longer line, or after the login handed over, change nothing', async () => {
+    const made = fixture();
+    const {result, terminal} = await started(made);
+    terminal.write('debug1: Connection to UNKNOWN port 65535 timed out\n');
+    terminal.write('Connection to UNKNOWN port 65535 timed out too\n');
+    terminal.write('Connection timed out during banner exchange\n');
+    const open = await notSettled(result);
+    terminal.write(AUTHENTICATED);
+    await result;
+    terminal.write('Connection to UNKNOWN port 65535 timed out\n');
+    await settled();
+    deepStrictEqual([open, terminal.disposed], [true, false]);
+  });
+
   /** A login that reached the handshake and then asked a question nobody recognises, until its bound has passed. */
   async function unreachable(reveal = false) {
     const made = fixture({timeoutSeconds: 10, reveal});

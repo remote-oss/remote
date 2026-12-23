@@ -38,6 +38,7 @@ import {sshStartedLine} from '../diagnostics/log-content.ts';
 import {goesOnAfterLoginTimeout} from './connection-request.ts';
 import {
   clientRefusal,
+  isProxiedTimeoutLine,
   CONNECT_WAIT_TIMEOUT,
   ofClassification,
   UNANSWERED_QUESTION,
@@ -306,6 +307,16 @@ export function openTerminalConnectionStep(
             dependencies.recordHint(hint);
           });
           fail(ofClassification(refusal));
+          return;
+        }
+        // The terminal of a Windows client stays open while a jump host's own ssh waits at a held question, so ssh's last
+        // word on a timed-out hop ends the attempt, not the terminal's end.
+        if (!finished && isProxiedTimeoutLine(line)) {
+          fail(
+            ofClassification(
+              classify(lines, undefined, 'connection', 'terminal'),
+            ),
+          );
           return;
         }
         if (
