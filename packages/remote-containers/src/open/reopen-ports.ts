@@ -48,8 +48,12 @@ interface WindowPort {
   admits(commandId: string): boolean;
   /** The folders the window has open, by scheme, path on this machine and path in the folder's own file system. */
   folders(): ReadonlyArray<{scheme: string; fsPath: string; path: string}>;
-  /** The workspace file the window shows: a `file` one for a saved workspace, an `untitled` one for an unsaved one; none for a folder. */
-  workspaceFile(): {scheme: string; fsPath: string} | undefined;
+  /**
+   * The workspace file the window shows: a `file` one for a saved workspace of a local window, a `vscode-remote` one
+   * for a saved workspace of a remote window, an `untitled` one for an unsaved one; none for a folder. `path` is the
+   * path in the file's own file system.
+   */
+  workspaceFile(): {scheme: string; fsPath: string; path: string} | undefined;
   /** The editor's URI for a local file, as the payload writes it. */
   serializedFile(file: string): SerializedUri;
 }

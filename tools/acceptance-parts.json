@@ -605,6 +605,7 @@
       "missing-docker.test.ts": 0.6,
       "recovery.test.ts": 0.8,
       "reopen-in-ssh.test.ts": 4,
+      "reopen-workspace.test.ts": 8,
       "tag-hash.test.ts": 4,
       "volume-clone.test.ts": 3
     },
@@ -779,6 +780,7 @@
     },
     "ssh-containers-exec": {
       "reopen-in-ssh.test.ts": "the Reopen Folder in SSH row of card #5613 (F-0406 AC-4), one container start and a reload like tag-hash.test.ts, with no hosted measurement yet",
+      "reopen-workspace.test.ts": "not measured: two rows of card #5690 (F-0401 AC-16, F-0406 AC-31), each opening a workspace window over SSH and starting a container, one of them reloading back, an estimate from reopen-in-ssh.test.ts, with no hosted measurement yet",
       "volume-clone.test.ts": "the SSH volume clone row of card #5514 (F-0406 AC-35), one clone and a build like first-clone.test.ts, with no hosted measurement yet"
     },
     "containers-user-cli": {

@@ -93,6 +93,16 @@ function hostPathOpened(state: Setup): string | undefined {
   return 'hostPath' in target ? target.hostPath : undefined;
 }
 
+/** What the command did over `state`: the calls it made, the commands it ran and the path the first of them opens. */
+async function reopenedOutline(state: Setup): Promise<unknown[]> {
+  await reopened(state);
+  return [
+    state.calls,
+    state.commands.map(each => each.command),
+    (state.commands[0]?.parameters[0] as {path: string}).path,
+  ];
+}
+
 describe('Reopen in Container', () => {
   it('F-0401 BR-1: a local window reloads on the dev-container authority of its folder, in the order of the flow', async () => {
     const state = setup();
@@ -203,11 +213,8 @@ describe('Reopen in Container', () => {
       state.folders = ['/w/p/a', '/w/p/b']
         .slice(0, roots)
         .map(fsPath => ({scheme: 'file', fsPath}));
-      await reopened(state);
       seen.push([
-        state.calls,
-        state.commands.map(each => each.command),
-        (state.commands[0]?.parameters[0] as {path: string}).path,
+        ...(await reopenedOutline(state)),
         hostPathOpened(state),
         state.modals,
       ]);
@@ -1296,6 +1303,9 @@ describe('Reopen in Container', () => {
   });
 });
 
+/** The saved workspace file of the SSH host that the workspace rows open. */
+const WORKSPACE = '/w/p/team.code-workspace';
+
 describe('Reopen in Container in an SSH window', () => {
   /** A window on the folder `FOLDER` of the SSH host `devbox`. */
   function sshWindow(): Setup {
@@ -1344,6 +1354,77 @@ describe('Reopen in Container in an SSH window', () => {
           'error Dev Containers could not use the remote host of this window. direct mode has no exec server',
         ],
         [],
+      ],
+    );
+  });
+
+  /** An SSH window of the saved workspace `WORKSPACE` of the host with `roots` roots. */
+  function sshWorkspaceWindow(roots: number): Setup {
+    const state = setup();
+    state.remoteName = 'ssh-remote';
+    state.workspaceFile = {
+      scheme: 'vscode-remote',
+      fsPath: `/ssh${WORKSPACE}`,
+      path: WORKSPACE,
+    };
+    state.folders = [];
+    for (const letter of 'ab'.slice(0, roots)) {
+      const root = `/w/p/${letter}`;
+      state.folders.push({scheme: 'vscode-remote', fsPath: root, path: root});
+    }
+    return state;
+  }
+
+  it('F-0401 AC-16: a saved workspace of one root or of two, open over SSH, reopens in the container on the configuration beside its file, whatever the roots, at the workspace file inside the mount', async () => {
+    const seen = [];
+    for (const roots of [1, 2]) {
+      const state = sshWorkspaceWindow(roots);
+      seen.push([...(await reopenedOutline(state)), state.workspaceReads]);
+    }
+    const expected = [
+      [
+        'hostRoute',
+        'ensureTrusted',
+        'host engine',
+        'firstCheck /w/p',
+        'readConfiguration /w/p',
+        'pinnedEngine',
+      ],
+      ['vscode.openFolder'],
+      '/workspaces/p/team.code-workspace',
+      [WORKSPACE],
+    ];
+    deepStrictEqual(seen, [expected, expected]);
+  });
+
+  it('F-0401 AC-16: the authority of an SSH window\u2019s workspace is the container\u2019s with the SSH authority as its outer hop', async () => {
+    const state = sshWorkspaceWindow(2);
+    await reopened(state);
+    const parameter = state.commands[0]?.parameters[0] as {authority: string};
+    deepStrictEqual(
+      [
+        parameter.authority.startsWith('dev-container+'),
+        parameter.authority.endsWith('@ssh-remote+devbox'),
+      ],
+      [true, true],
+    );
+  });
+
+  it('F-0401 AC-16: an untitled workspace of an SSH window still does nothing, after the route, and logs the line', async () => {
+    const state = sshWorkspaceWindow(2);
+    state.workspaceFile = {
+      scheme: 'untitled',
+      fsPath: '/Untitled-1',
+      path: '/Untitled-1',
+    };
+    const {lines} = await reopened(state);
+    deepStrictEqual(
+      [state.calls, state.commands, state.modals, lines],
+      [
+        ['hostRoute'],
+        [],
+        [],
+        ['info: Reopen in Container does nothing in this window'],
       ],
     );
   });

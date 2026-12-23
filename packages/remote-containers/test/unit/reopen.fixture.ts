@@ -74,11 +74,13 @@ export interface Setup {
   remoteName: string | undefined;
   folders: Array<{scheme: string; fsPath: string; path?: string}>;
   /** The window's workspace file; none for a folder window. */
-  workspaceFile: {scheme: string; fsPath: string} | undefined;
+  workspaceFile: {scheme: string; fsPath: string; path?: string} | undefined;
   /** The details of the modal information dialogs the command showed. */
   modals: string[];
   /** What the workspace file reads as, the details of the Cancel/Continue dialogs shown, and what the user answers. */
   workspaceRead: WorkspaceRead;
+  /** The workspace files whose text was read, in order. */
+  workspaceReads: string[];
   confirms: string[];
   continueAnswer: boolean;
   trust: TrustOutcome;
@@ -147,6 +149,7 @@ export function setup(): Setup {
     workspaceFile: undefined,
     modals: [],
     workspaceRead: {kind: 'text', text: '{"folders": [{"path": "."}]}'},
+    workspaceReads: [],
     confirms: [],
     continueAnswer: true,
     trust: 'trusted',
@@ -242,7 +245,10 @@ export function portsOf(state: Setup): {ports: ReopenPorts; sink: MemorySink} {
         admitsWindow(SHIPPED_MANIFEST, commandId, state.remoteName),
       folders: () =>
         state.folders.map(folder => ({path: folder.fsPath, ...folder})),
-      workspaceFile: () => state.workspaceFile,
+      workspaceFile: () =>
+        state.workspaceFile === undefined
+          ? undefined
+          : {path: state.workspaceFile.fsPath, ...state.workspaceFile},
       serializedFile: file => ({
         $mid: 1,
         fsPath: file,
@@ -255,7 +261,10 @@ export function portsOf(state: Setup): {ports: ReopenPorts; sink: MemorySink} {
       state.modals.push(text);
       return Promise.resolve();
     },
-    readWorkspaceFile: () => Promise.resolve(state.workspaceRead),
+    readWorkspaceFile: file => {
+      state.workspaceReads.push(file);
+      return Promise.resolve(state.workspaceRead);
+    },
     confirmModal: text => {
       state.confirms.push(text);
       return Promise.resolve(state.continueAnswer);

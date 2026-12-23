@@ -3021,7 +3021,7 @@ export async function activate(
               const file = vscode.workspace.workspaceFile;
               return file === undefined
                 ? undefined
-                : {scheme: file.scheme, fsPath: file.fsPath};
+                : {scheme: file.scheme, fsPath: file.fsPath, path: file.path};
             },
             serializedFile: over.serializedFile,
           },
