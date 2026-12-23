@@ -170,7 +170,7 @@ async function docker(...parameters: string[]): Promise<string> {
 }
 
 /** The Compose project of container `containerId`. */
-async function projectOf(containerId: string): Promise<string> {
+export async function projectOf(containerId: string): Promise<string> {
   return docker(
     'inspect',
     '-f',
