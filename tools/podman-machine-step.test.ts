@@ -60,7 +60,7 @@ const STAND_INS = [
   '  record sudo "$@"',
   '  [ "$*" != "/opt/podman/bin/podman-mac-helper uninstall" ] || [ "$PROBE_HELPER" = yes ]',
   '}',
-  'podman() { record podman "$@"; [ "$*" != "machine $PROBE_FAILING" ]; }',
+  'podman() { record podman "$@"; [ "$1 $2" != "machine $PROBE_FAILING" ]; }',
   'readlink() { record readlink "$@"; printf \'%s\\n\' "$PROBE_SOCKET"; }',
   'date() { echo 1000; }',
 ].join('\n');
@@ -114,7 +114,7 @@ const INSTALL_CALLS = [
 
 /** The machine's actions, in order. */
 const MACHINE_CALLS = [
-  'podman machine init',
+  'podman machine init --cpus 1 --memory 2048',
   'podman machine start',
   'podman machine stop',
 ];

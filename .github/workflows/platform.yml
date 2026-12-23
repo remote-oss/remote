@@ -676,8 +676,10 @@ jobs:
       # themselves. The installer also sets up its helper, which hands the default Docker socket to a running machine;
       # it is taken out again, so the socket stays colima's, which every other row of the job reaches, and the step
       # checks that it does. A machine that cannot be made or started on this runner fails the step by name: that is a
-      # limitation of the hosted runner, for its issue, never a skip. tools/podman-machine-step.test.ts runs this
-      # step's script with stand-ins.
+      # limitation of the hosted runner, for its issue, never a skip. The machine is made with 1 CPU and 2 GiB, so that it
+      # and colima's VM (3 CPUs, 8 GiB) fit the runner's 4 vCPUs and 14 GB when both run: with Podman's default of 2 CPUs
+      # a hosted runner froze in this step (#5723). tools/podman-machine-step.test.ts runs this step's script with
+      # stand-ins.
       - name: Podman 5 and its machine on macOS, for the containers-podman-machine launch
         if: contains(env.LAUNCHES, 'containers-podman-machine')
         timeout-minutes: 30
@@ -699,8 +701,10 @@ jobs:
           PATH="/opt/podman/bin:$PATH"
           podman --version
           for action in init start stop; do
+            size=()
+            [ "$action" != init ] || size=(--cpus 1 --memory 2048)
             started=$(date +%s)
-            if ! podman machine "$action"; then
+            if ! podman machine "$action" "${size[@]}"; then
               echo "::error::podman machine $action failed on this runner after $(( $(date +%s) - started )) s: a limitation of the hosted runner, for its issue (#5640)"
               exit 1
             fi
