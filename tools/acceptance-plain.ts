@@ -529,6 +529,19 @@ export function plainTestsOf(
             ),
           ]
         : []),
+      // Probe only, never merged (#5671): the trust launches record each page's dialogs with their times.
+      ...(launch.suite.startsWith('trust')
+        ? [
+            '--require',
+            path.join(
+              root,
+              'tests',
+              'acceptance',
+              'windows',
+              'probe-dialogs.ts',
+            ),
+          ]
+        : []),
       ...(launch.kind === 'plain' && launch.files !== undefined
         ? launch.files
         : ['*.test.ts']

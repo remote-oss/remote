@@ -240,6 +240,34 @@ export async function dialogsOfPages(): Promise<string[]> {
   return shown;
 }
 
+/** One page's open dialog, as the probe of #5671 records it. */
+export interface ProbedDialog {
+  page: string;
+  title: string;
+  /** `undefined` when the read failed. */
+  dialog: ShownDialog | null | undefined;
+}
+
+/**
+ * Probe only, never merged (#5671): each page's id, its title and the dialog it has open, its buttons in order; a
+ * page whose read failed has no reading, so that a failed read never shows as a dialog that closed.
+ */
+export async function dialogsByPage(): Promise<ProbedDialog[]> {
+  const shown: ProbedDialog[] = [];
+  for (const page of await pages()) {
+    if (page.webSocketDebuggerUrl === undefined) {
+      continue;
+    }
+    const dialog = await evaluateAt<ShownDialog | null>(
+      page.webSocketDebuggerUrl,
+      'a page',
+      DIALOG_EXPRESSION,
+    ).catch(() => undefined);
+    shown.push({page: page.id, title: page.title, dialog});
+  }
+  return shown;
+}
+
 /** Whether the launch's editor has a debugging port, which the renderer helpers need: a plain launch may have none. */
 export function rendererAvailable(): boolean {
   return existsSync(

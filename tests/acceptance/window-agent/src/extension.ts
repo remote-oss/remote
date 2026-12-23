@@ -257,7 +257,14 @@ export function activate(context: vscode.ExtensionContext): void {
   report(agentFolder, name, {
     event: 'activated',
     logFolder: context.logUri.fsPath,
+    trusted: vscode.workspace.isTrusted,
   });
+  // Probe only, never merged (#5671): the time the window's workspace is trusted.
+  context.subscriptions.push(
+    vscode.workspace.onDidGrantWorkspaceTrust(() => {
+      report(agentFolder, name, {event: 'trustGranted'});
+    }),
+  );
   // The terminals the window opens and the one that becomes active, with their times, for the rows that read why a palette did not show.
   context.subscriptions.push(
     vscode.window.onDidOpenTerminal(terminal => {
