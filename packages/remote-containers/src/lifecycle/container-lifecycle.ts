@@ -1048,7 +1048,7 @@ export function containerLifecycleOf(dependencies: {
           : {}),
       },
       {
-        removeExistingContainer: rebuilding && !composeRebuild,
+        removeExistingContainer: true,
         buildNoCache: request.rebuild?.buildNoCache ?? false,
         workspaceMountConsistency: request.workspaceMountConsistency,
         gpuAvailability: request.gpuAvailability,
