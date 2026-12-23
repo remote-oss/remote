@@ -85,7 +85,10 @@ export function desktopDataOf(platform: string): DesktopData | undefined {
 /** Whether the error text of a failed check says that the daemon is not up. */
 export function daemonDownText(errorText: string): boolean {
   const lower = errorText.toLowerCase();
-  return DAEMON_DOWN_TEXTS.some(words => lower.includes(words));
+  return (
+    lower.includes('error during connect') ||
+    DAEMON_DOWN_TEXTS.some(words => lower.includes(words))
+  );
 }
 
 /**
