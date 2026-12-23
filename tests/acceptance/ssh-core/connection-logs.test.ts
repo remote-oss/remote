@@ -329,7 +329,7 @@ describe('the Remote - SSH log: the command surface (card coverage-121)', functi
           levelText.includes('Log level'),
           editorText.includes('Editor version'),
           extensionText.includes('remote-ssh'),
-          platformText.includes('linux') &&
+          platformText.includes(process.platform) &&
             (platformText.includes('x64') || platformText.includes('arm64')),
         ],
         [true, true, true, true],
