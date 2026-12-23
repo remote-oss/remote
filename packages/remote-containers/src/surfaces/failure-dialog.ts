@@ -8,6 +8,10 @@ import type {DevContainerFolder} from '../authority/payload.ts';
 import type {Translate} from './engine-dialogs.ts';
 import {failureText, reasonText} from './failure-strings.ts';
 
+/** The page "Learn More" opens when a Dockerfile build fails on the archived Debian 8 update repository. */
+export const CONTAINERS_DEBIAN_EIGHT =
+  'https://github.com/remote-oss/remote/blob/main/docs/remote-containers/README.md#the-base-image-uses-debian-8';
+
 /** Going back to the configuration's folder: on this machine, or on the SSH host the window was reached through. */
 type EditChoice =
   | {action: 'editLocally'; folder: DevContainerFolder}
@@ -128,6 +132,27 @@ export function failureDialogOf(
               },
             ]),
         ...edit,
+        {label: failureText('S227', [], translate), action: 'moreActions'},
+      ],
+    };
+  }
+  if (
+    failed.kind === 'buildFailed' &&
+    failed.reason !== undefined &&
+    'id' in failed.reason &&
+    failed.reason.id === 'S343'
+  ) {
+    return {
+      message: '',
+      detail: reasonText(failed.reason, translate),
+      buttons: [
+        {label: failureText('S297', [], translate), action: 'retry'},
+        ...edit,
+        {
+          label: failureText('S218', [], translate),
+          action: 'learnMore',
+          address: CONTAINERS_DEBIAN_EIGHT,
+        },
         {label: failureText('S227', [], translate), action: 'moreActions'},
       ],
     };
