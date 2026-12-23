@@ -1,11 +1,12 @@
 import {deepStrictEqual} from 'node:assert';
-import {mkdirSync, rmSync, writeFileSync} from 'node:fs';
+import {mkdirSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
 import {
   closeWindow,
   devContainerFolder,
   devContainersOf,
   inWindow,
+  openWindowNames,
   reopenInContainer,
   settingDefaultIn,
   settingIn,
@@ -16,13 +17,26 @@ import {
 import {
   answerDialog,
   answerNotification,
+  chooseQuickPickRow,
   dialogHasMessageLine,
   dialogOf,
+  editorGroups,
+  editorTabNames,
+  focusedEditorGroup,
   notificationButtons,
   notificationCentre,
   notificationLinks,
   notifications,
+  paletteRun,
+  paletteRunRow,
+  pressEscape,
+  primaryButtonOf,
+  quickPickRows,
+  statusItem,
+  statusItemIcons,
   waitForDialog,
+  waitForQuickPick,
+  windowTitle,
 } from '../windows/renderer.ts';
 import {
   openFolderWindow,
@@ -30,12 +44,45 @@ import {
   setUserSetting,
 } from '../windows/folder-windows.ts';
 import {sampling} from '../windows/sampling.ts';
-import {skipUntilEngineFakes} from '../windows/platform-forms.ts';
+import {coreButtons, skipUntilEngineFakes} from '../windows/platform-forms.ts';
+import {installBrowser, openedUrls} from '../windows/web-ui-support.ts';
+import {NOTICE_START, showsNotice} from './resolve-support.ts';
 import {scriptProgram, shellPath} from '../windows/script-program.ts';
 
 const STARTING = 'Starting Docker (show log)';
 const READING = 'Reading Dev Container Configuration (show log)';
 const ENGINE_ERROR = 'Docker returned an error.';
+
+/** The detail of the dialog a reloaded window shows when its resolve-time check fails (S144). */
+const RESOLVE_DETAIL =
+  'Docker returned an error. Make sure the Docker daemon is running and select an option how to proceed.';
+
+/** The placeholder of the recovery quick pick (S272). */
+const RECOVERY_PLACEHOLDER = 'Pick an action to help resolve the problem.';
+
+/** The recovery quick pick's rows in order, with the focused one. */
+const RECOVERY_ROWS = [
+  ['Reload Window', true],
+  ['Edit devcontainer.json Locally', false],
+  ['Open Recent...', false],
+  ['Open Documentation', false],
+];
+
+/** The page the quick pick's Open Documentation opens: the project's own documentation, as the recovery presenter has it. */
+const DOCUMENTATION =
+  'https://github.com/remote-oss/remote/blob/main/docs/remote-containers/README.md#when-the-dev-container-cant-be-set-up';
+
+/** What `engineDialogOf` reads for F-0202's dialog: its texts and buttons, and a window that is the one it was, with no dialog left. */
+const ENGINE_DIALOG = {
+  message: ENGINE_ERROR,
+  details: 'Make sure the Docker daemon is running.',
+  buttons: coreButtons(['Cancel', 'Show Log']),
+  primary: 'Show Log',
+  sameRemote: true,
+  sameTitle: true,
+  sameWindows: true,
+  dialogAfter: undefined,
+};
 
 /** The folder of the stand-in docker and the files that steer it. */
 const STATE = path.join(variable('HARNESS_RUN_FOLDER'), 'availability');
@@ -43,11 +90,13 @@ const STATE = path.join(variable('HARNESS_RUN_FOLDER'), 'availability');
 /**
  * A `docker` for `dev.containers.dockerPath` whose version queries answer as the files of {@link STATE} say: after the
  * seconds `delay` holds, and with the daemon's error when `down` exists (every version query) or `down-resolve` exists
- * (the plain `docker version` of the resolve-time check alone). Every other call goes to the real docker.
+ * (the plain `docker version` of the resolve-time check alone). Each version query is counted in `calls`. Every other
+ * call goes to the real docker.
  */
 function standInDocker(): {
   program: string;
   steer(files: Readonly<Record<string, string | undefined>>): void;
+  versionCalls(): number;
   remove(): void;
 } {
   mkdirSync(STATE, {recursive: true});
@@ -58,6 +107,7 @@ function standInDocker(): {
     'docker',
     `state=${shellPath(STATE)}
 if [ "$1" = version ]; then
+  echo version >> "$state/calls"
   if [ -f "$state/delay" ]; then sleep "$(cat "$state/delay")"; fi
   if [ -f "$state/down" ] || { [ -f "$state/down-resolve" ] && [ $# -eq 1 ]; }; then
     echo '${error}' >&2
@@ -69,7 +119,7 @@ exec docker "$@"`,
   return {
     program,
     steer: files => {
-      for (const file of ['delay', 'down', 'down-resolve']) {
+      for (const file of ['calls', 'delay', 'down', 'down-resolve']) {
         const text = files[file];
         if (text === undefined) {
           rmSync(path.join(STATE, file), {force: true});
@@ -78,10 +128,28 @@ exec docker "$@"`,
         }
       }
     },
+    versionCalls: () => {
+      try {
+        return readFileSync(path.join(STATE, 'calls'), 'utf8')
+          .split('\n')
+          .filter(line => line !== '').length;
+      } catch {
+        return 0;
+      }
+    },
     remove: () => {
       rmSync(STATE, {recursive: true, force: true});
     },
   };
+}
+
+/** Runs the palette's row Dev Containers: Reopen in Container, which the fuzzy match lists after the rows that rebuild. */
+function reopenFromPalette(name: string): Promise<void> {
+  return paletteRunRow(
+    name,
+    'Dev Containers: Reopen in Container',
+    'Dev Containers: Reopen in Container',
+  );
 }
 
 /** Waits for the notification that starts with `message` to show in window `name`. */
@@ -307,6 +375,412 @@ describe('Docker availability rows (card containers-200, part B)', function () {
       await closeWindow(name);
     } finally {
       await removeContainers(folder);
+    }
+  });
+
+  /** The folder and window of a connected dev container whose window reloads while the resolve-time check fails, and the dialog that shows. */
+  async function downOnReload(label: string) {
+    const folder = devContainerFolder(label, {name: label});
+    const name = await openFolderWindow(folder);
+    await reopenInContainer(name);
+    docker.steer({'down-resolve': ''});
+    void inWindow(name, 'workbench.action.reloadWindow').catch(() => undefined);
+    const dialog = await waitForDialog(name, 300_000);
+    return {folder, name, dialog};
+  }
+
+  /** The recovery quick pick of window `name`: its placeholder and its rows in order with the focus. */
+  async function recoveryPick(name: string) {
+    const pick = await waitForQuickPick(name, 30_000);
+    return {
+      placeholder: pick.placeholder,
+      rows: (await quickPickRows(name)).map(entry => [
+        entry.label,
+        entry.focused,
+      ]),
+    };
+  }
+
+  /** The remote indicator of window `name`. */
+  async function indicatorOf(name: string): Promise<string> {
+    return (await statusItem(name, 'status.host')).text;
+  }
+
+  it('F-0202 AC-8, AC-16 (c5527-resolve-dialog): a reload with the daemon down shows the dialog with no message line, the detail of S144 and the buttons Edit devcontainer.json Locally, More Actions... and Retry (primary), the indicator Opening Remote..., and Escape on it opens the recovery quick pick', async function () {
+    skipUntilEngineFakes(this);
+    const {folder, name, dialog} = await downOnReload('c5527-resolve-dialog');
+    try {
+      const shown = {
+        message: dialog.message,
+        details: dialog.details,
+        buttons: dialog.buttons,
+        primary: await primaryButtonOf(name),
+        indicator: await indicatorOf(name),
+      };
+      await pressEscape(name);
+      deepStrictEqual(
+        {shown, pick: await recoveryPick(name)},
+        {
+          shown: {
+            message: '',
+            details: RESOLVE_DETAIL,
+            buttons: coreButtons([
+              'Edit devcontainer.json Locally',
+              'More Actions...',
+              'Retry',
+            ]),
+            primary: 'Retry',
+            indicator: 'Opening Remote...',
+          },
+          pick: {placeholder: RECOVERY_PLACEHOLDER, rows: RECOVERY_ROWS},
+        },
+      );
+    } finally {
+      docker.steer({});
+      await closeWindow(name);
+      await removeContainers(folder);
+    }
+  });
+
+  it('F-0202 AC-8, AC-9, AC-40 (c5527-more-actions): More Actions... on the dialog reads Disconnected from Dev Container, opens the recovery quick pick with Reload Window focused, and Escape on the pick leaves the window with its title and the same indicator', async function () {
+    skipUntilEngineFakes(this);
+    const label = 'c5527-more-actions';
+    const {folder, name} = await downOnReload(label);
+    try {
+      await answerDialog(name, 'More Actions...');
+      const pick = await recoveryPick(name);
+      const indicator = await indicatorOf(name);
+      await pressEscape(name);
+      await new Promise(resolve => setTimeout(resolve, 3000));
+      deepStrictEqual(
+        {
+          pick,
+          indicator,
+          title: await windowTitle(name),
+          after: await indicatorOf(name),
+          icons: await statusItemIcons(name, 'status.host'),
+        },
+        {
+          pick: {placeholder: RECOVERY_PLACEHOLDER, rows: RECOVERY_ROWS},
+          indicator: `Disconnected from Dev Container: ${label}`,
+          title: `[${label} [Dev Container: ${label}]]`,
+          after: `Disconnected from Dev Container: ${label}`,
+          icons: ['alert'],
+        },
+      );
+    } finally {
+      docker.steer({});
+      await closeWindow(name);
+      await removeContainers(folder);
+    }
+  });
+
+  it('F-0202 AC-10, AC-18 (c5527-pick-docs-reload): Open Documentation on the recovery quick pick opens the project’s documentation page and leaves the pick open, and Reload Window on it reloads the window to the dialog again while the daemon is down', async function () {
+    skipUntilEngineFakes(this);
+    installBrowser();
+    const {folder, name} = await downOnReload('c5527-pick-docs-reload');
+    try {
+      await answerDialog(name, 'More Actions...');
+      await waitForQuickPick(name, 30_000);
+      await chooseQuickPickRow(name, 'Open Documentation');
+      const confirmation = await waitForDialog(name, 30_000);
+      await answerDialog(name, 'Open');
+      await waitFor(
+        'the documentation page to be opened',
+        () => openedUrls().length > 0,
+        30_000,
+      );
+      await new Promise(resolve => setTimeout(resolve, 3000));
+      const opened = openedUrls();
+      const stillOpen = (await quickPickRows(name)).length > 0;
+      await chooseQuickPickRow(name, 'Reload Window');
+      const again = await waitForDialog(name, 300_000);
+      deepStrictEqual(
+        {
+          confirmation: confirmation.buttons,
+          opened,
+          stillOpen,
+          again: again.details,
+        },
+        {
+          confirmation: ['Configure Trusted Domains', 'Copy', 'Cancel', 'Open'],
+          opened: [DOCUMENTATION],
+          stillOpen: true,
+          again: RESOLVE_DETAIL,
+        },
+      );
+    } finally {
+      docker.steer({});
+      await closeWindow(name);
+      await removeContainers(folder);
+    }
+  });
+
+  it('F-0202 AC-11 (c5527-retry): Retry on the dialog, with the daemon answering again, shows the progress notification Connecting to Dev Container (show log) and reconnects with the indicator Dev Container', async function () {
+    skipUntilEngineFakes(this);
+    const label = 'c5527-retry';
+    const {folder, name} = await downOnReload(label);
+    try {
+      const sampler = sampling(name);
+      docker.steer({});
+      await answerDialog(name, 'Retry');
+      await waitFor(
+        `window ${name} to read Dev Container`,
+        async () =>
+          (await indicatorOf(name)).startsWith(`Dev Container: ${label}`),
+        300_000,
+      );
+      const samples = await sampler.stop();
+      deepStrictEqual(
+        {
+          progress: samples.some(sample =>
+            sample.toasts.some(toast =>
+              toast.message.startsWith(
+                'Connecting to Dev Container (show log)',
+              ),
+            ),
+          ),
+          indicator: (await indicatorOf(name)).startsWith(
+            `Dev Container: ${label}`,
+          ),
+        },
+        {progress: true, indicator: true},
+      );
+    } finally {
+      docker.steer({});
+      await closeWindow(name);
+      await removeContainers(folder);
+    }
+  });
+
+  /** What window `name` shows once Edit devcontainer.json Locally has reloaded it to the local folder: its title, the tabs of its two editor groups and the group that has the focus. */
+  async function editedLocally(name: string) {
+    await waitFor(
+      `window ${name} to be local with two editor groups`,
+      async () =>
+        (await windowState(name)).remoteName === null &&
+        (await editorGroups(name)).length === 2,
+      120_000,
+    );
+    const groups = await editorGroups(name);
+    const names = (await editorTabNames(name)).map(entry => entry[0]);
+    return {
+      title: (await windowTitle(name)).includes('[Dev Container'),
+      groups: groups.map(group =>
+        group.map(entry => [entry.active, entry.preview]),
+      ),
+      names: names.map(label =>
+        label?.replace(/^dev-containers-attempt-\d{8}T\d{6}/, 'attempt'),
+      ),
+      focused: await focusedEditorGroup(name),
+    };
+  }
+
+  /** What `editedLocally` reads: a local window, the configuration in a preview tab of the focused first group, the attempt's log in a preview tab of the second. */
+  const EDITED_LOCALLY = {
+    title: false,
+    groups: [[[true, true]], [[true, true]]],
+    names: [
+      'devcontainer.json, preview',
+      'attempt.log, preview, Editor Group 2',
+    ],
+    focused: 0,
+  };
+
+  it('F-0202 AC-12 (c5527-edit-locally): Edit devcontainer.json Locally on the dialog reloads the window to the local folder with devcontainer.json in a preview tab of the first editor group, which has the focus, and the failed attempt’s log in a preview tab of a second group', async function () {
+    skipUntilEngineFakes(this);
+    const {folder, name} = await downOnReload('c5527-edit-locally');
+    try {
+      await answerDialog(name, 'Edit devcontainer.json Locally');
+      deepStrictEqual(await editedLocally(name), EDITED_LOCALLY);
+    } finally {
+      docker.steer({});
+      await closeWindow(name);
+      await removeContainers(folder);
+    }
+  });
+
+  it('F-0202 AC-12 (c5527-edit-locally-pick): Edit devcontainer.json Locally on the recovery quick pick, reached through More Actions..., leaves the window as the dialog’s button does', async function () {
+    skipUntilEngineFakes(this);
+    const {folder, name} = await downOnReload('c5527-edit-pick');
+    try {
+      await answerDialog(name, 'More Actions...');
+      await waitForQuickPick(name, 30_000);
+      await chooseQuickPickRow(name, 'Edit devcontainer.json Locally');
+      deepStrictEqual(await editedLocally(name), EDITED_LOCALLY);
+    } finally {
+      docker.steer({});
+      await closeWindow(name);
+      await removeContainers(folder);
+    }
+  });
+
+  /** The dialog a trigger shows with the daemon down: its message, details and buttons, then what Cancel or Escape leaves. */
+  async function engineDialogOf(
+    name: string,
+    trigger: () => Promise<unknown>,
+    close: 'Cancel' | 'Escape',
+  ) {
+    const remoteBefore = (await windowState(name)).remoteName;
+    const titleBefore = await windowTitle(name);
+    const windowsBefore = openWindowNames().join();
+    const running = trigger();
+    running.catch(() => undefined);
+    let dialog = await waitForDialog(name);
+    if (dialog.buttons.includes('Got It')) {
+      const warning = dialog.message;
+      await answerDialog(name, 'Got It');
+      await waitFor(
+        'the attach warning to close',
+        async () => (await dialogOf(name))?.message !== warning,
+        30_000,
+      );
+      dialog = await waitForDialog(name);
+    }
+    const primary = await primaryButtonOf(name);
+    if (close === 'Cancel') {
+      await answerDialog(name, 'Cancel');
+    } else {
+      await pressEscape(name);
+    }
+    await running.catch(() => undefined);
+    await new Promise(resolve => setTimeout(resolve, 3000));
+    return {
+      message: dialog.message,
+      details: dialog.details,
+      buttons: [...dialog.buttons],
+      primary,
+      sameRemote: (await windowState(name)).remoteName === remoteBefore,
+      sameTitle: (await windowTitle(name)) === titleBefore,
+      sameWindows: openWindowNames().join() === windowsBefore,
+      dialogAfter: await dialogOf(name),
+    };
+  }
+
+  it('F-0202 AC-1, AC-5 (c5524-notice-reopen): Reopen in Container on the folder notification with the daemon unreachable shows the dialog of Docker’s error with Cancel and Show Log, and Cancel closes it and leaves the window local and unchanged', async function () {
+    skipUntilEngineFakes(this);
+    docker.steer({down: ''});
+    const folder = devContainerFolder('c5524-notice', {name: 'C5524 Notice'});
+    const name = await openFolderWindow(folder);
+    try {
+      await showsNotice(name, 30_000);
+      deepStrictEqual(
+        await engineDialogOf(
+          name,
+          () => answerNotification(name, NOTICE_START, 'Reopen in Container'),
+          'Cancel',
+        ),
+        ENGINE_DIALOG,
+      );
+    } finally {
+      docker.steer({});
+      await closeWindow(name);
+    }
+  });
+
+  it('F-0202 AC-2, AC-15 (c5524-palette-escape): Dev Containers: Reopen in Container from the Command Palette with the daemon unreachable shows the same dialog, and Escape leaves what Cancel does', async function () {
+    skipUntilEngineFakes(this);
+    docker.steer({down: ''});
+    const folder = devContainerFolder('c5524-palette', {name: 'C5524 Palette'});
+    const name = await openFolderWindow(folder);
+    try {
+      deepStrictEqual(
+        await engineDialogOf(name, () => reopenFromPalette(name), 'Escape'),
+        ENGINE_DIALOG,
+      );
+    } finally {
+      docker.steer({});
+      await closeWindow(name);
+    }
+  });
+
+  it('F-0202 AC-3 (c5524-attach): Dev Containers: Attach to Running Container... with the daemon unreachable, once its warning is accepted, shows the same dialog', async function () {
+    skipUntilEngineFakes(this);
+    docker.steer({down: ''});
+    const folder = devContainerFolder('c5524-attach', {name: 'C5524 Attach'});
+    const name = await openFolderWindow(folder);
+    try {
+      deepStrictEqual(
+        await engineDialogOf(
+          name,
+          () =>
+            paletteRun(name, 'Dev Containers: Attach to Running Container...'),
+          'Cancel',
+        ),
+        ENGINE_DIALOG,
+      );
+    } finally {
+      docker.steer({});
+      await closeWindow(name);
+    }
+  });
+
+  it('F-0202 AC-6 (c5524-again): after the dialog was dismissed, the same trigger shows it again and the check ran again, as the stand-in’s count of version queries grew', async function () {
+    skipUntilEngineFakes(this);
+    docker.steer({down: ''});
+    const folder = devContainerFolder('c5524-again', {name: 'C5524 Again'});
+    const name = await openFolderWindow(folder);
+    try {
+      async function trigger(): Promise<void> {
+        await reopenFromPalette(name);
+      }
+      const first = await engineDialogOf(name, trigger, 'Cancel');
+      const callsFirst = docker.versionCalls();
+      const second = await engineDialogOf(name, trigger, 'Cancel');
+      deepStrictEqual(
+        {
+          first,
+          second,
+          checkedFirst: callsFirst > 0,
+          checkedAgain: docker.versionCalls() > callsFirst,
+        },
+        {
+          first: ENGINE_DIALOG,
+          second: ENGINE_DIALOG,
+          checkedFirst: true,
+          checkedAgain: true,
+        },
+      );
+    } finally {
+      docker.steer({});
+      await closeWindow(name);
+    }
+  });
+
+  it('F-0202 AC-6 (c5524-attach-again): after the dialog was dismissed, Attach to Running Container... shows it again and its check ran again, as the stand-in’s count of version queries grew', async function () {
+    skipUntilEngineFakes(this);
+    docker.steer({down: ''});
+    const folder = devContainerFolder('c5524-attach-again', {
+      name: 'C5524 Attach Again',
+    });
+    const name = await openFolderWindow(folder);
+    try {
+      async function trigger(): Promise<void> {
+        await paletteRun(
+          name,
+          'Dev Containers: Attach to Running Container...',
+        );
+      }
+      const first = await engineDialogOf(name, trigger, 'Cancel');
+      const callsFirst = docker.versionCalls();
+      const second = await engineDialogOf(name, trigger, 'Cancel');
+      deepStrictEqual(
+        {
+          first,
+          second,
+          checkedFirst: callsFirst > 0,
+          checkedAgain: docker.versionCalls() > callsFirst,
+        },
+        {
+          first: ENGINE_DIALOG,
+          second: ENGINE_DIALOG,
+          checkedFirst: true,
+          checkedAgain: true,
+        },
+      );
+    } finally {
+      docker.steer({});
+      await closeWindow(name);
     }
   });
 });
