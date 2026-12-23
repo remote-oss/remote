@@ -32,7 +32,7 @@ exit 4
 `;
 
 /** All the text of `stream`, once the host has ended it. */
-async function textOf(stream: ExecReadStream): Promise<string> {
+export async function textOf(stream: ExecReadStream): Promise<string> {
   const decoder = new TextDecoder();
   let text = '';
   const listening = stream.onDidReceiveMessage(data => {
@@ -109,16 +109,20 @@ function connectionOver(connection: ExecConnection): EndpointConnection {
 
 /**
  * The endpoint port on the host of `server`: a connection to the helper's socket, which rejects when nothing listens
- * there. The window never listens; the helper does, on the host.
+ * there. The window never listens; the helper does, on the host. `beforeConnect` runs first, for every connection, and
+ * a rejection of it is the connect's.
  */
 export function execServerEndpointPort(
   server: Pick<ExecServer, 'fs'>,
+  beforeConnect: (endpoint: string) => Promise<void>,
 ): EndpointPort {
   return {
     listen: () =>
       Promise.reject(new Error('a window does not listen for a helper')),
-    connect: async endpoint =>
-      connectionOver(await server.fs.connect(endpoint)),
+    connect: async endpoint => {
+      await beforeConnect(endpoint);
+      return connectionOver(await server.fs.connect(endpoint));
+    },
   };
 }
 

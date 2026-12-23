@@ -35,6 +35,7 @@ const PLACED = {
 const CLIENT = {
   cliFolder: 'C:\\ext\\dist\\devcontainers-cli',
   preload: 'C:\\ext\\dist\\cli-preload.js',
+  programs: {},
   hashes: {'devcontainer.js': 'a'.repeat(64)},
 };
 

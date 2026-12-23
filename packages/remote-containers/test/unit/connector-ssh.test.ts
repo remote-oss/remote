@@ -2,6 +2,7 @@ import {deepStrictEqual} from 'node:assert';
 import type {Connected, DecodedTarget, Failed} from 'lib-authority';
 import type {ExecServer} from 'lib-server';
 import type {SshHost} from '../../src/connect/ssh-connect.ts';
+import type {ShutdownRequest} from '../../src/shutdown/protocol.ts';
 import type {NodeCliPorts} from '../../src/cli/node-cli-ports.ts';
 import {volumePayloadOf} from '../../src/volumes/volume-payload.ts';
 import {attachedPayloadOf} from '../../src/attach/payload.ts';
@@ -30,6 +31,8 @@ const OUTER: DecodedTarget = {
 interface Seen {
   servers: unknown[];
   dockerPaths: string[];
+  /** What the SSH host's shutdown helper was told, in order. */
+  hostShutdown: ShutdownRequest[];
 }
 
 /** The system calls of the SSH host, which the routed bootstrap's CLI must be started with. */
@@ -40,7 +43,7 @@ const HOST_PORTS: NodeCliPorts = {
 
 /** A scene whose SSH side makes a host of each exec server it is given, or fails with `failure`; with volumes, a clone can connect. */
 function sshScene(failure?: string, volumes = false, attached = false) {
-  const seen: Seen = {servers: [], dockerPaths: []};
+  const seen: Seen = {servers: [], dockerPaths: [], hostShutdown: []};
   const hostFolders: {exists: boolean} = {exists: true};
   const routeCalls: string[] = [];
   const standIns = {disposeFails: false};
@@ -57,6 +60,12 @@ function sshScene(failure?: string, volumes = false, attached = false) {
           }
           const host: SshHost = {
             alias: 'devbox',
+            shutdown: {
+              send: request => {
+                seen.hostShutdown.push(request);
+                return Promise.resolve();
+              },
+            },
             engineFor: dockerPath => {
               seen.dockerPaths.push(dockerPath);
               return engine;
@@ -160,16 +169,20 @@ describe('the connector nested in an SSH window (card #3245)', () => {
     deepStrictEqual([held?.dockerPath, held?.engineHost], ['docker', 'ssh']);
   });
 
-  it('F-1302 R-89: a connect over the SSH host’s engine tells the local shutdown helper nothing, where the same connect on this machine registers its connection, container and project', async () => {
-    const {scene, local} = await connectedOverSshAndLocally();
+  it('F-1302 R-89: a connect over the SSH host’s engine registers with the SSH host’s shutdown helper and tells the local one nothing, where the same connect on this machine registers with the local one', async () => {
+    const {scene, seen} = sshScene();
+    await scene.connector.connect(nestedInput({}));
+    const local = sceneOf();
+    await local.connector.connect(inputOf(PAYLOAD));
     deepStrictEqual(
       [
         scene.shutdownSent.map(request => request.type),
+        seen.hostShutdown.some(request => request.type === 'register'),
         local.shutdownSent.some(request => request.type === 'register'),
         scene.sink.lines.filter(line => line.message.includes('not stopped'))
           .length,
       ],
-      [[], true, 1],
+      [[], true, true, 0],
     );
   });
 

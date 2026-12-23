@@ -6,9 +6,16 @@ import {
   type RecentLabelPorts,
   type StoredEntry,
   storeRecentLabel,
+  storeVolumeRecentLabel,
   tildedPathOf,
+  type VolumeFacts,
+  volumeRecentLabel,
   type WindowEntry,
 } from '../../src/connect/recent-label.ts';
+import {
+  type DevContainerVolume,
+  UNIQUE_VOLUME,
+} from '../../src/volumes/volume-payload.ts';
 
 const TARGET: DevContainerFolder = {
   kind: 'folder',
@@ -68,6 +75,11 @@ function storing(
   return {
     store: (context?: string) =>
       storeRecentLabel(ports, template => template, logger, TARGET, context),
+    storeVolume: (
+      target: DevContainerVolume,
+      facts: VolumeFacts,
+      translate: (template: string) => string = template => template,
+    ) => storeVolumeRecentLabel(ports, translate, logger, target, facts),
     added,
     warned,
     reads: () => reads,
@@ -197,5 +209,99 @@ describe('storeRecentLabel', () => {
     deepStrictEqual(seen.warned, [
       'the Open Recent entry was not stored: refused',
     ]);
+  });
+});
+
+const VOLUME: DevContainerVolume = {
+  kind: 'volume',
+  repositoryPath: 'https://example.test/app.git',
+  volumeName: 'data',
+  folder: 'app',
+  inspectVolume: false,
+};
+
+const EXPLORED: DevContainerVolume = {
+  ...VOLUME,
+  repositoryPath: '',
+  folder: 'volume',
+  inspectVolume: true,
+};
+
+describe('volumeRecentLabel (card #5810, F-0504 AC-9 to AC-13)', () => {
+  function translate(template: string): string {
+    return template;
+  }
+
+  it('F-0504 AC-9: a clone into a unique volume names it `a unique volume` (STR:S432)', () => {
+    deepStrictEqual(
+      volumeRecentLabel(
+        {...VOLUME, volumeName: UNIQUE_VOLUME},
+        {kind: 'clone', created: true},
+        translate,
+      ),
+      'app in a unique volume [Dev Container]',
+    );
+  });
+
+  it('F-0504 AC-10: a clone that created its named volume names the volume (STR:S432)', () => {
+    deepStrictEqual(
+      volumeRecentLabel(VOLUME, {kind: 'clone', created: true}, translate),
+      'app in data [Dev Container]',
+    );
+  });
+
+  it('F-0504 AC-11: a clone into a volume that was there is the plain label (STR:S428)', () => {
+    deepStrictEqual(
+      volumeRecentLabel(VOLUME, {kind: 'clone', created: false}, translate),
+      'app [Dev Container]',
+    );
+  });
+
+  it('F-0504 AC-12: an explored volume that holds nothing is labelled `volume` (STR:S428)', () => {
+    deepStrictEqual(
+      volumeRecentLabel(EXPLORED, {kind: 'explore', empty: true}, translate),
+      'volume [Dev Container]',
+    );
+  });
+
+  it('F-0504 AC-13: an explored volume that holds anything, or whose content could not be read, names the volume (STR:S398)', () => {
+    deepStrictEqual(
+      [false, undefined].map(empty =>
+        volumeRecentLabel(EXPLORED, {kind: 'explore', empty}, translate),
+      ),
+      ['Volume data [Dev Container]', 'Volume data [Dev Container]'],
+    );
+  });
+
+  it('F-0504 BR-4: the label is the translated templates filled, the unique volume’s words too', () => {
+    function shout(template: string): string {
+      return template.toUpperCase();
+    }
+    deepStrictEqual(
+      volumeRecentLabel(
+        {...VOLUME, volumeName: UNIQUE_VOLUME},
+        {kind: 'clone', created: true},
+        shout,
+      ),
+      'app IN A UNIQUE VOLUME [DEV CONTAINER]',
+    );
+  });
+});
+
+describe('storeVolumeRecentLabel (card #5810)', () => {
+  it('F-0504 AC-9: adds the window with the volume’s label when the editor holds no label for it', async () => {
+    const scene = storing();
+    await scene.storeVolume(VOLUME, {kind: 'clone', created: true});
+    deepStrictEqual(scene.added, [
+      {...ENTRY, label: 'app in data [Dev Container]'},
+    ]);
+  });
+
+  it('F-0504 BR-4: a stored label is never replaced, so a reload that finds the volume there cannot turn S432 into S428', async () => {
+    const scene = storing({
+      stored: [{uri: ENTRY.uri, label: 'app in data [Dev Container]'}],
+    });
+    await scene.storeVolume(VOLUME, {kind: 'clone', created: false});
+    deepStrictEqual(scene.added, []);
   });
 });

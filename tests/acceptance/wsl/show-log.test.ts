@@ -32,16 +32,18 @@ import {indicatorMenu} from '../windows/authoring-support.ts';
 import {runFolder} from './wsl-support.ts';
 import {
   CONNECT_MILLISECONDS,
-  closedQuietly,
   connectWatched,
   connectedTo,
-  distros,
   folderIn,
-  inDistro,
   serverFolderOf,
-  terminate,
   titleOf,
 } from './wsl-connect-support.ts';
+import {
+  closedQuietly,
+  distros,
+  inDistro,
+  terminate,
+} from './wsl-windows-support.ts';
 import {
   EMPTY_WINDOW,
   linesSince,

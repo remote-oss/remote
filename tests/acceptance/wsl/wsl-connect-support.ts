@@ -1,11 +1,7 @@
-import {type WslDistros, wslText} from '../../../tools/acceptance-wsl.ts';
-import {runCommand} from '../../../tools/command-runner.ts';
 import {
-  closeWindow,
   editorProduct,
   inWindow,
   RESOLVING_INDICATOR,
-  variable,
   waitFor,
   windowEvents,
   windowState,
@@ -16,25 +12,10 @@ import {
   toastsSeenAt,
   watchToastsAt,
 } from '../windows/renderer.ts';
+import {distros, inDistro} from './wsl-windows-support.ts';
 
 /** How long a connect may take: a fresh one downloads and installs the server in the distro. */
 export const CONNECT_MILLISECONDS = 300_000;
-
-/** The run's distros, by role. */
-export function distros(): WslDistros {
-  return JSON.parse(variable('HARNESS_WSL_DISTROS')) as WslDistros;
-}
-
-/** Runs `command` in `distro` as its default user and gives what it printed, as plain text. */
-export function inDistro(distro: string, ...command: string[]): string {
-  const result = runCommand('wsl.exe', ['-d', distro, '--exec', ...command]);
-  if (result.status !== 0) {
-    throw new Error(
-      `wsl.exe -d ${distro} ${command.join(' ')} exited ${String(result.status)}: ${wslText(`${result.stdout}${result.stderr}`)}`,
-    );
-  }
-  return wslText(result.stdout).trim();
-}
 
 /** A folder `label` in the home of `distro`'s user, made fresh. */
 export function folderIn(distro: string, label: string): string {
@@ -93,7 +74,8 @@ function stageOf(recorded: string): string {
 
 /**
  * Opens `folder` of the distro the authority names as `authorityName` in a window named `label`, and waits for it to
- * connect; gives the indicator's text and each state of every toast the window showed, as `message [bar]`. A window
+ * connect; gives the indicator's text, each state of every toast the window showed, as `message [bar]`, and when the
+ * record began, undefined when it never did. A window
  * takes its name only once its resolve is over, so the record starts in the one page the open added, as soon as it is
  * there, and is read every round, so a state gone before a round, and a record a reload drops, are both kept.
  */
@@ -102,13 +84,19 @@ export async function connectWatched(
   distro: string,
   folder: string,
   label: string,
-): Promise<{indicator: string; stages: string[]; seconds: number}> {
+): Promise<{
+  indicator: string;
+  stages: string[];
+  seconds: number;
+  recordingAfterSeconds: number | undefined;
+}> {
   const authority = `wsl+${authorityName}`;
   const stages = new Set<string>();
   const started = Date.now();
   const gate = {done: false};
   const misses: string[] = [];
   const watched: number[] = [];
+  const recording: number[] = [];
   const pagesBefore = await pageAddresses();
   let page: string | undefined;
   async function recorded(): Promise<void> {
@@ -125,7 +113,9 @@ export async function connectWatched(
     if (page === undefined) {
       return;
     }
-    await watchToastsAt(page, '');
+    if ((await watchToastsAt(page, '')) && recording.length === 0) {
+      recording.push((Date.now() - started) / 1000);
+    }
     for (const each of await toastsSeenAt(page)) {
       stages.add(stageOf(each));
     }
@@ -161,6 +151,7 @@ export async function connectWatched(
         stages: [...stages],
         firstMiss: misses[0] ?? null,
         watchedAfterSeconds: watched[0] ?? null,
+        recordingAfterSeconds: recording[0] ?? null,
         connectedAfterSeconds: (Date.now() - started) / 1000,
       })}`,
     );
@@ -168,28 +159,12 @@ export async function connectWatched(
       indicator,
       stages: [...stages],
       seconds: (Date.now() - started) / 1000,
+      recordingAfterSeconds: recording[0],
     };
   } finally {
     gate.done = true;
     await sampler;
   }
-}
-
-/**
- * Closes window `label` at the end of a row without hiding a failed close: a window left open keeps its lease on the
- * distro's proxy, which the next row would join.
- */
-export async function closedQuietly(label: string): Promise<void> {
-  await closeWindow(label).catch((caught: unknown) => {
-    console.log(
-      `closing window ${label} failed: ${caught instanceof Error ? caught.message : String(caught)}`,
-    );
-  });
-}
-
-/** Stops `distro`, as `wsl --terminate` does. */
-export function terminate(distro: string): void {
-  runCommand('wsl.exe', ['--terminate', distro]);
 }
 
 /** The folder of the server of the editor’s commit in a distro of the run. */

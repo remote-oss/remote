@@ -163,3 +163,48 @@ describe('redaction (a candidate whose trimmed run is short)', () => {
     );
   });
 });
+
+describe('redaction (readable texts, card #5828)', () => {
+  const NAME = `remote.SSH.${'k'.repeat(32)}`;
+
+  it('a readable name of 32 characters stays and the 32-character value after it is marked', () => {
+    strictEqual(
+      redact(`${NAME} = "${'v'.repeat(32)}"`, [], [NAME]),
+      `${NAME} = "[redacted]"`,
+    );
+  });
+
+  it('a readable name inside a longer word is not carved out, so its run is marked', () => {
+    strictEqual(
+      redact(`x${NAME} and ${NAME}y`, [], [NAME]),
+      'xremote.SSH.[redacted] and remote.SSH.[redacted]',
+    );
+  });
+
+  it('a readable text that equals a named secret is still marked', () => {
+    strictEqual(redact(`a ${NAME} b`, [NAME], [NAME]), 'a [redacted] b');
+  });
+
+  it('a readable text with a plus sign is carved out as written, so its 32-character run stays', () => {
+    const text = `p+${'k'.repeat(32)}`;
+    strictEqual(redact(`a ${text} b`, [], [text]), `a ${text} b`);
+  });
+
+  it('a readable text with a dot does not match another character there, so the run around it is marked', () => {
+    strictEqual(
+      redact(`ax${'k'.repeat(32)}`, [], [`a.${'k'.repeat(32)}`]),
+      '[redacted]',
+    );
+  });
+
+  it('an empty readable text carves nothing out', () => {
+    strictEqual(redact('k'.repeat(32), [], ['']), '[redacted]');
+  });
+
+  it('a commit id and a readable name in one message are both kept', () => {
+    strictEqual(
+      redact(`${COMMIT_ID} ${NAME}`, [], [NAME]),
+      `${COMMIT_ID} ${NAME}`,
+    );
+  });
+});

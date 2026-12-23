@@ -1,0 +1,256 @@
+/**
+ * @fileoverview What the rows of F-1004 share: the host's throwaway GnuPG home with one key and its agent, which the
+ * editor of the launch reaches through its own `GNUPGHOME`, and folders whose containers have, or lack, GnuPG.
+ */
+
+import {execFile} from 'node:child_process';
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import path from 'node:path';
+import {promisify} from 'node:util';
+import {attachedWindowOpening} from '../windows/attach-support.ts';
+import {dockerWrapper} from '../windows/dev-containers-view.ts';
+import {setUserSetting} from '../windows/folder-windows.ts';
+import {
+  devContainerFolder,
+  openWindowNames,
+  variable,
+} from '../windows/harness.ts';
+import {
+  askedFileOf,
+  releasedPinentry,
+  unreleasedPinentry,
+  writtenPinentry,
+} from '../windows/pinentry-stand-in.ts';
+
+const execFileAsync = promisify(execFile);
+
+/** The host's GnuPG home of the run: the `GNUPGHOME` of the launch's editor. */
+function hostHome(): string {
+  return path.join(variable('HARNESS_RUN_FOLDER'), 'gnupg');
+}
+
+/** Runs the host's `gpg` with `parameters` in the run's home and gives its standard output. */
+async function hostGpg(parameters: string[], input = ''): Promise<string> {
+  const running = execFileAsync('gpg', ['--batch', ...parameters], {
+    env: {...process.env, GNUPGHOME: hostHome()},
+  });
+  running.child.stdin?.end(input);
+  return (await running).stdout;
+}
+
+/** The fingerprint of each primary key of `gpg --with-colons` output `colons`: the `fpr` line that follows each `pub` line, not those of its subkeys. */
+export function primaryFingerprints(colons: string): string[] {
+  const lines = colons.split('\n');
+  return lines.flatMap((line, index) =>
+    line.startsWith('pub:')
+      ? [
+          lines
+            .slice(index + 1)
+            .find(next => next.startsWith('fpr:'))
+            ?.split(':')[9] ?? '',
+        ]
+      : [],
+  );
+}
+
+/** The fingerprint of the first primary key of `colons`. */
+function fingerprintOf(colons: string): string {
+  const [fingerprint] = primaryFingerprints(colons);
+  if (fingerprint === undefined) {
+    throw new Error('the host key has no fingerprint');
+  }
+  return fingerprint;
+}
+
+/** Adds to the run's home a key of `userName` protected by `passphrase` (none for an empty one), and gives its fingerprint. */
+export async function hostKeyOf(
+  userName: string,
+  passphrase: string,
+): Promise<string> {
+  mkdirSync(hostHome(), {recursive: true, mode: 0o700});
+  await hostGpg([
+    '--pinentry-mode',
+    'loopback',
+    '--passphrase',
+    passphrase,
+    '--quick-generate-key',
+    userName,
+    'default',
+    'default',
+    'never',
+  ]);
+  const colons = await hostGpg([
+    '--with-colons',
+    '--fingerprint',
+    `=${userName}`,
+  ]);
+  return fingerprintOf(colons);
+}
+
+/** Removes the key `fingerprint`, with its secret key, from the run's home. */
+export async function removedHostKey(fingerprint: string): Promise<void> {
+  await hostGpg(['--yes', '--delete-secret-and-public-key', fingerprint]);
+}
+
+/** Writes the host agent's configuration: the pinentry stand-in, and loopback pinentry allowed or not, stated in the file. */
+function writeAgentConf(allowLoopback: boolean): void {
+  writeFileSync(
+    path.join(hostHome(), 'gpg-agent.conf'),
+    [
+      `pinentry-program ${writtenPinentry(variable('HARNESS_RUN_FOLDER'))}`,
+      allowLoopback ? 'allow-loopback-pinentry' : 'no-allow-loopback-pinentry',
+      '',
+    ].join('\n'),
+  );
+}
+
+/** Sets the host agent's loopback pinentry setting in its configuration and makes the running agent read it. */
+export async function hostLoopbackAllowed(allowed: boolean): Promise<void> {
+  writeAgentConf(allowed);
+  await execFileAsync('gpgconf', ['--reload', 'gpg-agent'], {
+    env: {...process.env, GNUPGHOME: hostHome()},
+  });
+}
+
+/** Sets the owner trust of the host key `fingerprint` to `level` (5 is full trust). */
+export async function hostOwnertrustSet(
+  fingerprint: string,
+  level: number,
+): Promise<void> {
+  await hostGpg(['--import-ownertrust'], `${fingerprint}:${String(level)}:\n`);
+}
+
+/** The lines of `gpg --export-ownertrust` of the host's home, with the comment lines that carry a date left out. */
+export async function hostOwnertrust(): Promise<string[]> {
+  return ownertrustLines(await hostGpg(['--export-ownertrust']));
+}
+
+/** The lines of `gpg --export-ownertrust` output `text` that are not comments. */
+export function ownertrustLines(text: string): string[] {
+  return text.split('\n').filter(line => line !== '' && !line.startsWith('#'));
+}
+
+/** Makes the run's home mode 0700 with one key that has no passphrase, starts its agent, and gives the key's fingerprint. */
+export async function hostKey(): Promise<string> {
+  mkdirSync(hostHome(), {recursive: true, mode: 0o700});
+  writeAgentConf(true);
+  const fingerprint = await hostKeyOf(
+    'Dev Containers Row <c5719@example.invalid>',
+    '',
+  );
+  await execFileAsync('gpgconf', ['--launch', 'gpg-agent'], {
+    env: {...process.env, GNUPGHOME: hostHome()},
+  });
+  return fingerprint;
+}
+
+/** The sha256 sum of the host's keybox file. */
+export function hostKeyboxSum(): Promise<string> {
+  return execFileAsync('sha256sum', [
+    path.join(hostHome(), 'pubring.kbx'),
+  ]).then(({stdout}) => stdout.split(' ')[0] ?? '');
+}
+
+/** The host's keys as `gpg --with-colons --list-keys` lists them. */
+export function hostColons(): Promise<string> {
+  return hostGpg(['--with-colons', '--list-keys']);
+}
+
+/** The validity field of the first `pub` line of `gpg --with-colons` output `colons`. */
+export function validityOf(colons: string): string | undefined {
+  return colons
+    .split('\n')
+    .find(line => line.startsWith('pub:'))
+    ?.split(':')[1];
+}
+
+/** Stops the agent of the run's home. */
+export async function stopHostAgent(): Promise<void> {
+  await execFileAsync('gpgconf', ['--kill', 'gpg-agent'], {
+    env: {...process.env, GNUPGHOME: hostHome()},
+  });
+}
+
+/**
+ * The folder `<run>/<name>` whose container is the run's image with `lines` after its `FROM`, and the remote user root;
+ * `configuration` is merged over its own.
+ */
+export function gpgFolder(
+  name: string,
+  lines: string,
+  configuration: Readonly<Record<string, unknown>> = {},
+): string {
+  const folder = devContainerFolder(name, {
+    image: undefined,
+    build: {dockerfile: 'Dockerfile'},
+    remoteUser: 'root',
+    ...configuration,
+  });
+  writeFileSync(
+    path.join(folder, '.devcontainer', 'Dockerfile'),
+    `FROM ${variable('HARNESS_DEVCONTAINER_IMAGE')}\n${lines}\n`,
+  );
+  return folder;
+}
+
+/** The lines that give an image GnuPG. */
+export const WITH_GNUPG = 'RUN apk add --no-cache --upgrade gnupg';
+
+/** What `docker inspect --format <format>` prints for `subject`. */
+export async function inspected(
+  format: string,
+  subject: string,
+): Promise<string> {
+  const {stdout} = await execFileAsync('docker', [
+    'inspect',
+    '--format',
+    format,
+    subject,
+  ]);
+  return stdout.trim();
+}
+
+/** Forgets what the pinentry stand-in was asked, so that a row reads what its own attempt asks. */
+export function clearedAsked(): void {
+  rmSync(askedFileOf(variable('HARNESS_RUN_FOLDER')), {force: true});
+  unreleasedPinentry(variable('HARNESS_RUN_FOLDER'));
+}
+
+/** What the pinentry stand-in wrote when the host agent asked it for a passphrase, or nothing. */
+export function askedOfPinentry(): string {
+  const file = askedFileOf(variable('HARNESS_RUN_FOLDER'));
+  return existsSync(file) ? readFileSync(file, 'utf8') : '';
+}
+
+/** Lets the pinentry stand-in that waits for a passphrase end, so that the host agent that asked it is free again. */
+export function releasedAsked(): void {
+  releasedPinentry(variable('HARNESS_RUN_FOLDER'));
+}
+
+/**
+ * Attaches a new window to the running container `containerId` from the launch's own window, with the attach picker
+ * listing that container alone, and gives the new window's name once it is connected. The picker's setting is left set:
+ * {@link unlistedAttach} resets it.
+ */
+export async function attachedTo(containerId: string): Promise<string> {
+  const name = (await inspected('{{.Name}}', containerId)).replace(/^\//u, '');
+  await setUserSetting(
+    'dev.containers.dockerPath',
+    dockerWrapper(
+      'c5719-listing',
+      `if [ "$1" = ps ]; then shift; exec docker ps --filter id=${containerId} "$@"; fi`,
+    ),
+  );
+  return attachedWindowOpening(name, openWindowNames());
+}
+
+/** Gives the attach picker back its own listing. */
+export function unlistedAttach(): Promise<void> {
+  return setUserSetting('dev.containers.dockerPath', undefined);
+}

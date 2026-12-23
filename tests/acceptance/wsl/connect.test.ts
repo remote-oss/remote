@@ -1,6 +1,4 @@
 import {deepStrictEqual} from 'node:assert';
-import {wslText} from '../../../tools/acceptance-wsl.ts';
-import {runCommand} from '../../../tools/command-runner.ts';
 import {
   inWindow,
   reloadWindow,
@@ -10,27 +8,22 @@ import {
 import {openAddress} from '../windows/explorer-folders.ts';
 import {changedKeys, extensionStateOf} from '../windows/global-state.ts';
 import {
-  closedQuietly,
-  serverFolderOf,
-  terminate,
   CONNECT_MILLISECONDS,
   connectedTo,
   connectWatched,
-  distros,
   folderIn,
-  inDistro,
+  serverFolderOf,
   titleOf,
 } from './wsl-connect-support.ts';
+import {
+  closedQuietly,
+  distros,
+  indicatorFor,
+  inDistro,
+  running,
+  terminate,
+} from './wsl-windows-support.ts';
 import {dialogOf, toastFacts} from '../windows/renderer.ts';
-
-/** Whether `distro` is running, from `wsl -l --running`. */
-function running(distro: string): boolean {
-  const result = runCommand('wsl.exe', ['-l', '--running', '--quiet']);
-  return wslText(result.stdout)
-    .split(/\r?\n/u)
-    .map(line => line.trim())
-    .includes(distro);
-}
 
 /**
  * The WSL log of window `name`, as WSL: Show Log replays it into the terminal: the lines it adds to the launch's copy of the
@@ -126,15 +119,18 @@ describe('the WSL connect (card #5226)', function () {
     terminate(ubuntu2);
     const label = 'c6-installed';
     try {
-      const {stages, seconds} = await connectWatched(
+      const {stages, seconds, recordingAfterSeconds} = await connectWatched(
         ubuntu2,
         ubuntu2,
         folder,
         label,
       );
       deepStrictEqual(
-        stages.filter(each => /Downloading|Unpacking/u.test(each)),
-        [],
+        {
+          recording: recordingAfterSeconds !== undefined,
+          stages: stages.filter(each => /Downloading|Unpacking/u.test(each)),
+        },
+        {recording: true, stages: []},
         `${stages.join('\n')}; connected in ${String(seconds)} s`,
       );
     } finally {
@@ -147,15 +143,18 @@ describe('the WSL connect (card #5226)', function () {
     const folder = folderIn(ubuntu2, 'c6-running');
     const label = 'c6-running';
     try {
-      const {stages, seconds} = await connectWatched(
+      const {stages, seconds, recordingAfterSeconds} = await connectWatched(
         ubuntu2,
         ubuntu2,
         folder,
         label,
       );
       deepStrictEqual(
-        stages.filter(each => /Downloading|Unpacking/u.test(each)),
-        [],
+        {
+          recording: recordingAfterSeconds !== undefined,
+          stages: stages.filter(each => /Downloading|Unpacking/u.test(each)),
+        },
+        {recording: true, stages: []},
         `${stages.join('\n')}; connected in ${String(seconds)} s`,
       );
     } finally {
@@ -189,15 +188,21 @@ describe('the WSL connect (card #5226)', function () {
     const folder = folderIn(ubuntu1, 'c6-wsl1');
     const label = 'c6-wsl1';
     try {
-      const {indicator, stages} = await connectWatched(
+      const {indicator, stages, recordingAfterSeconds} = await connectWatched(
         ubuntu1,
         ubuntu1,
         folder,
         label,
       );
       deepStrictEqual(
-        indicator.includes(indicatorFor(ubuntu1)),
-        true,
+        {
+          connected: indicator.includes(indicatorFor(ubuntu1)),
+          recording: recordingAfterSeconds !== undefined,
+          subsystem: stages.filter(each =>
+            each.includes('Starting Linux Subsystem'),
+          ),
+        },
+        {connected: true, recording: true, subsystem: []},
         `${indicator}; ${stages.join('\n')}`,
       );
     } finally {

@@ -1942,13 +1942,16 @@ describe('acceptance', () => {
           ...[
             'wsl-linux',
             'wsl-linux-web',
+            'wsl-mac',
             'wsl',
+            'wsl-trust',
             'wsl-absent',
             'wsl-nodistro',
           ].map(wslOnly),
           containersOnly('containers-wsl'),
           containersOnly('containers-distro-only'),
           containersOnly('containers-desktop'),
+          containersOnly('containers-desktop-tr'),
           wslOnly('wsl-linux-standdown'),
           ...[
             'explorer',
