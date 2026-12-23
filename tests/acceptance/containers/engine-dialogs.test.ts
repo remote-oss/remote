@@ -41,6 +41,7 @@ import {
   type DialogKind,
   dialogKindOf,
   dialogOf,
+  notifications,
   primaryButtonOf,
   quickPickFacts,
   statusItem,
@@ -945,6 +946,10 @@ async function pressed(
   return openedUrls().slice(before);
 }
 
+/** The start of the notification that a folder with a configuration shows, which is not this command's. */
+const REOPEN_NOTIFICATION =
+  'Folder contains a Dev Container configuration file.';
+
 describe('the answers to the dialogs of the engine checks (card #3645, F-0201)', function () {
   this.timeout(900_000);
 
@@ -960,7 +965,7 @@ describe('the answers to the dialogs of the engine checks (card #3645, F-0201)',
     await removeComposeContainers();
   });
 
-  it('F-0201 AC-3 (e3-answers): in the missing-Docker dialog Install and License open the vendor’s own pages, never Microsoft’s short links, and Cancel opens nothing, and the window stays local with nothing made after each', async function () {
+  it('F-0201 AC-3, F-0203 AC-36 (e3-answers): in the missing-Docker dialog of a configured program that does not resolve, with its detail naming the program and the license, License, Cancel and Install (primary) in that order and no notification, Install and License open the vendor’s own pages, never Microsoft’s short links, and Cancel opens nothing, and the window stays local with nothing made after each', async function () {
     // The criterion is for Linux; the dialog of a missing program on Windows names no value (7.E10).
     if (process.platform === 'win32') {
       this.skip();
@@ -976,11 +981,20 @@ describe('the answers to the dialogs of the engine checks (card #3645, F-0201)',
       const before = await dockerHolds(folder);
       const activated = activations(name);
       const answers: Record<string, string[]> = {};
+      const read: DialogFacts[] = [];
+      const notified: string[][] = [];
       for (const button of ['Install', 'License', 'Cancel']) {
-        answers[button] = await pressed(name, button);
+        answers[button] = await pressed(name, button, read);
+        notified.push(
+          (await notifications(name)).filter(
+            text => !text.startsWith(REOPEN_NOTIFICATION),
+          ),
+        );
       }
       deepStrictEqual(
         {
+          read,
+          notified,
           answers,
           microsoft: openedUrls().some(url => /aka\.ms|microsoft/i.test(url)),
           remoteName: (await windowState(name)).remoteName,
@@ -990,6 +1004,12 @@ describe('the answers to the dialogs of the engine checks (card #3645, F-0201)',
             JSON.stringify(before),
         },
         {
+          read: [
+            missingDockerReading(value),
+            missingDockerReading(value),
+            missingDockerReading(value),
+          ],
+          notified: [[], [], []],
           answers: {
             Install: [LINKS.install],
             License: [LINKS.licence],
