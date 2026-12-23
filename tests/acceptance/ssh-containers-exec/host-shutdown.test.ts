@@ -2,7 +2,7 @@
  * @fileoverview The shutdown helper on the SSH host (card #5665, F-0417 AC-29, AC-31, AC-32): a window whose container
  * runs on the engine of an SSH host stops that container, on that host, once the window closes, and leaves it running
  * when the configuration says shutdownAction none. F-0417 AC-29, an SSH host that is the runner itself, has no row:
- * it needs an sshd on the runner (limitation issue #5736); AC-31's row is the nearest proof.
+ * its row is card #5736, which needs an sshd on the runner; AC-31's row is the nearest proof.
  *
  * Linux only: the CLI-source editor needs the CLI archives, which only a job with their token can fetch.
  */
