@@ -10,9 +10,9 @@ import {
   appendScript,
   closeWindow,
   connectedWithin,
+  endHostSsh,
   fingerprintOf,
   hostAnswer,
-  hostConnections,
   inWindow,
   kill,
   noHelperWithin,
@@ -135,13 +135,7 @@ describe('F-2311, agent forwarding into a server that is already running (card c
     try {
       await connectedWithin('c99-back', INSTALL_MILLISECONDS);
       const before = await linkTargets();
-      let ended = 0;
-      for (const connection of await hostConnections()) {
-        if (connection.program === 'ssh') {
-          process.kill(connection.processId);
-          ended += 1;
-        }
-      }
+      const ended = await endHostSsh();
       await waitFor(
         'the window to be connected again',
         async () => {

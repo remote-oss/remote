@@ -768,6 +768,23 @@ export function hostConnections(): Promise<
   );
 }
 
+/**
+ * Ends every `ssh` of this machine that holds a connection to the host container, as a lost connection ends it: the
+ * local connection server's in the shared mode, each window's own in the terminal mode, so the windows reconnect by
+ * themselves on every client. It gives how many it ended.
+ */
+export async function endHostSsh(): Promise<number> {
+  const ended = new Set(
+    (await hostConnections())
+      .filter(connection => connection.program === 'ssh')
+      .map(connection => connection.processId),
+  );
+  for (const processId of ended) {
+    process.kill(processId);
+  }
+  return ended.size;
+}
+
 /** Cuts the host container's network, as a lost network is cut; a row that cuts restores it in a `finally`. */
 export function cutHostNetwork(): void {
   cutNetwork(runCommand, variable('HARNESS_CONTAINER'));

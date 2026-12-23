@@ -6,7 +6,7 @@ import {
   connectionHelpers,
   connectionLog,
   cutHostNetwork,
-  hostConnections,
+  endHostSsh,
   inWindow,
   nextEmptyWindow,
   openWindow,
@@ -234,7 +234,7 @@ describe('F-2604: TCP forwarding disabled on the server', function () {
 
   it("F-2604 AC-24 (c85-disturbed): a cut and restored network, or the end of the window's ssh, after the failure adds no notice or dialog", async () => {
     const seen: Array<Awaited<ReturnType<typeof failureOf>>> = [];
-    const ended: string[] = [];
+    let ended = 0;
     for (const disturbance of ['network', 'ssh']) {
       await closeAllButLocal();
       await keepingSettings(async () => {
@@ -250,19 +250,14 @@ describe('F-2604: TCP forwarding disabled on the server', function () {
             restoreHostNetwork();
           }
         } else {
-          for (const connection of await hostConnections()) {
-            if (connection.program === 'ssh') {
-              process.kill(connection.processId);
-              ended.push('ssh');
-            }
-          }
+          ended += await endHostSsh();
         }
         await new Promise(resolve => setTimeout(resolve, 20_000));
         seen.push(await failureOf(name));
       });
     }
     deepStrictEqual(
-      [seen.map(entry => entry.slice(0, 2)), ended.length > 0],
+      [seen.map(entry => entry.slice(0, 2)), ended > 0],
       [
         [
           [0, 1],

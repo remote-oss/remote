@@ -11,7 +11,7 @@ import {
   connectedWithin,
   connectionLog,
   cutHostNetwork,
-  hostConnections,
+  endHostSsh,
   inWindow,
   openWindow,
   readUserSettings,
@@ -203,11 +203,7 @@ describe('the session troubleshooting terminal (card connect-136)', function () 
         // The second attempt cannot reach the host, so it fails with another recognised issue: the network is cut, and
         // the connection the local server holds is ended, so that the attempt opens a new one.
         cutHostNetwork();
-        for (const connection of await hostConnections()) {
-          if (connection.program === 'ssh') {
-            process.kill(connection.processId);
-          }
-        }
+        await endHostSsh();
         signal(release);
         await waitFor(
           'the second failure dialog, of another issue',
