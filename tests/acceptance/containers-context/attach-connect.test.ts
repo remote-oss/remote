@@ -10,7 +10,7 @@ import {
 import {setUserSetting} from '../windows/folder-windows.ts';
 import {
   closeWindow,
-  variable,
+  containersStorage,
   waitFor,
   windowNames,
   windowState,
@@ -22,14 +22,7 @@ const MARKS = '/tmp/c163-marks';
 
 /** The attach file of the container `NAME`, in the extension's global storage. */
 function attachFile(): string {
-  return path.join(
-    variable('HARNESS_USER_DATA'),
-    'User',
-    'globalStorage',
-    'remote-oss.remote-containers',
-    'nameConfigs',
-    `${NAME}.json`,
-  );
+  return containersStorage('nameConfigs', `${NAME}.json`);
 }
 
 describe('Attached connect (card containers-163, #2030)', function () {
