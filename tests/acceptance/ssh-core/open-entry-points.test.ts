@@ -34,6 +34,7 @@ import {
   windowState,
 } from '../windows/harness.ts';
 import {closeAllButLocal, password} from '../windows/maintenance.ts';
+import {coreButtons} from '../windows/platform-forms.ts';
 import {
   answerDialog,
   answerFileDialog,
@@ -358,7 +359,11 @@ describe('opening folders, workspaces and links on an SSH host (card #2623, F-25
       {
         scheme: true,
         before: false,
-        asked: {message: CONSENT, details: '', buttons: ['Cancel', 'Open']},
+        asked: {
+          message: CONSENT,
+          details: '',
+          buttons: coreButtons(['Cancel', 'Open']),
+        },
         dialog: undefined,
         notices: [],
         windows: [window],
@@ -1330,17 +1335,29 @@ describe('opening folders, workspaces and links on an SSH host (card #2623, F-25
           {
             message: 'Do you trust the authors of the files in this folder?',
             details: '',
-            buttons: ['Manage', 'Cancel', 'Trust Folder & Continue'],
+            buttons: coreButtons([
+              'Manage',
+              'Cancel',
+              'Trust Folder & Continue',
+            ]),
           },
           {
             message: 'Do you trust the authors of the files in this workspace?',
             details: '',
-            buttons: ['Manage', 'Cancel', 'Trust Workspace & Continue'],
+            buttons: coreButtons([
+              'Manage',
+              'Cancel',
+              'Trust Workspace & Continue',
+            ]),
           },
           {
             message: 'Do you trust the authors of the files in this workspace?',
             details: '',
-            buttons: ['Manage', 'Cancel', 'Trust Workspace & Continue'],
+            buttons: coreButtons([
+              'Manage',
+              'Cancel',
+              'Trust Workspace & Continue',
+            ]),
           },
         ],
         own: 0,

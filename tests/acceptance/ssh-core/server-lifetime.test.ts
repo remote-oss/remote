@@ -515,8 +515,8 @@ describe('the grace time of the server a connect starts (card #2651, F-2413)', f
       },
       {
         reconnecting: true,
-        attempting: ['Dismiss', 'Reload Window'],
-        countdown: ['Reload Window', 'Dismiss', 'Reconnect Now'],
+        attempting: coreButtons(['Dismiss', 'Reload Window']),
+        countdown: coreButtons(['Reload Window', 'Dismiss', 'Reconnect Now']),
         gaveUp: [
           GAVE_UP,
           coreButtons(['Cancel', 'Reload Window']),
