@@ -108,6 +108,8 @@ async function toastShown(name: string, message: string): Promise<void> {
 /** One reading of Starting Docker's toast: when it was taken, and the toasts of that text with their buttons. */
 interface StartingReading {
   takenAt: number;
+  /** How long the read took, in milliseconds. */
+  readMilliseconds: number;
   starting: Array<{
     message: string;
     buttons: Array<{label: string; primary: boolean}>;
@@ -116,12 +118,13 @@ interface StartingReading {
 
 /** Reads window `name`'s Starting Docker toast every 100 ms until `stop`; a reading across a reload is skipped. */
 function watchingStarting(name: string) {
-  return sampled<StartingReading>(async () => ({
-    takenAt: Date.now(),
-    starting: (await toastFacts(name)).filter(toast =>
+  return sampled<StartingReading>(async () => {
+    const takenAt = Date.now();
+    const starting = (await toastFacts(name)).filter(toast =>
       toast.message.startsWith(STARTING),
-    ),
-  }));
+    );
+    return {takenAt, readMilliseconds: Date.now() - takenAt, starting};
+  });
 }
 
 /** How the Starting Docker readings show it: when it first showed and last showed, how many separate stretches it showed in. */
@@ -157,7 +160,7 @@ function measuredCheck(
   const shown =
     span === undefined || first === undefined
       ? ''
-      : `, Starting Docker first seen ${String(first.takenAt - span.startedAt)} ms after the first held request began`;
+      : `, Starting Docker first read ${String(first.takenAt - span.startedAt)} ms after the check's first call began (the read took ${String(first.readMilliseconds)} ms)`;
   return span === undefined
     ? 'no held request was measured'
     : `measured check ${String(span.endedAt - span.startedAt)} ms${shown}`;
