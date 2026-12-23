@@ -7,6 +7,7 @@ import {
   connectionLog,
   cutHostNetwork,
   endHostSsh,
+  hostConnections,
   inWindow,
   nextEmptyWindow,
   openWindow,
@@ -238,6 +239,7 @@ describe('F-2604: TCP forwarding disabled on the server', function () {
   it("F-2604 AC-24 (c85-disturbed): a cut and restored network, or the end of the window's ssh, after the failure adds no notice or dialog", async () => {
     const seen: Array<Awaited<ReturnType<typeof failureOf>>> = [];
     let ended = 0;
+    let heldAfterDialog = 0;
     for (const disturbance of ['network', 'ssh']) {
       await closeAllButLocal();
       await keepingSettings(async () => {
@@ -252,15 +254,24 @@ describe('F-2604: TCP forwarding disabled on the server', function () {
           } finally {
             restoreHostNetwork();
           }
-        } else {
+        } else if (usesLocalServer()) {
           ended += await endHostSsh();
+        } else {
+          // The terminal mode of a Windows client (#3943): the window's own ssh ends with its failure, so this half has
+          // no ssh to end. It checks that none holds the host after the dialog, then waits for a notice as elsewhere.
+          heldAfterDialog = (await hostConnections()).filter(
+            connection => connection.program === 'ssh',
+          ).length;
         }
         await new Promise(resolve => setTimeout(resolve, 20_000));
         seen.push(await failureOf(name));
       });
     }
     deepStrictEqual(
-      [seen.map(entry => entry.slice(0, 2)), ended > 0 || !usesLocalServer()],
+      [
+        seen.map(entry => entry.slice(0, 2)),
+        usesLocalServer() ? ended > 0 : heldAfterDialog === 0,
+      ],
       [
         [
           [0, 1],
