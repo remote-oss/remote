@@ -1797,6 +1797,7 @@ export function launchesOf(root: string): Launch[] {
       files: [
         'activation.test.ts',
         'connect-linux.test.ts',
+        'desktop-ids.test.ts',
         'show-log-local.test.ts',
         'add-distro-local.test.ts',
         'no-distro-button.test.ts',
@@ -1835,11 +1836,27 @@ export function launchesOf(root: string): Launch[] {
         'connect.test.ts',
         'detached-readout.test.ts',
         'distros.test.ts',
+        'picker.test.ts',
         'quiet-start.test.ts',
       ],
       withExtensions: ['remote-oss.remote-wsl'],
       namedOnly: true,
       wslDistros: true,
+    },
+    // The connect commands from a folder in Restricted Mode, over the run's distros.
+    {
+      ...TRUST_LAUNCH,
+      label: 'wsl-trust',
+      suite: 'wsl',
+      files: ['picker-trust.test.ts'],
+      withExtensions: ['remote-oss.remote-wsl'],
+      namedOnly: true,
+      wslDistros: true,
+      settings: {
+        ...TRUST_LAUNCH.settings,
+        ...PALETTE_HISTORY_OFF,
+        'security.workspace.trust.startupPrompt': 'never',
+      },
     },
     // A Windows machine with WSL uninstalled: the platform workflow's Windows job of this launch runs `wsl --uninstall`
     // first, and its rows read what the WSL commands do when the feature is not there. A folder opens in Restricted Mode.
