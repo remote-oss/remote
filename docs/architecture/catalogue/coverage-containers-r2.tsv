@@ -497,7 +497,7 @@ F-0304.AC-38	acceptance
 F-0304.AC-39	acceptance	
 F-0304.AC-40	todo	
 F-0304.AC-41	acceptance	
-F-0304.AC-42	todo	
+F-0304.AC-42	acceptance	
 F-0304.AC-43	todo	
 F-0304.AC-44	acceptance	
 F-0304.AC-45	acceptance	
@@ -509,11 +509,11 @@ F-0304.AC-50	acceptance
 F-0304.AC-51	acceptance	
 F-0304.AC-52	acceptance	
 F-0304.AC-53	acceptance	
-F-0304.AC-54	todo	
+F-0304.AC-54	acceptance	
 F-0304.AC-55	todo	
 F-0304.AC-56	todo	
 F-0304.AC-57	todo	
-F-0304.AC-58	todo	
+F-0304.AC-58	acceptance	
 F-0304.AC-59	acceptance	
 F-0304.AC-60	core	core: the editor resolves its own shell environment from the login-shell profile before any extension runs, and the substitution reads that environment
 F-0304.AC-61	todo	
