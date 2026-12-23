@@ -14,7 +14,7 @@ import {
 } from '../../src/pipeline/bounds.ts';
 
 describe('the connect bounds', () => {
-  it('F-2403 AC-24: half an hour for the host download, a minute for the server to listen', () => {
+  it('F-2403 AC-24 (server-bounds): half an hour for the host download, a minute for the server to listen', () => {
     deepStrictEqual(SERVER_BOUNDS, {downloadSeconds: 1800, readySeconds: 15});
   });
 
