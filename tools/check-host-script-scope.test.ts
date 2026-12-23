@@ -5,6 +5,7 @@ import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {
   type ExpectedScope,
+  emptyScopeOf,
   expectedScopeOf,
   type FileScope,
   HELPER_ROWS,
@@ -29,22 +30,7 @@ const RUNNER_LIST =
 
 /** A scope of `file` with the fields `fields` changes. */
 function scopeWith(fields: Partial<FileScope>, file = FILE): FileScope {
-  return {
-    file,
-    hostScriptCalls: 0,
-    hostScriptRows: 0,
-    posixPathCalls: 0,
-    posixPathRows: 0,
-    playedHostCalls: 0,
-    playedHostRows: 0,
-    windowsClientCalls: 0,
-    windowsClientRows: 0,
-    runnerImported: false,
-    startsPwsh: false,
-    platformSkips: [],
-    rowTitles: [],
-    ...fields,
-  };
+  return {...emptyScopeOf(file), ...fields};
 }
 
 /** A scope file's expectations with the fields `fields` changes. */

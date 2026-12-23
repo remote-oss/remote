@@ -382,16 +382,9 @@ function programOf(call: typescript.CallExpression): string | undefined {
     : undefined;
 }
 
-/** What the unit test file `file`, a repository path, holds, from its text. */
-export function scopeOf(file: string, text: string): FileScope {
-  const source = typescript.createSourceFile(
-    file,
-    text,
-    typescript.ScriptTarget.Latest,
-    true,
-  );
-  const constants = constantsOf(source);
-  const scope: FileScope = {
+/** The scope of `file` before its text is read: no helper calls, no rows, no runner and no skips. */
+export function emptyScopeOf(file: string): FileScope {
+  return {
     file,
     hostScriptCalls: 0,
     hostScriptRows: 0,
@@ -406,6 +399,18 @@ export function scopeOf(file: string, text: string): FileScope {
     platformSkips: [],
     rowTitles: [],
   };
+}
+
+/** What the unit test file `file`, a repository path, holds, from its text. */
+export function scopeOf(file: string, text: string): FileScope {
+  const source = typescript.createSourceFile(
+    file,
+    text,
+    typescript.ScriptTarget.Latest,
+    true,
+  );
+  const constants = constantsOf(source);
+  const scope = emptyScopeOf(file);
   function report(node: typescript.Node, form: string): void {
     const line = source.getLineAndCharacterOfPosition(node.getStart(source));
     scope.platformSkips.push(`${file}:${String(line.line + 1)}: ${form}`);
