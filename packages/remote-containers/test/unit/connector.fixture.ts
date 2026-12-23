@@ -216,6 +216,8 @@ export interface Scene {
   stopped: number;
   /** The lifecycle's runs after `prepare`, in order: `blocking`, then `background`. */
   lifecycleRuns: string[];
+  /** The dotfiles each background start was given. */
+  backgroundDotfiles: unknown[];
   /** How many engine calls had been made when each blocking lifecycle command run began. */
   callsBeforeBlocking: number[];
   /** The `postStartStage` flags `adopt` was called with, in order. */
@@ -608,6 +610,7 @@ export function sceneOf(
     relays: [],
     stopped: 0,
     lifecycleRuns: [],
+    backgroundDotfiles: [],
     callsBeforeBlocking: [],
     adoptedStages: [],
     attachConfig: undefined,
@@ -685,6 +688,9 @@ export function sceneOf(
       dockerCredentialHelper: undefined,
       gitCredentialHelperConfigLocation: undefined,
       deprecatedGitCredentialHelperConfigLocation: undefined,
+      dotfilesRepository: undefined,
+      dotfilesInstallCommand: undefined,
+      dotfilesTargetPath: undefined,
     },
     machineSettingsFile: '',
     machineReads: [],
@@ -1060,10 +1066,11 @@ export function sceneOf(
       scene.lifecycleRuns.push(`blocking ${JSON.stringify(remoteEnvironment)}`);
       return Promise.resolve(scene.blockingResult);
     },
-    startBackground: (remoteEnvironment, personalize) => {
+    startBackground: (remoteEnvironment, personalize, dotfiles) => {
       scene.lifecycleRuns.push(
         `background ${JSON.stringify(remoteEnvironment)}`,
       );
+      scene.backgroundDotfiles.push(dotfiles);
       scene.personalize = personalize;
     },
     stopBackground: () => {

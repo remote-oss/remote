@@ -269,7 +269,7 @@ async function prepareAndStart(
     cancellation,
   );
   if (outcome.kind === 'ready') {
-    lifecycle.startBackground({}, personalize);
+    lifecycle.startBackground({}, personalize, undefined);
   }
   return outcome;
 }
@@ -2918,20 +2918,28 @@ describe('containerLifecycleOf', () => {
     const order: string[] = [];
     const bridge = fakeBridge();
     const {lifecycle, sink} = lifecycleOver(bridge);
-    lifecycle.startBackground({}, () => {
-      order.push('never');
-      return Promise.resolve();
-    });
+    lifecycle.startBackground(
+      {},
+      () => {
+        order.push('never');
+        return Promise.resolve();
+      },
+      undefined,
+    );
     await lifecycle.prepare(
       REQUEST,
       () => undefined,
       () => undefined,
       new AbortController().signal,
     );
-    lifecycle.startBackground({DISPLAY: ':1'}, () => {
-      order.push(`personalize after ${String(bridge.runs.length)}`);
-      return Promise.resolve();
-    });
+    lifecycle.startBackground(
+      {DISPLAY: ':1'},
+      () => {
+        order.push(`personalize after ${String(bridge.runs.length)}`);
+        return Promise.resolve();
+      },
+      undefined,
+    );
     await settle();
     await settle();
     const failing = fakeBridge();
@@ -2943,10 +2951,14 @@ describe('containerLifecycleOf', () => {
       () => undefined,
       new AbortController().signal,
     );
-    second.lifecycle.startBackground({}, () => {
-      order.push('after a failure');
-      return Promise.resolve();
-    });
+    second.lifecycle.startBackground(
+      {},
+      () => {
+        order.push('after a failure');
+        return Promise.resolve();
+      },
+      undefined,
+    );
     await settle();
     await settle();
     deepStrictEqual(
@@ -3152,7 +3164,7 @@ describe("an adopted container's background run (card #4423, F-0602 AC-32)", () 
       },
       true,
     );
-    lifecycle.startBackground({}, () => Promise.resolve());
+    lifecycle.startBackground({}, () => Promise.resolve(), undefined);
     await settle();
     await settle();
     return {calls, logged};
@@ -3267,5 +3279,45 @@ describe('the post-start stage of the background run (card #3718, F-0415 AC-28 B
       {stopForPersonalization: true, remoteEnvironment: {}},
       {remoteEnvironment: {}},
     ]);
+  });
+
+  it('F-1007 AC-2, AC-34 (the options): the dotfiles go to the run that stops for the personalization and to the post-start run, which reports the marker', async () => {
+    const bridge = bridgeWithMerged({postStartCommands: ['x']});
+    const {lifecycle} = lifecycleOver(bridge);
+    await lifecycle.prepare(
+      REQUEST,
+      () => undefined,
+      () => undefined,
+      new AbortController().signal,
+    );
+    lifecycle.startBackground({}, () => Promise.resolve(), {
+      repository: 'owner/repo',
+      installCommand: 'make-setup',
+      targetPath: '~/dots',
+    });
+    await settle();
+    await settle();
+    deepStrictEqual(
+      bridge.runs.map(run => run.options),
+      [
+        {
+          stopForPersonalization: true,
+          remoteEnvironment: {},
+          dotfiles: {
+            repository: 'owner/repo',
+            installCommand: 'make-setup',
+            targetPath: '~/dots',
+          },
+        },
+        {
+          remoteEnvironment: {},
+          dotfiles: {
+            repository: 'owner/repo',
+            installCommand: 'make-setup',
+            targetPath: '~/dots',
+          },
+        },
+      ],
+    );
   });
 });
