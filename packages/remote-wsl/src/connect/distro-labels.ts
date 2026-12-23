@@ -40,7 +40,7 @@ export function distroLabelsOf(
   const registered = new Map<string, {dispose(): void}>();
   return rows => {
     for (const entry of rows) {
-      const authority = `wsl+${entry.name}`;
+      const authority = `wsl-${entry.name}`;
       const shown = tooltipNameOf(entry.name);
       const replaced = registered.get(authority);
       registered.set(
