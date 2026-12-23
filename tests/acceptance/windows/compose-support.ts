@@ -330,15 +330,17 @@ export async function composeContainersOfRun(): Promise<string[]> {
     .filter(line => line !== '');
 }
 
-/** The networks that Compose projects hold now. */
-export async function composeNetworks(): Promise<string[]> {
+/** The networks that Compose projects hold now, or those of the project `project` when it is given. */
+export async function composeNetworks(project?: string): Promise<string[]> {
   return (
     await docker(
       'network',
       'ls',
       '--quiet',
       '--filter',
-      'label=com.docker.compose.project',
+      project === undefined
+        ? 'label=com.docker.compose.project'
+        : `label=com.docker.compose.project=${project}`,
     )
   )
     .split('\n')

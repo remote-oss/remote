@@ -5,6 +5,7 @@ import {
   activeEditorOf,
   closeWindow,
   containersLog,
+  containersLogSince,
   devContainersOf,
   inWindow,
   reopenStarted,
@@ -472,24 +473,33 @@ describe('a Compose start that fails (F-0413 7.E5–7.E9)', function () {
 
   it('F-0413 AC-16 (c5841-pull): a service whose image cannot be pulled ends in the generic dialog some time after Reopen, with no container, network or image of the project', async () => {
     const name = 'c5841-pull';
+    const project = `${name}_devcontainer`;
     const folder = composeFolder({
       name,
       place: 'devcontainer',
       composeText: composeOf(name, {image: 'localhost:1/c5841-missing:none'}),
     });
+    const mark = containersLog().length;
     const read = await failing(folder, async shown => ({
       text: shown.text,
-      notAtOnce: shown.milliseconds >= 1000,
+      pullFailed: containersLogSince(mark).some(line =>
+        line.includes(
+          'Command failed: docker pull localhost:1/c5841-missing:none',
+        ),
+      ),
+      afterSeveralSeconds: shown.milliseconds >= 3000,
       containers: await composeContainersOfRun(),
-      networks: await composeNetworks(),
+      networks: await composeNetworks(project),
       images: [
         ...(await derivedImagesOf(name)),
         ...(await imagesOf('localhost:1/c5841*')),
+        ...(await imagesOf(`${project}*`)),
       ],
     }));
     deepStrictEqual(read, {
       text: GENERIC_DIALOG,
-      notAtOnce: true,
+      pullFailed: true,
+      afterSeveralSeconds: true,
       containers: [],
       networks: [],
       images: [],
@@ -564,19 +574,29 @@ describe('a Compose start that fails (F-0413 7.E5–7.E9)', function () {
       composeText: composeOf(name, {}),
       configuration: {runServices: ['nosuch']},
     });
+    const mark = containersLog().length;
     const read = await failing(folder, async shown => ({
       text: shown.text,
+      rejected: containersLogSince(mark).some(line =>
+        line.includes('no such service: nosuch'),
+      ),
       containers: await composeContainersOfRun(),
       projectContainers: await containerNamesOf(project),
-      networks: await composeNetworks(),
+      networks: await composeNetworks(project),
       volumes: await volumeNamesOf(project),
+      images: [
+        ...(await derivedImagesOf(name)),
+        ...(await imagesOf(`${project}*`)),
+      ],
     }));
     deepStrictEqual(read, {
       text: GENERIC_DIALOG,
+      rejected: true,
       containers: [],
       projectContainers: [],
       networks: [],
       volumes: [],
+      images: [],
     });
   });
 });
