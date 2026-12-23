@@ -13,9 +13,17 @@ export interface DockerStandIn {
   program: string;
   steer(files: Readonly<Record<string, string | undefined>>): void;
   versionCalls(): number;
-  /** From the start of the first call that `delay-versions` held to the end of the last, in epoch milliseconds; none before one was held. */
-  heldSpan(): {startedAt: number; endedAt: number} | undefined;
+  /** From the start of the first call at or after `since` to the end of the last call `delay-versions` held, in epoch milliseconds; none before one was held. */
+  heldSpan(since: number): {startedAt: number; endedAt: number} | undefined;
   remove(): void;
+}
+
+/** The lines of `file` in `state`, each split on spaces into numbers. */
+function numbersOf(state: string, file: string): number[][] {
+  return readFileSync(path.join(state, file), 'utf8')
+    .split('\n')
+    .filter(line => line !== '')
+    .map(line => line.split(' ').map(Number));
 }
 
 /**
@@ -24,7 +32,7 @@ export interface DockerStandIn {
  * version query) or `down-resolve` exists (the plain `docker version` of the resolve-time check alone). `down-zero`
  * answers the first check's structured query as a client with no daemon does, but exits 0; `up-failing` answers it as
  * the real daemon does, but exits 1. The seconds `delay-versions` holds delay `docker --version` and every `docker
- * version`, which `heldSpan` then times. Every other call goes to the real docker.
+ * version`, which `heldSpan` then times from the first call after a given moment. Every other call goes to the real docker.
  */
 export function standInDocker(stateName: string): DockerStandIn {
   const state = path.join(variable('HARNESS_RUN_FOLDER'), stateName);
@@ -36,6 +44,7 @@ export function standInDocker(stateName: string): DockerStandIn {
     'docker',
     `state=${shellPath(state)}
 now() { perl -MTime::HiRes=time -e 'printf "%d", time*1000' 2>/dev/null || echo $(( $(date +%s) * 1000 )); }
+echo "$(now)" >> "$state/starts"
 if { [ "$1" = --version ] || [ "$1" = version ]; } && [ -f "$state/delay-versions" ]; then
   began=$(now)
   sleep "$(cat "$state/delay-versions")"
@@ -67,6 +76,7 @@ exec docker "$@"`,
         'delay',
         'delay-versions',
         'spans',
+        'starts',
         'down',
         'down-resolve',
         'down-zero',
@@ -89,16 +99,15 @@ exec docker "$@"`,
         return 0;
       }
     },
-    heldSpan: () => {
+    heldSpan: since => {
       try {
-        const spans = readFileSync(path.join(state, 'spans'), 'utf8')
-          .split('\n')
-          .filter(line => line !== '')
-          .map(line => line.split(' ').map(Number));
-        return {
-          startedAt: Math.min(...spans.map(([began]) => began ?? 0)),
-          endedAt: Math.max(...spans.map(([, ended]) => ended ?? 0)),
-        };
+        const started = numbersOf(state, 'starts')
+          .map(([began]) => began ?? 0)
+          .filter(began => began >= since);
+        const ended = numbersOf(state, 'spans').map(([, over]) => over ?? 0);
+        return started.length === 0 || ended.length === 0
+          ? undefined
+          : {startedAt: Math.min(...started), endedAt: Math.max(...ended)};
       } catch {
         return undefined;
       }

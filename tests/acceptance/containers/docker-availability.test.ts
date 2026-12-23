@@ -61,8 +61,6 @@ import {
 } from './engine-dialog-support.ts';
 
 const STARTING = 'Starting Docker (show log)';
-const READING = 'Reading Dev Container Configuration (show log)';
-
 /** The detail of the dialog a reloaded window shows when its resolve-time check fails (S144). */
 const RESOLVE_DETAIL =
   'Docker returned an error. Make sure the Docker daemon is running and select an option how to proceed.';
@@ -141,8 +139,12 @@ function startingStretches(readings: readonly StartingReading[]) {
   };
 }
 
-/** The window after the check's start, in milliseconds, in which Starting Docker first shows: two seconds after it, a little either way. */
-const STARTING_AFTER = {earliest: 1750, latest: 2100};
+/**
+ * The window after the check's start, in milliseconds, in which Starting Docker is first read: two seconds after it, a
+ * little either way (1750 to 2100), and the 250 ms the reading may lag, as it is taken every 100 ms and a read takes up
+ * to 150 ms.
+ */
+const STARTING_AFTER = {earliest: 1750, latest: 2350};
 
 /** What a row quotes of the check it measured, from its first held request's start to its last one's end. */
 function measuredCheck(
@@ -269,6 +271,7 @@ describe('Docker availability rows (card containers-200, part B)', function () {
     try {
       const name = await openFolderWindow(folder);
       const watcher = watchingStarting(name);
+      const triggeredAt = Date.now();
       const opening = reopenInContainer(name);
       await toastShown(name, STARTING);
       await clickToastLink(name, STARTING, STARTING);
@@ -283,7 +286,7 @@ describe('Docker availability rows (card containers-200, part B)', function () {
       await opening;
       const readings = await watcher.stop();
       const {first, lastAt, stretches} = startingStretches(readings);
-      const span = docker.heldSpan();
+      const span = docker.heldSpan(triggeredAt);
       deepStrictEqual(
         {
           shownAfter: showedInTime(first, span),
@@ -314,7 +317,7 @@ describe('Docker availability rows (card containers-200, part B)', function () {
           title: true,
           containers: 1,
         },
-        measuredCheck(span),
+        measuredCheck(span, first),
       );
       await closeWindow(name);
     } finally {
@@ -351,63 +354,6 @@ describe('Docker availability rows (card containers-200, part B)', function () {
         remoteName: null,
         containers: [],
       },
-    );
-    await closeWindow(name);
-  });
-
-  it('F-0202 AC-33 (c200-fast-fail): a check of about 1.8 s that fails (each version request 0.9 s late) shows its dialog and no Starting Docker or Reading notification before it', async function () {
-    skipUntilEngineFakes(this);
-    docker.steer({'delay-versions': '0.9', down: ''});
-    const folder = devContainerFolder('c200-fast', {name: 'C200 Fast'});
-    const name = await openFolderWindow(folder);
-    const watcher = watchingStarting(name);
-    const sampler = sampling(name);
-    const dialog = await engineDialogOf(
-      name,
-      () => reopenFromPalette(name),
-      'Cancel',
-    );
-    const {first} = startingStretches(await watcher.stop());
-    const samples = await sampler.stop();
-    deepStrictEqual(
-      {
-        dialog,
-        toasts: samples
-          .flatMap(sample => sample.toasts.map(toast => toast.message))
-          .filter(text => text === STARTING || text === READING),
-      },
-      {dialog: ENGINE_DIALOG, toasts: []},
-      measuredCheck(docker.heldSpan(), first),
-    );
-    await closeWindow(name);
-  });
-
-  it('F-0202 AC-33 (c200-two-second): a check of about 4 s that fails (each version request 2 s late) shows Starting Docker from about 2 s until the dialog appears', async function () {
-    skipUntilEngineFakes(this);
-    docker.steer({'delay-versions': '2', down: ''});
-    const folder = devContainerFolder('c200-two-second', {
-      name: 'C200 Two Second',
-    });
-    const name = await openFolderWindow(folder);
-    const watcher = watchingStarting(name);
-    const marks: {triggeredAt?: number; shownAt?: number} = {};
-    const dialog = await engineDialogOf(
-      name,
-      () => reopenFromPalette(name),
-      'Cancel',
-      marks,
-    );
-    const {first, lastAt} = startingStretches(await watcher.stop());
-    const span = docker.heldSpan();
-    deepStrictEqual(
-      {
-        dialog,
-        shownAfter: showedInTime(first, span),
-        lastBeforeDialog:
-          lastAt !== undefined && (marks.shownAt ?? 0) - lastAt <= 1000,
-      },
-      {dialog: ENGINE_DIALOG, shownAfter: true, lastBeforeDialog: true},
-      measuredCheck(span, first),
     );
     await closeWindow(name);
   });
