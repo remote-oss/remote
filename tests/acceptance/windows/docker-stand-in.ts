@@ -3,7 +3,7 @@
  * checks: a program for `dev.containers.dockerPath` whose version queries answer as the files of its state folder say.
  */
 
-import {mkdirSync, rmSync, writeFileSync} from 'node:fs';
+import {mkdirSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
 import {variable} from './harness.ts';
 import {scriptProgram, shellPath} from './script-program.ts';
@@ -12,6 +12,7 @@ import {scriptProgram, shellPath} from './script-program.ts';
 export interface DockerStandIn {
   program: string;
   steer(files: Readonly<Record<string, string | undefined>>): void;
+  versionCalls(): number;
   remove(): void;
 }
 
@@ -31,6 +32,7 @@ export function standInDocker(stateName: string): DockerStandIn {
     'docker',
     `state=${shellPath(state)}
 if [ "$1" = version ]; then
+  echo version >> "$state/calls"
   if [ -f "$state/delay" ]; then sleep "$(cat "$state/delay")"; fi
   if [ -f "$state/down" ] || { [ -f "$state/down-resolve" ] && [ $# -eq 1 ]; }; then
     echo '${error}' >&2
@@ -42,13 +44,22 @@ exec docker "$@"`,
   return {
     program,
     steer: files => {
-      for (const file of ['delay', 'down', 'down-resolve']) {
+      for (const file of ['calls', 'delay', 'down', 'down-resolve']) {
         const text = files[file];
         if (text === undefined) {
           rmSync(path.join(state, file), {force: true});
         } else {
           writeFileSync(path.join(state, file), text);
         }
+      }
+    },
+    versionCalls: () => {
+      try {
+        return readFileSync(path.join(state, 'calls'), 'utf8')
+          .split('\n')
+          .filter(line => line !== '').length;
+      } catch {
+        return 0;
       }
     },
     remove: () => {
