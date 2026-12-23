@@ -387,9 +387,12 @@ jobs:
           Get-Service ssh-agent | Format-Table -AutoSize Name, Status, StartType
       # Gpg4win for the containers-agent launch's gpg relay on a Windows host (#5789): the release's installer, pinned by
       # version and the sha256 its package-integrity page gives, run silently, and its GnuPG bin folder put on PATH for
-      # the later steps. The step prints gpgconf's version and the agent's extra socket, the file the relay reads. An
-      # installer that fails or leaves no gpgconf.exe fails the step by name: that is a limitation of the hosted runner,
-      # for its issue, never a skip. tools/gpg4win-step.test.ts runs this step's script with stand-ins.
+      # the later steps. The step prints gpgconf's version and the agent's extra socket, the file the relay reads. It
+      # waits for the installer's own process, at most 10 minutes: Start-Process -Wait also waits for every process the
+      # installer started, and a process it leaves running held the step to its time limit with nothing printed. Its
+      # handle is read at the start, as the process's exit code is only kept for a handle opened while it ran. An
+      # installer that fails, never ends or leaves no gpgconf.exe fails the step by name: that is a limitation of the
+      # hosted runner, for its issue, never a skip. tools/gpg4win-step.test.ts runs this step's script with stand-ins.
       - name: Gpg4win, for the containers-agent launch
         if: contains(env.LAUNCHES, 'containers-agent')
         timeout-minutes: 15
@@ -401,7 +404,14 @@ jobs:
           Invoke-WebRequest $env:GPG4WIN_URL -OutFile $installer
           $hash = (Get-FileHash $installer -Algorithm SHA256).Hash.ToLower()
           if ($hash -ne $env:GPG4WIN_SHA256) { "::error::the Gpg4win installer from $env:GPG4WIN_URL has sha256 $hash, not its pin (#5789)"; exit 1 }
-          $install = Start-Process -FilePath $installer -ArgumentList '/S' -Wait -PassThru
+          $install = Start-Process -FilePath $installer -ArgumentList '/S' -PassThru
+          $null = $install.Handle
+          "the Gpg4win installer from $env:GPG4WIN_URL has its pin, and runs as process $($install.Id)"
+          if (-not $install.WaitForExit(600000)) {
+            $children = @(Get-CimInstance Win32_Process -Filter "ParentProcessId = $($install.Id)" | ForEach-Object Name)
+            "::error::Gpg4win's installer, process $($install.Id), had not ended after 10 minutes on this runner, with the child processes [$($children -join ', ')]: a limitation of the hosted runner, for its issue (#5789)"
+            exit 1
+          }
           if ($install.ExitCode -ne 0) {
             "::error::Gpg4win's installer ended with exit code $($install.ExitCode) on this runner: a limitation of the hosted runner, for its issue (#5789)"
             exit 1
