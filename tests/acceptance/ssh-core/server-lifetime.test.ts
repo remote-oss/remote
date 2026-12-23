@@ -111,12 +111,12 @@ function logFilesOf(folder: string): string[] {
   });
 }
 
-/** What the windows' own logs (core's) say the client received from the server since `since` (milliseconds). */
+/** What the windows' own logs (core's) say the client received from the server since `since` (milliseconds); core ends a line with CR LF on Windows. */
 function clientGraceSince(since: number): string[] {
   return logFilesOf(editorLogsFolder())
     .flatMap(file =>
       readFileSync(file, 'utf8')
-        .split('\n')
+        .split(/\r?\n/u)
         .filter(line =>
           line.includes('Client received grace time from server'),
         ),

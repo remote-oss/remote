@@ -65,10 +65,10 @@ async function asking(
   return known;
 }
 
-/** The lines of the file `file` that are not empty. */
+/** The lines of the file `file` that are not empty; ssh ends a line with CR LF on Windows. */
 function knownLines(file: string): string[] {
   return readFileSync(file, 'utf8')
-    .split('\n')
+    .split(/\r?\n/u)
     .filter(line => line.trim() !== '');
 }
 
