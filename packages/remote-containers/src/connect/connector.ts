@@ -258,6 +258,12 @@ import {
   dockerOnPath,
   setDockerCredentials,
 } from '../personalization/docker-credentials.ts';
+import {
+  copyKeyring,
+  type GpgTarget,
+  gpgTargetOf,
+  type KeyringFile,
+} from '../personalization/gpg-agent.ts';
 import {OWN_PREFIX} from '../personalization/docker-config-file.ts';
 import {
   dockerConfigurationOf,
@@ -706,6 +712,10 @@ export interface ContainerConnectorDependencies {
   randomUuid(): string;
   /** The text of this machine's Docker configuration file, or `undefined` when there is none or it can't be read. */
   hostDockerConfiguration(): Promise<string | undefined>;
+  /** The `gpg` kind, whose container socket is at `socketPath`. */
+  gpgRelayKind(socketPath: string): RelayKind;
+  /** The files of this machine's GnuPG keyring that exist: none when it has no home folder or no `gpgconf`. */
+  hostKeyring(cancellation: AbortSignal): Promise<KeyringFile[]>;
   /** This machine's Git configuration files and Git, which the personalization copies from. */
   hostGitConfig(): HostGitConfig;
   /** Starts a connection's relay host (`relays/relay-host.ts`). */
@@ -2691,6 +2701,7 @@ export function containerConnectorOf(
     // A rejection that nothing awaits, because the relay host did not start, is not the connect's to report.
     userAsked?.catch(() => undefined);
     const docker = await dockerWanted(tail, personalization, cancellation);
+    const gnupg = await gpgTarget(tail, cancellation);
     const agent = dependencies.agentRelay();
     const {containerEnv, waylandTarget, ...target} = tail.relayHost;
     const started = await dependencies.startRelayHost({
@@ -2701,6 +2712,9 @@ export function containerConnectorOf(
         agent.kind,
         ...(await dependencies.relayKinds(containerEnv, cancellation)),
         ...(credentials || docker ? [dependencies.credentialRelayKind()] : []),
+        ...(gnupg === undefined
+          ? []
+          : [dependencies.gpgRelayKind(gnupg.socket)]),
       ],
       cancellation,
     });
@@ -2727,6 +2741,15 @@ export function containerConnectorOf(
         `ssh-agent: SSH_AUTH_SOCK in container (${relayPath}) forwarded to local host (${agent.hostAgentPath}).`,
       );
     }
+    if (gnupg !== undefined && started.host.kinds.includes('gpg')) {
+      await copyKeyring({
+        channel: tail.channel,
+        home: gnupg.home,
+        files: await dependencies.hostKeyring(cancellation),
+        logger,
+        cancellation,
+      });
+    }
     if (!(IPC_VARIABLE in started.host.variables)) {
       return;
     }
@@ -2742,6 +2765,22 @@ export function containerConnectorOf(
     if (docker) {
       await dockerCredentialHelper(tail, files, cancellation);
     }
+  }
+
+  /**
+   * Where GnuPG in the container keeps its agent socket and home folder, when the container has it already: the
+   * forwarding is set up for a container that has `gpg` when the connect begins, never for one a hook installs it in.
+   * A container without it, or that cannot be asked, is logged and gets no forwarding.
+   */
+  async function gpgTarget(
+    tail: ChannelTarget,
+    cancellation: AbortSignal,
+  ): Promise<GpgTarget | undefined> {
+    const found = await gpgTargetOf(tail.channel, cancellation);
+    if (found.kind === 'failed') {
+      logger.warn(`GnuPG in the container was not asked: ${found.detail}`);
+    }
+    return found.kind === 'found' ? found.target : undefined;
   }
 
   /**

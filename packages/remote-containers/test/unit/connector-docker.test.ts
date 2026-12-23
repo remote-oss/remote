@@ -1,5 +1,5 @@
 import {deepStrictEqual} from 'node:assert';
-import {connected, type Scene, sceneOf} from './connector.fixture.ts';
+import {connected, loggedAt, type Scene, sceneOf} from './connector.fixture.ts';
 
 const HELPER =
   '/usr/local/bin/docker-credential-dev-containers-3526aaa4-84e7-483c-9907-b150715f1e47';
@@ -11,18 +11,12 @@ function dockerScene(): Scene {
     kind: 'started',
     host: {
       variables: {REMOTE_CONTAINERS_IPC: '/tmp/i.sock'},
+      kinds: [],
       dispose: () => undefined,
     },
   };
   scene.hostDockerConfiguration = '{"credsStore": "desktop"}';
   return scene;
-}
-
-/** The lines the connector logged at `level`, as their messages. */
-function loggedAt(scene: Scene, level: string): string[] {
-  return scene.sink.lines
-    .filter(line => line.level === level)
-    .map(line => line.message);
 }
 
 describe('the Docker credential helper in the connect (F-1005, card #5712)', () => {

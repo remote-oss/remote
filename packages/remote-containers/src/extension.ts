@@ -323,6 +323,12 @@ import {hostGitConfigOf} from './personalization/host-git-config.ts';
 import {readHostKnownHosts} from './personalization/known-hosts-copy.ts';
 import {agentRelayKind, hostAgentPath} from './relays/agent-relay.ts';
 import {connectToDisplay} from './relays/net-host-end.ts';
+import {gpgRelayKind} from './relays/gpg-relay.ts';
+import {
+  hostAgentExtraSocket,
+  type HostGnupgPorts,
+  hostKeyringFiles,
+} from './relays/host-gpg.ts';
 import {mountWaylandSocketOf, waylandMountOf} from './relays/wayland.ts';
 import {credentialRelayKind} from './relays/credential-relay.ts';
 import {answerDockerCredential} from './relays/docker-credential-relay.ts';
@@ -1139,6 +1145,11 @@ function userSetting(entry: SettingEntry): unknown {
     },
     entry,
   );
+}
+
+/** What the host's GnuPG reading needs of this machine: the user's home folder and the editor's own environment. */
+function hostGnupgPorts(): HostGnupgPorts {
+  return {host: {home: os.homedir(), environment: process.env}};
 }
 
 /** The sources of the effective engine, read from the editor as they are now. */
@@ -4977,6 +4988,37 @@ export async function activate(
       hostKnownHosts: () => readHostKnownHosts(os.homedir()),
       randomName: () => randomBytes(8).toString('hex'),
       randomUuid: () => randomUUID(),
+      gpgRelayKind: socketPath =>
+        gpgRelayKind(
+          {
+            logger: served.logger,
+            platform: process.platform,
+            processId: process.pid,
+            hostSocketPath: cancellation =>
+              hostAgentExtraSocket(hostGnupgPorts(), cancellation),
+            readSocketFile: file => readFile(file),
+            connectUnix: (file, cancellation) =>
+              connectToDisplay({kind: 'unix', path: file}, cancellation),
+            connectTcp: (port, cancellation) =>
+              connectToDisplay(
+                {kind: 'tcp', host: '127.0.0.1', port},
+                cancellation,
+              ),
+            unreachable: file => {
+              void vscode.window.showInformationMessage(
+                displayText('S097', translate, [
+                  displayText('gpgAgent', translate),
+                  displayText('localHost', translate),
+                  file,
+                ]),
+                displayText('S122', translate),
+              );
+            },
+          },
+          socketPath,
+        ),
+      hostKeyring: cancellation =>
+        hostKeyringFiles(hostGnupgPorts(), cancellation),
       hostDockerConfiguration: () => readHostDockerConfiguration(os.homedir()),
       hostGitConfig: () =>
         hostGitConfigOf({

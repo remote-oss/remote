@@ -3708,6 +3708,7 @@ describe('the platform cases (card coverage-12)', () => {
             DOCKER_HOST: '',
           },
         ],
+        ['containers-agent', {GNUPGHOME: '<run>/gnupg'}],
         ['containers-agent-dead', {SSH_AUTH_SOCK: '<run>/dead-agent.sock'}],
         [
           'containers-volume',
