@@ -477,6 +477,7 @@ export function portsOf(state: Setup): {ports: ReopenPorts; sink: MemorySink} {
         outer,
         host: {
           alias: 'devbox',
+          shutdown: {send: () => Promise.resolve()},
           engineFor: () => {
             throw new Error('the rows of the reopen do not run git');
           },

@@ -29,6 +29,7 @@ import {
 } from '../windows/harness.ts';
 import {dismissals} from '../windows/maintenance.ts';
 import {harnessLines} from '../windows/config-keywords-support.ts';
+import {clientProcesses} from '../windows/host-processes.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -36,19 +37,16 @@ const execFileAsync = promisify(execFile);
 const START_LIMIT = 40;
 
 /** The lines of this user's processes whose command line names `alias`, ssh processes only. */
-async function sshOf(alias: string): Promise<string[]> {
-  const {stdout} = await execFileAsync('ps', [
-    '-u',
-    String(process.getuid?.() ?? 0),
-    '-o',
-    'pid=,args=',
-  ]);
-  return stdout
-    .split('\n')
-    .filter(
+function sshOf(alias: string): Promise<string[]> {
+  const lines = clientProcesses(['-u', String(process.getuid?.() ?? 0)]).map(
+    each => `${each.processId} ${each.commandLine}`,
+  );
+  return Promise.resolve(
+    lines.filter(
       line =>
         line.includes(alias) && /\bssh\b/.test(line) && !line.includes('ps -u'),
-    );
+    ),
+  );
 }
 
 /** How many ssh processes the wrapper lets an attempt start before it holds the next ones. */

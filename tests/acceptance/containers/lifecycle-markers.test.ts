@@ -10,6 +10,7 @@ import {
   devContainerFolder,
   reloadWindow,
   reopenInContainer,
+  terminalNames,
   variable,
   waitFor,
 } from '../windows/harness.ts';
@@ -277,6 +278,97 @@ ${accountDockerfileLines('vscode')}`,
       await removeContainers(reload);
       await removeContainers(forms);
       await removeContainers(solo);
+    }
+  });
+
+  /** A folder that builds an image with the account `vscode`, with a devcontainer.json that sets none of the lifecycle commands. */
+  function commandlessFolder(label: string): string {
+    const folder = devContainerFolder(label, {
+      name: label,
+      build: {dockerfile: 'Dockerfile'},
+      remoteUser: 'vscode',
+    });
+    mkdirSync(path.join(folder, '.devcontainer'), {recursive: true});
+    writeFileSync(
+      path.join(folder, '.devcontainer', 'Dockerfile'),
+      `FROM ${variable('HARNESS_DEVCONTAINER_IMAGE')}
+${accountDockerfileLines('vscode')}`,
+    );
+    return folder;
+  }
+
+  /** Whether the path `target` exists in container `containerId`. */
+  async function existsIn(
+    containerId: string,
+    target: string,
+  ): Promise<boolean> {
+    try {
+      await execFileAsync('docker', [
+        'exec',
+        containerId,
+        'test',
+        '-e',
+        target,
+      ]);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  it('BR-17 of F-0415 (c5760-no-commands): a configuration that sets no lifecycle command and no dotfiles apply leaves the home with no .devcontainer folder', async () => {
+    const folder = commandlessFolder('c5760-no-commands');
+    try {
+      const logMark = containersLog().length;
+      const name = await openFolderWindow(folder);
+      await reopenInContainer(name);
+      const containerId = await containerOf(folder);
+      await waitFor(
+        'the background run to end',
+        () =>
+          containersLogSince(logMark).includes(
+            'the lifecycle commands finished',
+          ),
+        120_000,
+      );
+      const exists = await existsIn(containerId, '/home/vscode/.devcontainer');
+      await closeWindow(name);
+      deepStrictEqual({exists}, {exists: false});
+    } finally {
+      await removeContainers(folder);
+    }
+  });
+
+  it('BR-17 of F-0415 (c5760-reload-no-commands): a reload of the container of a configuration with no lifecycle command shows no Configuring terminal, runs no lifecycle command and still leaves the home with no .devcontainer folder', async () => {
+    const folder = commandlessFolder('c5760-reload-no-commands');
+    try {
+      const name = await openFolderWindow(folder);
+      await reopenInContainer(name);
+      const containerId = await containerOf(folder);
+      const logMark = containersLog().length;
+      await reloadWindow(name);
+      await waitFor(
+        'the background run of the reload to end',
+        () =>
+          containersLogSince(logMark).includes(
+            'the lifecycle commands finished',
+          ),
+        120_000,
+      );
+      const after = containersLogSince(logMark);
+      const terminals = await terminalNames(name);
+      const exists = await existsIn(containerId, '/home/vscode/.devcontainer');
+      await closeWindow(name);
+      deepStrictEqual(
+        {
+          configuring: terminals.includes('Configuring...'),
+          runningLines: after.filter(line => line.startsWith('Running the')),
+          exists,
+        },
+        {configuring: false, runningLines: [], exists: false},
+      );
+    } finally {
+      await removeContainers(folder);
     }
   });
 });
