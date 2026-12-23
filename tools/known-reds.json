@@ -168,15 +168,5 @@
     "owner": "triton",
     "evidence": 51202907254,
     "added": "2026-12-23"
-  },
-  {
-    "launch": "containers-view",
-    "file": "containers-view/palette-install-items.test.ts",
-    "title": "F-0207 AC-7, AC-8 (c5297-palette): a Windows window with a folder lists Install Docker in WSL right after Install Docker, a macOS or Linux window lists the same set without it, and none of them has run",
-    "platform": "linux",
-    "card": 5395,
-    "owner": "dike-b",
-    "evidence": 51202907254,
-    "added": "2026-12-23"
   }
 ]
