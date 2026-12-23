@@ -38,8 +38,9 @@ const PLATFORM_OF_MODE: Readonly<Record<Mode, PlatformHint>> = {
  * - in the command mode, the host's `<shell> -c` reads the files a shell reads on every start, and the bootstrap's
  *   login shell reads the login files and those again.
  *
- * Alpine's bash started as `-bash` and non-interactive reads none of its files, which is the host's own behaviour.
- * Debian-built bash, as Ubuntu's, reads `~/.bashrc` for a command sshd runs. fish opens only with its platform known
+ * Alpine's bash started as `-bash` and non-interactive reads none of its files, so in the default mode the bootstrap
+ * gives it the one read it missed (card #3574): `.bash_profile` runs once there too, and `.bashrc` is not read. A
+ * command sshd runs (`bash -c`) reads no `~/.bashrc` on Alpine, and Debian-built bash, as Ubuntu's, reads it. fish opens only with its platform known
  * (F-2206 7.E5), so it has no default-mode row.
  */
 function expectedRuns(
@@ -54,7 +55,7 @@ function expectedRuns(
       return {'.profile': 1};
     case '/bin/bash':
       if (mode === 'default') {
-        return {'.bash_profile': alpine ? 0 : 1, '.bashrc': 0};
+        return {'.bash_profile': 1, '.bashrc': 0};
       }
       return {'.bash_profile': 1, '.bashrc': alpine ? 0 : 1};
     case '/bin/zsh':
@@ -158,6 +159,21 @@ describe('#3368, F-2704 AC-14: a connect runs each startup file as many times as
       after(() => {
         host?.stop();
       });
+
+      if (shell === '/bin/bash') {
+        it('#3574, F-2704 AC-34: a later connect to the same host runs .bash_profile once again, and no .bashrc', async () => {
+          const running = started(host);
+          const first = await runsOnConnect(running, files, 'unknown');
+          const later = await runsOnConnect(running, files, 'unknown');
+          deepStrictEqual(
+            [first, later],
+            [
+              {'.bash_profile': 1, '.bashrc': 0},
+              {'.bash_profile': 1, '.bashrc': 0},
+            ],
+          );
+        });
+      }
 
       for (const mode of ['default', 'command'] as const) {
         const expected = expectedRuns(base, shell, mode);

@@ -112,6 +112,32 @@ describe('the Add Dev Container Configuration Files command (card containers-80)
     ]);
   });
 
+  it('F-0302 AC-9 (c5521-backslash): a configuration the copy reports with a backslash, as a Windows host writes the path, opens in the preview, and a file whose name only ends like it does not', async () => {
+    const found = sceneOf({
+      ...WRITTEN,
+      files: ['.devcontainer\\devcontainer.json'],
+      target: 'C:\\work\\p',
+    });
+    await createDevContainerFile(found.ports)();
+    const other = sceneOf({
+      ...WRITTEN,
+      files: ['.devcontainer\\my-devcontainer.json'],
+      target: 'C:\\work\\p',
+    });
+    await createDevContainerFile(other.ports)();
+    deepStrictEqual(
+      [found.calls, other.calls],
+      [
+        [
+          'wizard /w/p',
+          'preview C:\\work\\p\\.devcontainer\\devcontainer.json',
+          'offerReopen folder',
+        ],
+        ['wizard /w/p', 'offerReopen folder'],
+      ],
+    );
+  });
+
   it('F-0302 AC-5: a write to the store opens the stored configuration and offers the user data variant', async () => {
     const scene = sceneOf({
       ...WRITTEN,

@@ -450,7 +450,7 @@ describe('connection handler (contracts §4 S9)', () => {
     const HAND_OVER = probeHandOverLine('m1', 'POSIX-PROGRAM');
     const OPENING = {
       kind: 'detect',
-      posix: {program: 'POSIX-PROGRAM', prelude: 'P\n'},
+      posix: {program: 'POSIX-PROGRAM', prelude: 'P\n', lead: '' as string},
       windows: {line: 'WINDOWS-LINE\n'},
     } as const;
     const RUN_REQUEST = {
@@ -463,8 +463,8 @@ describe('connection handler (contracts §4 S9)', () => {
     } as const;
 
     /** The owner's connect, up to ssh's report that the login is done. */
-    async function authenticated(): Promise<void> {
-      create({opening: OPENING});
+    async function authenticated(opening = OPENING): Promise<void> {
+      create({opening});
       handler.onLeasesChanged([1, 2]);
       events.length = 0;
       await send(1, {type: 'connect'});
@@ -565,6 +565,25 @@ describe('connection handler (contracts §4 S9)', () => {
         ],
       );
     });
+
+    for (const [shell, expected] of [
+      ['/bin/bash', `${PROBE}LEAD\n${HAND_OVER}`],
+      ['/bin/tcsh', `${PROBE}${HAND_OVER}`],
+      ['/bin/mksh', `${PROBE}${HAND_OVER}`],
+      ['', `${PROBE}${HAND_OVER}`],
+    ] as const) {
+      it(`#3574: the lead of the opening is written in front of the hand-over line of a bash login shell only: ${shell === '' ? 'no answer' : shell}`, async () => {
+        await authenticated({
+          ...OPENING,
+          posix: {...OPENING.posix, lead: 'LEAD\n'},
+        });
+        spawner.started[0]?.output(
+          `REMOTE-OSS-PROBE-m1-START\nREMOTE-OSS-PROBE-m1-%OS%\nREMOTE-OSS-HOME-m1-/home/h\n${shell === '' ? '' : `REMOTE-OSS-SHELL-m1-${shell}\n`}REMOTE-OSS-PROBE-m1-DONE\n`,
+        );
+        await settled();
+        deepStrictEqual(written(), expected);
+      });
+    }
 
     it('#1835: POSIX answers write the hand-over line, the prelude only once the shell has printed the hand-over, then POSIX runs', async () => {
       await authenticated();

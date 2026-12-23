@@ -27,6 +27,7 @@ import {
   waitForDialog,
 } from '../windows/renderer.ts';
 import {coreButtons} from '../windows/platform-forms.ts';
+import {installBrowser, openedUrls} from '../windows/web-ui-support.ts';
 import {
   dockerFolderInWindow,
   putDockerBack,
@@ -35,15 +36,20 @@ import {
 /** The missing-Docker dialog's message (S146). */
 const MESSAGE = 'Docker version 17.12.0 or later required.';
 
+/** The page License opens: the vendor's own. */
+const LICENCE_PAGE =
+  'https://www.docker.com/legal/docker-subscription-service-agreement/';
+
 describe('a window with no docker on its PATH and default settings (card #3644, F-0201 AC-15)', function () {
   this.timeout(600_000);
 
-  it('F-0201 AC-15 (e15-default-missing): with no docker on the PATH, Reopen in Container shows the missing-Docker dialog with only "Check the license for details." on every trigger, and Cancel closes it with the window local and nothing made', async function () {
+  it('F-0201 AC-15, F-0203 AC-15 (e15-default-missing): with no docker on the PATH, Reopen in Container shows the missing-Docker dialog with only "Check the license for details." on every trigger, and Cancel closes it with the window local and nothing made, and License opens the vendor’s license page', async function () {
     if (process.platform === 'win32') {
       this.skip();
     }
     // This process needs the folder to read what Docker holds.
     putDockerBack();
+    installBrowser();
     await setUserSetting('dev.containers.dockerPath', undefined);
     const folder = devContainerFolder('e15-default-missing', {
       name: 'e15-default-missing',
@@ -81,6 +87,23 @@ describe('a window with no docker on its PATH and default settings (card #3644, 
         await answerDialog(name, 'Cancel');
         await running.catch(() => undefined);
       }
+      const addresses = openedUrls().length;
+      const licensing = inWindow(name, 'remote-containers.reopenInContainer');
+      licensing.catch(() => undefined);
+      await waitFor(
+        `the missing-Docker dialog of ${name}`,
+        async () => (await dialogOf(name))?.message === MESSAGE,
+        60_000,
+      );
+      await answerDialog(name, 'License');
+      await waitForDialog(name, 30_000);
+      await answerDialog(name, 'Open');
+      await waitFor(
+        'the license page to be opened',
+        () => Promise.resolve(openedUrls().length > addresses),
+        30_000,
+      );
+      await licensing.catch(() => undefined);
       const expected = {
         message: MESSAGE,
         details: 'Check the license for details.',
@@ -92,6 +115,7 @@ describe('a window with no docker on its PATH and default settings (card #3644, 
         {
           onPath,
           shown,
+          licence: openedUrls().slice(addresses),
           remoteName: (await windowState(name)).remoteName,
           containers: await devContainersOf(folder),
           volumes: await dockerVolumes(),
@@ -99,6 +123,7 @@ describe('a window with no docker on its PATH and default settings (card #3644, 
         {
           onPath: undefined,
           shown: [expected, expected],
+          licence: [LICENCE_PAGE],
           remoteName: null,
           containers: [],
           volumes,
