@@ -390,6 +390,7 @@ export async function firstCheckEnd(
         : `${executable.written} was not found; PATH: ${dependencies.searchPath()}`,
     );
   }
+  stamped(dependencies, 'executable');
   const {endpoint, inTime} = await endpointWithin(
     dependencies,
     base,
