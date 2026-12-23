@@ -25,6 +25,7 @@ import {
   dialogOf,
   editorGroups,
   editorTabs,
+  notificationCentre,
   notifications,
   INDICATOR_MILLISECONDS,
   problemsOf,
@@ -61,6 +62,9 @@ const S034 = 'An error occurred setting up the container.';
  * How the build tool ends the path of a context that is not there: the configuration's folder, then the context, in the
  * platform's separators and quoted as the tool quotes the path in its message, which writes a backslash twice.
  */
+/** What the notification of a connect that is under way starts with (S087). */
+const CONNECTING_NOTICE = 'Connecting to Dev Container';
+
 const CONTEXT_PATH_END = JSON.stringify(
   path.join('.devcontainer', 'no-such-folder'),
 ).slice(1, -1);
@@ -1027,6 +1031,7 @@ describe('F-0412 the image and Dockerfile paths (card containers-52)', function 
       pullFailures: number;
       buildStarted: boolean;
       dialogWithinBound: boolean | undefined;
+      connectingNoticeShown: boolean | undefined;
     }
     const cases: Array<[string, Record<string, unknown>, string, Facts]> = [
       [
@@ -1041,6 +1046,7 @@ describe('F-0412 the image and Dockerfile paths (card containers-52)', function 
           pullFailures: 0,
           buildStarted: false,
           dialogWithinBound: true,
+          connectingNoticeShown: false,
         },
       ],
       [
@@ -1052,6 +1058,7 @@ describe('F-0412 the image and Dockerfile paths (card containers-52)', function 
           pullFailures: 6,
           buildStarted: false,
           dialogWithinBound: undefined,
+          connectingNoticeShown: undefined,
         },
       ],
       [
@@ -1063,6 +1070,7 @@ describe('F-0412 the image and Dockerfile paths (card containers-52)', function 
           pullFailures: 6,
           buildStarted: false,
           dialogWithinBound: undefined,
+          connectingNoticeShown: undefined,
         },
       ],
     ];
@@ -1079,10 +1087,13 @@ describe('F-0412 the image and Dockerfile paths (card containers-52)', function 
       try {
         const mark = containersLog().length;
         const name = await openFolderWindow(folder);
+        // F-0412 AC-31: the dialog within 2 s of the connect start (the command, for this trusted folder), whether or not
+        // S087 was shown first, with S087 gone at the dialog.
         await reopenStarted(name);
         const started = Date.now();
         const shown = await waitForDialogReading(name, DIALOG_MILLISECONDS);
         const elapsed = Date.now() - started;
+        const centre = await notificationCentre(name);
         const lines = containersLogSince(mark);
         readings.push(
           `${folderName}: the dialog showed after ${String(elapsed)} ms, from ${new Date(started).toISOString()}; log lines with an error or the context folder: ${JSON.stringify(lines.filter(line => line.includes('ERROR') || line.includes('no-such-folder')))}${folderName === 'c52-missing-context' ? `; the stamped log of its connect: ${JSON.stringify(containersLogStampedSince(mark))}` : ''}`,
@@ -1110,7 +1121,11 @@ describe('F-0412 the image and Dockerfile paths (card containers-52)', function 
             buildStarted: lines.some(line => /^#\d+ /.test(line)),
             dialogWithinBound:
               folderName === 'c52-missing-context'
-                ? elapsed <= 1500
+                ? elapsed <= 2000
+                : undefined,
+            connectingNoticeShown:
+              folderName === 'c52-missing-context'
+                ? centre.some(text => text.startsWith(CONNECTING_NOTICE))
                 : undefined,
           },
         ]);
