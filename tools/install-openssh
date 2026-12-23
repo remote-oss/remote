@@ -3,6 +3,11 @@
 #
 #   tools/install-openssh    build the pinned client into its cache folder unless it is there already, and print the
 #                            path of its ssh on the last line; the build's own output goes to stderr
+#   tools/install-openssh --server
+#                            the same, and the pinned release's sshd, sshd-session and ssh-keygen beside it, for a
+#                            row whose SSH host is the machine the run is on; the last line is the path of sshd. The
+#                            server runs as the job's own user, from the same cache folder, so no package and no
+#                            privilege is needed.
 #
 # The criteria of F-2109 AC-7, AC-15 and AC-19 are about a client that knows RefuseConnection, ChannelTimeout and
 # WarnWeakCrypto (OpenSSH 10.0 and later); the runners' Ubuntu 24.04 has 9.6. The portable release's tarball is checked
@@ -16,6 +21,29 @@ OPENSSH_VERSION=10.6p2
 OPENSSH_SHA256=9ae44872090cf2f06b3cf9ff147e7f16f309671340763ed2f99248398ae29d5b
 CACHE_FOLDER="${XDG_CACHE_HOME:-$HOME/.cache}/remote-oss/openssh-$OPENSSH_VERSION-${OPENSSH_SHA256:0:12}"
 CLIENT="$CACHE_FOLDER/bin/ssh"
+# sshd finds its session and its authentication program in the prefix's libexec folder, where this build installs them
+SERVER_PROGRAMS=(sshd sshd-session sshd-auth ssh-keygen)
+LIBEXEC_PROGRAMS=(sshd-session sshd-auth)
+SERVER=no
+case "${1:-}" in
+  '') ;;
+  --server) SERVER=yes ;;
+  *)
+    echo "install-openssh: unknown argument $1 (the only one is --server)" >&2
+    exit 2
+    ;;
+esac
+
+# whether the server programs are in the cache folder
+server_built() {
+  local program
+  for program in sshd ssh-keygen; do
+    [ -x "$CACHE_FOLDER/bin/$program" ] || return 1
+  done
+  for program in "${LIBEXEC_PROGRAMS[@]}"; do
+    [ -x "$CACHE_FOLDER/libexec/$program" ] || return 1
+  done
+}
 
 # whether the cached client is the pinned release
 pinned_client_built() {
@@ -27,7 +55,7 @@ pinned_client_built() {
   [[ $version == "OpenSSH_$OPENSSH_VERSION,"* ]]
 }
 
-if ! pinned_client_built; then
+if ! pinned_client_built || { [ "$SERVER" = yes ] && ! server_built; }; then
   for tool in cc make curl; do
     command -v "$tool" >/dev/null || {
       echo "install-openssh: $tool is missing, and building OpenSSH $OPENSSH_VERSION needs it" >&2
@@ -47,16 +75,29 @@ if ! pinned_client_built; then
   tar -xzf "$archive" -C "$work"
   (
     cd "$work/openssh-$OPENSSH_VERSION"
-    ./configure --prefix="$CACHE_FOLDER" --without-openssl --without-zlib --without-pam --without-selinux \
+    CFLAGS="-O2 -Wno-error=implicit-function-declaration" ./configure --prefix="$CACHE_FOLDER" --without-openssl --without-zlib --without-pam --without-selinux \
       --with-privsep-path="$work/empty" >&2
-    make -j"$(nproc)" ssh >&2
+    make -j"$(nproc)" ssh "${SERVER_PROGRAMS[@]}" >&2
   )
   mkdir -p "$CACHE_FOLDER/bin"
   install -m 0755 "$work/openssh-$OPENSSH_VERSION/ssh" "$CLIENT"
+  if [ "$SERVER" = yes ]; then
+    for program in sshd ssh-keygen; do
+      install -m 0755 "$work/openssh-$OPENSSH_VERSION/$program" "$CACHE_FOLDER/bin/$program"
+    done
+    mkdir -p "$CACHE_FOLDER/libexec"
+    for program in "${LIBEXEC_PROGRAMS[@]}"; do
+      install -m 0755 "$work/openssh-$OPENSSH_VERSION/$program" "$CACHE_FOLDER/libexec/$program"
+    done
+  fi
   pinned_client_built || {
     echo "install-openssh: the built client does not report OpenSSH $OPENSSH_VERSION: $("$CLIENT" -V 2>&1)" >&2
     exit 1
   }
 fi
 "$CLIENT" -V >&2
-echo "$CLIENT"
+if [ "$SERVER" = yes ]; then
+  echo "$CACHE_FOLDER/bin/sshd"
+else
+  echo "$CLIENT"
+fi

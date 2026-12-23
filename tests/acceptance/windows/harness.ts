@@ -302,6 +302,17 @@ export function variable(name: string): string {
   return value;
 }
 
+/** The path of `parts` below the extension's global storage in the launch's user data. */
+export function containersStorage(...parts: string[]): string {
+  return path.join(
+    variable('HARNESS_USER_DATA'),
+    'User',
+    'globalStorage',
+    'remote-oss.remote-containers',
+    ...parts,
+  );
+}
+
 /** The engine CLI the launch's extension uses: `HARNESS_ENGINE`, or `docker`. */
 export function engineCli(): string {
   const engine = process.env.HARNESS_ENGINE;

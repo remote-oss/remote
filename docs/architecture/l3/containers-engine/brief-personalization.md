@@ -80,8 +80,10 @@ relay exists "right after the requirements check … before any lifecycle comman
     row per cap and per malformed case.
 - **The host side:** C16 demultiplexes each stream by kind:
   - `ssh-agent` connects to the host agent: the UI process's `SSH_AUTH_SOCK`, or on Windows the agent pipe of ADR-0013;
-  - `gpg` connects to the host's `agent-extra-socket`, with the Gpg4win/Cygwin socket handshake from the dev container
-    CLI's socket primitive (MIT; F-1004 §16);
+  - `gpg` connects to the GnuPG host's `agent-extra-socket` (§3a): locally with the Gpg4win/Cygwin socket handshake
+    from the dev container CLI's socket primitive (MIT; F-1004 §16), on an SSH host through `fs_connect`, in a distro
+    through `relay-connect.js`;
+  - `keyboxd` connects to the GnuPG host's `keyboxd-socket`, only for a host in keyboxd mode (§3a.4);
   - `x11` connects to the X server of the host's `DISPLAY` (F-1008 BR-14);
   - `ipc` is answered in process by the credential handlers of §3.
   - **Connections open lazily:** the host side connects only when a stream opens, so a dead host path shows only on
@@ -108,8 +110,8 @@ relay exists "right after the requirements check … before any lifecycle comman
 2. **GPG agent (F-1004):**
    - **When:** only when `gpg` is already in the container (PRE-3).
    - **Where:** the target directory comes from GnuPG in the container, never a hard-coded `~/.gnupg` (BR-12).
-   - **What:** the `gpg` socket at its standard name there, and the one-time per-file copy of `pubring.kbx` and
-     `trustdb.gpg`.
+   - **What:** the `gpg` socket at its standard name there, and the one-time per-file copy of the keyring files.
+   - **Which host, which files, and keyboxd:** §3a.
 3. **Git credentials, system level (F-1002):**
    - **When:** with the setting's location `system`, as root.
    - **What:** the system `credential.helper` is set to this connection's helper string. Git resolves the file, so
@@ -148,6 +150,180 @@ relay exists "right after the requirements check … before any lifecycle comman
      of 7.E2).
 6. **A phase-E step that fails** never fails the connection, except where a spec says so. Each spec's 7.E cases decide,
    and the default is a log line and on (F-1002 §16: "the connection never fails because of these writes").
+
+## 3a. The GnuPG host, keyboxd and the platforms (F-1004; added 2026-12-23, cards #5877, #5878, #5879)
+
+### 3a.1 Which host
+
+**The rule** (F-1004 6.9's closing paragraph, §12's Remote-SSH line): the GnuPG host is the environment that runs the
+dev container CLI, which is C2's engine host (`brief-wsl-engine.md` §2.1). Both halves of §3 step 2 resolve against it:
+the socket and the copy. keyboxd resolves the same way. There is one exception, BR-11's local Windows window.
+
+`gnupgHostOf(engineHost, platform, settings)` decides it once per connection, at phase E:
+1. **The engine host is an SSH host:** that SSH host's account (F-1004 6.7 steps 3–4).
+   - It's not the local agent. The local-agent line of §6 is F-1003's (`ssh-agent`), and `gpg` doesn't follow it.
+2. **The engine host is a distro** (`executeInWSL`, a folder on a WSL share, or a `wsl+<d>` window's distro-native
+   folder): that distro.
+   - Linux's rules apply unchanged (6.9): the socket is made whenever `gpg` is in the container (BR-3).
+   - `dev.containers.forwardWSLServices` isn't read (AC-23, AC-24).
+3. **A local Windows window** (BR-11) takes the first of:
+   1. **The Windows-side agent.** All four must hold:
+      - a `gpgconf.exe` on the extension host's `PATH` answers `--list-dirs`;
+      - its `homedir` is a drive path (`^[A-Za-z]:[\\/]`);
+      - that `homedir` isn't `%USERPROFILE%\.gnupg`, compared case-insensitively with `/` read as `\`;
+      - and that `homedir` exists.
+
+      The agent isn't tested here. §3a.6's launch starts it after `Connected`, as on every host, and AC-17 has it
+      start after the title, not before (proteus, amended 2026-12-23).
+
+      Git Bash's home is never a source (AC-28, 6.11 step 5). Git's GnuPG isn't on `PATH` in a standard install, and
+      the two `homedir` checks refuse it when it is.
+   2. **WSL's default distro,** while `dev.containers.forwardWSLServices` is `true` (its default). D2 resolves the
+      distro with no prompt. It counts when its `gpgconf --list-dirs` answers, and it is then treated as in 2.
+   3. **None:** no GnuPG directory, no socket, no copy, nothing shown and no GPG log line (AC-27, 7.E6).
+
+   **Both found:** a Windows-side agent and a distro agent at once is unobserved (BR-11). We decide for the Windows
+   side, since the documentation directs Windows users to Gpg4win (§12).
+4. **Otherwise** (local Linux or macOS): the local host, as before.
+
+### 3a.2 The host's operations
+
+One `GnupgHost` adapter per kind of host:
+
+| Operation | Local | SSH host (C19's exec server) | Distro (area D) |
+|---|---|---|---|
+| `dirs()`: `gpgconf --list-dirs`, giving `homedir`, `agent-extra-socket`, `keyboxd-socket` (values percent-unescaped) | a local spawn | `execServer.spawn('gpgconf', ['--list-dirs'])` | D1 `exec(distro, '~', 'gpgconf', ['--list-dirs'])` |
+| `homeExists()`: whether `homedir` is a directory | a local `stat` | `fs_stat` | D4 `runScript` (`test -d`) |
+| `read(name)`: a file in `homedir`, or absent | the local file system | `fs_read` | D4 `runScript` (`cat`, absence by status) |
+| `launch(component)`: `gpgconf --launch <component>`, bounded at 10 s | a local spawn | `execServer.spawn('gpgconf', ['--launch', component])` | D1 `exec(distro, '~', 'gpgconf', ['--launch', component])` |
+| `exportKeys()`: `gpg --batch --armor --export`, the public keys as armored text, bounded at 10 s | a local spawn | `execServer.spawn('gpg', ['--batch', '--armor', '--export'])` | D1 `exec(distro, '~', 'gpg', ['--batch', '--armor', '--export'])` |
+| `connect(path)`: one duplex stream for a relay stream | the CLI's socket primitive, with the Gpg4win/Cygwin handshake on Windows (§2) | `fs_connect` | D1 `start(distro, '~', <server node>, ['relay-connect.js', path])`, one `wsl.exe` per stream |
+
+- **`relay-connect.js`** is ours. It connects the Unix socket named in its argument and pipes it to its stdio. It's
+  shipped as text and copied beside the distro's server.
+- **The distro's server `node`:** when the distro isn't the engine host (3a.1 case 3.2, a local window on Docker
+  Desktop), nothing else has put a server there. So the distro adapter's first `connect` of a connection runs
+  lib-server's probe, plan and transfer with no start over D4, as `brief-wsl-engine.md` §2.3 does. It's idempotent,
+  so a server that remote-wsl or §2.3 already installed is found. A failed install closes the stream with one log
+  line, as a dead host path does (§2).
+- **The cost:** one `wsl.exe` and one `node` start per stream. No row times a burst of streams through a distro.
+- **`connect` keeps §2's rules:** it's lazy (on the stream's open) and bounded at 10 s.
+- **The copies** are read with `read` and written into the container through C11's exec channel, as before. Keyring
+  files are small.
+
+### 3a.3 The copy (BR-4; amends §3 step 2)
+
+- **The files:** `pubring.kbx`, `pubring.gpg` and `trustdb.gpg`, in that order. `pubring.gpg` is new (BR-4 names it;
+  #5878 adds it, with a unit row).
+- **The rules, on every host:** each file is tested for in the container first and never overwritten. A file the
+  GnuPG host lacks is skipped and creates nothing. That's 6.2 step 3, and on the SSH host it's the preferred outcome of
+  7.E7 (AC-29).
+- **In keyboxd mode** only `trustdb.gpg` is copied (BR-4a).
+
+### 3a.4 keyboxd (BR-4a; 6.5, 6.6, 6.8)
+
+- **Detection:** the host is in keyboxd mode when the `common.conf` in its `homedir` has a line that reads `use-keyboxd`
+  once its whitespace is trimmed (6.5 step 1). A comment line doesn't count. `keyboxd-socket` in `--list-dirs` is not
+  the test, because GnuPG 2.4 lists it in either mode.
+- **The second relay, kind `keyboxd`.** §2's allow-list gains the kind, and C16 sets it up only in keyboxd mode.
+  - **The container end:** the container's `gpgconf --list-dirs keyboxd-socket`, made with the `gpg` socket (BR-12's
+    lookup).
+  - **The host end:** `connect` to the host's `keyboxd-socket`.
+  - **Starting keyboxd:** it starts on demand (6.5 step 1). When a `keyboxd` stream's first connect fails, the host end
+    runs the host's `gpgconf --launch keyboxd` once (bounded at 10 s) and connects once more. Without that, the
+    container's `gpg` would start a keyboxd of its own, which AC-22 forbids.
+- **`common.conf`:** in keyboxd mode, when the container's GnuPG home has no `common.conf`, phase E writes one as the
+  remote user, mode 0644.
+  - **Its content** is the 12 bytes `use-keyboxd\n`. The reference's leading blank line (6.5 step 2) is an observed
+    byte, not a requirement: AC-18 asks for "a `common.conf`".
+  - **Test, then write:** an existing file is never touched (AC-20, AC-22).
+- **Everything else follows the host's mode** (6.8's closing paragraph), except for a classic host and a container
+  pre-configured for keyboxd (AC-20, 6.6; amended 2026-12-23, #5885).
+  - **Why an import:** 6.6's "copy, then GnuPG migrates" is inferred, and it didn't hold. A copied `pubring.kbx`
+    beside a keyboxd `common.conf` isn't read by the container's keyboxd (dike-b on #5885: GnuPG 2.4.9, job
+    158889069742). So we reach 6.6's observed end state ourselves: the host's keys at their real trust, through the
+    container's own keyboxd, with no `pubring.kbx`.
+  - **When:** the host is classic, and the container's GnuPG home has a `common.conf` that `usesKeyboxd` reads as on.
+    There's no `keyboxd` kind.
+  - **In this order:**
+    1. `trustdb.gpg` is copied if it's absent, as always;
+    2. when the container's keyboxd store `public-keys.d/pubring.db` is absent, the host's `exportKeys()` is fed to the
+       container's `gpg --batch --quiet --import`, run as the remote user in the container's GnuPG home (BR-12).
+  - **The order matters:** an import before the copy would make a fresh `trustdb.gpg`, which the copy would then
+    leave alone.
+  - **Snapshot semantics:** the store's absence is the import's copy-if-absent, so nothing is merged into a store that
+    exists (BR-4, AC-9).
+  - **Not copied:** `pubring.kbx` and `pubring.gpg` (6.6 step 2).
+  - **No keys to import:** when `exportKeys()` gives no bytes, the import is skipped with no log line. That's
+    because `gpg --import` fails on empty input and the store would stay absent (proteus on #5889).
+  - **A failed import** is one log line, and the connection goes on (§3 step 6). The key data is never logged (R-26).
+  - **The rule beyond this case:** none. With a classic container, or a host in keyboxd mode, nothing is imported.
+- **Each connection detects again;** nothing is remembered.
+- **The exposure:** keyboxd has no restricted socket like the agent's extra socket (BR-6). So the relayed `S.keyboxd`
+  lets a process in the container change the host's public keystore, not only read it.
+  - **Why we build it anyway:** the spec requires the live relay (6.5 step 4, AC-16), and the reference relays the
+    socket whole.
+  - **No filter:** a filter of keyboxd's protocol would be ours to invent, beyond the spec (R-60).
+  - **Where it's tracked:** the exposure is on the next release's risk list (the register,
+    `remote-oss/remote-development` `decisions.md`, 2026-12-23).
+
+### 3a.5 Fixtures and rows
+
+- **keyboxd:**
+  - **The launch:** `containers-agent-keyboxd` in `tools/acceptance-launches.ts`, for a new file
+    `gpg-keyboxd.test.ts`, with the environment `GNUPGHOME: ${RUN_FOLDER_TOKEN}/gnupg-keyboxd`. The fixture writes
+    `use-keyboxd\n` to that home's `common.conf` before its first key. AC-16, AC-18 and AC-22 run there; AC-20 has a
+    classic host, so it stays in `gpg-agent.test.ts`.
+  - **The images' own `common.conf`** (AC-20, AC-22) differs from ours, for example
+    `# baked by the image\nuse-keyboxd\n`. The rows compare its bytes before and after, so an overwrite is red.
+  - **The tools:** the host needs GnuPG 2.4.1 or later and the `keyboxd` program on the runner (on Ubuntu, the
+    `keyboxd` package; proteus-b confirms the hosted image). The images need GnuPG 2.4 or later, and AC-20's image the
+    `keyboxd` program too.
+  - **A missing tool** gets a Tool limitation issue, never a skip without one.
+- **The SSH host:** the lab SSH account's own `~/.gnupg`, since an SSH session has no `GNUPGHOME`.
+  - **The key:** one key, `c5878 SSH Host <c5878@example.invalid>`, with its ownertrust set. It's distinct from the
+    run's local home, which is the editor's `GNUPGHOME`.
+  - **Setup:** in the row's `before`, restored in `after`. AC-29's row, which has no GnuPG home, doesn't overlap it.
+- **Windows:** proteus-b says what the Windows runner has: Gpg4win (#5789), and a WSL distro with GnuPG. A missing tool
+  gets a limitation issue naming the covering rows.
+- **AC-24:** it takes the same path as 3a.1's case 2, since a `wsl+<d>` window's distro-native folder has that distro
+  as its engine host. Its row is #5879's and is added once #4022 (the WSL-origin Reopen) merges. Until then the line
+  stays `todo`.
+- **Unit rows, each with a mutation:**
+  - each branch of `gnupgHostOf`;
+  - the Windows lookup's three cases and its two refusals (`%USERPROFILE%\.gnupg`, and a `homedir` that isn't a drive
+    path);
+  - keyboxd's detection (the line, a comment, no file);
+  - `common.conf`'s test-then-write;
+  - the three files' order and the skip;
+  - the SSH and distro adapters on their fakes (the exec server's, D1's and D4f).
+
+### 3a.6 Starting the host agent (F-1004 AC-17, section 9's Host line; added 2026-12-23, card #5822)
+
+- **The launch:** the host half of phase E's GPG step runs the GnuPG host's `launch('gpg-agent')`, which is idempotent.
+  - **When:** once per connection, in the tail after the resolve returns `Connected` (§1 step 5), before background
+    run 1. It isn't awaited, so it comes after the title can show `[Dev Container: <name>]` (AC-17: "after …, not
+    before"), with no terminal and no command.
+  - **Only if** the `gpg` kind was set up on this connection, and `homeExists()` is true. A missing home gets no
+    launch and no directory (6.2 step 1).
+  - **A failure** is one log line, with nothing shown. 7.E1's first-use notice stays the user's signal.
+- **Early use** (proteus): the relays exist before the blocking hooks (§1 step 3), so an `onCreateCommand` that signs
+  can open a `gpg` stream before the tail has launched the agent.
+  - **The rule:** the `gpg` kind takes §3a.4's keyboxd rule. When a stream's first connect fails, and `homeExists()`,
+    the host end runs `launch('gpg-agent')` once (10 s) and connects once more.
+  - **Without a home** it fails at once, as before (6.2, 7.E1).
+  - **AC-17's normal order** is unchanged, since nothing opens a stream there.
+- **Rows:**
+  - **The unit rows:** each with a mutation:
+    - the launch after `Connected`, whose mutation launches in phase E;
+    - no home;
+    - no `gpg` kind;
+    - a failed launch;
+    - the `gpg` kind's retry after a refused first connect, and none without a home.
+  - **The acceptance row** `c5822-agent-autostart`:
+    - **The read:** the agent's first sighting comes no earlier than the title's first `[Dev Container:` reading, and
+      within 10 s after it.
+    - **Its red:** the phase-E mutant, by job.
 
 ## 4. Phase P: after `postCreateCommand` and dotfiles
 
@@ -223,8 +399,9 @@ relay exists "right after the requirements check … before any lifecycle comman
   - CRLF never introduced into a copied file (F-1001 §12).
 
   These are unit rows now and hosted rows later.
-- **A host over SSH:** the relays still reach the *local* agent (F-1003 6.5), and the SSH host's Git configuration
-  goes first (F-1002 BR-14). Group 16 builds them on C19.
+- **A host over SSH:** `ssh-agent` still reaches the *local* agent (F-1003 6.5), and the SSH host's Git configuration
+  goes first (F-1002 BR-14). `gpg` and `keyboxd` reach the SSH host's GnuPG (F-1004 6.7, §3a). Group 16 builds them on
+  C19.
 
 ## 7. A decision on string ownership
 

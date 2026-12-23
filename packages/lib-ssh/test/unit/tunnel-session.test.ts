@@ -8,6 +8,12 @@ import {
   type TunnelGate,
 } from '../../src/index.ts';
 import {RecordingTerminals} from '../../src/testing/recording-terminal.ts';
+import {
+  DIRECT_TARGET,
+  HOP_AUTHENTICATED,
+  PROXIED_AUTHENTICATED,
+  PROXIED_TARGET,
+} from './connection-fixture.ts';
 
 const INVOCATION: Invocation = {
   program: 'ssh',
@@ -18,11 +24,12 @@ const INVOCATION: Invocation = {
 const LOCAL_PORT = 18111;
 
 /** A tunnel session over a recording terminal, with the gate and the ends it reports. */
-function opened(reveal = false, input?: string) {
+function opened(reveal = false, input?: string, target = DIRECT_TARGET) {
   const terminals = new RecordingTerminals();
   const session = openTunnelSession(
     terminals,
     INVOCATION,
+    target,
     LOCAL_PORT,
     reveal,
     input,
@@ -79,6 +86,14 @@ describe('the tunnel session (card ssh-23)', () => {
       [before, stillBefore, terminal.sent],
       [[], [], ['exec sh -c cmd\n']],
     );
+  });
+
+  it("#5803: through a jump host, the tunnel's input waits for the target's login line, not the hop's", () => {
+    const {terminal} = opened(false, 'exec sh -c cmd\n', PROXIED_TARGET);
+    terminal.write(HOP_AUTHENTICATED);
+    const afterHop = [...terminal.sent];
+    terminal.write(PROXIED_AUTHENTICATED);
+    deepStrictEqual([afterHop, terminal.sent], [[], ['exec sh -c cmd\n']]);
   });
 
   it('connect-95: a tunnel that ends before ssh is authenticated, or has no input, sends nothing', () => {
@@ -287,7 +302,13 @@ describe('the tunnel session (card ssh-23)', () => {
         };
       },
     };
-    const session = openTunnelSession(counting, INVOCATION, LOCAL_PORT, false);
+    const session = openTunnelSession(
+      counting,
+      INVOCATION,
+      DIRECT_TARGET,
+      LOCAL_PORT,
+      false,
+    );
     session.stop();
     session.stop();
     deepStrictEqual(disposals, 1);

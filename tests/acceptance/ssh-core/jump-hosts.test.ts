@@ -59,7 +59,12 @@ import {
   writeConfig,
   reasonless,
 } from '../windows/config-keywords-support.ts';
-import {recordedButtons} from '../windows/platform-forms.ts';
+import {
+  clientHasNc,
+  PROXY_RELAY_SOURCE,
+  proxyCommandOf,
+  recordedButtons,
+} from '../windows/platform-forms.ts';
 import {clientProcesses, idsHoldingInOrder} from '../windows/host-processes.ts';
 import {scriptProgram, shellPath} from '../windows/script-program.ts';
 import {
@@ -282,8 +287,10 @@ describe('jump hosts and proxy commands (card #2601)', function () {
 
   it('F-2310 AC-15 (c2601-proxycommand-nc): a ProxyCommand nc %h %p connects', async () => {
     const alias = 'c2601-nc';
+    const relay = path.join(variable('HARNESS_RUN_FOLDER'), 'relay.cjs');
+    writeFileSync(relay, PROXY_RELAY_SOURCE);
     const file = writeConfig(alias, [
-      hostBlock(alias, ['ProxyCommand nc %h %p']),
+      hostBlock(alias, [proxyCommandOf(relay)]),
     ]);
     const result = await connectWith(
       alias,
@@ -292,15 +299,35 @@ describe('jump hosts and proxy commands (card #2601)', function () {
       async (outcome, written) => ({
         outcome,
         plain: (await plainSsh(written, alias)).status,
+        asked: recordLines(undefined, alias)
+          .filter(isQuestion)
+          .map(line => `${line.surface}: ${line.question}`),
       }),
-      {file},
+      {file, settings: {'remote.SSH.remotePlatform': {[alias]: 'linux'}}},
     );
-    deepStrictEqual([result.plain, result.outcome.dialog], [0, undefined]);
+    deepStrictEqual(
+      [result.plain, result.outcome.dialog, result.asked],
+      [0, undefined, []],
+    );
   });
 
   it('F-2310 AC-15 (c2601-proxycommand-false): a ProxyCommand that is false fails with the dialog without a reason', async () => {
     const alias = 'c2601-pcfalse';
     const file = writeConfig(alias, [hostBlock(alias, ['ProxyCommand false'])]);
+    const result = await connectWith(alias, [], 'fails', outcome => outcome, {
+      file,
+    });
+    deepStrictEqual(result.dialog, reasonless(alias));
+  });
+
+  it('F-2310 AC-15 (c2601-proxycommand-nc-absent): a ProxyCommand nc %h %p on a client with no nc fails with the dialog without a reason', async function () {
+    if (clientHasNc()) {
+      this.skip();
+    }
+    const alias = 'c2601-ncabsent';
+    const file = writeConfig(alias, [
+      hostBlock(alias, ['ProxyCommand nc %h %p']),
+    ]);
     const result = await connectWith(alias, [], 'fails', outcome => outcome, {
       file,
     });
@@ -406,35 +433,70 @@ describe('jump hosts and proxy commands (card #2601)', function () {
     deepStrictEqual([result.plain, result.outcome.dialog], [0, undefined]);
   });
 
-  it('F-2310 AC-5, AC-26 (c2601-password-chain): a password jump host and a password target ask for their passwords in hop order, the window connects, and the extension writes no setting and no configuration entry', async () => {
-    const alias = 'c2601-pwchain';
+  /**
+   * Connects to a chain of a password jump host and a password target, with `settings`, and reads what was asked. The
+   * host's platform is stored first, so a terminal-mode connect (always so on a Windows client) asks no platform pick
+   * and writes no setting of its own.
+   */
+  async function passwordChainConnect(
+    alias: string,
+    settings: Record<string, unknown>,
+  ) {
     const file = passwordChain(alias, 1);
     const before = readFileSync(file, 'utf8');
-    const result = await connectWith(
+    return connectWith(
       alias,
       [],
       'connects',
-      outcome => ({
-        asked: questionsOn(alias, 'maskedInput'),
-        settings: outcome.settingsAfter === outcome.settingsBefore,
-        config: readFileSync(file, 'utf8') === before,
-      }),
+      outcome => {
+        if (outcome.settingsAfter !== outcome.settingsBefore) {
+          console.log(
+            `${alias} settings before: ${outcome.settingsBefore ?? ''}\n${alias} settings after: ${outcome.settingsAfter ?? ''}`,
+          );
+        }
+        return {
+          asked: questionsOn(alias, 'maskedInput'),
+          settings: outcome.settingsAfter === outcome.settingsBefore,
+          config: readFileSync(file, 'utf8') === before,
+        };
+      },
       {
         file,
+        settings: {
+          'remote.SSH.remotePlatform': {[alias]: 'linux'},
+          ...settings,
+        },
         script: [
           passwordAt(alias, '127.0.0.1', hostPassword()),
           passwordAt(alias, '127.0.0.2', hostPassword()),
         ],
       },
     );
-    deepStrictEqual(result, {
-      asked: [
-        'Enter password for harness-pw@127.0.0.1',
-        'Enter password for harness-pw@127.0.0.2',
-      ],
-      settings: true,
-      config: true,
-    });
+  }
+
+  const PASSWORDS_IN_HOP_ORDER = {
+    asked: [
+      'Enter password for harness-pw@127.0.0.1',
+      'Enter password for harness-pw@127.0.0.2',
+    ],
+    settings: true,
+    config: true,
+  };
+
+  it('F-2310 AC-5, AC-26 (c2601-password-chain): a password jump host and a password target ask for their passwords in hop order, the window connects, and the extension writes no setting and no configuration entry', async () => {
+    deepStrictEqual(
+      await passwordChainConnect('c2601-pwchain', {}),
+      PASSWORDS_IN_HOP_ORDER,
+    );
+  });
+
+  it("F-2310 AC-5, AC-26 (c5803-password-chain-terminal): in terminal mode, the jump host's login does not end the questions: the target's password is asked after the hop's, and the window connects", async () => {
+    deepStrictEqual(
+      await passwordChainConnect('c5803-pwchain-term', {
+        'remote.SSH.useLocalServer': false,
+      }),
+      PASSWORDS_IN_HOP_ORDER,
+    );
   });
 
   it('F-2310 AC-7 (c2601-password-wrong): a wrong password at the jump host asks the same input again with the same placeholder and the permission-denied message, and the next input is the target’s', async () => {

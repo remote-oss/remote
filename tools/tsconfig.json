@@ -56,6 +56,7 @@
     "../tests/acceptance/windows/foreign-archive.ts",
     "../tests/acceptance/windows/csharp-program.ts",
     "../tests/acceptance/windows/docker-exe-stand-in.ts",
+    "../tests/acceptance/windows/pinentry-stand-in.ts",
     "../tests/acceptance/windows/script-program.ts",
     "../tests/acceptance/windows/recursion-wrapper.ts",
     "../tests/acceptance/windows/platform-forms.ts",

@@ -27,6 +27,9 @@ import {
   connectTerminals,
   markersCommand,
   aliasLineCommand,
+  proxyCommandOf,
+  clientHasNc,
+  PROXY_RELAY_SOURCE,
 } from '../tests/acceptance/windows/platform-forms.ts';
 import {editorFolderOf} from '../tests/acceptance/windows/editor-folder.ts';
 
@@ -408,6 +411,32 @@ describe('userIdSyncs (#2828)', () => {
       ['linux', 'darwin', 'win32'].map(platform =>
         extensionlessScriptSpawns(platform),
       ),
+      [true, true, false],
+    );
+  });
+
+  it('#5726: a ProxyCommand that joins stdin and stdout to the target is nc on Linux and macOS and the run’s own node with a relay script on Windows, whose script reads the host and the port it is given', () => {
+    deepStrictEqual(
+      [
+        proxyCommandOf('/run/relay.cjs', 'linux'),
+        proxyCommandOf('/run/relay.cjs', 'darwin'),
+        proxyCommandOf('C:\\run\\relay.cjs', 'win32', 'C:\\node\\node.exe'),
+        PROXY_RELAY_SOURCE.includes(
+          'net.connect(Number(process.argv[3]), process.argv[2])',
+        ),
+      ],
+      [
+        'ProxyCommand nc %h %p',
+        'ProxyCommand nc %h %p',
+        'ProxyCommand "C:/node/node.exe" "C:/run/relay.cjs" %h %p',
+        true,
+      ],
+    );
+  });
+
+  it('#5726: a Linux and a macOS client have nc and a Windows client has none', () => {
+    deepStrictEqual(
+      ['linux', 'darwin', 'win32'].map(platform => clientHasNc(platform)),
       [true, true, false],
     );
   });
