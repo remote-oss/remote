@@ -32,7 +32,7 @@ function actionOf(value: unknown): ShutdownAction {
   if (ABSENT_VALUES.has(value) || STOP_VALUES.has(value)) {
     return 'stop';
   }
-  return 'none';
+  return 'stop';
 }
 
 /**
