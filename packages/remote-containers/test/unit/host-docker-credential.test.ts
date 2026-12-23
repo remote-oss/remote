@@ -1,0 +1,144 @@
+import {deepStrictEqual} from 'node:assert';
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import {tmpdir} from 'node:os';
+import path from 'node:path';
+import {describeHostScriptRuns} from '../../../../tools/platform-scope.ts';
+import {
+  readHostDockerConfiguration,
+  runHostDockerHelper,
+} from '../../src/relays/host-docker-credential.ts';
+
+const NEVER = new AbortController().signal;
+
+describe('the host’s Docker credential helpers and configuration (F-1005 BR-13, BR-16, card #5712)', function () {
+  this.timeout(20_000);
+  let folder = '';
+
+  beforeEach(() => {
+    folder = mkdtempSync(path.join(tmpdir(), 'host-docker-'));
+  });
+
+  afterEach(() => {
+    rmSync(folder, {recursive: true, force: true});
+  });
+
+  it('F-1005 BR-16: the configuration is the .docker/config.json of the home folder it is given, whatever DOCKER_CONFIG names, and absent when the file is', async () => {
+    mkdirSync(path.join(folder, '.docker'));
+    writeFileSync(path.join(folder, '.docker', 'config.json'), '{"a":1}');
+    const elsewhere = path.join(folder, 'elsewhere');
+    mkdirSync(elsewhere);
+    writeFileSync(path.join(elsewhere, 'config.json'), '{"b":2}');
+    const before = process.env.DOCKER_CONFIG;
+    process.env.DOCKER_CONFIG = elsewhere;
+    try {
+      deepStrictEqual(
+        [
+          await readHostDockerConfiguration(folder),
+          await readHostDockerConfiguration(path.join(folder, 'nobody')),
+        ],
+        ['{"a":1}', undefined],
+      );
+    } finally {
+      if (before === undefined) {
+        delete process.env.DOCKER_CONFIG;
+      } else {
+        process.env.DOCKER_CONFIG = before;
+      }
+    }
+  });
+
+  describeHostScriptRuns('run as the host runs them', () => {
+    /** A helper program named `docker-credential-<name>` that prints its argument, its input and exits `status`. */
+    function helper(name: string, status: number): void {
+      const file = path.join(folder, `docker-credential-${name}`);
+      writeFileSync(
+        file,
+        `#!/bin/sh\nprintf '%s:' "$1"\nIFS= read -r line\nprintf '%s' "$line"\nexit ${String(status)}\n`,
+      );
+      chmodSync(file, 0o755);
+    }
+
+    /** Runs the helper `name` with the folder on its `PATH`. */
+    function run(name: string, operation: 'get' | 'list' = 'get') {
+      return runHostDockerHelper({name, operation, input: 'r.example'}, NEVER, {
+        home: folder,
+        environment: {PATH: folder},
+      });
+    }
+
+    it('F-1005 AC-18: a helper on the PATH runs with the subcommand as its argument and the request on its standard input, and its output and status come back', async () => {
+      helper('fixture', 0);
+      deepStrictEqual(await run('fixture', 'list'), {
+        status: 0,
+        stdout: 'list:r.example',
+        stderr: '',
+      });
+    });
+
+    it('F-1005 AC-18: a helper that exits with a status other than 0 comes back with that status and its output', async () => {
+      helper('failing', 1);
+      deepStrictEqual(await run('failing'), {
+        status: 1,
+        stdout: 'get:r.example',
+        stderr: '',
+      });
+    });
+
+    it('F-1005 BR-13: a helper that is interrupted before it ends comes back with no status, and is not taken for a helper that is missing', async () => {
+      helper('fixture', 0);
+      const interrupted = await runHostDockerHelper(
+        {name: 'fixture', operation: 'get', input: 'r'},
+        AbortSignal.abort(),
+        {home: folder, environment: {PATH: folder}},
+      );
+      deepStrictEqual(interrupted?.status, null);
+    });
+
+    it('F-1005 AC-44: a helper that no folder of the PATH holds is nothing', async () => {
+      deepStrictEqual(await run('absent'), undefined);
+    });
+
+    it('F-1005 AC-44: a name that is not a plain helper name is never run, even where a program of that name exists', async () => {
+      helper('fixture', 0);
+      mkdirSync(path.join(folder, 'sub'));
+      const names = [
+        '',
+        '../x',
+        'sub/x',
+        'a b',
+        'a;b',
+        'fixture\n',
+        '$(x)',
+        '..',
+      ];
+      const results = [];
+      for (const name of names) {
+        results.push(await run(name));
+      }
+      deepStrictEqual(
+        results,
+        names.map(() => undefined),
+      );
+    });
+  });
+});
+
+describe('the host’s Docker credential helpers on Windows (F-1005 AC-23, card #5712)', () => {
+  it('F-1005 AC-23: a helper that no folder of the PATH holds is nothing, and nothing is started', async () => {
+    deepStrictEqual(
+      await runHostDockerHelper(
+        {name: 'desktop', operation: 'get', input: 'r'},
+        NEVER,
+        {home: tmpdir(), environment: {PATH: 'C:\\D'}},
+        {windows: true, isFile: () => false},
+      ),
+      undefined,
+    );
+  });
+});
