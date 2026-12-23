@@ -87,6 +87,7 @@ describe('Configure Container Features in a window attached to a running contain
   });
 
   after(async () => {
+    await setUserSetting('dev.containers.dockerPath', undefined);
     await closedWindowsBut(known);
     await removeGroup(GROUP);
   });
