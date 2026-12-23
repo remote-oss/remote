@@ -5,7 +5,12 @@
  */
 
 import {deepStrictEqual} from 'node:assert';
-import {closeWindow, reloadWindow, waitFor} from '../windows/harness.ts';
+import {
+  closeWindow,
+  reloadWindow,
+  reopenInContainer,
+  waitFor,
+} from '../windows/harness.ts';
 import {dialogOf, noticesOnceSettled} from '../windows/renderer.ts';
 import {removeContainers} from '../windows/folder-windows.ts';
 import {containerOf, inContainer, reopened} from './support.ts';
@@ -14,7 +19,10 @@ import {
   gpgFolder,
   hostColons,
   hostKey,
+  hostKeyOf,
+  hostKeyboxSum,
   inspected,
+  removedHostKey,
   stopHostAgent,
   validityOf,
 } from './gpg-support.ts';
@@ -228,6 +236,198 @@ describe('a dev container with the run’s GnuPG agent reachable (card #5719, F-
       await closeWindow(windowName).catch(() => undefined);
       await removeContainers(folder).catch(() => undefined);
     }
+  });
+
+  /** `script` as the remote user `node` in a container of the run's image with GnuPG. */
+  function asNode(containerId: string, script: string): Promise<string> {
+    return inContainer(containerId, 'node', script);
+  }
+
+  /** The folder of a container with GnuPG whose remote user is `node`. */
+  function nodeFolder(name: string): string {
+    return gpgFolder(name, WITH_GNUPG, {remoteUser: 'node'});
+  }
+
+  /** Runs `script` as `node` with its output and its exit status. */
+  function exiting(containerId: string, script: string): Promise<string> {
+    return asNode(containerId, `${script} 2>&1; echo "exit=$?"`);
+  }
+
+  it('F-1004 AC-4 (c5821-keygen): a key generation in the container fails with GnuPG’s own Forbidden, makes no key, and leaves the host’s keys as they were', async () => {
+    const hostBefore = await hostColons();
+    await withContainer(nodeFolder('c5821-keygen'), async containerId => {
+      const attempt = await exiting(
+        containerId,
+        "gpg --batch --passphrase '' --quick-generate-key 'X <x@example.invalid>'",
+      );
+      process.stdout.write(`c5821-keygen: ${JSON.stringify(attempt)}\n`);
+      deepStrictEqual(
+        [
+          attempt.includes('Forbidden'),
+          attempt.includes('exit=0'),
+          (
+            await asNode(
+              containerId,
+              'gpg --batch --with-colons --list-secret-keys 2>&1',
+            )
+          ).includes('x@example.invalid'),
+          await hostColons(),
+        ],
+        [true, false, false, hostBefore],
+      );
+    });
+  });
+
+  it('F-1004 AC-5 (c5821-loopback): a signature with the passphrase supplied by --pinentry-mode loopback is refused with GnuPG’s own Forbidden, with the right passphrase and with a wrong one', async () => {
+    const protectedKey = await hostKeyOf(
+      'Protected Loopback <c5821a@example.invalid>',
+      'right-passphrase',
+    );
+    try {
+      await withContainer(nodeFolder('c5821-loopback'), async containerId => {
+        function sign(passphrase: string): Promise<string> {
+          return exiting(
+            containerId,
+            `echo t | gpg --batch --pinentry-mode loopback --passphrase '${passphrase}' -u ${protectedKey} --clearsign`,
+          );
+        }
+        const right = await sign('right-passphrase');
+        const wrong = await sign('wrong-passphrase');
+        process.stdout.write(
+          `c5821-loopback: ${JSON.stringify({right, wrong})}\n`,
+        );
+        deepStrictEqual(
+          [right, wrong].map(
+            text => text.includes('Forbidden') && !text.includes('exit=0'),
+          ),
+          [true, true],
+        );
+      });
+    } finally {
+      await removedHostKey(protectedKey);
+    }
+  });
+
+  it('F-1004 AC-8 (c5821-rebuild-copies): after the host gains a key, Rebuild Container gives the new container a keybox with both keys that is the host’s file byte for byte', async () => {
+    const folder = nodeFolder('c5821-rebuild-copies');
+    let name = '';
+    let added = '';
+    try {
+      name = await reopened(folder);
+      added = await hostKeyOf('Added Later <c5821b@example.invalid>', '');
+      await reopenInContainer(
+        name,
+        300_000,
+        'remote-containers.rebuildContainer',
+      );
+      const rebuilt = await containerOf(folder);
+      deepStrictEqual(
+        [
+          (await asNode(rebuilt, 'gpg --batch --with-colons --list-keys'))
+            .split('\n')
+            .filter(line => line.startsWith('fpr:'))
+            .map(line => line.split(':')[9])
+            .sort(),
+          (await asNode(rebuilt, 'sha256sum "$HOME/.gnupg/pubring.kbx"')).split(
+            ' ',
+          )[0],
+        ],
+        [[fingerprint, added].sort(), await hostKeyboxSum()],
+      );
+    } finally {
+      await closeWindow(name).catch(() => undefined);
+      await removeContainers(folder).catch(() => undefined);
+      if (added !== '') {
+        await removedHostKey(added);
+      }
+    }
+  });
+
+  it('F-1004 AC-9 (c5821-new-host-key): a key added to the host after the connect is not listed by gpg --list-keys in the container, in a new shell, with no rebuild or restart', async () => {
+    await withContainer(nodeFolder('c5821-new-host-key'), async containerId => {
+      const added = await hostKeyOf('Added After <c5821c@example.invalid>', '');
+      try {
+        const listed = await asNode(
+          containerId,
+          'gpg --batch --with-colons --list-keys',
+        );
+        deepStrictEqual(
+          [listed.includes(added), listed.includes(fingerprint)],
+          [false, true],
+        );
+      } finally {
+        await removedHostKey(added);
+      }
+    });
+  });
+
+  it('F-1004 AC-10 (c5821-no-pinentry): a plain signature with a passphrase-protected key and no pinentry channel is still running 15 s later and has failed with no message', async () => {
+    const protectedKey = await hostKeyOf(
+      'Protected Plain <c5821d@example.invalid>',
+      'right-passphrase',
+    );
+    try {
+      await withContainer(
+        nodeFolder('c5821-no-pinentry'),
+        async containerId => {
+          const attempt = await exiting(
+            containerId,
+            `timeout 15 sh -c 'echo t | gpg -u ${protectedKey} --clearsign'`,
+          );
+          process.stdout.write(
+            `c5821-no-pinentry: ${JSON.stringify(attempt)}\n`,
+          );
+          deepStrictEqual(
+            [attempt.includes('exit=124'), attempt.includes('signing failed')],
+            [true, false],
+          );
+        },
+      );
+    } finally {
+      await removedHostKey(protectedKey);
+    }
+  });
+
+  it('F-1004 AC-11 (c5821-delete-key): gpg --delete-key of the host’s key in the container is refused with GnuPG’s own message and leaves the key listed', async () => {
+    await withContainer(nodeFolder('c5821-delete-key'), async containerId => {
+      const attempt = await exiting(
+        containerId,
+        `gpg --batch --yes --delete-key ${fingerprint}`,
+      );
+      process.stdout.write(`c5821-delete-key: ${JSON.stringify(attempt)}\n`);
+      deepStrictEqual(
+        [
+          attempt.includes('--delete-secret-keys'),
+          attempt.includes('exit=0'),
+          (
+            await asNode(containerId, 'gpg --batch --with-colons --list-keys')
+          ).includes(fingerprint),
+        ],
+        [true, false, true],
+      );
+    });
+  });
+
+  it('F-1004 AC-13 (c5821-other-user): root, which is not the container’s remote user, has no agent socket and none of the host’s keys in its own home', async () => {
+    await withContainer(nodeFolder('c5821-other-user'), async containerId => {
+      deepStrictEqual(
+        [
+          await inContainer(
+            containerId,
+            'root',
+            'find /root -name "S.gpg-agent*" 2>/dev/null | wc -l',
+          ),
+          (
+            await inContainer(
+              containerId,
+              'root',
+              'gpg --batch --no-autostart --with-colons --list-keys 2>&1',
+            )
+          ).includes(fingerprint),
+        ],
+        ['0', false],
+      );
+    });
   });
 
   it('F-1004 AC-25 (c5719-gpg-absent-half): a container with no gpg gets no ~/.gnupg, no socket and no copy on its first connect', async () => {

@@ -24,22 +24,8 @@ async function hostGpg(parameters: string[]): Promise<string> {
   return stdout;
 }
 
-/** Makes the run's home mode 0700 with one key that has no passphrase, starts its agent, and gives the key's fingerprint. */
-export async function hostKey(): Promise<string> {
-  mkdirSync(hostHome(), {recursive: true, mode: 0o700});
-  await hostGpg([
-    '--passphrase',
-    '',
-    '--quick-generate-key',
-    'Dev Containers Row <c5719@example.invalid>',
-    'default',
-    'default',
-    'never',
-  ]);
-  await execFileAsync('gpgconf', ['--launch', 'gpg-agent'], {
-    env: {...process.env, GNUPGHOME: hostHome()},
-  });
-  const colons = await hostColons();
+/** The fingerprint on the first `fpr` line of `gpg --with-colons` output `colons`. */
+function fingerprintOf(colons: string): string {
   const fingerprint = colons
     .split('\n')
     .find(line => line.startsWith('fpr:'))
@@ -48,6 +34,55 @@ export async function hostKey(): Promise<string> {
     throw new Error('the host key has no fingerprint');
   }
   return fingerprint;
+}
+
+/** Adds to the run's home a key of `userName` protected by `passphrase` (none for an empty one), and gives its fingerprint. */
+export async function hostKeyOf(
+  userName: string,
+  passphrase: string,
+): Promise<string> {
+  mkdirSync(hostHome(), {recursive: true, mode: 0o700});
+  await hostGpg([
+    '--pinentry-mode',
+    'loopback',
+    '--passphrase',
+    passphrase,
+    '--quick-generate-key',
+    userName,
+    'default',
+    'default',
+    'never',
+  ]);
+  const colons = await hostGpg([
+    '--with-colons',
+    '--fingerprint',
+    `=${userName}`,
+  ]);
+  return fingerprintOf(colons);
+}
+
+/** Removes the key `fingerprint`, with its secret key, from the run's home. */
+export async function removedHostKey(fingerprint: string): Promise<void> {
+  await hostGpg(['--yes', '--delete-secret-and-public-key', fingerprint]);
+}
+
+/** Makes the run's home mode 0700 with one key that has no passphrase, starts its agent, and gives the key's fingerprint. */
+export async function hostKey(): Promise<string> {
+  const fingerprint = await hostKeyOf(
+    'Dev Containers Row <c5719@example.invalid>',
+    '',
+  );
+  await execFileAsync('gpgconf', ['--launch', 'gpg-agent'], {
+    env: {...process.env, GNUPGHOME: hostHome()},
+  });
+  return fingerprint;
+}
+
+/** The sha256 sum of the host's keybox file. */
+export function hostKeyboxSum(): Promise<string> {
+  return execFileAsync('sha256sum', [
+    path.join(hostHome(), 'pubring.kbx'),
+  ]).then(({stdout}) => stdout.split(' ')[0] ?? '');
 }
 
 /** The host's keys as `gpg --with-colons --list-keys` lists them. */
