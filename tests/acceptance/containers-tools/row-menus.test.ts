@@ -14,7 +14,7 @@ import {
 } from '../windows/attach-support.ts';
 import {rowsOfOpenedView} from '../windows/dev-containers-view.ts';
 import {setUserSetting} from '../windows/folder-windows.ts';
-import {skipUntilEngineFakes} from '../windows/platform-forms.ts';
+import {coreButtons, skipUntilEngineFakes} from '../windows/platform-forms.ts';
 import {
   ATTACH,
   around,
@@ -155,7 +155,7 @@ describe('F-0603 the row menus of Container Tools (#3826)', function () {
       [
         'Attaching to a container may execute arbitrary code.',
         'Attaching to a container may execute arbitrary code.',
-        ['Learn More', 'Cancel', 'Got It'],
+        coreButtons(['Learn More', 'Cancel', 'Got It']),
         [undefined, undefined, true],
         [undefined, undefined, true],
         undefined,
