@@ -1,6 +1,8 @@
 import {deepStrictEqual} from 'node:assert';
+import {execFile} from 'node:child_process';
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
+import {promisify} from 'node:util';
 import {
   closeWindow,
   devContainerFolder,
@@ -91,6 +93,8 @@ async function toastShown(name: string, message: string): Promise<void> {
     60_000,
   );
 }
+
+const execFileAsync = promisify(execFile);
 
 describe('Docker availability rows (card containers-200, part B)', function () {
   this.timeout(600_000);
@@ -536,6 +540,46 @@ describe('Docker availability rows (card containers-200, part B)', function () {
     } finally {
       docker.steer({});
       await closeWindow(name);
+      await removeContainers(folder);
+    }
+  });
+
+  it('F-0202 AC-22 (c5635-cannot-reconnect-first): a connected dev container window whose container goes away shows core\u2019s Cannot reconnect, with Cancel and Reload Window (primary), before the resolve-time check runs, and Reload Window then shows the dialog of S144', async function () {
+    skipUntilEngineFakes(this);
+    const folder = devContainerFolder('c5635-cannot-reconnect', {
+      name: 'c5635-cannot-reconnect',
+    });
+    const name = await openFolderWindow(folder);
+    try {
+      await reopenInContainer(name);
+      docker.steer({'down-resolve': ''});
+      const before = docker.versionCalls();
+      const [containerId = ''] = await devContainersOf(folder);
+      await execFileAsync('docker', ['kill', containerId]);
+      const dialog = await waitForDialog(name, 120_000);
+      const primary = await primaryButtonOf(name);
+      const callsAtDialog = docker.versionCalls() - before;
+      await answerDialog(name, 'Reload Window');
+      const second = await waitForDialog(name, 300_000);
+      deepStrictEqual(
+        {
+          details: dialog.details,
+          buttons: dialog.buttons,
+          primary,
+          callsAtDialog,
+          secondDetails: second.details,
+        },
+        {
+          details: 'Cannot reconnect. Please reload the window.',
+          buttons: coreButtons(['Cancel', 'Reload Window']),
+          primary: 'Reload Window',
+          callsAtDialog: 0,
+          secondDetails: RESOLVE_DETAIL,
+        },
+      );
+    } finally {
+      docker.steer({});
+      await closeWindow(name).catch(() => undefined);
       await removeContainers(folder);
     }
   });

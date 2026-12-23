@@ -210,6 +210,7 @@ import {
   workspaceDialogOptions,
 } from './open/folder-dialog.ts';
 import {openWorkspaceInContainer} from './open/open-workspace.ts';
+import {canReopenInSSHOf, volumeOnSSHOf} from './open/reopen-in-ssh-key.ts';
 import {canReopenLocallyOf} from './open/reopen-locally-key.ts';
 import {reopenOriginHandlersOf} from './open/reopen-origin.ts';
 import {
@@ -222,6 +223,7 @@ import {
 } from './engine/effective-engine.ts';
 import {configWatchOf} from './config-watch/config-watch.ts';
 import {engineBaseOf, executableOf, fileOf} from './engine/executable.ts';
+import {PODMAN_PROGRAM} from './engine/offer-podman.ts';
 import {
   type FirstCheckHost,
   firstCheckHostOf,
@@ -1930,6 +1932,20 @@ export async function activate(
         clock: Date.now,
         logger,
         searchPath: () => process.env.PATH ?? '',
+        dockerHost: () => engineEnvironment(engineSources()).DOCKER_HOST,
+        podmanOffer: {
+          global: context.globalState,
+          show: (message, buttons) =>
+            vscode.window.showInformationMessage(message, ...buttons),
+          setPodman: () =>
+            vscode.workspace
+              .getConfiguration()
+              .update(
+                settings.dockerPath.id,
+                PODMAN_PROGRAM,
+                vscode.ConfigurationTarget.Global,
+              ),
+        },
         remote: {
           remoteName: () => vscode.env.remoteName,
           showError: async (message, detail, buttons) =>
@@ -3436,6 +3452,7 @@ export async function activate(
               ),
         folderOpen: () => (vscode.workspace.workspaceFolders ?? []).length > 0,
         onVolume: () => windowOnVolume(vscode.env.remoteAuthority),
+        onSSHVolume: () => volumeOnSSHOf(vscode.env.remoteAuthority),
         opener: reopenPorts.opener,
         inform: text => {
           void vscode.window.showInformationMessage(text);
@@ -4944,6 +4961,13 @@ export async function activate(
       served.missing.includes('resolvers')
         ? false
         : canReopenLocallyOf(vscode.env.remoteAuthority, process.platform),
+    );
+    void vscode.commands.executeCommand(
+      'setContext',
+      contextKeys.canReopenInSSH.id,
+      served.missing.includes('resolvers')
+        ? false
+        : canReopenInSSHOf(vscode.env.remoteAuthority, process.platform),
     );
     if (served.missing.length === 0) {
       // The window that Edit devcontainer.json in SSH opened shows no notification.

@@ -208,7 +208,7 @@ F-0202.AC-18	acceptance
 F-0202.AC-19	acceptance	
 F-0202.AC-20	acceptance	
 F-0202.AC-21	acceptance	
-F-0202.AC-22	todo	
+F-0202.AC-22	acceptance	
 F-0202.AC-23	todo	
 F-0202.AC-24	todo	
 F-0202.AC-25	todo	
@@ -249,14 +249,15 @@ F-0202.AC-60	todo
 F-0202.AC-61	acceptance	
 F-0202.AC-62	open	(c5607-podman-daemon), (c5622-podman-nodaemon)
 F-0202.AC-63	todo	
-F-0202.AC-64	todo	
+F-0202.AC-64	open	(c5622-podman-in-use)
 F-0202.AC-65	todo	
 F-0202.AC-66	todo	
 F-0202.AC-67	todo	
-F-0202.AC-68	todo	
+F-0202.AC-68	acceptance	
 F-0202.AC-69	todo	
 F-0202.AC-70	todo	
 F-0202.AC-71	todo	
+F-0202.AC-72	todo	
 F-0203.AC-1	acceptance	
 F-0203.AC-2	todo	
 F-0203.AC-3	todo	
@@ -470,13 +471,13 @@ F-0304.AC-12	todo
 F-0304.AC-13	todo	
 F-0304.AC-14	todo	
 F-0304.AC-15	todo	
-F-0304.AC-16	todo	
+F-0304.AC-16	acceptance	
 F-0304.AC-17	todo	
 F-0304.AC-18	todo	
 F-0304.AC-19	todo	
 F-0304.AC-20	acceptance	
 F-0304.AC-21	acceptance	
-F-0304.AC-22	todo	
+F-0304.AC-22	acceptance	
 F-0304.AC-23	todo	
 F-0304.AC-24	acceptance	
 F-0304.AC-25	acceptance	
@@ -488,8 +489,8 @@ F-0304.AC-30	todo
 F-0304.AC-31	todo	
 F-0304.AC-32	core	core: the resolver hands the editor remoteEnv as the extension host's environment (F-0306 AC-27's row shows it in a terminal); the editor alone applies that environment to tasks, new terminals and debug sessions, whatever terminal.integrated.inheritEnv says
 F-0304.AC-33	todo	
-F-0304.AC-34	todo	
-F-0304.AC-35	todo	
+F-0304.AC-34	acceptance	
+F-0304.AC-35	acceptance	
 F-0304.AC-36	todo	
 F-0304.AC-37	todo	
 F-0304.AC-38	todo	
@@ -498,7 +499,7 @@ F-0304.AC-40	todo
 F-0304.AC-41	acceptance	
 F-0304.AC-42	todo	
 F-0304.AC-43	todo	
-F-0304.AC-44	todo	
+F-0304.AC-44	acceptance	
 F-0304.AC-45	acceptance	
 F-0304.AC-46	todo	
 F-0304.AC-47	acceptance	
@@ -639,7 +640,7 @@ F-0404.AC-34	open	(c3256-untitled-local), (c3256-untitled-virtual), (c3256-untit
 F-0406.AC-1	acceptance	
 F-0406.AC-2	acceptance	
 F-0406.AC-3	acceptance	
-F-0406.AC-4	todo	
+F-0406.AC-4	acceptance	
 F-0406.AC-5	todo	
 F-0406.AC-6	todo	
 F-0406.AC-7	todo	
@@ -669,7 +670,7 @@ F-0406.AC-31	todo
 F-0406.AC-32	acceptance	
 F-0406.AC-33	acceptance	
 F-0406.AC-34	acceptance	
-F-0406.AC-35	todo	
+F-0406.AC-35	acceptance	
 F-0406.AC-36	acceptance	
 F-0406.AC-37	todo	
 F-0407.AC-1	todo	
