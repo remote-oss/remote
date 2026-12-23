@@ -16,13 +16,23 @@ import {
 import {
   answerDialog,
   answerNotification,
+  chooseQuickPickRow,
   dialogHasMessageLine,
   dialogOf,
+  editorGroups,
   notificationButtons,
   notificationCentre,
   notificationLinks,
   notifications,
+  pressEscape,
+  primaryButtonOf,
+  quickPickRows,
+  statusItem,
+  toastsSeen,
   waitForDialog,
+  waitForQuickPick,
+  watchToasts,
+  windowTitle,
 } from '../windows/renderer.ts';
 import {
   openFolderWindow,
@@ -30,12 +40,32 @@ import {
   setUserSetting,
 } from '../windows/folder-windows.ts';
 import {sampling} from '../windows/sampling.ts';
-import {skipUntilEngineFakes} from '../windows/platform-forms.ts';
+import {coreButtons, skipUntilEngineFakes} from '../windows/platform-forms.ts';
+import {installBrowser, openedUrls} from '../windows/web-ui-support.ts';
 import {scriptProgram, shellPath} from '../windows/script-program.ts';
 
 const STARTING = 'Starting Docker (show log)';
 const READING = 'Reading Dev Container Configuration (show log)';
 const ENGINE_ERROR = 'Docker returned an error.';
+
+/** The detail of the dialog a reloaded window shows when its resolve-time check fails (S144). */
+const RESOLVE_DETAIL =
+  'Docker returned an error. Make sure the Docker daemon is running and select an option how to proceed.';
+
+/** The placeholder of the recovery quick pick (S272). */
+const RECOVERY_PLACEHOLDER = 'Pick an action to help resolve the problem.';
+
+/** The recovery quick pick's rows in order, with the focused one. */
+const RECOVERY_ROWS = [
+  ['Reload Window', true],
+  ['Edit devcontainer.json Locally', false],
+  ['Open Recent...', false],
+  ['Open Documentation', false],
+];
+
+/** The page the quick pick's Open Documentation opens: the project's own documentation, as the recovery presenter has it. */
+const DOCUMENTATION =
+  'https://github.com/remote-oss/remote/blob/main/docs/remote-containers/README.md#when-the-dev-container-cant-be-set-up';
 
 /** The folder of the stand-in docker and the files that steer it. */
 const STATE = path.join(variable('HARNESS_RUN_FOLDER'), 'availability');
@@ -306,6 +336,198 @@ describe('Docker availability rows (card containers-200, part B)', function () {
       );
       await closeWindow(name);
     } finally {
+      await removeContainers(folder);
+    }
+  });
+
+  /** The folder and window of a connected dev container whose window reloads while the resolve-time check fails, and the dialog that shows. */
+  async function downOnReload(label: string) {
+    const folder = devContainerFolder(label, {name: label});
+    const name = await openFolderWindow(folder);
+    await reopenInContainer(name);
+    docker.steer({'down-resolve': ''});
+    void inWindow(name, 'workbench.action.reloadWindow').catch(() => undefined);
+    const dialog = await waitForDialog(name, 300_000);
+    return {folder, name, dialog};
+  }
+
+  /** The recovery quick pick of window `name`: its placeholder and its rows in order with the focus. */
+  async function recoveryPick(name: string) {
+    const pick = await waitForQuickPick(name, 30_000);
+    return {
+      placeholder: pick.placeholder,
+      rows: (await quickPickRows(name)).map(entry => [
+        entry.label,
+        entry.focused,
+      ]),
+    };
+  }
+
+  /** The remote indicator of window `name`. */
+  async function indicatorOf(name: string): Promise<string> {
+    return (await statusItem(name, 'status.host')).text;
+  }
+
+  it('F-0202 AC-8, AC-16 (c5527-resolve-dialog): a reload with the daemon down shows the dialog with no message line, the detail of S144 and the buttons Edit devcontainer.json Locally, More Actions... and Retry (primary), the indicator Opening Remote..., and Escape on it opens the recovery quick pick', async function () {
+    skipUntilEngineFakes(this);
+    const {folder, name, dialog} = await downOnReload('c5527-resolve-dialog');
+    try {
+      const shown = {
+        message: dialog.message,
+        details: dialog.details,
+        buttons: dialog.buttons,
+        primary: await primaryButtonOf(name),
+        indicator: await indicatorOf(name),
+      };
+      await pressEscape(name);
+      deepStrictEqual(
+        {shown, pick: await recoveryPick(name)},
+        {
+          shown: {
+            message: '',
+            details: RESOLVE_DETAIL,
+            buttons: coreButtons([
+              'Edit devcontainer.json Locally',
+              'More Actions...',
+              'Retry',
+            ]),
+            primary: 'Retry',
+            indicator: 'Opening Remote...',
+          },
+          pick: {placeholder: RECOVERY_PLACEHOLDER, rows: RECOVERY_ROWS},
+        },
+      );
+    } finally {
+      docker.steer({});
+      await closeWindow(name);
+      await removeContainers(folder);
+    }
+  });
+
+  it('F-0202 AC-8, AC-9, AC-40 (c5527-more-actions): More Actions... on the dialog reads Disconnected from Dev Container, opens the recovery quick pick with Reload Window focused, and Escape on the pick leaves the window with its title and the same indicator', async function () {
+    skipUntilEngineFakes(this);
+    const label = 'c5527-more-actions';
+    const {folder, name} = await downOnReload(label);
+    try {
+      await answerDialog(name, 'More Actions...');
+      const pick = await recoveryPick(name);
+      const indicator = await indicatorOf(name);
+      await pressEscape(name);
+      await new Promise(resolve => setTimeout(resolve, 3000));
+      deepStrictEqual(
+        {
+          pick,
+          indicator,
+          title: await windowTitle(name),
+          after: await indicatorOf(name),
+        },
+        {
+          pick: {placeholder: RECOVERY_PLACEHOLDER, rows: RECOVERY_ROWS},
+          indicator: `Disconnected from Dev Container: ${label}`,
+          title: `[${label} [Dev Container: ${label}]]`,
+          after: `Disconnected from Dev Container: ${label}`,
+        },
+      );
+    } finally {
+      docker.steer({});
+      await closeWindow(name);
+      await removeContainers(folder);
+    }
+  });
+
+  it('F-0202 AC-10, AC-18 (c5527-pick-docs-reload): Open Documentation on the recovery quick pick opens the project’s documentation page and leaves the pick open, and Reload Window on it reloads the window to the dialog again while the daemon is down', async function () {
+    skipUntilEngineFakes(this);
+    installBrowser();
+    const {folder, name} = await downOnReload('c5527-pick-docs-reload');
+    try {
+      await answerDialog(name, 'More Actions...');
+      await waitForQuickPick(name, 30_000);
+      await chooseQuickPickRow(name, 'Open Documentation');
+      await new Promise(resolve => setTimeout(resolve, 3000));
+      const opened = openedUrls();
+      const stillOpen = (await quickPickRows(name)).length > 0;
+      await chooseQuickPickRow(name, 'Reload Window');
+      const again = await waitForDialog(name, 300_000);
+      deepStrictEqual(
+        {opened, stillOpen, again: again.details},
+        {opened: [DOCUMENTATION], stillOpen: true, again: RESOLVE_DETAIL},
+      );
+    } finally {
+      docker.steer({});
+      await closeWindow(name);
+      await removeContainers(folder);
+    }
+  });
+
+  it('F-0202 AC-11 (c5527-retry): Retry on the dialog, with the daemon answering again, shows the progress notification Connecting to Dev Container (show log) and reconnects with the indicator Dev Container', async function () {
+    skipUntilEngineFakes(this);
+    const label = 'c5527-retry';
+    const {folder, name} = await downOnReload(label);
+    try {
+      await watchToasts(name, 'Connecting to Dev Container');
+      docker.steer({});
+      await answerDialog(name, 'Retry');
+      await waitFor(
+        `window ${name} to connect`,
+        async () => (await windowState(name)).remoteName === 'dev-container',
+        300_000,
+      );
+      const seen = await toastsSeen(name);
+      deepStrictEqual(
+        {
+          progress: seen.some(entry =>
+            entry.startsWith('Connecting to Dev Container (show log)'),
+          ),
+          indicator: (await indicatorOf(name)).startsWith(
+            `Dev Container: ${label}`,
+          ),
+        },
+        {progress: true, indicator: true},
+      );
+    } finally {
+      docker.steer({});
+      await closeWindow(name);
+      await removeContainers(folder);
+    }
+  });
+
+  it('F-0202 AC-12 (c5527-edit-locally): Edit devcontainer.json Locally on the dialog reloads the window to the local folder with devcontainer.json in a preview tab of the first editor group, which has the focus, and the failed attempt’s log in a preview tab of a second group', async function () {
+    skipUntilEngineFakes(this);
+    const {folder, name} = await downOnReload('c5527-edit-locally');
+    try {
+      await answerDialog(name, 'Edit devcontainer.json Locally');
+      await waitFor(
+        `window ${name} to be local with two editor groups`,
+        async () =>
+          (await windowState(name)).remoteName === null &&
+          (await editorGroups(name)).length === 2,
+        120_000,
+      );
+      const groups = await editorGroups(name);
+      deepStrictEqual(
+        {
+          title: (await windowTitle(name)).includes('[Dev Container'),
+          first: groups[0]?.map(entry => [
+            entry.label,
+            entry.preview,
+            entry.active,
+          ]),
+          second: groups[1]?.map(entry => [
+            /^remoteContainers-.+\.log$/.test(entry.label)
+              ? 'log'
+              : entry.label,
+            entry.preview,
+          ]),
+        },
+        {
+          title: false,
+          first: [['devcontainer.json', true, true]],
+          second: [['log', true]],
+        },
+      );
+    } finally {
+      docker.steer({});
+      await closeWindow(name);
       await removeContainers(folder);
     }
   });
