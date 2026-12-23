@@ -14,6 +14,7 @@ import {
   printedIn,
   removeComposeContainers,
   runningServicesOf,
+  serviceLines,
 } from '../windows/compose-support.ts';
 
 /** The services of the Compose project `project` that have a container, running or not, sorted. */
@@ -33,14 +34,19 @@ async function servicesOf(project: string): Promise<string[]> {
     .sort();
 }
 
-/** Waits for the project `project` to have no running service, which closing its window brings about. */
+/** The running services of `project` once closing its window has stopped it, or after a minute when it has not: the list, not a failure. */
 async function stoppedAfterClose(project: string): Promise<string[]> {
   await waitFor(
     'the project to be stopped',
     async () => (await runningServicesOf(project)).length === 0,
     60_000,
-  );
+  ).catch(() => undefined);
   return runningServicesOf(project);
+}
+
+/** The value of `variable` in container `containerId`, or `(unset)` when it has none. */
+function environmentOf(containerId: string, variable: string): Promise<string> {
+  return printedIn(containerId, `printenv ${variable} || echo '(unset)'`);
 }
 
 /** The `.Created` stamp of each container of `containerIds`. */
@@ -55,6 +61,24 @@ async function createdOf(containerIds: readonly string[]): Promise<string[]> {
 /** The ids of the run's Compose containers, running or not, sorted. */
 async function runContainerIds(): Promise<string[]> {
   return (await composeContainersOfRun()).sort();
+}
+
+/** A compose file whose `app` has `appLines` and the workspace volume, followed by the services `others`. */
+function composeTextOf(
+  name: string,
+  appLines: readonly string[],
+  others: readonly string[],
+): string {
+  return [
+    'services:',
+    ...serviceLines('app', [
+      '    volumes:',
+      `      - "..:/workspaces/${name}"`,
+      ...appLines,
+    ]),
+    ...others,
+    '',
+  ].join('\n');
 }
 
 describe('what a Compose configuration starts (card #5840)', function () {
@@ -80,6 +104,11 @@ describe('what a Compose configuration starts (card #5840)', function () {
     const folder = composeFolder({
       name: 'c5840-two-files',
       place: 'devcontainer',
+      composeText: composeTextOf(
+        'c5840-two-files',
+        ['    environment:', '      - C0413_FROM=base'],
+        serviceLines('db'),
+      ),
       overrideLines: [
         'services:',
         '  app:',
@@ -88,7 +117,7 @@ describe('what a Compose configuration starts (card #5840)', function () {
       ],
     });
     const {name, containerId} = await openedCompose(folder);
-    const printed = await printedIn(containerId, 'printenv C0413_FROM');
+    const printed = await environmentOf(containerId, 'C0413_FROM');
     const files = (
       await dockerRun(
         'inspect',
@@ -157,7 +186,7 @@ describe('what a Compose configuration starts (card #5840)', function () {
       configuration: {containerEnv: {C0413_ENV: 'a b=c'}},
     });
     const {name, containerId} = await openedCompose(folder);
-    const printed = await printedIn(containerId, 'printenv C0413_ENV');
+    const printed = await environmentOf(containerId, 'C0413_ENV');
     await closeWindow(name);
     deepStrictEqual(printed, 'a b=c');
   });
@@ -166,6 +195,11 @@ describe('what a Compose configuration starts (card #5840)', function () {
     const folder = composeFolder({
       name: 'c5840-disjoint',
       place: 'devcontainer',
+      composeText: composeTextOf(
+        'c5840-disjoint',
+        [],
+        [...serviceLines('db'), ...serviceLines('extra')],
+      ),
       configuration: {runServices: ['db']},
     });
     const {name, project} = await openedCompose(folder);
