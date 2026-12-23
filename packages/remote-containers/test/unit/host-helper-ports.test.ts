@@ -132,6 +132,28 @@ describe('the ports of the shutdown helper over the exec server of an SSH host (
       );
     });
 
+    it('gives the record to the script on its standard input and never on its command line', async () => {
+      const commandLines: string[][] = [];
+      const files = execServerRegistryFiles({
+        ...serverOverDisk(),
+        spawn: (command, commandArguments, options) => {
+          commandLines.push([command, ...commandArguments]);
+          return Promise.resolve(
+            realProcess(command, commandArguments, options?.env),
+          );
+        },
+      });
+      const record = path.join(folder, 'registry', 'shutdown.json');
+      await files.createExclusive(record, '{"nonce":"secret-nonce"}');
+      deepStrictEqual(
+        [
+          commandLines.flat().some(each => each.includes('secret-nonce')),
+          readFileSync(record, 'utf8'),
+        ],
+        [false, '{"nonce":"secret-nonce"}'],
+      );
+    });
+
     it('fails to create a record whose folder cannot be made', async () => {
       const blocker = path.join(folder, 'blocker');
       writeFileSync(blocker, '');

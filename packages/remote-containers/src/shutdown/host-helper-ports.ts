@@ -18,14 +18,15 @@ import type {ExecConnection, ExecReadStream, ExecServer} from 'lib-server';
 const EXISTS_STATUS = 3;
 
 /**
- * The script that creates the record's file only when it is not there: `sh -c <script> remote-oss-record <file> <text>`.
- * The folder is made private, the file is written under `noclobber`, and the status tells created (0), there already
- * (3) and anything else (4).
+ * The script that creates the record's file only when it is not there: `sh -c <script> remote-oss-record <file>`, with
+ * the record's text on its standard input, since the record holds the helper's nonce and the host's other users can read
+ * a command line. The folder is made private, the file is written under `noclobber`, and the status tells
+ * created (0), there already (3) and anything else (4).
  */
 const CREATE_SCRIPT = `
 umask 077
 mkdir -p "\${1%/*}" || exit 4
-if (set -C; printf '%s' "$2" > "$1") 2>/dev/null; then exit 0; fi
+if (set -C; cat > "$1") 2>/dev/null; then exit 0; fi
 [ -e "$1" ] && exit ${String(EXISTS_STATUS)}
 exit 4
 `;
@@ -53,8 +54,8 @@ export function execServerRegistryFiles(
         CREATE_SCRIPT,
         'remote-oss-record',
         path,
-        text,
       ]);
+      spawned.stdin.write(new TextEncoder().encode(text));
       spawned.stdin.end();
       const {status} = await spawned.onExit;
       if (status === 0) {
