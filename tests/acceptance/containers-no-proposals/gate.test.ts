@@ -77,9 +77,15 @@ function packageFile(name: string): unknown {
 /** The commands that are contributed and registered only once the Dev Containers view has loaded, which needs the proposed API. */
 const DEFERRED = ['remote-containers.openInformationAboutMountPerformance'];
 
+/** The commands Dev Containers contributes for a menu or a key and never registers: identifiers.json's own list. */
+const UNREGISTERED = (
+  packageFile('identifiers.json') as {unregisteredCommands: string[]}
+).unregisteredCommands;
+
 /**
  * The commands Dev Containers registers at activation: the ones it contributes except the deferred ones, which stay
- * registered without the proposed API (brief ruling 9), and the runtime commands it registers without contributing.
+ * registered without the proposed API (brief ruling 9), and the ones it contributes but never registers, plus the
+ * runtime commands it registers without contributing.
  */
 const REGISTERED = [
   ...(
@@ -90,7 +96,9 @@ const REGISTERED = [
     ).contributes?.commands ?? []
   )
     .map(entry => entry.command)
-    .filter(command => !DEFERRED.includes(command)),
+    .filter(
+      command => !DEFERRED.includes(command) && !UNREGISTERED.includes(command),
+    ),
   ...(
     packageFile('identifiers.json') as {runtimeCommands: Array<{id: string}>}
   ).runtimeCommands.map(entry => entry.id),
