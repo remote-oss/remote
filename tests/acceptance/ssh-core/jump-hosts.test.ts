@@ -404,7 +404,11 @@ describe('jump hosts and proxy commands (card #2601)', function () {
     deepStrictEqual([result.plain, result.outcome.dialog], [0, undefined]);
   });
 
-  /** Connects to a chain of a password jump host and a password target, with `settings`, and reads what was asked. */
+  /**
+   * Connects to a chain of a password jump host and a password target, with `settings`, and reads what was asked. The
+   * host's platform is stored first, so a terminal-mode connect (always so on a Windows client) asks no platform pick
+   * and writes no setting of its own.
+   */
   async function passwordChainConnect(
     alias: string,
     settings: Record<string, unknown>,
@@ -415,14 +419,24 @@ describe('jump hosts and proxy commands (card #2601)', function () {
       alias,
       [],
       'connects',
-      outcome => ({
-        asked: questionsOn(alias, 'maskedInput'),
-        settings: outcome.settingsAfter === outcome.settingsBefore,
-        config: readFileSync(file, 'utf8') === before,
-      }),
+      outcome => {
+        if (outcome.settingsAfter !== outcome.settingsBefore) {
+          console.log(
+            `${alias} settings before: ${outcome.settingsBefore ?? ''}\n${alias} settings after: ${outcome.settingsAfter ?? ''}`,
+          );
+        }
+        return {
+          asked: questionsOn(alias, 'maskedInput'),
+          settings: outcome.settingsAfter === outcome.settingsBefore,
+          config: readFileSync(file, 'utf8') === before,
+        };
+      },
       {
         file,
-        settings,
+        settings: {
+          'remote.SSH.remotePlatform': {[alias]: 'linux'},
+          ...settings,
+        },
         script: [
           passwordAt(alias, '127.0.0.1', hostPassword()),
           passwordAt(alias, '127.0.0.2', hostPassword()),
@@ -451,7 +465,6 @@ describe('jump hosts and proxy commands (card #2601)', function () {
     deepStrictEqual(
       await passwordChainConnect('c5803-pwchain-term', {
         'remote.SSH.useLocalServer': false,
-        'remote.SSH.remotePlatform': {'c5803-pwchain-term': 'linux'},
       }),
       PASSWORDS_IN_HOP_ORDER,
     );
