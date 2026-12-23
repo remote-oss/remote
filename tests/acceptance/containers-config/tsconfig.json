@@ -7,6 +7,9 @@
   "include": ["${configDir}"],
   "references": [
     {
+      "path": "../containers-features"
+    },
+    {
       "path": "../windows"
     },
     {

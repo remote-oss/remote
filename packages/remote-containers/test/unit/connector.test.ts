@@ -354,6 +354,33 @@ describe('the container connector: the connect (card containers-08)', () => {
     });
   });
 
+  it('F-0304 AC-37 (athena on #5647): a read the CLI refused for a bare `${containerEnv}` or `${localEnv}`, which Retry meets once the container exists, gives S034 and not S420; any other read failure keeps S420', async () => {
+    function refused(name: string): string {
+      return `Error: '\${${name}}' in devcontainer.json can not be resolved because no environment variable name is given.`;
+    }
+    const reasons = [];
+    for (const message of [
+      refused('containerEnv'),
+      refused('localEnv'),
+      "'${containerEnv:HOME}' in devcontainer.json can not be resolved",
+    ]) {
+      const scene = sceneOf();
+      scene.configuration = {kind: 'configurationFailed', message};
+      const result = await scene.connector.connect(inputOf(PAYLOAD));
+      reasons.push('reason' in result ? result.reason : undefined);
+    }
+    deepStrictEqual(reasons, [
+      {id: 'S034'},
+      {id: 'S034'},
+      {
+        id: 'S420',
+        values: [
+          "'${containerEnv:HOME}' in devcontainer.json can not be resolved",
+        ],
+      },
+    ]);
+  });
+
   it('F-0410 AC-21: a read before the start that was cancelled is no command failure', async () => {
     const scene = sceneOf();
     scene.configuration = {kind: 'cancelled'};

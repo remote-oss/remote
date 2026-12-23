@@ -25,4 +25,5 @@ export {
   type RevealableChannel,
 } from './sinks/editor-port.ts';
 export {createChannelSink, defaultFormat} from './sinks/channel-sink.ts';
+export {acceptanceTerminalPortFor} from './sinks/acceptance-terminal.ts';
 export {createTerminalSink} from './sinks/terminal-sink.ts';

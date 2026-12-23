@@ -13,7 +13,12 @@ import {
   removeGroup,
 } from '../windows/attach-support.ts';
 import {forwardByHand} from '../windows/forward-support.ts';
-import {openWindowNames} from '../windows/harness.ts';
+import {
+  containersLogStampedSince,
+  openWindowNames,
+  rendererLines,
+  settingIn,
+} from '../windows/harness.ts';
 import {
   answerDialog,
   editorTabs,
@@ -47,6 +52,62 @@ const OTHER_SETTING = 'remote.otherPortsAttributes';
 
 /** How long after its start a window's tunnel model may show the could-not-be-used dialog again (core's 10 s), plus a margin. */
 const MISMATCH_COOLDOWN_MILLISECONDS = 12_000;
+
+/** The line the connect logs when it has written the entries that hold `requireLocalPort` back into the machine settings. */
+const RESTORED_LINE = 'port attributes: requireLocalPort restored for';
+
+/** When window `window`'s renderer log began, which stands for the creation of its tunnel model. */
+function windowStartOf(window: string): number {
+  const first = rendererLines(window).find(line => line !== '') ?? '';
+  const started = Date.parse(first.slice(0, 23));
+  if (Number.isNaN(started)) {
+    throw new Error(`the renderer log of ${window} begins with "${first}"`);
+  }
+  return started;
+}
+
+/** When the last restore of `requireLocalPort` after `since` was logged, or nothing when there was none: the log is the launch's, which holds the earlier windows' lines. */
+function restoredAt(since: number): number | undefined {
+  const times = containersLogStampedSince(0)
+    .filter(each => each.includes(RESTORED_LINE))
+    .map(each => Date.parse(each.slice(0, 24)))
+    .filter(time => time >= since);
+  return times.at(-1);
+}
+
+/** When the last connect after `since` logged that it had resolved the remote, which is when its window is connected. */
+function connectedAt(since: number): number | undefined {
+  const times = containersLogStampedSince(0)
+    .filter(each => /\] Resolving Remote: \d+ ms$/.test(each))
+    .map(each => Date.parse(each.slice(0, 24)))
+    .filter(time => time >= since);
+  return times.at(-1);
+}
+
+/** `time` counted from `start`, or nothing when there is no time. */
+function afterwards(
+  time: number | undefined,
+  start: number,
+): number | undefined {
+  return time === undefined ? undefined : time - start;
+}
+
+/** When window `window` first reads `requireLocalPort` for the other ports, with what it read last: no time when it never did in 30 s. */
+async function otherPortsValueIn(
+  window: string,
+): Promise<{time: number | undefined; value: unknown}> {
+  const deadline = Date.now() + 30_000;
+  for (;;) {
+    const value = await settingIn(window, OTHER_SETTING);
+    if (JSON.stringify(value) === '{"requireLocalPort":true}') {
+      return {time: Date.now(), value};
+    }
+    if (Date.now() > deadline) {
+      return {time: undefined, value};
+    }
+    await new Promise(resolve => setTimeout(resolve, 250));
+  }
+}
 
 describe('the port attributes of an attach file act as the configuration’s (card #4348, F-0602 AC-23)', function () {
   this.timeout(600_000);
@@ -160,9 +221,17 @@ describe('the port attributes of an attach file act as the configuration’s (ca
           );
           // Core shows this dialog at most once in 10 s, counted from when the window's tunnel model began, so a forward
           // made in the first seconds of the window gets the fallback port and no dialog.
+          const began = windowStartOf(window);
+          const own = await otherPortsValueIn(window);
           await new Promise(resolve =>
-            setTimeout(resolve, MISMATCH_COOLDOWN_MILLISECONDS),
+            setTimeout(
+              resolve,
+              Math.max(0, began + MISMATCH_COOLDOWN_MILLISECONDS - Date.now()),
+            ),
           );
+          const forwarded = Date.now();
+          const connected = connectedAt(began);
+          const restoredByForward = restoredAt(began);
           await forwardByHand(window, port);
           const dialog = await waitForDialog(window, 30_000).catch(
             () => undefined,
@@ -183,25 +252,46 @@ describe('the port attributes of an attach file act as the configuration’s (ca
             `Local port ${String(port)} could not be used for forwarding to remote port ${String(port)}` +
             `.This usually happens when there is already another process using local port ${String(port)}` +
             `.Port number ${String(local)} has been used instead.`;
-          deepStrictEqual(
-            {
-              attributes,
-              buttons: dialog?.buttons ?? [],
-              message:
-                message === undefined
-                  ? undefined
-                  : message.replace(/\. /g, '.'),
-              fallbackTaken: local !== port,
-              origin: entry?.origin,
-            },
-            {
-              attributes: {requireLocalPort: true},
-              buttons: ['OK'],
-              message: expected,
-              fallbackTaken: true,
-              origin: 'User Forwarded',
-            },
-          );
+          try {
+            deepStrictEqual(
+              {
+                attributes,
+                buttons: dialog?.buttons ?? [],
+                message:
+                  message === undefined
+                    ? undefined
+                    : message.replace(/\. /g, '.'),
+                fallbackTaken: local !== port,
+                origin: entry?.origin,
+              },
+              {
+                attributes: {requireLocalPort: true},
+                buttons: ['OK'],
+                message: expected,
+                fallbackTaken: true,
+                origin: 'User Forwarded',
+              },
+            );
+          } catch (error) {
+            throw new Error(
+              `${String(error)}; counted from the window's start: ${JSON.stringify(
+                {
+                  connected:
+                    connected === undefined ? undefined : connected - began,
+                  restoredByForward:
+                    restoredByForward === undefined
+                      ? undefined
+                      : restoredByForward - began,
+                  restoredByNow: afterwards(restoredAt(began), began),
+                  windowValue:
+                    own.time === undefined ? undefined : own.time - began,
+                  windowValueRead: own.value,
+                  forwarded: forwarded - began,
+                },
+              )}`,
+              {cause: error},
+            );
+          }
         },
       );
     } finally {

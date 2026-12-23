@@ -1,7 +1,7 @@
 # C4 level 3: area D components (the WSL engine)
 
-- Status: final for the reviewed specs (amended 2026-11-12 by `brief-remote-wsl.md`, #2348). Rows that depend on specs
-  still pending (F-6101, F-6202, F-6501, F-6502) are marked **provisional**.
+- Status: final for the reviewed specs (amended 2026-11-12 by `brief-remote-wsl.md`, #2348). Every spec it depends on is now
+  reviewed; F-6501 and F-6502 are briefed in `brief-wsl-targets-and-interop.md` §2.
 - Date: 2026-10-06, amended 2026-11-12
 - Author: `remote-architect-worker-4`; lead: `remote-architect`
 - Built on:
@@ -64,9 +64,10 @@ an injected spawner, so its tests run on a recorded fake.
 
 | Feature | Issue | Owner | Contributors |
 |---|---|---|---|
-| F-6101 | wsl#17 | D2 (**provisional**, pending draft) | D1, D1a |
+| F-6101 | wsl#17 | D2 | D1, D1a |
 | F-6102 | wsl#18 | D12 | D2, B `wsl.targets-view` |
 | F-6103 | wsl#19 | D2 | D6 |
+| F-6202 | wsl#21 | D12 | D2, B window opener |
 | F-6203 | wsl#22 | D12 | D3, B window opener |
 | F-6204 | wsl#23 | D12 | D3, D2, B window opener |
 | F-6206 | wsl#25 | D10 | D3, D12, B `wsl.package` (renders the three advisories) |
@@ -89,7 +90,8 @@ B owns, per its components.md and traceability.tsv (PR #26), as amended by `brie
 - `wsl.resolver-front`: F-6201;
 - `wsl.window-surfaces`: F-6205 (the per-distro formatters, plural);
 - `wsl.failure-ui`: F-6208;
-- `wsl.targets-view`: F-6503, and F-6501/F-6502 when drafted.
+- `wsl.targets-view`: F-6501 (the tree, its items, the welcome, Refresh), F-6503 (the folder rows); F-6502's row
+  actions are D12 handlers through D2.
 
 D contributes to those rows as B's matrix lists. This matrix carries only D's rows, so no feature appears twice.
 

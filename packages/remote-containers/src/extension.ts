@@ -210,6 +210,7 @@ import {
   workspaceDialogOptions,
 } from './open/folder-dialog.ts';
 import {openWorkspaceInContainer} from './open/open-workspace.ts';
+import {canReopenInSSHOf, volumeOnSSHOf} from './open/reopen-in-ssh-key.ts';
 import {canReopenLocallyOf} from './open/reopen-locally-key.ts';
 import {reopenOriginHandlersOf} from './open/reopen-origin.ts';
 import {
@@ -222,6 +223,9 @@ import {
 } from './engine/effective-engine.ts';
 import {configWatchOf} from './config-watch/config-watch.ts';
 import {engineBaseOf, executableOf, fileOf} from './engine/executable.ts';
+import {PODMAN_PROGRAM} from './engine/offer-podman.ts';
+import {RANCHER_ENGINE_DOCUMENTATION} from './engine/offer-rancher.ts';
+import {rancherPortsOf} from './engine/rancher-host.ts';
 import {
   type FirstCheckHost,
   firstCheckHostOf,
@@ -245,6 +249,7 @@ import {
   currentContext,
   daemonFigures,
   dockerResolves,
+  engineCheckStamper,
   firstCheck,
   firstCheckEnd,
   imageMissingReason,
@@ -1880,6 +1885,16 @@ export async function activate(
         logFailure,
       }),
     preflight: (logger, mode) => {
+      const rancher = rancherPortsOf(
+        process.platform,
+        process.env,
+        os.homedir(),
+      );
+      const offerPorts = {
+        global: context.globalState,
+        show: (message: string, buttons: readonly string[]) =>
+          vscode.window.showInformationMessage(message, ...buttons),
+      };
       const dependencies: PreflightDependencies = {
         platform: process.platform,
         ...(process.platform === 'win32'
@@ -1930,6 +1945,31 @@ export async function activate(
         clock: Date.now,
         logger,
         searchPath: () => process.env.PATH ?? '',
+        dockerHost: () => engineEnvironment(engineSources()).DOCKER_HOST,
+        desktopLinuxOffer: offerPorts,
+        podmanOffer: {
+          ...offerPorts,
+          setPodman: () =>
+            vscode.workspace
+              .getConfiguration()
+              .update(
+                settings.dockerPath.id,
+                PODMAN_PROGRAM,
+                vscode.ConfigurationTarget.Global,
+              ),
+        },
+        ...(rancher === undefined
+          ? {}
+          : {
+              rancher,
+              rancherOffer: {
+                ...offerPorts,
+                openDocumentation: () =>
+                  vscode.env.openExternal(
+                    vscode.Uri.parse(RANCHER_ENGINE_DOCUMENTATION),
+                  ),
+              },
+            }),
         remote: {
           remoteName: () => vscode.env.remoteName,
           showError: async (message, detail, buttons) =>
@@ -3080,7 +3120,12 @@ export async function activate(
           engine: {
             firstCheck: async (base, dialogs, cancellation) => {
               const signal = cancellation ?? new AbortController().signal;
+              const stamp = engineCheckStamper(over.preflight.logger, () =>
+                over.preflight.clock(),
+              );
+              stamp('start');
               const host = await decidedHostOf(base, signal, true);
+              stamp('host');
               if (host.kind === 'refused') {
                 over.preflight.logger.error(
                   `the WSL distro for ${String(base)} could not be had for the Docker check`,
@@ -3088,7 +3133,10 @@ export async function activate(
                 return 'stopped';
               }
               return firstCheck(
-                hostCheckDependencies({...over.preflight, dialogs}, host),
+                hostCheckDependencies(
+                  {...over.preflight, dialogs, stamp},
+                  host,
+                ),
                 base,
                 signal,
               );
@@ -3436,6 +3484,7 @@ export async function activate(
               ),
         folderOpen: () => (vscode.workspace.workspaceFolders ?? []).length > 0,
         onVolume: () => windowOnVolume(vscode.env.remoteAuthority),
+        onSSHVolume: () => volumeOnSSHOf(vscode.env.remoteAuthority),
         opener: reopenPorts.opener,
         inform: text => {
           void vscode.window.showInformationMessage(text);
@@ -4944,6 +4993,13 @@ export async function activate(
       served.missing.includes('resolvers')
         ? false
         : canReopenLocallyOf(vscode.env.remoteAuthority, process.platform),
+    );
+    void vscode.commands.executeCommand(
+      'setContext',
+      contextKeys.canReopenInSSH.id,
+      served.missing.includes('resolvers')
+        ? false
+        : canReopenInSSHOf(vscode.env.remoteAuthority, process.platform),
     );
     if (served.missing.length === 0) {
       // The window that Edit devcontainer.json in SSH opened shows no notification.

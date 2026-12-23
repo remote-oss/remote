@@ -1,9 +1,28 @@
 import {deepStrictEqual} from 'node:assert';
 import path from 'node:path';
-import {closeWindow, runScopedName} from '../windows/harness.ts';
+import {
+  closeWindow,
+  containersLog,
+  containersLogSince,
+  devContainerFolder,
+  devContainersOf,
+  reopenInContainer,
+  runScopedName,
+} from '../windows/harness.ts';
 import {docker} from '../windows/dev-containers-view.ts';
+import {dialogOf} from '../windows/renderer.ts';
+import {writeLocalFeature} from '../containers-features/features-support.ts';
 import {imageWithLabel, noWindowLeft, textOfFile} from './support.ts';
-import {connectedWindow, removeContainers} from '../windows/folder-windows.ts';
+import {
+  connectedWindow,
+  openFolderWindow,
+  removeContainers,
+} from '../windows/folder-windows.ts';
+
+/** What the dev container CLI gives for `${devcontainerId}`: 52 characters of base 32. */
+const IDENTIFIER = /^[0-9a-v]{52}$/;
+
+const HOME = process.env.HOME ?? '';
 
 /** The parts of `docker inspect` that the rows read. */
 interface Inspected {
@@ -24,6 +43,33 @@ async function inspected(container: string): Promise<Inspected> {
     throw new Error(`docker inspect gave nothing for ${container}`);
   }
   return first;
+}
+
+/** Removes the volumes whose names start with `prefix`, on the run's engine. */
+async function removeVolumes(prefix: string): Promise<void> {
+  const names = (
+    await docker('volume', 'ls', '--quiet', '--filter', `name=${prefix}`)
+  )
+    .split('\n')
+    .filter(each => each !== '');
+  if (names.length > 0) {
+    await docker('volume', 'rm', '--force', ...names);
+  }
+}
+
+/** The name of the volume mounted at `destination` in `container`, split at `prefix`: whether it starts with it and whether the rest is an id. */
+function volumeNamed(
+  container: Inspected,
+  destination: string,
+  prefix: string,
+): {prefix: boolean; id: boolean} {
+  const name =
+    container.Mounts.find(mount => mount.Destination === destination)?.Name ??
+    '';
+  return {
+    prefix: name.startsWith(prefix),
+    id: IDENTIFIER.test(name.slice(prefix.length)),
+  };
 }
 
 describe('The image’s metadata label merged into the container (card coverage-112)', function () {
@@ -160,6 +206,96 @@ describe('The image’s metadata label merged into the container (card coverage-
     } finally {
       await closeWindow(name).catch(() => undefined);
       await removeContainers(folder);
+    }
+  });
+
+  it('F-0304 AC-30 (c5662-label-references): references that only the image’s metadata label has resolve in containerEnv, remoteEnv and a mount as if devcontainer.json had them', async () => {
+    const image = await imageWithLabel('c5662-label-references', [
+      {
+        containerEnv: {C5662_LABEL_CE: '${localEnv:HOME}'},
+        remoteEnv: {C5662_LABEL_RE: '${localEnv:HOME}'},
+        mounts: [
+          'type=volume,source=c5662-${devcontainerId},target=/c5662-label',
+        ],
+      },
+    ]);
+    const {name, containerId, folder} = await connectedWindow(
+      'c5662-label-references',
+      {
+        image,
+        postCreateCommand: 'printf "%s" "$C5662_LABEL_RE" > /tmp/c5662-re',
+      },
+    );
+    try {
+      const container = await inspected(containerId);
+      deepStrictEqual(
+        {
+          containerEnv: container.Config.Env.filter(line =>
+            line.startsWith('C5662_LABEL_CE='),
+          ),
+          remoteEnv: await textOfFile(containerId, '/tmp/c5662-re'),
+          volume: volumeNamed(container, '/c5662-label', 'c5662-'),
+        },
+        {
+          containerEnv: [`C5662_LABEL_CE=${HOME}`],
+          remoteEnv: HOME,
+          volume: {prefix: true, id: true},
+        },
+      );
+    } finally {
+      await closeWindow(name).catch(() => undefined);
+      await removeContainers(folder);
+      await removeVolumes('c5662-').catch(() => undefined);
+      await docker('rmi', '--force', image).catch(() => undefined);
+    }
+  });
+
+  it('F-0304 AC-57 (c5662-feature-references): a local Feature’s mount with ${devcontainerId} resolves to the container’s id, and its bare ${localEnv} raises no error', async () => {
+    const folder = devContainerFolder('c5662-feature-references', {
+      name: 'c5662-feature-references',
+      features: {'./c5662-feature': {}},
+    });
+    writeLocalFeature(folder, 'c5662-feature', {
+      metadata: {
+        mounts: [
+          {
+            type: 'volume',
+            source: 'c5662-feat-${devcontainerId}',
+            target: '/c5662-feat',
+          },
+        ],
+        containerEnv: {C5662_FEAT_BARE: '${localEnv}'},
+      },
+    });
+    const mark = containersLog().length;
+    const name = await openFolderWindow(folder);
+    try {
+      await reopenInContainer(name);
+      const [containerId = ''] = await devContainersOf(folder);
+      deepStrictEqual(
+        {
+          volume: volumeNamed(
+            await inspected(containerId),
+            '/c5662-feat',
+            'c5662-feat-',
+          ),
+          raised: containersLogSince(mark).some(line =>
+            line.includes(
+              'can not be resolved because no environment variable name is given',
+            ),
+          ),
+          dialog: await dialogOf(name),
+        },
+        {
+          volume: {prefix: true, id: true},
+          raised: false,
+          dialog: undefined,
+        },
+      );
+    } finally {
+      await closeWindow(name).catch(() => undefined);
+      await removeContainers(folder);
+      await removeVolumes('c5662-feat-').catch(() => undefined);
     }
   });
 });

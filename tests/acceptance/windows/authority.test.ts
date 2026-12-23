@@ -31,7 +31,7 @@ import {
   windowState,
 } from './harness.ts';
 import {dismissals} from './maintenance.ts';
-import {coreButtons} from './platform-forms.ts';
+import {recordedButtons} from './platform-forms.ts';
 
 /** The windows the rows open, in the order their folders are named. */
 const WINDOWS = ['a1', 'a2', 'a3', 'a4'];
@@ -324,7 +324,7 @@ describe('the ssh-remote authorities of F-2501 (card coverage-19)', function () 
       [dialog?.question, dialog?.buttons],
       [
         'Could not establish connection to "badkey": Permission denied (publickey).',
-        coreButtons(['Close Remote', 'Retry', 'More Actions...']),
+        recordedButtons(['Close Remote', 'Retry', 'More Actions...']),
       ],
     );
   });

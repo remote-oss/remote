@@ -1,36 +1,6 @@
 [
   {
     "launch": "containers-a",
-    "file": "containers/attach-command.test.ts",
-    "title": "F-0101 AC-20 (c4756-slow-picker-part): with a Docker program that answers after 12 s, the picker opens empty within 5 s of Got It, as F-0601 PRE-1 orders it, and the running container fills it once the checks and the listing end",
-    "platform": "linux",
-    "card": 5392,
-    "owner": "iris",
-    "evidence": 51202907254,
-    "added": "2026-12-23"
-  },
-  {
-    "launch": "containers-a",
-    "file": "containers/attach-command.test.ts",
-    "title": "F-0601 AC-1 (c4756-slow-empty): with the picker kept on focus loss, a Docker program that answers after 12 s and no running container, the empty picker shows while the check runs, none shows with the S365 dialog, and none is open after OK",
-    "platform": "linux",
-    "card": 5392,
-    "owner": "iris",
-    "evidence": 51202907254,
-    "added": "2026-12-23"
-  },
-  {
-    "launch": "containers-b",
-    "file": "containers/reopen-notification.test.ts",
-    "title": "F-0101 AC-20 (ruling-1808-no-docker-wait-part): a Docker CLI that answers after 12 s, a missing CLI and a daemon that is not there each leave the notification to appear within 5 s of the window, with no Docker error; with the slow CLI, the attach warning and the Settings editor each come within 5 s",
-    "platform": "linux",
-    "card": 5392,
-    "owner": "iris",
-    "evidence": 51202907254,
-    "added": "2026-12-23"
-  },
-  {
-    "launch": "containers-a",
     "file": "containers/gate.test.ts",
     "title": "F-0408 AC-7 (c114-cancel): Cancel on the Reading Dev Container Configuration toast, shown with a primary Cancel, removes it, and the window does not reload, no container is made, no other notification or dialog shows, and on Linux the image is not pulled",
     "platform": "linux",
@@ -50,123 +20,13 @@
     "added": "2026-12-23"
   },
   {
-    "launch": "containers-a",
-    "file": "containers/open-folder-dialog.test.ts",
-    "title": "F-0403 AC-2 (c71-dialog): the folder pick is an input with the placeholder Folder path and the current folder’s path, an Open button, a Hide dot files title button that toggles to Show dot files, the sub-folders only with a leading .., and the focus on the input with no row focused",
-    "platform": "linux",
-    "card": 5557,
+    "launch": "containers-context",
+    "file": "containers-context/attach-merge.test.ts",
+    "title": "F-0602 AC-50 (c3829-lifecycle-markers-part): a container never attached and a file with a post-attach command gets the four markers, a reload changes none, and Start Container after a stop changes the post-start marker alone",
+    "platform": "macos",
+    "card": 5702,
     "owner": "triton",
-    "evidence": 51202907254,
-    "added": "2026-12-23"
-  },
-  {
-    "launch": "containers-a",
-    "file": "containers/open-folder-failure.test.ts",
-    "title": "F-0403 AC-21 (c71-pull-fails): after the folder pick and the Connecting to Dev Container (show log) notification, a configuration whose image cannot be pulled shows the setup error with the Dev Containers log terminal revealed with it, not during the pull, with with Edit devcontainer.json Locally, More Actions... and Retry as the primary button, and the four-item pick with Reload Window focused; Open Recent... opens core’s picker, no container exists and the configuration stays",
-    "platform": "linux",
-    "card": 5557,
-    "owner": "triton",
-    "evidence": 51202907254,
-    "added": "2026-12-23"
-  },
-  {
-    "launch": "containers-a",
-    "file": "containers/open-folder-virtual.test.ts",
-    "title": "F-0403 AC-4 (c71-virtual-window): in a window of the virtual folder memfs:/ the indicator menu has no Open Folder in Container, the command opens the ordinary folder dialog at the local home directory, a folder with no configuration gives the where-to pick with its two rows and no Back button, and the user data folder leaves the folder unchanged, writes the configuration and its marker and reloads into a container labelled with the stored file",
-    "platform": "linux",
-    "card": 5557,
-    "owner": "triton",
-    "evidence": 51202907254,
-    "added": "2026-12-23"
-  },
-  {
-    "launch": "containers-a",
-    "file": "containers/open-folder-virtual.test.ts",
-    "title": "F-0403 AC-4 (c71-empty-window): in a window with no folder a folder with no configuration gives the where-to pick with its two rows and no Back button, and the user data folder leaves the folder unchanged, writes the configuration and its marker and reloads into a container labelled with the stored file",
-    "platform": "linux",
-    "card": 5557,
-    "owner": "triton",
-    "evidence": 51202907254,
-    "added": "2026-12-23"
-  },
-  {
-    "launch": "containers-a",
-    "file": "containers/open-folder-virtual.test.ts",
-    "title": "F-0403 AC-28 (c71-untitled): in an untitled workspace core asks whether to save the workspace configuration before the window changes; Cancel leaves the window and creates nothing, and Don’t Save reloads the same window into one container",
-    "platform": "linux",
-    "card": 5557,
-    "owner": "triton",
-    "evidence": 51202907254,
-    "added": "2026-12-23"
-  },
-  {
-    "launch": "containers-a",
-    "file": "containers/open-folder.test.ts",
-    "title": "F-0403 AC-1, AC-12 (open-b): from a local window, picking a configured folder reloads the window onto its dev container, once",
-    "platform": "linux",
-    "card": 5557,
-    "owner": "triton",
-    "evidence": 51202907254,
-    "added": "2026-12-23"
-  },
-  {
-    "launch": "containers-a",
-    "file": "containers/open-folder.test.ts",
-    "title": "F-0403 AC-13 (open-again): picking the folder the container window shows changes nothing",
-    "platform": "linux",
-    "card": 5557,
-    "owner": "triton",
-    "evidence": 51202907254,
-    "added": "2026-12-23"
-  },
-  {
-    "launch": "containers-a",
-    "file": "containers/open-folder.test.ts",
-    "title": "F-0403 AC-14: Escape in the folder dialog leaves the window as it was and makes no container",
-    "platform": "linux",
-    "card": 5557,
-    "owner": "triton",
-    "evidence": 51202907254,
-    "added": "2026-12-23"
-  },
-  {
-    "launch": "containers-a",
-    "file": "containers/open-folder.test.ts",
-    "title": "F-0403 AC-20: a docker that does not exist shows the engine dialog and no folder dialog",
-    "platform": "linux",
-    "card": 5557,
-    "owner": "triton",
-    "evidence": 51202907254,
-    "added": "2026-12-23"
-  },
-  {
-    "launch": "containers-a",
-    "file": "containers/open-folder.test.ts",
-    "title": "F-0201 AC-56 (c74-docker-removed): in a connected window, with dockerPath changed to a missing executable, Open Folder in Container for another folder shows the Docker dialog before the picker and creates nothing, the window stays connected, and after the setting is restored the same command connects to the other folder",
-    "platform": "linux",
-    "card": 5557,
-    "owner": "triton",
-    "evidence": 51202907254,
-    "added": "2026-12-23"
-  },
-  {
-    "launch": "containers-a",
-    "file": "containers/progress-bar.test.ts",
-    "title": "containers-55 (d1): the connecting toast is determinate while it shows a stage, and keeps the stage text",
-    "platform": "linux",
-    "card": 5557,
-    "owner": "triton",
-    "evidence": 51202907254,
-    "added": "2026-12-23"
-  },
-  {
-    "launch": "containers-a",
-    "file": "containers/progress-bar.test.ts",
-    "title": "F-0503 AC-30 (installing-determinate): on a volume miss, the connecting toast is determinate each time it is read while Installing server shows",
-    "platform": "linux",
-    "card": 5557,
-    "owner": "triton",
-    "evidence": 51202907254,
+    "evidence": 51198552664,
     "added": "2026-12-23"
   }
 ]
