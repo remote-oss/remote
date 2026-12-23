@@ -10,9 +10,17 @@ import path from 'node:path';
 import {parse as parseYaml} from 'yaml';
 import {REPOSITORY_ROOT} from './repository.ts';
 
+/** A step as a workflow file gives it: its name, its condition, its environment and its script. */
+export interface WorkflowStep {
+  name?: string;
+  if?: string;
+  env?: Record<string, string>;
+  run?: string;
+}
+
 /** The parts of a workflow file the steps are read from. */
 interface Workflow {
-  jobs?: Record<string, {steps?: Array<{name?: string; run?: string}>}>;
+  jobs?: Record<string, {steps?: WorkflowStep[]}>;
 }
 
 /** How a step's script ended: its exit status, the lines it printed, and the calls its stand-ins recorded, in order. */
@@ -30,14 +38,22 @@ export function workflowText(fileName: string): string {
   );
 }
 
-/** The script of the first step named `stepName` in `workflowText`, in job order; empty when no step with a script has it. */
-export function stepScript(workflowText: string, stepName: string): string {
+/** The first step named `stepName` in `workflowText`, in job order; an empty step when none has that name. */
+export function stepNamed(
+  workflowText: string,
+  stepName: string,
+): WorkflowStep {
   const workflow = parseYaml(workflowText) as Workflow;
   return (
     Object.values(workflow.jobs ?? {})
       .flatMap(definition => definition.steps ?? [])
-      .find(step => step.name === stepName)?.run ?? ''
+      .find(step => step.name === stepName) ?? {}
   );
+}
+
+/** The script of the first step named `stepName` in `workflowText`, in job order; empty when no step with a script has it. */
+export function stepScript(workflowText: string, stepName: string): string {
+  return stepNamed(workflowText, stepName).run ?? '';
 }
 
 /** The non-empty lines of `text`. */

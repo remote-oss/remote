@@ -2,6 +2,7 @@ import {deepStrictEqual} from 'node:assert';
 import {
   runPowerShellStepScript,
   runStepScript,
+  stepNamed,
   stepScript,
   workflowText,
 } from './workflow-steps.ts';
@@ -35,6 +36,31 @@ describe("a workflow step's script, read by its name", () => {
 
   it('gives an empty script for a workflow without jobs', () => {
     deepStrictEqual(stepScript('on: push\n', 'The build'), '');
+  });
+
+  it('gives the first step of that name with its condition and environment, and an empty step for a name no step has', () => {
+    const guarded = [
+      'jobs:',
+      '  build:',
+      '    steps:',
+      '      - name: The build',
+      "        if: contains(env.LAUNCHES, 'ssh-core')",
+      '        env:',
+      '          PINNED: abc',
+      '        run: make',
+    ].join('\n');
+    deepStrictEqual(
+      [stepNamed(guarded, 'The build'), stepNamed(guarded, 'The test')],
+      [
+        {
+          name: 'The build',
+          if: "contains(env.LAUNCHES, 'ssh-core')",
+          env: {PINNED: 'abc'},
+          run: 'make',
+        },
+        {},
+      ],
+    );
   });
 
   it('reads a workflow file under .github/workflows by its name', () => {

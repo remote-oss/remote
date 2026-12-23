@@ -8,9 +8,10 @@ import {deepStrictEqual} from 'node:assert';
 import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
-import {parse as parseYaml} from 'yaml';
+import {INSTALLER_STAND_INS} from './installer-stand-ins.ts';
 import {
   runPowerShellStepScript,
+  stepNamed,
   stepScript,
   workflowText,
   type StepEnd,
@@ -45,38 +46,9 @@ interface InstallEnd extends StepEnd {
   folders: string[];
 }
 
-/**
- * Stand-ins for the commands the step calls: each records its call; Invoke-WebRequest writes the file, Get-FileHash
- * gives the runner's hash, and gpgconf prints its version or the extra socket. Start-Process acts as it does: without
- * -Wait it returns before the installer has made anything or ended, and only -PassThru returns the process; waited
- * for, the installer makes GnuPG\bin\gpgconf.exe where the runner says and ends with its exit code.
- */
+/** The installer's stand-ins, and gpgconf's, which prints its version or the extra socket. */
 const STAND_INS = [
-  'function Write-Call([string]$Text) { Add-Content -LiteralPath $env:PROBE_CALLS -Value $Text }',
-  'function Invoke-WebRequest {',
-  '  [CmdletBinding()] param([Parameter(Position = 0)][string]$Uri, [string]$OutFile)',
-  '  Write-Call "download $Uri"',
-  "  Set-Content -LiteralPath $OutFile -Value 'installer'",
-  '}',
-  'function Get-FileHash {',
-  '  [CmdletBinding()] param([Parameter(Position = 0)][string]$Path, [string]$Algorithm)',
-  '  Write-Call "hash $Algorithm"',
-  '  [pscustomobject]@{Hash = $env:PROBE_HASH}',
-  '}',
-  'function Start-Process {',
-  '  [CmdletBinding()] param([string]$FilePath, [string[]]$ArgumentList, [switch]$Wait, [switch]$PassThru)',
-  '  Write-Call "install $($ArgumentList -join \' \')"',
-  '  $exitCode = $null',
-  '  if ($Wait) {',
-  '    if ($env:PROBE_INSTALLS_IN) {',
-  "      $bin = Join-Path $env:PROBE_INSTALLS_IN 'GnuPG\\bin'",
-  '      New-Item -ItemType Directory -Force $bin | Out-Null',
-  "      Set-Content -LiteralPath (Join-Path $bin 'gpgconf.exe') -Value ''",
-  '    }',
-  '    $exitCode = [int]$env:PROBE_EXIT',
-  '  }',
-  '  if ($PassThru) { [pscustomobject]@{ExitCode = $exitCode} }',
-  '}',
+  INSTALLER_STAND_INS,
   'function gpgconf {',
   '  Write-Call "gpgconf $($args -join \' \')"',
   "  if ($args[0] -eq '--version') { 'gpgconf (GnuPG) 2.5.14'; 'libgcrypt 1.11.2' } else { $env:PROBE_SOCKET }",
@@ -104,8 +76,13 @@ function runStep(runner: FakeRunner): InstallEnd {
         ...programFolders,
         PROBE_HASH: runner.hash,
         PROBE_EXIT: String(runner.exitCode),
-        PROBE_INSTALLS_IN: runner.installsIn
-          ? programFolders[runner.installsIn]
+        PROBE_INSTALLED_FILE: runner.installsIn
+          ? path.join(
+              programFolders[runner.installsIn],
+              'GnuPG',
+              'bin',
+              'gpgconf.exe',
+            )
           : '',
         PROBE_SOCKET: EXTRA_SOCKET,
       },
@@ -146,30 +123,11 @@ const GOOD_LINES = [
   `the agent's extra socket: ${EXTRA_SOCKET}`,
 ];
 
-/** The step's condition and env, as platform.yml's Windows job gives them. */
-function stepDefinition(): {if?: string; env?: Record<string, string>} {
-  const workflow = parseYaml(PLATFORM_WORKFLOW) as {
-    jobs: Record<
-      string,
-      {
-        steps?: Array<{
-          name?: string;
-          if?: string;
-          env?: Record<string, string>;
-        }>;
-      }
-    >;
-  };
-  return (
-    workflow.jobs.windows?.steps?.find(step => step.name === STEP_NAME) ?? {}
-  );
-}
-
 describe("platform.yml's Windows step that installs Gpg4win for the containers-agent launch (#5789)", function () {
   this.timeout(60_000);
 
   it("runs in the Windows job for the containers-agent launch, and pins one Gpg4win release's installer with a full sha256", () => {
-    const definition = stepDefinition();
+    const definition = stepNamed(PLATFORM_WORKFLOW, STEP_NAME);
     deepStrictEqual(
       [
         definition.if,
