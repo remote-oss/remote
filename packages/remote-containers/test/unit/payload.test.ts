@@ -547,3 +547,133 @@ describe('the folder target of a legacy entry (card containers-121)', () => {
     deepStrictEqual(folderTargetOf(LEGACY, []), undefined);
   });
 });
+
+describe('the remote origin of a window reached through an outer hop (card #5613, F-0406 AC-4)', () => {
+  const OUTER_HOP = 'ssh-remote+devbox';
+
+  /** A folder whose configuration file is a `vscode-remote` address on `authority`. */
+  function remoteFolder(
+    authority: string,
+    changes: Partial<DevContainerFolder> = {},
+  ): DevContainerFolder {
+    return {
+      ...FOLDER,
+      configFile: {
+        $mid: 1,
+        external: `vscode-remote://${encodeURIComponent(authority)}${CONFIG_PATH}`,
+        path: CONFIG_PATH,
+        scheme: 'vscode-remote',
+      },
+      ...changes,
+    };
+  }
+
+  /** The authority of a window with `folder`, nested in `outer` when there is one. */
+  function authorityOf(folder: DevContainerFolder, outer?: string): string {
+    return `${containerAuthority(devContainerPayloadOf(folder))}${outer === undefined ? '' : `@${outer}`}`;
+  }
+
+  it('F-0406 AC-4: a folder whose configuration is on the outer hop names the folder of that host, with its hop', () => {
+    deepStrictEqual(
+      windowOriginOf(authorityOf(remoteFolder(OUTER_HOP), OUTER_HOP), 'linux'),
+      {kind: 'remote', authority: OUTER_HOP, folder: '/home/u/p'},
+    );
+  });
+
+  it("F-0406 AC-4, AC-31: a workspace file under the mount maps to the host's own form of path, whatever the client is", () => {
+    const windows = remoteFolder(OUTER_HOP, {hostPath: 'C:\\Users\\u\\p'});
+    deepStrictEqual(
+      [
+        windowOriginOf(
+          authorityOf(remoteFolder(OUTER_HOP), OUTER_HOP),
+          'win32',
+          '/workspaces/p/a/proj.code-workspace',
+        ),
+        windowOriginOf(
+          authorityOf(windows, OUTER_HOP),
+          'linux',
+          '/workspaces/p/a/proj.code-workspace',
+        ),
+        windowOriginOf(
+          authorityOf(windows, OUTER_HOP),
+          'linux',
+          '/workspaces/other/proj.code-workspace',
+        ),
+      ],
+      [
+        {
+          kind: 'remote',
+          authority: OUTER_HOP,
+          folder: '/home/u/p',
+          workspaceFile: '/home/u/p/a/proj.code-workspace',
+        },
+        {
+          kind: 'remote',
+          authority: OUTER_HOP,
+          folder: 'C:\\Users\\u\\p',
+          workspaceFile: 'C:\\Users\\u\\p\\a\\proj.code-workspace',
+        },
+        {kind: 'remote', authority: OUTER_HOP, folder: 'C:\\Users\\u\\p'},
+      ],
+    );
+  });
+
+  it('F-0406 AC-4: any other pairing of an outer hop and a configuration names no origin', () => {
+    deepStrictEqual(
+      [
+        // an address on another host than the hop, which a link could write
+        windowOriginOf(
+          authorityOf(remoteFolder('ssh-remote+other'), OUTER_HOP),
+          'linux',
+        ),
+        // a configuration with no `vscode-remote` address, and one whose address is malformed
+        windowOriginOf(authorityOf(FOLDER, OUTER_HOP), 'linux'),
+        windowOriginOf(
+          authorityOf(
+            {
+              ...FOLDER,
+              configFile: {
+                ...CONFIG,
+                scheme: 'vscode-remote',
+                external: 'vscode-remote://%E0%A4%A/x',
+              },
+            },
+            OUTER_HOP,
+          ),
+          'linux',
+        ),
+        windowOriginOf(
+          authorityOf(
+            {
+              ...FOLDER,
+              configFile: {
+                $mid: 1,
+                path: CONFIG_PATH,
+                scheme: 'vscode-remote',
+              },
+            },
+            OUTER_HOP,
+          ),
+          'linux',
+        ),
+        // a legacy payload has no configuration to compare, and an address with no hop is not this window's
+        windowOriginOf(
+          `${containerAuthority(hexOf('/home/u/p'))}@${OUTER_HOP}`,
+          'linux',
+        ),
+        windowOriginOf(authorityOf(remoteFolder(OUTER_HOP)), 'linux'),
+      ],
+      [undefined, undefined, undefined, undefined, undefined, undefined],
+    );
+  });
+
+  it('F-0406 AC-4: a tunnel hop names a remote origin of its own authority', () => {
+    deepStrictEqual(
+      windowOriginOf(
+        authorityOf(remoteFolder('tunnel+mytunnel'), 'tunnel+mytunnel'),
+        'linux',
+      ),
+      {kind: 'remote', authority: 'tunnel+mytunnel', folder: '/home/u/p'},
+    );
+  });
+});

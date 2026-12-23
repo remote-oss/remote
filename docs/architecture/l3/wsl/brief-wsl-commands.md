@@ -47,7 +47,7 @@ window-advisories, D8 shell-handoff with the build-time D8g, D11's writing side,
 - **`wsl.noWSLPath`:** D2's pure `pathTranslationAvailable(build)` (build 17063 or later, or unknown) is read once at
   activation and set by `wsl.package`. When it is false, D12 shows STR:S047 with `{0}` = "Windows build 17063".
 - **The reload** uses the opener's new local form for a drive or UNC path (`Uri.file`), and the lifted `open-gate.ts`, so
-  no window is reloaded into an authority nobody can resolve. The picker is F-6202's port (provisional).
+  no window is reloaded into an authority nobody can resolve. The picker is D12's `pickDistro` (brief-wsl-picker §1).
 - **An unregistered distro** (7.E13, AC-36): the window reloads if the name passes `validDistroName`; otherwise there is
   no reload and one log line.
 - **An untitled workspace, `ruling-2348-untitled-workspace`** (Q3, 7.E8, AC-30, AC-31): the command refuses before the
