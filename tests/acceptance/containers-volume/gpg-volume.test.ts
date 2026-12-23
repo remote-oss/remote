@@ -5,8 +5,10 @@
 
 import {deepStrictEqual} from 'node:assert';
 import {
+  hostColons,
   hostKey,
   stopHostAgent,
+  validityOf,
   WITH_GNUPG,
 } from '../containers-agent/gpg-support.ts';
 import {inContainer} from '../containers-agent/support.ts';
@@ -43,7 +45,7 @@ describe('GnuPG agent forwarding in a clone in a container volume (card #5822, F
     await stopHostAgent().catch(() => undefined);
   });
 
-  it('F-1004 AC-19 (c5822-volume): a repository cloned in a container volume has the agent’s socket and both keyring files in the remote user’s ~/.gnupg, shows the host’s key, makes a signature with no private key in the container, and raises no notification or dialog', async () => {
+  it('F-1004 AC-19 (c5822-volume): a repository cloned in a container volume has the agent’s socket and both keyring files in the remote user’s ~/.gnupg, shows the host’s key with the host’s validity, makes a signature with no private key in the container, and raises no notification or dialog', async () => {
     const repository = await startServedRepository(NAME, NAME, {
       '.devcontainer/devcontainer.json': `${JSON.stringify({
         name: 'Volume',
@@ -89,6 +91,7 @@ describe('GnuPG agent forwarding in a clone in a container volume (card #5822, F
         [
           files.split('\n'),
           listed.includes(fingerprint),
+          validityOf(listed),
           signed.includes('-----BEGIN PGP SIGNATURE-----'),
           privateKeys,
           noticed,
@@ -97,6 +100,7 @@ describe('GnuPG agent forwarding in a clone in a container volume (card #5822, F
         [
           ['S.gpg-agent', 'pubring.kbx', 'trustdb.gpg', 'socket'],
           true,
+          validityOf(await hostColons()),
           true,
           'no',
           [],
