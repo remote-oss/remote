@@ -8,6 +8,7 @@ import {
   devContainerTargetOf,
 } from '../../src/authority/payload.ts';
 import type {WizardOutcome} from '../../src/authoring/wizard-stages.ts';
+import path from 'node:path';
 import {createLogger} from 'lib-log';
 import {MemorySink} from 'lib-log/testing/memory-sink';
 import type {CliFailure, ConfigurationResult} from '../../src/cli/cli-lines.ts';
@@ -81,6 +82,8 @@ export interface Setup {
   workspaceRead: WorkspaceRead;
   /** The workspace files whose text was read, in order. */
   workspaceReads: string[];
+  /** The path functions of the client the rows run as; the machine's own unless a row says another. */
+  clientPath: Pick<typeof path, 'join'>;
   confirms: string[];
   continueAnswer: boolean;
   trust: TrustOutcome;
@@ -150,6 +153,7 @@ export function setup(): Setup {
     modals: [],
     workspaceRead: {kind: 'text', text: '{"folders": [{"path": "."}]}'},
     workspaceReads: [],
+    clientPath: path,
     confirms: [],
     continueAnswer: true,
     trust: 'trusted',
@@ -205,6 +209,7 @@ export function portsOf(state: Setup): {ports: ReopenPorts; sink: MemorySink} {
   const sink = new MemorySink();
   const ports: ReopenPorts = {
     platform: 'linux',
+    clientPath: state.clientPath,
     requirements: {
       daemonFigures: () => {
         state.requirementQueries.push('daemonFigures');

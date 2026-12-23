@@ -2985,6 +2985,7 @@ export async function activate(
           'hostRoute' | 'distroRoute' | 'distroRefusal'
         > = {
           platform: process.platform,
+          clientPath: path,
           requirements: {
             daemonFigures: (base, cancellation) =>
               daemonFigures(over.preflight, base, cancellation),

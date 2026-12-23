@@ -158,7 +158,7 @@ export function reopenHandlersOf(
       target.workspaceFile !== undefined &&
       !(await workspaceFoldersAccepted(
         active,
-        (remoteName === undefined ? path : path.posix).join(
+        (remoteName === undefined ? ports.clientPath : path.posix).join(
           folder,
           target.workspaceFile,
         ),

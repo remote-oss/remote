@@ -3,6 +3,7 @@
  * and the engine, and the CLI and the opener it calls. Types only; the editor's adapters are made in `extension.ts`.
  */
 
+import type path from 'node:path';
 import type {DecodedTarget, OpenerHost} from 'lib-authority';
 import type {Logger} from 'lib-log';
 import type {SerializedUri} from '../authority/payload.ts';
@@ -97,6 +98,8 @@ export interface ReopenPorts extends AuthoringPort, WorkspaceFolderPorts {
   now(): number;
   /** The platform the Docker program runs on, which reads a relative `dockerPath` that has no folder to resolve against. */
   platform: string;
+  /** The path functions of the client's own file system, which join the path of a local workspace file. */
+  clientPath: Pick<typeof path, 'join'>;
   config: Omit<ConfigurationPorts, 'cli' | 'logger'>;
   settings: {
     dockerPath(): unknown;

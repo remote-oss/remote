@@ -1410,6 +1410,22 @@ describe('Reopen in Container in an SSH window', () => {
     );
   });
 
+  it('F-0401 AC-16: on a client whose paths use backslashes, the workspace file of an SSH window is read at a path with slashes', async () => {
+    const state = sshWorkspaceWindow(2);
+    state.clientPath = path.win32;
+    await reopened(state);
+    deepStrictEqual(state.workspaceReads, [WORKSPACE]);
+  });
+
+  it('F-0401 6.5: on a client whose paths use backslashes, the workspace file of a local window is read at a path with backslashes', async () => {
+    const state = setup();
+    state.clientPath = path.win32;
+    state.workspaceFile = {scheme: 'file', fsPath: WORKSPACE};
+    state.folders = [{scheme: 'file', fsPath: '/w/p/a'}];
+    await reopened(state);
+    deepStrictEqual(state.workspaceReads, ['\\w\\p\\team.code-workspace']);
+  });
+
   it('F-0401 AC-16: an untitled workspace of an SSH window still does nothing, after the route, and logs the line', async () => {
     const state = sshWorkspaceWindow(2);
     state.workspaceFile = {
