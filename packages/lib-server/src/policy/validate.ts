@@ -36,6 +36,7 @@ const KNOWN_EXTRA_START_OPTIONS = new Set<string>([
   'forceDisableUserEnv',
   'disableTelemetry',
   'debug',
+  'newSession',
 ]);
 
 const KNOWN_EXTENSION_ENTRIES = new Set<string>([

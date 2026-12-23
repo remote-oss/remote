@@ -1,8 +1,9 @@
 import {deepStrictEqual} from 'node:assert';
-import {
-  KEPT_ARCHIVE_HASHES_KEY,
-  keptArchiveHashesOf,
-} from '../../src/connect/kept-archive-hashes.ts';
+import {keptArchiveHashesOf} from '../../src/transfer/kept-archive-hashes.ts';
+
+/** The key a family keeps its hashes under. */
+const KEPT_ARCHIVE_HASHES_KEY =
+  'remote-oss.remote-containers.keptArchiveHashes';
 
 /** A memento that holds `initial` under the hashes' key, and notes what it is given. */
 function memento(initial: unknown): {
@@ -26,7 +27,7 @@ function memento(initial: unknown): {
 describe('the hashes of the kept server archives (card #4140)', () => {
   it('#4140 (b9f3c08): a recorded hash is read back by the archive’s path, and another path has none', async () => {
     const state = memento(undefined);
-    const hashes = keptArchiveHashesOf(state);
+    const hashes = keptArchiveHashesOf(state, KEPT_ARCHIVE_HASHES_KEY);
     await hashes.record('/cache/one', 'aaaa');
     await hashes.record('/cache/two', 'bbbb');
     await hashes.record('/cache/one', 'cccc');
@@ -38,7 +39,7 @@ describe('the hashes of the kept server archives (card #4140)', () => {
 
   it('#4140 (b9f3c08): a state of another shape holds no hash, and the next record replaces it', async () => {
     const state = memento('text');
-    const hashes = keptArchiveHashesOf(state);
+    const hashes = keptArchiveHashesOf(state, KEPT_ARCHIVE_HASHES_KEY);
     const before = hashes.read('/cache/one');
     await hashes.record('/cache/one', 'aaaa');
     deepStrictEqual(
@@ -48,11 +49,17 @@ describe('the hashes of the kept server archives (card #4140)', () => {
   });
 
   it('#4140 (b9f3c08): a recorded value that is not a text is no hash', () => {
-    const hashes = keptArchiveHashesOf(memento({'/cache/one': 5}));
+    const hashes = keptArchiveHashesOf(
+      memento({'/cache/one': 5}),
+      KEPT_ARCHIVE_HASHES_KEY,
+    );
     deepStrictEqual(hashes.read('/cache/one'), undefined);
   });
 
   it('#4140 (b9f3c08): a null state holds no hash', () => {
-    deepStrictEqual(keptArchiveHashesOf(memento(null)).read('/x'), undefined);
+    deepStrictEqual(
+      keptArchiveHashesOf(memento(null), KEPT_ARCHIVE_HASHES_KEY).read('/x'),
+      undefined,
+    );
   });
 });
