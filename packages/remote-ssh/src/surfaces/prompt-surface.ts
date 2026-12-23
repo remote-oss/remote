@@ -105,7 +105,7 @@ function shownLine(line: string): string {
  * every other question has none. ssh writes the line before the connection token exists, so there is nothing in it to
  * mask.
  */
-class RetryMessage {
+export class RetryMessage {
   private answered: string | undefined;
   private lastLine: string | undefined;
 
@@ -140,7 +140,7 @@ function describe(editor: PromptEditor, text: PromptText): string {
  * Shows one question as the classifier chooses (a pick for a host key, a masked input otherwise) and gives the user's
  * answer, or nothing when it was dismissed, the signal ended it, or the editor could not show it. A masked input has a
  * message only where `retry` has heard ssh's lines and an answer to the same question; the default has heard
- * nothing, so the terminal mode's questions have none.
+ * nothing, so a caller that keeps the lines of a login hands its own `retry` in.
  */
 export async function askQuestion(
   editor: PromptEditor,
