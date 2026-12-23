@@ -1,9 +1,10 @@
 /**
  * @fileoverview The relay's client in the container: a Node program that runs with the installed server's own `node`
- * as a Git credential helper's body. `node relay-ipc.js git-credential <get|store|erase>` reads Git's request from its
- * standard input, sends it as one JSON line to the socket the `REMOTE_CONTAINERS_IPC` variable names, and prints the
- * host's answer: its standard output and its error output. A process without the variable, or with one that names no
- * listening socket, gets no answer and no error.
+ * as a credential helper's body. `node relay-ipc.js git-credential <get|store|erase>` and `node relay-ipc.js
+ * docker-credential <get|store|erase|list>` read the helper's request from their standard input, send it as one JSON line
+ * to the socket the `REMOTE_CONTAINERS_IPC` variable names, and print the host's answer: its standard output and its
+ * error output. A process without the variable, or with one that names no listening socket, gets no answer and no
+ * error.
  */
 
 import type {HostChannel} from 'lib-host';
@@ -14,29 +15,44 @@ import {
 } from '../exec/relay-script.ts';
 import {IPC_VARIABLE} from './credential-relay.ts';
 
-/** The script, in CommonJS for the server's `node`; its request and answer are those of `credential-relay.ts`. */
+/**
+ * The script, in CommonJS for the server's `node`; its request and answer are those of `credential-relay.ts`. A Git
+ * client always ends with status 0. A Docker client ends with the status the host answered, and with 255 and no output
+ * when it has no variable, no socket that answers, an answer that is no line of the protocol or a subcommand the
+ * protocol doesn't have: the status of a caller the window did not start.
+ */
 export const RELAY_IPC_SCRIPT = `'use strict';
 const net = require('net');
-const OPERATIONS = {get: 'fill', store: 'approve', erase: 'reject'};
-const operation = OPERATIONS[process.argv[3]];
+const TOOLS = {
+  'git-credential': {get: 'fill', store: 'approve', erase: 'reject'},
+  'docker-credential': {get: 'get', store: 'store', erase: 'erase', list: 'list'},
+};
+const tool = process.argv[2];
+const operations = Object.prototype.hasOwnProperty.call(TOOLS, tool) ? TOOLS[tool] : {};
+const operation = Object.prototype.hasOwnProperty.call(operations, process.argv[3]) ? operations[process.argv[3]] : undefined;
+const docker = tool === 'docker-credential';
+const failure = docker ? 255 : 0;
 const path = process.env.${IPC_VARIABLE};
-if (process.argv[2] !== 'git-credential' || operation === undefined || !path) process.exit(0);
+if (operation === undefined || !path) process.exit(failure);
 const chunks = [];
 process.stdin.on('data', chunk => chunks.push(chunk));
 process.stdin.on('end', () => {
   const socket = net.connect(path);
   let answer = '';
   socket.on('connect', () => {
-    socket.write(JSON.stringify({operation: operation, input: Buffer.concat(chunks).toString('utf8')}) + '\\n');
+    socket.write(JSON.stringify({tool: tool, operation: operation, input: Buffer.concat(chunks).toString('utf8')}) + '\\n');
   });
   socket.on('data', data => { answer += data; });
-  socket.on('error', () => process.exit(0));
+  socket.on('error', () => process.exit(failure));
   socket.on('close', () => {
     try {
       const parsed = JSON.parse(answer);
       if (typeof parsed.stdout === 'string') process.stdout.write(parsed.stdout);
       if (typeof parsed.stderr === 'string') process.stderr.write(parsed.stderr);
-    } catch (error) {}
+      if (docker) process.exitCode = Number.isInteger(parsed.status) ? parsed.status : failure;
+    } catch (error) {
+      process.exitCode = failure;
+    }
   });
 });
 `;
