@@ -1,5 +1,11 @@
 import {deepStrictEqual} from 'node:assert';
-import {chmodSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs';
+import {
+  chmodSync,
+  copyFileSync,
+  mkdtempSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {
@@ -12,6 +18,28 @@ import {
 const NEVER_ABORTED = new AbortController().signal;
 const RDCTL = '/usr/local/bin/rdctl';
 const MOBY = '{"containerEngine":{"name":"moby"}}';
+
+/**
+ * An `rdctl` in `folder` that prints the settings, and the `NODE_OPTIONS` its start needs. A Windows `execFile` starts
+ * no script of a shebang: there the program is a copy of this node as `rdctl.exe`, and a preload that prints the
+ * settings and exits is what it runs before it looks for the script its first argument names.
+ */
+function standInOf(folder: string): {program: string; options?: string} {
+  if (process.platform !== 'win32') {
+    const program = path.join(folder, 'rdctl');
+    writeFileSync(program, `#!/bin/sh\necho '${MOBY}'\n`);
+    chmodSync(program, 0o755);
+    return {program};
+  }
+  const preload = path.join(folder, 'rdctl-preload.cjs');
+  writeFileSync(
+    preload,
+    `process.stdout.write(${JSON.stringify(MOBY)});\nprocess.exit(0);\n`,
+  );
+  const program = path.join(folder, 'rdctl.exe');
+  copyFileSync(process.execPath, program);
+  return {program, options: `--require=${JSON.stringify(preload)}`};
+}
 
 /** A host whose files are `files`, whose `rdctl list-settings` prints `listing`, and that records every run and start. */
 function hostOf(options: {
@@ -142,21 +170,29 @@ describe('Rancher Desktop over child processes (card #5624, F-0202 6.4)', () => 
 
   it('F-0202 AC-65: on the machine, an rdctl that prints the settings gives them, and one that is started detached is started', async () => {
     const folder = mkdtempSync(path.join(tmpdir(), 'rancher-host-'));
+    const savedOptions = process.env.NODE_OPTIONS;
     try {
-      const program = path.join(folder, 'rdctl');
-      writeFileSync(program, `#!/bin/sh\necho '${MOBY}'\n`);
-      chmodSync(program, 0o755);
-      const host = systemRancherHost('linux', {PATH: folder}, '/home/u');
+      const {program, options} = standInOf(folder);
+      if (options !== undefined) {
+        process.env.NODE_OPTIONS = options;
+      }
+      const platform = process.platform === 'win32' ? 'win32' : 'darwin';
+      const host = systemRancherHost(platform, {PATH: folder}, '/home/u');
       const exists = await host.exists(program);
       const run = await host.run(program, ['list-settings'], NEVER_ABORTED);
       await host.startDetached(program, ['start']);
       const installed = await rancherPortsOf(
-        'darwin',
+        platform,
         {PATH: folder},
         '/Users/u',
       )?.installed();
       deepStrictEqual([exists, run?.trim(), installed], [true, MOBY, true]);
     } finally {
+      if (savedOptions === undefined) {
+        delete process.env.NODE_OPTIONS;
+      } else {
+        process.env.NODE_OPTIONS = savedOptions;
+      }
       rmSync(folder, {recursive: true, force: true});
     }
   });
