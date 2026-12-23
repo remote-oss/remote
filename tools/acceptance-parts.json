@@ -72,7 +72,7 @@
       "compose-engine.test.ts": 1.4,
       "compose-foreign.test.ts": 0.7,
       "compose-images.test.ts": 2,
-      "compose-lifecycle.test.ts": 1.1,
+      "compose-lifecycle.test.ts": 8,
       "compose-names.test.ts": 2.2,
       "compose-start.test.ts": 4,
       "compose-view.test.ts": 0.7,
