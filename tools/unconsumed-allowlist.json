@@ -266,14 +266,6 @@
     },
     {
       "package": "remote-wsl",
-      "kind": "module",
-      "key": "src/text/neutral-text.ts",
-      "card": "#2386",
-      "slice": "remote-wsl",
-      "decision": "the one neutraliser for outside text (brief-remote-wsl section 2 item 4); its first user, cmd-5 (#2386), removes this entry"
-    },
-    {
-      "package": "remote-wsl",
       "kind": "settings",
       "key": "debug",
       "card": "#2367",

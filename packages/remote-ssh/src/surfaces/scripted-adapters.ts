@@ -5,7 +5,8 @@
  * they count from the next question on; a window's cursor is the count of its answered record lines, so a reload
  * continues where the window left off; and an entry that names a signal waits for the run's signal file before it
  * answers, so one window may hold a question while another works; a held entry with `passCursor` also lets the same
- * window's next question take the next entry while it waits.
+ * window's next question take the next entry while it waits. The script's `defaults` answer a question of a surface
+ * that no entry at the cursor matches, without moving the cursor.
  */
 
 import path from 'node:path';
@@ -90,6 +91,17 @@ export type ScriptEntry = (
     }
 ) & {window?: string; after?: string; passCursor?: true};
 
+/**
+ * The answers the script gives, per surface, a question that no entry at the window's cursor matches: an answer of
+ * that surface's entries. The harness writes them; a surface without one dismisses such a question.
+ */
+type ScriptDefaults = {
+  [Surface in ScriptEntry['surface']]?: Extract<
+    ScriptEntry,
+    {surface: Surface}
+  >['answer'];
+};
+
 /** One line of the record: the question as asked, and what the adapter answered. */
 export interface RecordLine {
   /** A question's surface, or `progress`, `downloadProgress` or `progressEnd` for a display-only line. */
@@ -101,6 +113,8 @@ export interface RecordLine {
   answer: string;
   /** Whether a script entry matched (false: failed closed). */
   matched: boolean;
+  /** The line of an answer the script's defaults gave: it never counts for the cursor. */
+  default?: true;
   /** The line of a held entry while it waits for its signal: the answer or withdrawal line that follows it counts for the cursor, not this one. */
   held?: boolean;
   /** The lines of a held entry that passes the cursor on: its waiting line counts for the cursor, and the answer or withdrawal line that follows it does not. */
@@ -265,30 +279,50 @@ interface Given<Value> {
   recorded: string;
 }
 
+/** The script file as written: a missing or unreadable file is an empty one. */
+function scriptOf(
+  scriptFile: string,
+  files: AdapterFiles,
+): {entries?: unknown; defaults?: unknown} {
+  try {
+    return JSON.parse(files.read(scriptFile)) as {
+      entries?: unknown;
+      defaults?: unknown;
+    };
+  } catch {
+    return {};
+  }
+}
+
 /** The entries of the script file for the window; a missing or unreadable file, or one with no list, holds none. */
 function entriesOf(
   scriptFile: string,
   files: AdapterFiles,
   windowName: string,
 ): ScriptEntry[] {
-  try {
-    const parsed = JSON.parse(files.read(scriptFile)) as {
-      entries?: ScriptEntry[];
-    };
-    return Array.isArray(parsed.entries)
-      ? parsed.entries.filter(
-          entry => entry.window === undefined || entry.window === windowName,
-        )
-      : [];
-  } catch {
-    return [];
-  }
+  const {entries} = scriptOf(scriptFile, files);
+  return Array.isArray(entries)
+    ? (entries as ScriptEntry[]).filter(
+        entry => entry.window === undefined || entry.window === windowName,
+      )
+    : [];
+}
+
+/** The defaults of the script file; a file whose defaults are not a map of surfaces holds none. */
+function defaultsOf(scriptFile: string, files: AdapterFiles): ScriptDefaults {
+  const {defaults} = scriptOf(scriptFile, files);
+  return typeof defaults === 'object' &&
+    defaults !== null &&
+    !Array.isArray(defaults)
+    ? defaults
+    : {};
 }
 
 /**
  * A window's cursor: the count of its record lines that are answered entries. A held line does not count — the
  * answer or withdrawal line that follows it does — unless the entry passes the cursor on, when its held line counts
- * and the line that follows it does not; a line of a display-only surface or of another window never counts. A line that does not parse is skipped, so that an in-flight append of another window cannot move the
+ * and the line that follows it does not; a line of a display-only surface, of a default answer or of another window
+ * never counts. A line that does not parse is skipped, so that an in-flight append of another window cannot move the
  * cursor.
  */
 function answeredOf(
@@ -316,6 +350,7 @@ function answeredOf(
     if (
       recordLine.window === windowName &&
       recordLine.matched &&
+      recordLine.default !== true &&
       (recordLine.held === true) === (recordLine.passCursor === true) &&
       countedForCursor(recordLine.surface)
     ) {
@@ -329,7 +364,8 @@ function answeredOf(
  * Adapters that answer only from the script. The script is read at every question and the cursor is counted from
  * the record, so entries appended between questions count from the next question on, and a new adapter set for the
  * same window, which is what a reload gives, continues where the record left off. A question the next entry does
- * not match, of any surface, is dismissed and does not use up an entry. A held entry fails closed — recorded
+ * not match, of any surface, is answered by the script's default for the surface, if it has one, and otherwise
+ * dismissed; neither uses up an entry. A held entry fails closed — recorded
  * unmatched — when the run names no signals folder or the entry names no signal. The licence modal has no answer
  * that accepts.
  */
@@ -384,8 +420,8 @@ export function scriptedAdapters(
 
   /**
    * Asks the entry the window's cursor points at about a question of `surface`. `answerOf` turns a matching entry
-   * into what to give; it gives nothing for an entry that cannot be used here, which fails closed like a question
-   * nothing matches. A held entry records its held line, waits for its signal, and then answers as the entry says;
+   * into what to give; it gives nothing for an entry that cannot be used here, which fails closed. A question no
+   * entry matches takes the script's default for the surface, recorded as one, or is dismissed when there is none. A held entry records its held line, waits for its signal, and then answers as the entry says;
    * a question that ends while it waits is recorded withdrawn and given nothing.
    */
   async function answerFrom<Kind extends ScriptEntry['surface'], Value>(
@@ -455,6 +491,24 @@ export function scriptedAdapters(
           answer: given.recorded,
           matched: true,
           ...passing,
+        });
+        return given.value;
+      }
+    } else {
+      const answer = defaultsOf(scriptFile, files)[surface];
+      const standing = {surface, match: '', answer};
+      const given =
+        answer === undefined
+          ? undefined
+          : answerOf(standing as Extract<ScriptEntry, {surface: Kind}>);
+      if (given !== undefined) {
+        record({
+          ...shown,
+          surface,
+          question,
+          answer: given.recorded,
+          matched: true,
+          default: true,
         });
         return given.value;
       }
