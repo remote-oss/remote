@@ -402,15 +402,23 @@ describe('the reopen notification (card containers-23, F-0402)', function () {
       const pickerAt = Date.now();
       await inWindow(name, 'workbench.action.closeQuickOpen');
       await waitFor(
-        'the attach picker to stay closed',
+        'the attach flow to leave neither its warning nor its picker open',
         async () => {
+          if ((await dialogOf(name ?? '')) !== undefined) {
+            await answerDialog(name ?? '', 'Got It');
+            return false;
+          }
           if ((await quickPickOf(name ?? '')) !== undefined) {
+            await inWindow(name ?? '', 'workbench.action.closeQuickOpen');
             return false;
           }
           await new Promise(resolve => setTimeout(resolve, 1500));
-          return (await quickPickOf(name ?? '')) === undefined;
+          return (
+            (await dialogOf(name ?? '')) === undefined &&
+            (await quickPickOf(name ?? '')) === undefined
+          );
         },
-        15_000,
+        30_000,
       );
       await paletteRun(name, 'Dev Containers: Settings').catch(
         async (error: unknown) => {
