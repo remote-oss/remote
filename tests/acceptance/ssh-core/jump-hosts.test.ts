@@ -1412,7 +1412,7 @@ describe('jump hosts and proxy commands (card #2601)', function () {
         alias,
         [],
         'fails',
-        outcome => {
+        async outcome => {
           const picks = recordLines('pick', alias);
           const first = picks[0];
           const answered = picks.find(line => line.answer !== 'held');
@@ -1423,6 +1423,7 @@ describe('jump hosts and proxy commands (card #2601)', function () {
               first?.held === true &&
               first.time < dialogTime &&
               (answered === undefined || answered.time >= dialogTime),
+            left: await processesWith(file),
           };
         },
         {
@@ -1446,6 +1447,7 @@ describe('jump hosts and proxy commands (card #2601)', function () {
             ? reasonless(alias)
             : `Could not establish connection to "${alias}": The connection timed out.`,
         stillOpen: true,
+        left: [],
       });
     } catch (caught) {
       const sshd = (await sshdLog(since)).join('\n');
