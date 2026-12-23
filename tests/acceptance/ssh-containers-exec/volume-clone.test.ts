@@ -108,16 +108,20 @@ describe('The reopen commands of a volume clone made from a window on an SSH hos
       await startCloneIn(ORIGIN, url);
       await connectedToContainer(REPOSITORY, CLONE_MILLISECONDS);
       await inWindow(REPOSITORY, 'workbench.view.remote');
-      await rowsWhen(REPOSITORY, shown =>
-        shown.some(each => each.label === REPOSITORY),
+      // The row is the clone's folder, which the repository's address names with its `.git`.
+      const rows = await rowsWhen(REPOSITORY, shown =>
+        shown.some(each => each.label.startsWith(REPOSITORY)),
       );
+      const ownRow =
+        rows.find(each => each.label.startsWith(REPOSITORY))?.label ??
+        REPOSITORY;
       const palette = reopenEntries(
         await paletteRows(REPOSITORY, 'Reopen Folder'),
         'Dev Containers: ',
       );
       const indicator = reopenEntries(await indicatorMenu(REPOSITORY), '');
       const rowMenu = reopenEntries(
-        await rowContextMenu(REPOSITORY, VIEW, REPOSITORY),
+        await rowContextMenu(REPOSITORY, VIEW, ownRow),
         '',
       );
       async function state(): Promise<unknown[]> {
