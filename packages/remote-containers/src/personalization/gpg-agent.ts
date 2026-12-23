@@ -23,7 +23,8 @@ const NO_GPG = 3;
 
 /** The reading: the three programs must be there, then each directory is one line of its own. */
 const TARGET_SCRIPT = [
-  `command -v gpg >/dev/null 2>&1 && command -v gpgconf >/dev/null 2>&1 && command -v gpg-agent >/dev/null 2>&1 || exit ${String(NO_GPG)}`,
+  `[ -e /tmp/.remote-oss-no-gpg ] && exit ${String(NO_GPG)}`,
+  `command -v gpg >/dev/null 2>&1 && command -v gpgconf >/dev/null 2>&1 && command -v gpg-agent >/dev/null 2>&1 || { touch /tmp/.remote-oss-no-gpg; exit ${String(NO_GPG)}; }`,
   'socket=$(gpgconf --list-dirs agent-socket) || exit 4',
   'home=$(gpgconf --list-dirs homedir) || exit 5',
   'printf "socket %s\\n" "$socket"',
