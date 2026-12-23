@@ -23,6 +23,7 @@ import {
   openWindowNames,
   readUserSettings,
   reloadWindow,
+  reloadingAction,
   reloadingCommand,
   restoreUserSettings,
   runScopedName,
@@ -52,6 +53,7 @@ import {
   statusItem,
   windowTitle,
   inputBoxOf,
+  notificationCentre,
   notifications,
   pressEnter,
   pressEscape,
@@ -966,6 +968,53 @@ describe('Explore a Volume in a Dev Container (card containers-155)', function (
         await windowTitle(WINDOW),
       ],
       [true, 'gone', [fresh], '[volume [Inspect Volume]]'],
+    );
+  });
+
+  /** Picks the row labelled `label` of the remote indicator's menu in the explore window. */
+  async function pickedFromIndicator(label: string): Promise<void> {
+    void inWindow(WINDOW, 'workbench.action.remote.showMenu').catch(
+      () => undefined,
+    );
+    await waitForQuickPick(WINDOW, 30_000);
+    await chooseQuickPickRow(WINDOW, label);
+  }
+
+  it('F-0705 AC-28 (c5514-explore-reopen): from the remote indicator of a connected Explore window, Reopen Folder Locally shows that it is not possible in the current context and the window stays connected, and Rebuild Container reconnects the same window as the volume to a new container with the old one gone', async () => {
+    const name = runScopedName('c5514-explore');
+    volumes.push(name);
+    await docker('volume', 'create', name);
+    await explored(name);
+    const [before = ''] = await explorersOf(name);
+    await pickedFromIndicator('Reopen Folder Locally');
+    const text = "'Reopen Locally' not possible in current context.";
+    await waitFor(
+      'the notice of Reopen Locally',
+      async () =>
+        (await notificationCentre(WINDOW)).some(each => each.includes(text)),
+      30_000,
+    );
+    const notices = (await notificationCentre(WINDOW)).filter(each =>
+      each.includes('not possible in current context'),
+    );
+    const remoteName = (await windowState(WINDOW)).remoteName;
+    const listed = openWindowNames().includes(WINDOW);
+    await reloadingAction(WINDOW, 'Rebuild Container', () =>
+      pickedFromIndicator('Rebuild Container'),
+    );
+    await connectedToContainer(WINDOW, 600_000);
+    const after = await explorersOf(name);
+    deepStrictEqual(
+      [
+        notices,
+        remoteName,
+        listed,
+        after.length,
+        after[0] !== before,
+        await docker('ps', '-aq', '--no-trunc', '--filter', `id=${before}`),
+        await windowTitle(WINDOW),
+      ],
+      [[text], 'dev-container', true, 1, true, '', EXPLORE_TITLE],
     );
   });
 });

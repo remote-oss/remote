@@ -6,6 +6,7 @@
 import {deepStrictEqual} from 'node:assert';
 import path from 'node:path';
 import {docker, removeGroup, started} from '../windows/attach-support.ts';
+import {missingDockerReading} from '../windows/dialog-reading.ts';
 import {setUserSetting} from '../windows/folder-windows.ts';
 import {openWindowNames, runScopedName, variable} from '../windows/harness.ts';
 import {
@@ -31,11 +32,11 @@ import {
 /** The setting that names the Docker program of Dev Containers. */
 const DOCKER_PATH = 'dev.containers.dockerPath';
 
-/** What the dialog of a missing engine says and offers. */
-const MISSING = {
-  message: 'Docker version 17.12.0 or later required.',
-  buttons: ['License', 'Cancel', 'Install'],
-};
+/** What the dialog of a missing engine says and offers, in the form of the client's platform. */
+const MISSING = missingDockerReading('docker');
+
+/** The first line of the attach warning, which the first attach of a launch shows before anything else. */
+const ATTACH_WARNING = 'Attaching to a container may execute arbitrary code.';
 
 describe('F-0603 the row items with no Docker program (#5469)', function () {
   this.timeout(900_000);
@@ -73,7 +74,7 @@ describe('F-0603 the row items with no Docker program (#5469)', function () {
       ];
       await rowMenuAction('local', view, label, item);
       let shown = await waitForDialog('local', 60_000);
-      if (shown.message !== MISSING.message) {
+      if (shown.message === ATTACH_WARNING) {
         await answerDialog('local', 'Got It');
         shown = await waitForDialog('local', 60_000);
       }
