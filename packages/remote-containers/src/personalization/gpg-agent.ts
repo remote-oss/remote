@@ -205,7 +205,7 @@ export async function keyringPlanOf(
   return container.keyboxd
     ? {
         files: host.files.filter(file => file.name === 'trustdb.gpg'),
-        importKeys: !container.store,
+        importKeys: false,
       }
     : {files: [...host.files], importKeys: false};
 }
