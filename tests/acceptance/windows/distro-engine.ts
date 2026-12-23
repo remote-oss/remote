@@ -44,3 +44,20 @@ export async function distroContainersOf(folder: string): Promise<string> {
     `label=devcontainer.local_folder=${labelOf(folder)}`,
   );
 }
+
+/** The distro's path of a Windows folder: `/mnt/` and its drive letter in lower case, then the rest with forward slashes. */
+export function mountPathOf(windowsPath: string): string {
+  return `/mnt/${windowsPath.slice(0, 1).toLowerCase()}/${windowsPath.slice(3).replaceAll('\\', '/')}`;
+}
+
+/** The home folder of the distro's default user, as the distro's own environment gives it. */
+export async function homeInDistro(): Promise<string> {
+  const {stdout} = await execFileAsync('wsl', [
+    '-d',
+    DISTRO,
+    '--exec',
+    'printenv',
+    'HOME',
+  ]);
+  return stdout.trim();
+}

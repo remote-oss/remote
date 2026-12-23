@@ -1,5 +1,4 @@
 import {deepStrictEqual} from 'node:assert';
-import {createHash} from 'node:crypto';
 import {readFileSync, rmSync} from 'node:fs';
 import path from 'node:path';
 import {
@@ -14,6 +13,7 @@ import {
 import {connectedWindow, removeContainers} from '../windows/folder-windows.ts';
 import {statusItemText, windowTitle} from '../windows/renderer.ts';
 import {docker} from '../windows/dev-containers-view.ts';
+import {devcontainerIdOf} from '../windows/devcontainer-id.ts';
 import {machineSettingsOf} from '../windows/attach-support.ts';
 import {noWindowLeft, textOfFile} from './support.ts';
 
@@ -33,19 +33,6 @@ async function environmentOf(
       line.slice(line.indexOf('=') + 1),
     ]),
   );
-}
-
-/** The 52 characters the public computation gives for the id labels: base 32 of the SHA-256 of their sorted JSON. */
-function devcontainerIdOf(labels: Readonly<Record<string, string>>): string {
-  const sorted = Object.fromEntries(
-    Object.entries(labels).sort(([first], [second]) =>
-      first < second ? -1 : 1,
-    ),
-  );
-  const digest = createHash('sha256')
-    .update(JSON.stringify(sorted))
-    .digest('hex');
-  return BigInt(`0x${digest}`).toString(32).padStart(52, '0');
 }
 
 /** What `initializeCommand` writes for a `${containerEnv:PATH}` it receives: the reference is not substituted (F-0304 AC-27). */
