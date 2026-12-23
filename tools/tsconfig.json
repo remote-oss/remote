@@ -57,6 +57,7 @@
     "../tests/acceptance/windows/csharp-program.ts",
     "../tests/acceptance/windows/docker-exe-stand-in.ts",
     "../tests/acceptance/windows/script-program.ts",
+    "../tests/acceptance/windows/recursion-wrapper.ts",
     "../tests/acceptance/windows/platform-forms.ts",
     "../tests/acceptance/windows/client-skips.ts",
     "../tests/acceptance/windows/unbindable-port.ts",
