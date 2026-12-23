@@ -33,6 +33,9 @@ import {runFolder} from './wsl-support.ts';
 const SHOW_LOG = 'WSL: Show Log';
 const TERMINAL = 'WSL';
 
+/** The slack for the clock's rounding between the window's opening and its first line's time, in milliseconds. */
+const CLOCK_SLACK_MILLISECONDS = 2000;
+
 /** The window the harness itself opens: local, with no folder. */
 const EMPTY_WINDOW = 'local';
 
@@ -179,6 +182,7 @@ describe('the WSL log in a local window (card #5631, F-6002)', function () {
   });
 
   it('F-6002 AC-5, AC-6 (c5631-replay): the first WSL: Show Log of a window that activated some time ago shows lines from before the command, each led by its UTC time in brackets with the digits green', async () => {
+    const opened = Date.now();
     const name = await openFolderWindow(runFolder('c5631-replay'));
     try {
       await new Promise(resolve => setTimeout(resolve, 5000));
@@ -194,9 +198,11 @@ describe('the WSL log in a local window (card #5631, F-6002)', function () {
       deepStrictEqual(
         {
           unpainted: lines.filter(line => !PAINTED_LINE.test(line)),
-          firstBeforeTheCommand: timeOf(lines[0] ?? '') < commanded,
+          firstWithinTheWindow:
+            timeOf(lines[0] ?? '') >= opened - CLOCK_SLACK_MILLISECONDS &&
+            timeOf(lines[0] ?? '') < commanded,
         },
-        {unpainted: [], firstBeforeTheCommand: true},
+        {unpainted: [], firstWithinTheWindow: true},
       );
     } finally {
       await closeWindow(name);
