@@ -259,16 +259,6 @@ describe('a dev container with the run’s GnuPG agent reachable (card #5719, F-
   const SIGNED =
     'r=$(echo t | gpg --batch --clearsign 2>&1); case "$r" in *"BEGIN PGP SIGNATURE"*) echo ok;; *) echo "$r" | tail -1 | cut -c1-50;; esac';
 
-  /** The notices of a GnuPG or keyring in window `windowName`, and the dialog it shows, once its start has settled. */
-  async function featureNotices(windowName: string): Promise<unknown[]> {
-    return [
-      (await noticesOnceSettled(windowName)).filter(text =>
-        /gpg|gnupg|keyring|agent/iu.test(text),
-      ),
-      await dialogOf(windowName),
-    ];
-  }
-
   /**
    * Opens `folder` in its container (window one), attaches a second window to that container (window two, the later
    * connect), and gives `rows` the container and the two windows; every window is closed after.
@@ -334,9 +324,10 @@ describe('a dev container with the run’s GnuPG agent reachable (card #5719, F-
               'root',
               "ps | grep -c '[g]pg-agent --homedir'",
             ),
-            await featureNotices(later),
+            await noticesOnceSettled(later),
+            await dialogOf(later),
           ],
-          ['1', ['ok', 'ok', 'ok'], '0', [[], undefined]],
+          ['1', ['ok', 'ok', 'ok'], '0', [], undefined],
         );
       },
     );
