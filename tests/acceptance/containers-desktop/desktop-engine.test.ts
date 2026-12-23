@@ -361,10 +361,36 @@ describe('Dev Containers on Docker Desktop for Windows: the engine and the progr
           `${group}: check ${String(checkMilliseconds)} ms, of which the CLI calls ${String(cliMilliseconds)} ms and the rest ${String(checkMilliseconds - cliMilliseconds)} ms; dialog ${String(watched.dialogAt - checkEnd)} ms after the check's end`,
         );
         console.log(`acceptance: c5529 ${timings.at(-1) ?? ''}`);
-        // S332 is shown when a toast of the sampled surfaces carries it, and is gone when the check ends: the centre holds none at the dialog.
-        const startingShown = watched.toasts.some(sample =>
-          sample.messages.includes(STARTING),
-        );
+        // S332 was shown when a sampled toast carries it or the centre holds it at the dialog. It is gone when the check
+        // ends, within core's 800 ms minimum: from the dialog the centre is polled until none is left, and what is left
+        // 1000 ms after the check's end is quoted. A check that never showed it is read to 1000 ms after its end too.
+        async function startingEntries(): Promise<string[]> {
+          return (await notificationCentre(name)).filter(text =>
+            text.startsWith('Starting Docker'),
+          );
+        }
+        let startingLeft = await startingEntries();
+        const startingAtDialog = startingLeft.length > 0;
+        const settleBy = checkEnd + 1_000;
+        while (startingLeft.length > 0 && Date.now() < settleBy) {
+          await new Promise(resolve => setTimeout(resolve, 100));
+          startingLeft = await startingEntries();
+        }
+        if (!startingAtDialog && Date.now() < settleBy) {
+          await new Promise(resolve =>
+            setTimeout(resolve, settleBy - Date.now()),
+          );
+          startingLeft = await startingEntries();
+        }
+        const startingShown =
+          watched.toasts.some(sample => sample.messages.includes(STARTING)) ||
+          startingAtDialog ||
+          startingLeft.length > 0;
+        if (startingLeft.length > 0) {
+          timings.push(
+            `${group}: left in the centre ${String(Date.now() - checkEnd)} ms after the check's end: ${JSON.stringify(startingLeft)}`,
+          );
+        }
         // AC-48: S332 never shows for a check under 1.75 s, and shows for one over 2.7 s; in between, either.
         const band =
           checkMilliseconds < 1_750
@@ -382,9 +408,7 @@ describe('Dev Containers on Docker Desktop for Windows: the engine and the progr
               1,
             starting:
               band === 'either' ? band : startingShown ? 'shown' : 'never',
-            startingInCentre: (await notificationCentre(name)).filter(text =>
-              text.startsWith('Starting Docker'),
-            ),
+            startingInCentre: startingLeft,
             dialogWithinSecond: watched.dialogAt - checkEnd <= 1_000,
             dialog: watched.dialog,
           },
