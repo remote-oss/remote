@@ -37,6 +37,8 @@ interface Scene {
   seen: string[];
   /** The calls of the editor and the file system. */
   calls: string[];
+  /** The lines the command wrote to the log. */
+  logged: () => string[];
   start(value?: string): Promise<AddExtensionOutcome>;
 }
 
@@ -55,6 +57,7 @@ function sceneOf(
   } = {},
 ): Scene {
   const seen: string[] = [];
+  const sink = new MemorySink();
   const editor = fakePortsOf({...options.editor, files: contents});
   const hostFiles = filesOf(contents);
   const ports: AddExtensionPorts = {
@@ -95,7 +98,7 @@ function sceneOf(
       return Promise.resolve();
     },
     translate: template => template,
-    logger: createLogger(new MemorySink(), {minimumLevel: () => 'info'}),
+    logger: createLogger(sink, {minimumLevel: () => 'info'}),
     edit: editor.ports,
     attached: () => options.attached,
     ownConfigFile: () => options.ownFile,
@@ -117,6 +120,7 @@ function sceneOf(
     ports,
     seen,
     calls: editor.calls,
+    logged: () => sink.lines.map(line => line.message),
     start: (value = 'ms.tool') => addExtensionCommandOf(ports)(value),
   };
 }
@@ -142,6 +146,16 @@ describe('Add to devcontainer.json (card containers-207, brief-authoring-edits Â
         [],
       ].map(each => each) as never,
     );
+  });
+
+  it('F-0809 AC-13 (c207-silent): a success and the duplicate case write nothing to the log', async () => {
+    const added = sceneOf({[MAIN]: EMPTY});
+    await added.start();
+    const duplicate = sceneOf({
+      [MAIN]: '{"customizations": {"vscode": {"extensions": ["ms.tool"]}}}',
+    });
+    await duplicate.start();
+    deepStrictEqual([added.logged(), duplicate.logged()], [[], []]);
   });
 
   it('F-0809 AC-6, AC-42 (c207-duplicate): an id the configuration holds gives S175, shows no editor and edits nothing', async () => {
