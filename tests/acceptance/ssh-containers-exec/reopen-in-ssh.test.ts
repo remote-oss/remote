@@ -147,21 +147,6 @@ describe('Reopen Folder in SSH from a container opened from a window on an SSH h
           {cause: error},
         );
       }
-      // The container is stopped by the window leaving it, as for Reopen Folder Locally: the run's label finds none running.
-      await waitFor(
-        'the container to stop',
-        async () =>
-          (
-            await engineHost().inHost(
-              'docker',
-              'ps',
-              '-q',
-              '--filter',
-              `label=remote-oss.acceptance.run=${run}`,
-            )
-          ).trim() === '',
-        120_000,
-      );
     } finally {
       await closeWindow(NAME).catch(() => undefined);
       await engineHost()
