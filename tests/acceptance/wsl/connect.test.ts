@@ -17,13 +17,11 @@ import {openAddress} from '../windows/explorer-folders.ts';
 import {changedKeys, extensionStateOf} from '../windows/global-state.ts';
 import {
   dialogOf,
-  notificationProgress,
+  pageAddresses,
   statusBarText,
-  titlesSeen,
   toastFacts,
-  toastsSeen,
-  watchTitles,
-  watchToasts,
+  toastsSeenAt,
+  watchToastsAt,
 } from '../windows/renderer.ts';
 
 /** How long a connect may take: a fresh one downloads and installs the server in the distro. */
@@ -141,11 +139,16 @@ async function connectedTo(name: string, authority: string): Promise<string> {
   return indicator;
 }
 
+/** A line of a page's toast record, `message | bar`, as a stage: `message [bar]`. */
+function stageOf(recorded: string): string {
+  return recorded.replace(/ \| ([^|]*)$/u, ' [$1]');
+}
+
 /**
  * Opens `folder` of the distro the authority names as `authorityName` in a window named `label`, and waits for it to
- * connect; gives the indicator's text and each state the connect's toast titled for `distro` showed, as
- * `message [bar]`, sampled from the moment the window is asked for, since the window's agent starts late, and
- * recorded in its page, so a state gone before a sample comes round is seen too.
+ * connect; gives the indicator's text and each state of every toast the window showed, as `message [bar]`. A window
+ * takes its name only once its resolve is over, so the record starts in the one page the open added, as soon as it is
+ * there, and is read every round, so a state gone before a round, and a record a reload drops, are both kept.
  */
 async function connectWatched(
   authorityName: string,
@@ -159,28 +162,35 @@ async function connectWatched(
   const gate = {done: false};
   const misses: string[] = [];
   const watched: number[] = [];
+  const pagesBefore = await pageAddresses();
+  let page: string | undefined;
+  async function recorded(): Promise<void> {
+    if (page === undefined) {
+      const fresh = (await pageAddresses()).filter(
+        address => !pagesBefore.includes(address),
+      );
+      if (fresh.length !== 1) {
+        return;
+      }
+      page = fresh[0];
+      watched.push((Date.now() - started) / 1000);
+    }
+    if (page === undefined) {
+      return;
+    }
+    await watchToastsAt(page, '');
+    for (const each of await toastsSeenAt(page)) {
+      stages.add(stageOf(each));
+    }
+  }
+  function missed(caught: unknown): void {
+    if (misses.length === 0) {
+      misses.push(caught instanceof Error ? caught.message : String(caught));
+    }
+  }
   const sampler = (async () => {
     while (!gate.done) {
-      await Promise.all([watchToasts(label, ''), watchTitles(label)]).then(
-        () => {
-          if (watched.length === 0) {
-            watched.push((Date.now() - started) / 1000);
-          }
-        },
-        (caught: unknown) => {
-          if (misses.length === 0) {
-            misses.push(
-              caught instanceof Error ? caught.message : String(caught),
-            );
-          }
-        },
-      );
-      const toast = await notificationProgress(label, titleOf(distro)).catch(
-        () => undefined,
-      );
-      if (toast !== undefined) {
-        stages.add(`${toast.message} [${toast.progress}]`);
-      }
+      await recorded().catch(missed);
       await new Promise(resolve => setTimeout(resolve, 80));
     }
   })();
@@ -197,13 +207,11 @@ async function connectWatched(
       CONNECT_MILLISECONDS,
     );
     const indicator = await connectedTo(label, authority);
-    for (const recorded of await toastsSeen(label).catch(() => [])) {
-      stages.add(recorded.replace(/ \| ([^|]*)$/u, ' [$1]'));
-    }
+    await recorded().catch(missed);
     console.log(
       `${label}: ${JSON.stringify({
+        distro,
         stages: [...stages],
-        titles: await titlesSeen(label).catch(() => []),
         firstMiss: misses[0] ?? null,
         watchedAfterSeconds: watched[0] ?? null,
         connectedAfterSeconds: (Date.now() - started) / 1000,
@@ -278,6 +286,7 @@ describe('the WSL connect (card #5226)', function () {
           ),
           subsystem: stages.some(
             each =>
+              each.startsWith(titleOf(ubuntu2)) &&
               each.includes('Starting Linux Subsystem') &&
               each.endsWith('[infinite]'),
           ),
