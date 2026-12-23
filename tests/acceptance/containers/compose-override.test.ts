@@ -88,6 +88,8 @@ describe('what the generated override file and the mounts give a Compose contain
 
   it('F-0413 AC-35 (c5865-override-command): overrideCommand true keeps a service that would exit running, and the override file gives the service an entrypoint and an empty command', async () => {
     const name = 'c5865-override-command';
+    // The 7.E7 case: `app` has no command, entrypoint, tty or stdin_open of its own, so the image's own command (a shell with
+    // no terminal) ends at once unless overrideCommand keeps the container up.
     const folder = composeFolder({
       name,
       place: 'devcontainer',
