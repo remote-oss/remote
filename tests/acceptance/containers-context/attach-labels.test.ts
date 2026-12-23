@@ -249,7 +249,7 @@ describe('The devcontainer.metadata label of an attached container (card #5716, 
     }
   });
 
-  it('F-0601 AC-68 (c5716-container-user): a container started as root with the label containerUser vscode attaches with the server’s processes running as root and none as vscode', async () => {
+  it('F-0601 AC-68 (c5716-container-user): a container started as root with the label containerUser vscode attaches with the server’s processes running as root and none as vscode; the Given’s mcr.microsoft.com/devcontainers/base:ubuntu is played by the harness image with a vscode user added, started --user 0 (athena, 7993380431)', async () => {
     const name = 'c5716-container-user';
     const image = await labelledImage(
       'c5716-vscode-user:latest',
