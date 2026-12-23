@@ -220,7 +220,6 @@ describe('what a Compose configuration starts (card #5840)', function () {
     // The launch's editor logs at info, below the level that holds the CLI's override file; the setting's own default is debug.
     const level = launchSetting('dev.containers.logLevel');
     try {
-      await userSettings({'dev.containers.logLevel': 'debug'});
       const mark = containersLog().length;
       const {name, containerId} = await openedCompose(folder);
       const printed = await environmentOf(containerId, 'C0413_ENV');
