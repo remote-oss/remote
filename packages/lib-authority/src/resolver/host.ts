@@ -747,6 +747,9 @@ export async function registerResolver(
       if (progressDone !== undefined) {
         await closedWithin(progressDone, PROGRESS_CLOSE_MILLISECONDS);
       }
+      if (outcome !== undefined && failed(outcome.result)) {
+        await new Promise(resolve => setTimeout(resolve, 3500));
+      }
       // Core keeps the progress on screen for at least that long, so a failure dialog waits for it to be gone.
       if (
         outcome !== undefined &&
