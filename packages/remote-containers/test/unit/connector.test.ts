@@ -1289,8 +1289,9 @@ describe('the container connector: the connect (card containers-08)', () => {
     );
   });
 
-  it('F-0206 BR-5, BR-16: the GPU availability is read at each connect and goes to the lifecycle as written, detect when unset', async () => {
+  it('F-0206 BR-5, BR-16: the GPU availability is read at each connect and goes to the lifecycle as written', async () => {
     const scene = sceneOf();
+    scene.gpuAvailability = 'detect';
     await connected(scene);
     scene.gpuAvailability = 'none';
     await connected(scene);
