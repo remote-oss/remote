@@ -310,7 +310,7 @@ describe('Add a Distro in a Windows window with WSL (card #5666, F-6102)', funct
     }
   });
 
-  it('F-6102 AC-7 (c5666-install-finished): when the install the pick started finishes, the extension shows no notification and the view is unchanged, and the distribution is registered under its internal name', async () => {
+  it('F-6102 AC-7 (c5666-install-finished-part): when the install the pick started finishes, the extension shows no notification and the view is unchanged, and the distribution is registered under its internal name', async () => {
     const name = await openFolderWindow(runFolder('c5666-finished'));
     const [chosen] = onlineList();
     if (chosen === undefined) {
