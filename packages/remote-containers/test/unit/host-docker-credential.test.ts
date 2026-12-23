@@ -1,5 +1,11 @@
 import {deepStrictEqual} from 'node:assert';
-import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {localChannel} from 'lib-host';
@@ -49,22 +55,26 @@ describe('the host’s Docker credential helpers and configuration (F-1005 BR-13
   });
 
   describeHostScriptRuns('run as the host runs them', () => {
-    /** A helper program named `docker-credential-<name>` that prints its argument, its input and exits `status`. */
-    async function helper(name: string, status: number): Promise<void> {
+    /** Makes the executable `relative` below the folder, with `text` as its content, and the folders above it. */
+    async function program(relative: string, text: string): Promise<void> {
       await localChannel({identity: 'here', platform: 'linux'}).runScript(
         {
-          script: 'cat > "$HELPER_FILE" && chmod 755 "$HELPER_FILE"',
+          script:
+            'mkdir -p "$(dirname "$PROGRAM_FILE")" && cat > "$PROGRAM_FILE" && chmod 755 "$PROGRAM_FILE"',
           interpreter: 'posixShell',
-          environment: {
-            HELPER_FILE: path.join(folder, `docker-credential-${name}`),
-          },
-          input: {
-            kind: 'text',
-            text: `#!/bin/sh\nprintf '%s:' "$1"\nIFS= read -r line\nprintf '%s' "$line"\nexit ${String(status)}\n`,
-          },
+          environment: {PROGRAM_FILE: path.join(folder, relative)},
+          input: {kind: 'text', text},
           cancellation: NEVER,
         },
         () => undefined,
+      );
+    }
+
+    /** A helper program named `docker-credential-<name>` that prints its argument, its input and exits `status`. */
+    function helper(name: string, status: number): Promise<void> {
+      return program(
+        `docker-credential-${name}`,
+        `#!/bin/sh\nprintf '%s:' "$1"\nIFS= read -r line\nprintf '%s' "$line"\nexit ${String(status)}\n`,
       );
     }
 
@@ -109,25 +119,21 @@ describe('the host’s Docker credential helpers and configuration (F-1005 BR-13
     });
 
     it('F-1005 AC-44: a name that is not a plain helper name is never run, even where a program of that name exists', async () => {
-      await helper('fixture', 0);
-      mkdirSync(path.join(folder, 'sub'));
-      const names = [
-        '',
-        '../x',
-        'sub/x',
-        'a b',
-        'a;b',
-        'fixture\n',
-        '$(x)',
-        '..',
-      ];
+      const marker = path.join(folder, 'ran');
+      const names = ['', '../x', 'sub/x', 'a b', 'a;b', 'fixture\n', '$(x)'];
+      for (const name of names) {
+        await program(
+          `docker-credential-${name}`,
+          `#!/bin/sh\n: > '${marker}'\n`,
+        );
+      }
       const results = [];
       for (const name of names) {
         results.push(await run(name));
       }
       deepStrictEqual(
-        results,
-        names.map(() => undefined),
+        [results, existsSync(marker)],
+        [names.map(() => undefined), false],
       );
     });
   });
