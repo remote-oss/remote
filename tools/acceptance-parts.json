@@ -117,6 +117,7 @@
       "rebuild-images.test.ts": 0.8,
       "rebuild-virtual.test.ts": 1.6,
       "docker-availability.test.ts": 1.5,
+      "host-gpu.test.ts": 1.1,
       "host-requirements.test.ts": 0.2,
       "apple-command.test.ts": 0.2,
       "engine-dialogs.test.ts": 6.2,

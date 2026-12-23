@@ -596,6 +596,7 @@ const CONTAINERS_A_FILES: readonly string[] = [
   'gate.test.ts',
   'glibc-server.test.ts',
   'help.test.ts',
+  'host-gpu.test.ts',
   'host-requirements.test.ts',
   'image-build.test.ts',
   'initialize-input.test.ts',
