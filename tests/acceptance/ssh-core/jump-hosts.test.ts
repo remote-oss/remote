@@ -451,6 +451,7 @@ describe('jump hosts and proxy commands (card #2601)', function () {
     deepStrictEqual(
       await passwordChainConnect('c5803-pwchain-term', {
         'remote.SSH.useLocalServer': false,
+        'remote.SSH.remotePlatform': {'c5803-pwchain-term': 'linux'},
       }),
       PASSWORDS_IN_HOP_ORDER,
     );
