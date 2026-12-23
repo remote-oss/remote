@@ -217,6 +217,7 @@ describe('jump hosts and proxy commands (card #2601)', function () {
         dialog: outcome.dialog,
         quick: (outcome.failedAfter ?? Infinity) < 5000,
         changed: changedSettings(outcome),
+        textUnchanged: outcome.settingsAfter === outcome.settingsBefore,
         config: readFileSync(file, 'utf8') === before,
       }),
       {file, settings: {'remote.SSH.remotePlatform': {[alias]: 'linux'}}},
