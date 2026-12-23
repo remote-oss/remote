@@ -357,12 +357,15 @@ describe('Dev Containers on Docker Desktop for Windows: the engine and the progr
         );
       });
       standIn.steer({});
-      let dialogSeen = false;
+      let dialogText = '';
       await waitFor(
         'the window to connect to its container or a dialog to show',
         async () => {
-          dialogSeen = dialogSeen || (await dialogOf(name)) !== undefined;
-          return dialogSeen || (await containerConnectionHeld(name));
+          const shown = await dialogOf(name);
+          if (shown !== undefined) {
+            dialogText = `${shown.message} | ${shown.details} | ${shown.buttons.join(', ')}`;
+          }
+          return dialogText !== '' || (await containerConnectionHeld(name));
         },
         120_000,
       );
@@ -370,7 +373,8 @@ describe('Dev Containers on Docker Desktop for Windows: the engine and the progr
       const after = await devContainersOf(folder);
       deepStrictEqual(
         {
-          dialogSeen,
+          dialogSeen: dialogText !== '',
+          dialogText,
           startingSeen: taken.some(sample =>
             sample.toasts.some(toast =>
               toast.message.startsWith('Starting Docker'),
@@ -385,6 +389,7 @@ describe('Dev Containers on Docker Desktop for Windows: the engine and the progr
         },
         {
           dialogSeen: false,
+          dialogText: '',
           startingSeen: false,
           connected: true,
           sameContainer: true,
