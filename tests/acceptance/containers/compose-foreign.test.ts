@@ -5,9 +5,8 @@
  */
 
 import {deepStrictEqual} from 'node:assert';
-import {mkdirSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
-import {closeWindow, reopenStarted, variable} from '../windows/harness.ts';
+import {closeWindow, reopenStarted} from '../windows/harness.ts';
 import {openFolderWindow} from '../windows/folder-windows.ts';
 import {waitForDialog} from '../windows/renderer.ts';
 import {
@@ -70,38 +69,36 @@ describe('a Compose start that a foreign container blocks (F-0413 7.E13, 6.6)', 
     const project = `${name}_devcontainer`;
     const holder = 'c5867-fixed';
     const other = 'c5867-other';
-    const holderFile = path.join(
-      variable('HARNESS_RUN_FOLDER'),
-      `${name}-holder`,
-      'docker-compose.yml',
-    );
-    mkdirSync(path.dirname(holderFile), {recursive: true});
-    writeFileSync(
-      holderFile,
-      [
-        'services:',
-        ...serviceLines('holder', [`    container_name: ${holder}`]),
-        '',
-      ].join('\n'),
-    );
-    await docker('compose', '-p', other, '-f', holderFile, 'up', '--detach');
+    const folder = composeFolder({
+      name,
+      place: 'devcontainer',
+      composeText: composeOf(name, [`    container_name: ${holder}`]),
+    });
+    const file = path.join(folder, '.devcontainer', 'docker-compose.yml');
+    await docker('compose', '-p', other, '-f', file, 'up', '--detach');
     try {
-      const folder = composeFolder({
-        name,
-        place: 'devcontainer',
-        composeText: composeOf(name, [`    container_name: ${holder}`]),
-      });
       const text = await failedText(folder);
       deepStrictEqual(
         {
           text,
           projectContainers: await containerNamesOf(project),
           holder: await docker('inspect', '-f', '{{.State.Status}}', holder),
+          holderProject: await docker(
+            'inspect',
+            '-f',
+            '{{index .Config.Labels "com.docker.compose.project"}}',
+            holder,
+          ),
         },
-        {text: GENERIC_DIALOG, projectContainers: [], holder: 'running'},
+        {
+          text: GENERIC_DIALOG,
+          projectContainers: [],
+          holder: 'running',
+          holderProject: other,
+        },
       );
     } finally {
-      await docker('compose', '-p', other, '-f', holderFile, 'down');
+      await docker('compose', '-p', other, '-f', file, 'down');
     }
   });
 
