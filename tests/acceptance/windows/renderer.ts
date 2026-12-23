@@ -3698,6 +3698,19 @@ const TOAST_PROGRESS = `(() => {
     return !shown ? 'none' : bar.classList.contains('infinite') ? 'infinite' : 'discrete';
   })()`;
 
+/**
+ * The page expression for the width, in percent, of a toast's discrete progress bar (`.progress-bit`'s `style.width`);
+ * null for an infinite bar and for none. It reads `item` as {@link TOAST_PROGRESS} does.
+ */
+const TOAST_WORKED = `(() => {
+    const bar = item.parentElement?.querySelector('.monaco-progress-container') ?? null;
+    if (bar === null || !bar.classList.contains('active') || bar.classList.contains('done') || bar.classList.contains('infinite')) {
+      return null;
+    }
+    const width = parseFloat(bar.querySelector('.progress-bit')?.style.width ?? '');
+    return Number.isNaN(width) ? null : width;
+  })()`;
+
 /** The state of a toast's progress bar: `infinite` or `discrete`, or `none` when it shows no progress. */
 type ToastProgress = 'infinite' | 'discrete' | 'none';
 
@@ -3705,6 +3718,8 @@ type ToastProgress = 'infinite' | 'discrete' | 'none';
 export interface ConnectingToast {
   message: string;
   progress: ToastProgress;
+  /** The width of the discrete bar in percent; undefined for an infinite bar or none. */
+  worked: number | undefined;
 }
 
 /** The toast of window `name` whose message starts with `messageStart`, with the state of its progress bar, or nothing when there is none. */
@@ -3712,7 +3727,9 @@ export async function notificationProgress(
   name: string,
   messageStart: string,
 ): Promise<ConnectingToast | undefined> {
-  return evaluate<ConnectingToast | null>(
+  return evaluate<
+    (Omit<ConnectingToast, 'worked'> & {worked: number | null}) | null
+  >(
     name,
     `(() => {
   const item = [...document.querySelectorAll('.notifications-toasts .notification-list-item')].find(each => (each.querySelector('.notification-list-item-message')?.textContent ?? '').startsWith(${JSON.stringify(messageStart)}));
@@ -3722,16 +3739,22 @@ export async function notificationProgress(
   return {
     message: item.querySelector('.notification-list-item-message')?.textContent ?? '',
     progress: ${TOAST_PROGRESS},
+    worked: ${TOAST_WORKED},
   };
 })()`,
-  ).then(found => found ?? undefined);
+  ).then(found =>
+    found === null ? undefined : {...found, worked: found.worked ?? undefined},
+  );
 }
 
 /**
  * The page expression that starts the record of {@link watchToasts}, once per page, and gives whether the page is
  * recording: a page whose document is not built yet is not, and the next call tries again.
  */
-function toastWatchExpression(messageStart: string): string {
+function toastWatchExpression(
+  messageStart: string,
+  withWidth: boolean,
+): string {
   return `(() => {
       if (window.__toastLog === undefined && document.documentElement !== null) {
         const log = new Set();
@@ -3739,7 +3762,7 @@ function toastWatchExpression(messageStart: string): string {
           for (const item of document.querySelectorAll('.notifications-toasts .notification-list-item')) {
             const message = item.querySelector('.notification-list-item-message')?.textContent ?? '';
             if (message.startsWith(${JSON.stringify(messageStart)})) {
-              log.add(message + ' | ' + ${TOAST_PROGRESS});
+              log.add(message + ' | ' + ${TOAST_PROGRESS}${withWidth ? ` + ' ' + ((width) => width === null ? '-' : String(Math.round(width)))(${TOAST_WORKED})` : ''});
             }
           }
         };
@@ -3760,25 +3783,28 @@ function toastWatchExpression(messageStart: string): string {
 /**
  * Starts recording, in the page of window `name`, each toast that starts with `messageStart` as it is drawn and
  * each state of its progress bar (`message | bar`), so a toast that is gone before a read of the page comes round is
- * still seen; gives whether the page is recording. A page that reloads loses its record, so a row that waits across
- * a reload calls this again, and calling it again keeps the record.
+ * still seen; gives whether the page is recording. With `withWidth` each state also names the width of the discrete
+ * bar, `message | bar width`, the width rounded to a whole percent and `-` for no discrete bar. A page that reloads
+ * loses its record, so a row that waits across a reload calls this again, and calling it again keeps the record.
  */
 export async function watchToasts(
   name: string,
   messageStart: string,
+  withWidth = false,
 ): Promise<boolean> {
-  return evaluate<boolean>(name, toastWatchExpression(messageStart));
+  return evaluate<boolean>(name, toastWatchExpression(messageStart, withWidth));
 }
 
 /** {@link watchToasts} in the page at `address`, for a window that has no name yet: one still resolving its remote. */
 export async function watchToastsAt(
   address: string,
   messageStart: string,
+  withWidth = false,
 ): Promise<boolean> {
   return evaluateAt<boolean>(
     address,
     `page ${address}`,
-    toastWatchExpression(messageStart),
+    toastWatchExpression(messageStart, withWidth),
   );
 }
 
@@ -3933,7 +3959,7 @@ export async function connectSurface(
 }
 
 /** One notification toast as the window shows it: its text, links, buttons, toolbar actions and progress bar. */
-export interface ToastDetails extends ConnectingToast {
+export interface ToastDetails extends Omit<ConnectingToast, 'worked'> {
   /** The words and the address of each link in the message. */
   links: NotificationLink[];
   /** The labels of the buttons. */
@@ -3984,6 +4010,17 @@ function factsScript(selector: string): string {
 export async function toastFacts(name: string): Promise<ToastFacts[]> {
   return evaluate<ToastFacts[]>(
     name,
+    factsScript(
+      `.notifications-toasts .notification-list-item, ${OPEN_CENTRE} .notification-list-item`,
+    ),
+  );
+}
+
+/** {@link toastFacts} in the page at `address`, for a window that has no name yet: one still resolving its remote. */
+export async function toastFactsAt(address: string): Promise<ToastFacts[]> {
+  return evaluateAt<ToastFacts[]>(
+    address,
+    `page ${address}`,
     factsScript(
       `.notifications-toasts .notification-list-item, ${OPEN_CENTRE} .notification-list-item`,
     ),
