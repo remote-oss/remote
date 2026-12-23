@@ -86,6 +86,16 @@ async function dialogsOf(name: string, count: number): Promise<string[]> {
   return recordLines('failureDialog', name).map(line => line.question);
 }
 
+/**
+ * Skips the row on a Windows client: AC-19's Given is the SOCKS path, which needs the local connection server, and
+ * Windows has none (#3943); what a Windows window shows is the terminal mode's form of F-2104 7.E1.
+ */
+function skipWhereNoLocalServer(context: Mocha.Context): void {
+  if (process.platform === 'win32') {
+    context.skip();
+  }
+}
+
 /** The log lines that say the range was ignored for `reason`. */
 function ignored(reason: string): string[] {
   return [`remote.SSH.preferredLocalPortRange is ignored: ${reason}`];
@@ -398,7 +408,7 @@ describe('the local port range of a window (card coverage-79)', function () {
           recordLines('failureDialog', name).length,
           recordLines('notice', name).map(line => line.question),
           await notifications(name),
-          lines.filter(line => /range/i.test(line)),
+          lines.filter(line => line.startsWith(`${SETTING} is ignored: `)),
         ]);
         ports.push(localPortOf(lines));
         await closeWindow(name);
@@ -426,7 +436,8 @@ describe('the local port range of a window (card coverage-79)', function () {
     );
   });
 
-  it('F-2104 AC-19 (c79-range-unbindable): a range whose only port nobody listens on but the user cannot bind leaves the window at Setting up SSH tunnel, not connected', async () => {
+  it('F-2104 AC-19 (c79-range-unbindable): a range whose only port nobody listens on but the user cannot bind leaves the window at Setting up SSH tunnel, not connected', async function () {
+    skipWhereNoLocalServer(this);
     await keepingSettings(async () => {
       const refusal = await new Promise<string | undefined>(resolve => {
         const probe = createServer();
