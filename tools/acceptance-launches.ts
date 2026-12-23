@@ -1789,6 +1789,7 @@ export function launchesOf(root: string): Launch[] {
       files: [
         'activation.test.ts',
         'connect-linux.test.ts',
+        'desktop-ids.test.ts',
         'show-log-local.test.ts',
       ],
       withExtensions: ['remote-oss.remote-wsl'],
