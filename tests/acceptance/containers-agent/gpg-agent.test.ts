@@ -388,7 +388,7 @@ describe('a dev container with the run’s GnuPG agent reachable (card #5719, F-
     }
   });
 
-  it('F-1004 AC-9 (c5821-new-host-key): a key added to the host after the connect is not listed by gpg --list-keys in the terminal that was open before, nor in a new one, with no rebuild or restart, and both still list the first key', async () => {
+  it('F-1004 AC-9 (c5821-new-host-key): a key added to the host after the connect is not listed by gpg --list-keys in the terminal that was open before, nor in a new one, even after gpg used the forwarded agent, with no rebuild or restart, and both still list the first key', async () => {
     await withContainer(
       nodeFolder('c5821-new-host-key'),
       async (containerId, windowName) => {
@@ -399,7 +399,7 @@ describe('a dev container with the run’s GnuPG agent reachable (card #5719, F-
         );
         try {
           function counts(): string {
-            return `$(gpg --batch --with-colons --list-keys | grep -c ${added}):$(gpg --batch --with-colons --list-keys | grep -c ${fingerprint})`;
+            return `$(gpg --batch --list-secret-keys >/dev/null 2>&1; gpg --batch --with-colons --list-keys | grep -c ${added}):$(gpg --batch --list-secret-keys >/dev/null 2>&1; gpg --batch --with-colons --list-keys | grep -c ${fingerprint})`;
           }
           const before = await printedInTerminal(
             windowName,
@@ -414,7 +414,7 @@ describe('a dev container with the run’s GnuPG agent reachable (card #5719, F-
           );
           const listed = await asNode(
             containerId,
-            'gpg --batch --with-colons --list-keys',
+            'gpg --batch --list-secret-keys >/dev/null 2>&1; gpg --batch --with-colons --list-keys',
           );
           deepStrictEqual(
             [before, fresh, listed.includes(added)],
