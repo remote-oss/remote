@@ -114,6 +114,24 @@ function fakeAccess(
   };
 }
 
+/** Runs `body` with a folder whose tools/known-reds.json holds `entries`, and removes the folder after it. */
+async function withList(
+  entries: readonly KnownRed[],
+  body: (root: string) => Promise<void>,
+): Promise<void> {
+  const root = mkdtempSync(path.join(tmpdir(), 'closing-'));
+  try {
+    mkdirSync(path.join(root, 'tools'));
+    writeFileSync(
+      path.join(root, 'tools', 'known-reds.json'),
+      JSON.stringify(entries),
+    );
+    await body(root);
+  } finally {
+    rmSync(root, {recursive: true, force: true});
+  }
+}
+
 /** What the command line `commandLine` prints against the list of `root`, its output lines and then its error lines. */
 async function linesOf(root: string, commandLine: string[]): Promise<string[]> {
   const report = await closingCommand(
@@ -246,13 +264,7 @@ describe('check-closing-known-reds: a pull request that closes an issue removes 
     );
   });
   it('#5653: the whole check names the entries of the closed issue on standard error with code 1, and says what the pull request closes', async () => {
-    const root = mkdtempSync(path.join(tmpdir(), 'closing-'));
-    try {
-      mkdirSync(path.join(root, 'tools'));
-      writeFileSync(
-        path.join(root, 'tools', 'known-reds.json'),
-        JSON.stringify([ENTRY, {...ENTRY, card: 2002}]),
-      );
+    await withList([ENTRY, {...ENTRY, card: 2002}], async root => {
       deepStrictEqual(
         [
           await closingCheck(
@@ -289,9 +301,7 @@ describe('check-closing-known-reds: a pull request that closes an issue removes 
           },
         ],
       );
-    } finally {
-      rmSync(root, {recursive: true, force: true});
-    }
+    });
   });
 
   it('#5653: the whole check ends with code 1 and the one message of a bad argument or a failed reading', async () => {
@@ -453,13 +463,7 @@ describe('check-closing-known-reds: a pull request that closes an issue removes 
   });
 
   it('#5674: the command line picks the pull request check or the scheduled run, and a failed write or a wrong command line ends with code 1 and its own message', async () => {
-    const root = mkdtempSync(path.join(tmpdir(), 'closing-'));
-    try {
-      mkdirSync(path.join(root, 'tools'));
-      writeFileSync(
-        path.join(root, 'tools', 'known-reds.json'),
-        JSON.stringify([ENTRY]),
-      );
+    await withList([ENTRY], async root => {
       const closedThenRefused = ((url: string, init?: RequestInit) =>
         Promise.resolve(
           init?.method === 'PATCH'
@@ -496,8 +500,6 @@ describe('check-closing-known-reds: a pull request that closes an issue removes 
           [CLOSING_USAGE],
         ],
       );
-    } finally {
-      rmSync(root, {recursive: true, force: true});
-    }
+    });
   });
 });
