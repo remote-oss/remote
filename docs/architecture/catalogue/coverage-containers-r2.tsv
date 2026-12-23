@@ -932,7 +932,7 @@ F-0601.AC-64	todo
 F-0601.AC-65	todo	
 F-0601.AC-66	todo	
 F-0601.AC-67	todo	
-F-0601.AC-68	acceptance	(c5716-container-user): mcr.microsoft.com/devcontainers/base:ubuntu played by the harness image with a vscode user added (adduser -D vscode), started --user 0 with the label
+F-0601.AC-68	open	(c5716-container-user): mcr.microsoft.com/devcontainers/base:ubuntu played by the harness image with a vscode user added (adduser -D vscode), started --user 0 with the label
 F-0601.AC-69	todo	
 F-0601.AC-70	todo	
 F-0602.AC-1	acceptance	
