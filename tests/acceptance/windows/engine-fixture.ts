@@ -18,7 +18,12 @@ import {
 } from 'node:fs';
 import path from 'node:path';
 import {promisify} from 'node:util';
-import {downloadHostArguments} from '../../../tools/acceptance-downloads.ts';
+import {
+  DOWNLOADS_LOOPBACK_LINE,
+  downloadHostArguments,
+  downloadsNamePinCommand,
+  undoneOnFailure,
+} from '../../../tools/acceptance-downloads.ts';
 import {pinnedSshServer} from '../../../tools/acceptance-ssh-client.ts';
 import {runCommand} from '../../../tools/command-runner.ts';
 import {REPOSITORY_ROOT} from '../../../tools/repository.ts';
@@ -1093,33 +1098,27 @@ function listensOn(port: number): Promise<boolean> {
   });
 }
 
-/** The line that gives the download host's name the runner's loopback, where the download host also listens. */
-const DOWNLOADS_HOSTS_LINE = '127.0.0.1 downloads';
-
 /**
  * Makes the download host's name resolve on the runner, which is the client and the host at once: the CLI-source editor's
- * template names the host as `downloads`, a name only the engine's containers get through `--add-host`. Gives the
- * function that puts the hosts file back. The file may be a bind mount, so it is appended to and rewritten in place.
+ * template names the host as `downloads`, a name only the engine's containers get through `--add-host`. Writes a line to
+ * the run's output for the change and for its undoing, and gives the function that puts the hosts file back.
  */
 async function pinDownloadsName(): Promise<() => Promise<void>> {
-  const hosts = '/etc/hosts';
-  if (readFileSync(hosts, 'utf8').split('\n').includes(DOWNLOADS_HOSTS_LINE)) {
-    return () => Promise.resolve();
-  }
-  await execFileAsync('sudo', [
-    '-n',
-    'sh',
-    '-c',
-    `echo '${DOWNLOADS_HOSTS_LINE}' >> ${hosts}`,
-  ]);
-  return async () => {
+  async function change(pinned: boolean): Promise<void> {
     await execFileAsync('sudo', [
       '-n',
       'sh',
       '-c',
-      `grep -vx '${DOWNLOADS_HOSTS_LINE}' ${hosts} > ${hosts}.next; cat ${hosts}.next > ${hosts}; rm ${hosts}.next`,
+      downloadsNamePinCommand(pinned),
     ]);
-  };
+    console.log(
+      pinned
+        ? `the runner's /etc/hosts gained "${DOWNLOADS_LOOPBACK_LINE}": the CLI template's name for the download host`
+        : `the runner's /etc/hosts lost "${DOWNLOADS_LOOPBACK_LINE}"`,
+    );
+  }
+  await change(true);
+  return () => change(false);
 }
 
 /**
@@ -1128,11 +1127,20 @@ async function pinDownloadsName(): Promise<() => Promise<void>> {
  * runner: its folders are the runner's, and the Docker its commands reach is the runner's own.
  */
 export async function runnerSshHost(): Promise<RunnerSshHost> {
+  const unpinDownloads = await pinDownloadsName();
+  return undoneOnFailure(unpinDownloads, () =>
+    startRunnerSshHost(unpinDownloads),
+  );
+}
+
+/** The sshd and the `Host` block of `runnerSshHost`, started once the download host's name is pinned. */
+async function startRunnerSshHost(
+  unpinDownloads: () => Promise<void>,
+): Promise<RunnerSshHost> {
   const runFolder = variable('HARNESS_RUN_FOLDER');
   const folder = path.join(runFolder, 'runner-sshd');
   mkdirSync(folder, {recursive: true});
   const sshd = pinnedSshServer(runCommand, REPOSITORY_ROOT);
-  const unpinDownloads = await pinDownloadsName();
   const hostKey = path.join(folder, 'host_ed25519');
   await execFileAsync(path.join(path.dirname(sshd), 'ssh-keygen'), [
     '-q',
