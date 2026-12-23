@@ -11,9 +11,9 @@ import {
   BAKED_COMMON_CONF,
   BAKED_COMMON_CONF_TEXT,
   WITH_KEYBOXD_GNUPG,
-  addHostKey,
   gpgFolder,
   hostKey,
+  hostKeyOf,
   keyboxdProcesses,
   stopHostAgent,
   stopHostKeyboxd,
@@ -81,7 +81,10 @@ describe('a dev container with the run’s GnuPG home in keyboxd mode (card #587
       gpgFolder('c5877-keyboxd-live', WITH_KEYBOXD_GNUPG),
       async containerId => {
         const before = await listedIn(containerId);
-        const added = await addHostKey('Late Key <c5877-late@example.invalid>');
+        const added = await hostKeyOf(
+          'Late Key <c5877-late@example.invalid>',
+          '',
+        );
         const after = await listedIn(containerId);
         deepStrictEqual(
           [
@@ -104,8 +107,9 @@ describe('a dev container with the run’s GnuPG home in keyboxd mode (card #587
       ),
       async containerId => {
         const before = await listedIn(containerId);
-        const added = await addHostKey(
+        const added = await hostKeyOf(
           'Baked Late <c5877-baked@example.invalid>',
+          '',
         );
         const after = await listedIn(containerId);
         deepStrictEqual(
