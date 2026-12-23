@@ -61,8 +61,13 @@ function composeWith(...names: string[]): string {
   return `services:\n${names.map(name => `  ${name}:\n    image: alpine\n    command: sleep infinity\n`).join('')}`;
 }
 
-/** Compose's diagnostic of a service with no name: the wizard's zero-service file has a bare colon for a key. */
-const NAMELESS_KEY = 'non-string key in services';
+/**
+ * Compose's own diagnostic of the wizard's zero-service file, which has a bare colon for a service key: the words
+ * depend on the Compose version (`non-string key in services` here, `yaml: line 3: did not find expected key` on the
+ * hosted runner), so the read is the failed `config` of Compose that carries either.
+ */
+const PARSE_DIAGNOSTIC =
+  /Compose config ended with status \d+: .*(?:non-string key in services|yaml: line \d+: did not find expected key)/u;
 
 /** Replaces `from` with `becomes` in `file`, which must hold `from` exactly once. */
 function replacedOnce(file: string, from: string, becomes: string): void {
@@ -239,20 +244,20 @@ describe('the wizard on an existing Compose file (card containers-145)', functio
                 .filter(line => line !== '')
                 .join(' | '),
               named: naming(firstLines).length > 0,
-              nonStringKey: firstLines.some(line =>
-                line.includes(NAMELESS_KEY),
+              parseDiagnostic: firstLines.some(line =>
+                PARSE_DIAGNOSTIC.test(line),
               ),
               invalidFile: firstLines.some(line =>
                 line.includes('Invalid docker-compose file'),
               ),
               afterNaming: secondLines.filter(line =>
-                line.includes(NAMELESS_KEY),
+                PARSE_DIAGNOSTIC.test(line),
               ),
             },
             {
               text: GENERIC_DIALOG,
               named: true,
-              nonStringKey: true,
+              parseDiagnostic: true,
               invalidFile: false,
               afterNaming: [],
             },
