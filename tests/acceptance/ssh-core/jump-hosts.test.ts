@@ -58,7 +58,7 @@ import {
   target,
   writeConfig,
 } from '../windows/config-keywords-support.ts';
-import {coreButtons} from '../windows/platform-forms.ts';
+import {recordedButtons} from '../windows/platform-forms.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -74,6 +74,9 @@ async function silentServer(): Promise<{port: number; close: () => void}> {
   const sockets = new Set<Socket>();
   const server = createServer(socket => {
     sockets.add(socket);
+    // A Windows client's ssh resets the connection when it ends, and a reset that nothing listens for is an uncaught
+    // error that mocha gives to whichever row is running (#5617).
+    socket.on('error', () => undefined);
     socket.on('close', () => {
       sockets.delete(socket);
     });
@@ -494,7 +497,7 @@ describe('jump hosts and proxy commands (card #2601)', function () {
     );
     deepStrictEqual(result, {
       dialog: `Could not establish connection to "${alias}": Permission denied (password,keyboard-interactive).`,
-      buttons: coreButtons(['Close Remote', 'Retry', 'More Actions...']),
+      buttons: recordedButtons(['Close Remote', 'Retry', 'More Actions...']),
       asked: 3,
     });
   });

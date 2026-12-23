@@ -29,7 +29,11 @@ export type {
   EndpointPort,
   EndpointServer,
 } from './endpoint/protocol.ts';
-export {nodeEndpointPort} from './endpoint/node-endpoint.ts';
+export {
+  type LineTransport,
+  lineConnectionOver,
+  nodeEndpointPort,
+} from './endpoint/node-endpoint.ts';
 export {endpointPath, runtimeFolder} from './endpoint/path.ts';
 export type {
   ClientMessage,

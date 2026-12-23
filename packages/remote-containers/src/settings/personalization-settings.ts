@@ -7,6 +7,9 @@
 
 import {type ParseError, parse} from 'jsonc-parser';
 import type {HostChannel} from 'lib-host';
+import {readSetting, type SettingEntry} from 'lib-identifiers';
+import type {DotfilesOptions} from '../cli/cli-arguments.ts';
+import {settings} from '../identifiers.generated.ts';
 import {readMarkedFile, settingsFileOf} from './machine-settings.ts';
 
 /** Where a connection's Git credential helper is written: both files, only the system's, or none. */
@@ -16,25 +19,81 @@ type CredentialHelperLocation = 'global' | 'system' | 'none';
 export interface PersonalizationSettings {
   /** `dev.containers.copyGitConfig`: whether the host's Git configuration is copied into the container. */
   copyGitConfig: boolean;
+  /** `dev.containers.dockerCredentialHelper`: whether the connection registers its Docker credential helper. */
+  dockerCredentialHelper: boolean;
   /** `dev.containers.gitCredentialHelperConfigLocation`: where the per-connection helper is written. */
   credentialHelperLocation: CredentialHelperLocation;
+  /** The `dotfiles.*` settings: what to clone into the container, `undefined` when no repository is set. */
+  dotfiles: DotfilesOptions | undefined;
 }
 
 /** The user's own values, as the local user settings hold them: the current key, and the deprecated one it replaces. */
 export interface LocalPersonalizationSettings {
   copyGitConfig: unknown;
   deprecatedCopyGitConfig: unknown;
+  dockerCredentialHelper: unknown;
   gitCredentialHelperConfigLocation: unknown;
   deprecatedGitCredentialHelperConfigLocation: unknown;
+  /** The effective user values of the three `dotfiles.*` settings, the deprecated key's counted as the pair says. */
+  dotfilesRepository: unknown;
+  dotfilesInstallCommand: unknown;
+  dotfilesTargetPath: unknown;
 }
 
 /** The keys the container's machine settings file can narrow. */
 const COPY_GIT_CONFIG_KEY = 'dev.containers.copyGitConfig';
+const DOCKER_CREDENTIAL_HELPER_KEY = 'dev.containers.dockerCredentialHelper';
 const LOCATION_KEY = 'dev.containers.gitCredentialHelperConfigLocation';
 
 /** The setting's value in the user's settings: the current key's, else the deprecated key's, else unset. */
 function userValueOf(current: unknown, deprecated: unknown): unknown {
   return current === undefined ? deprecated : current;
+}
+
+/** The container's machine value of `entry`, from the file's values, by the rule of the entry's pair. */
+function machineValueOf(
+  machine: Readonly<Record<string, unknown>>,
+  entry: SettingEntry,
+): unknown {
+  return readSetting(
+    {inspectSetting: key => ({globalValue: machine[key]})},
+    entry,
+  );
+}
+
+/** A value's text, when it is a string. */
+function textOf(value: unknown): string | undefined {
+  return typeof value === 'string' ? value : undefined;
+}
+
+/**
+ * The dotfiles the settings name, each read as specified: the container's machine value, else the user's, else
+ * unset. An empty install command or target path counts as unset, and a repository that is empty or only spaces
+ * names none.
+ */
+function dotfilesOf(
+  local: LocalPersonalizationSettings,
+  machine: Readonly<Record<string, unknown>>,
+): DotfilesOptions | undefined {
+  const repository =
+    textOf(machineValueOf(machine, settings.repository)) ??
+    textOf(local.dotfilesRepository);
+  if (repository === undefined || repository.trim() === '') {
+    return undefined;
+  }
+  const installCommand =
+    textOf(machineValueOf(machine, settings.installCommand)) ??
+    textOf(local.dotfilesInstallCommand);
+  const targetPath =
+    textOf(machineValueOf(machine, settings.targetPath)) ??
+    textOf(local.dotfilesTargetPath);
+  return {
+    repository,
+    ...(installCommand === undefined || installCommand === ''
+      ? {}
+      : {installCommand}),
+    ...(targetPath === undefined || targetPath === '' ? {} : {targetPath}),
+  };
 }
 
 /**
@@ -81,9 +140,9 @@ function narrower(
 }
 
 /**
- * The settings a connection follows. The copy is off when either place says `false`. The location is the narrower of
+ * The settings a connection follows. The copy and the Docker credential helper are off when either place says `false`. The location is the narrower of
  * the user's and the container's, ordered `none`, `system`, `global`: the container's file can move it toward `none`
- * and never away.
+ * and never away. The dotfiles are read as specified, with no narrowing (brief-personalization §5).
  */
 export function personalizationSettingsOf(
   local: LocalPersonalizationSettings,
@@ -102,10 +161,14 @@ export function personalizationSettingsOf(
   const machineLocation = machine[LOCATION_KEY];
   return {
     copyGitConfig: userCopy !== false && machine[COPY_GIT_CONFIG_KEY] !== false,
+    dockerCredentialHelper:
+      local.dockerCredentialHelper !== false &&
+      machine[DOCKER_CREDENTIAL_HELPER_KEY] !== false,
     credentialHelperLocation:
       machineLocation === undefined
         ? userLocation
         : narrower(userLocation, locationOf(machineLocation)),
+    dotfiles: dotfilesOf(local, machine),
   };
 }
 

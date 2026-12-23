@@ -89,13 +89,20 @@ as our own pages under R-31 (the standing ruling that help and issue URLs are ou
     `noRecentEntry`, and skips the folder dialog when a `uri` is given.
   - **Bad paths:** a `uri` that names a file or a missing folder ends in S034 (F-0410's generic dialog), with nothing
     created.
+  - **`noRecentEntry` for a container window** (AC-31, both argument shapes): the editor adds no entry, but the
+    window's connect adds its own (`storeRecentLabel`, F-0504). So the handler leaves a hand-off for the payload
+    before it opens: a `HandoffKind` of `state/handoffs.ts`, like the rebuild intent, taken once and expiring after
+    five minutes. The connect that takes it adds no entry. There's no field in the authority payload, which is a
+    contract and can be written by any link.
   - **Today** the handler takes no arguments.
 - **Out-of-context refusals in an attached window** (AC-38):
   - `reopenLocally` shows S009 (its owner's text);
   - `switchContainer` shows S240, where today it only logs.
   - R-46's safety holds in every other window kind.
-- **AC-39** (Add Dev Container Configuration Files in an attached window whose container folder holds a configuration):
-  card 3 measures whether a confirmed pick edits that file. If it does, the line comes to me.
+- **AC-39** (Configure Container Features in an attached window): card 3 measured that a confirmed pick edits the
+  container folder's own `devcontainer.json`, which AC-39 forbids. We take the preferred outcome: in an
+  attached-container window the command shows the information notification `Features cannot be added to an attached
+  container.` and does nothing else. No picker opens, nothing is written, and no Docker object is touched.
 
 ## 7. The cut and the cards
 
