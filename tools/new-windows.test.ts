@@ -1,7 +1,7 @@
 import {deepStrictEqual} from 'node:assert';
 import {
   activationLines,
-  liveIncarnationsOf,
+  activationsIn,
   newlyOpenWindows,
 } from '../tests/acceptance/windows/new-windows.ts';
 
@@ -34,7 +34,7 @@ describe('the windows an attach opened among the open ones (card #4802)', () => 
     );
   });
 
-  it('#5587: a window that takes the name of one open at the start, whose agent never deactivated, is new when its name holds more live incarnations', () => {
+  it('#5587: a window that takes the name of one open at the start is new when its name’s agent activated since', () => {
     deepStrictEqual(
       newlyOpenWindows(
         ['local', 'tmp'],
@@ -46,7 +46,7 @@ describe('the windows an attach opened among the open ones (card #4802)', () => 
     );
   });
 
-  it('#5587: a window open at the start whose name holds no more live incarnations is not new, as a reload leaves it', () => {
+  it('#5587: a window open at the start whose agent did not activate since is not new, as a reload leaves it', () => {
     deepStrictEqual(
       newlyOpenWindows(
         ['local', 'tmp'],
@@ -59,24 +59,25 @@ describe('the windows an attach opened among the open ones (card #4802)', () => 
   });
 });
 
-describe('the live incarnations of a window name (#5587)', () => {
-  it('#5587: the activations less the deactivations, so that a reload leaves the number and a name taken by a second window raises it', () => {
+describe('the activations of a window name (#5587)', () => {
+  it('#5587: only the activations count, so that a deactivation of a stale agent, early or late, never lowers the number', () => {
     deepStrictEqual(
       [
-        liveIncarnationsOf([]),
-        liveIncarnationsOf([{event: 'activated'}]),
-        liveIncarnationsOf([
+        activationsIn([]),
+        activationsIn([{event: 'activated'}]),
+        activationsIn([
           {event: 'activated'},
           {event: 'deactivated'},
           {event: 'activated'},
         ]),
-        liveIncarnationsOf([
+        activationsIn([
           {event: 'activated'},
           {event: 'state'},
           {event: 'activated'},
+          {event: 'deactivated'},
         ]),
       ],
-      [0, 1, 1, 2],
+      [0, 1, 2, 2],
     );
   });
 });

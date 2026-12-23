@@ -8,33 +8,29 @@
 /**
  * The names in `open` of the windows an attach opened: those whose name is not among `before`, the names seen before
  * the attach, and those that were not open when the attach began (`openAtStart`), whose name an earlier, closed window
- * held, and those whose name holds more live incarnations than at the start (`holdsMore`), the name of a window whose
- * page is gone and whose agent never deactivated. A window that was open at the start and only reloaded keeps its name and is not new.
+ * held, and those that `activatedSince` says an agent took back, the name of a window whose page is gone and whose agent
+ * never deactivated (#5587). A window that was open at the start and only reloaded keeps its name and is not new.
  */
 export function newlyOpenWindows(
   open: readonly string[],
   before: readonly string[],
   openAtStart: readonly string[],
-  holdsMore: (name: string) => boolean = () => false,
+  activatedSince: (name: string) => boolean = () => false,
 ): string[] {
   return open.filter(
     name =>
-      !before.includes(name) || !openAtStart.includes(name) || holdsMore(name),
+      !before.includes(name) ||
+      !openAtStart.includes(name) ||
+      activatedSince(name),
   );
 }
 
 /**
- * How many incarnations of a window's name are live by its `events`: its activations less its deactivations. A reload
- * deactivates and activates, so it leaves the number as it was; a window that takes the name of one whose page is gone
- * and whose agent never deactivated raises it (#5587).
+ * How many times a window name's agent activated, by its `events`. A deactivation never lowers it, as a stale agent's
+ * late one would lower a count of live incarnations (#5587).
  */
-export function liveIncarnationsOf(
-  events: ReadonlyArray<{event: string}>,
-): number {
-  return (
-    events.filter(each => each.event === 'activated').length -
-    events.filter(each => each.event === 'deactivated').length
-  );
+export function activationsIn(events: ReadonlyArray<{event: string}>): number {
+  return events.filter(each => each.event === 'activated').length;
 }
 
 /**
