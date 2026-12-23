@@ -249,6 +249,7 @@ import {
   currentContext,
   daemonFigures,
   dockerResolves,
+  engineCheckStamper,
   firstCheck,
   firstCheckEnd,
   imageMissingReason,
@@ -3119,7 +3120,12 @@ export async function activate(
           engine: {
             firstCheck: async (base, dialogs, cancellation) => {
               const signal = cancellation ?? new AbortController().signal;
+              const stamp = engineCheckStamper(over.preflight.logger, () =>
+                over.preflight.clock(),
+              );
+              stamp('start');
               const host = await decidedHostOf(base, signal, true);
+              stamp('host');
               if (host.kind === 'refused') {
                 over.preflight.logger.error(
                   `the WSL distro for ${String(base)} could not be had for the Docker check`,
@@ -3127,7 +3133,10 @@ export async function activate(
                 return 'stopped';
               }
               return firstCheck(
-                hostCheckDependencies({...over.preflight, dialogs}, host),
+                hostCheckDependencies(
+                  {...over.preflight, dialogs, stamp},
+                  host,
+                ),
                 base,
                 signal,
               );
