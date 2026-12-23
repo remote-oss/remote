@@ -2638,6 +2638,24 @@ export function launchesOf(root: string): Launch[] {
         DOCKER_CONFIG: hostDockerConfig(),
       },
     },
+    // The editor starts with a home of the run's own, so that the host's Docker configuration the product reads is the
+    // file a row writes in it, and a Docker configuration folder of the run's, which the engine's contexts are copied
+    // into (the account's folder is named by `HARNESS_HOST_DOCKER_CONFIG`), so that the product's own `docker` calls
+    // reach the engine. The host's credential helper `docker-credential-acc-creds` is written into the run's stand-in
+    // folder, first on the PATH, by the rows' `before`.
+    {
+      ...CONTAINERS_LAUNCH,
+      label: 'containers-creds',
+      suite: 'containers',
+      files: ['docker-credentials.test.ts'],
+      partOf: 'containers',
+      settings: {...CONTAINERS_LAUNCH.settings, ...PALETTE_HISTORY_OFF},
+      environment: {
+        HOME: `${RUN_FOLDER_TOKEN}/creds-home`,
+        DOCKER_CONFIG: `${RUN_FOLDER_TOKEN}/creds-docker-config`,
+        HARNESS_HOST_DOCKER_CONFIG: hostDockerConfig(),
+      },
+    },
     // The editor starts with the harness's own X display and an absolute WAYLAND_DISPLAY naming a socket the rows make before
     // they open a folder, which is what a container made from this editor binds.
     {
