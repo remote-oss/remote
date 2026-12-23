@@ -24,6 +24,7 @@ import {
   pressEscape,
   rememberPage,
   rememberPageAt,
+  quickPickOf,
   waitForQuickPick,
 } from '../windows/renderer.ts';
 import {evaluateAt} from '../windows/page-protocol.ts';
@@ -139,6 +140,64 @@ async function folderless(name: string): Promise<string> {
     CONNECT_MILLISECONDS,
   );
   return empty;
+}
+
+/** What the picker's listing logs when it opens, the line the rows read in the WSL terminal. */
+const PICKER_LINE = 'reading the WSL distro list';
+
+/** Opens the picker of Connect to WSL using Distro... in window `name` and closes it again: each opening reads the distro list and logs it. */
+async function openedAndClosedPicker(name: string): Promise<void> {
+  await startInWindow(name, 'remote-wsl.connectUsingDistro');
+  await waitForQuickPick(name, 30_000);
+  await pressEscape(name);
+}
+
+/** Waits until the terminal's copy has the picker's line after its first `mark` characters, and gives the lines since. */
+async function pickerLinesSince(mark: number): Promise<string[]> {
+  await waitFor(
+    'the picker’s line in the WSL terminal',
+    () =>
+      Promise.resolve(
+        linesSince(mark).some(line => plain(line).includes(PICKER_LINE)),
+      ),
+    30_000,
+  );
+  return linesSince(mark).map(plain);
+}
+
+/**
+ * Shows the log in window `name`, kills its terminal, shows it again and opens the picker: what the new terminal is,
+ * what it replayed, and whether the picker's line reached it.
+ */
+async function afterKill(name: string): Promise<{
+  last: string | undefined;
+  count: number;
+  replayed: string[];
+  later: boolean;
+}> {
+  await inWindow(name, 'workbench.action.terminal.new');
+  await showLog(name);
+  await waitForWslActive(name);
+  await inWindow(name, 'workbench.action.terminal.kill');
+  await waitFor(
+    'the WSL terminal to be gone',
+    async () => !(await terminalNames(name)).includes(TERMINAL),
+    30_000,
+  );
+  const mark = wslTerminalText().length;
+  await showLog(name);
+  await waitForWslActive(name);
+  const names = await terminalNames(name);
+  const replayed = linesSince(mark).map(plain);
+  await openedAndClosedPicker(name);
+  return {
+    last: names.at(-1),
+    count: names.filter(each => each === TERMINAL).length,
+    replayed,
+    later: (await pickerLinesSince(mark)).some(line =>
+      line.includes(PICKER_LINE),
+    ),
+  };
 }
 
 describe('the WSL log in a connected WSL window (card #5655, F-6002)', function () {
@@ -320,6 +379,50 @@ describe('the WSL log in a connected WSL window (card #5655, F-6002)', function 
       );
     } finally {
       await closedQuietly(name);
+    }
+  });
+
+  it('F-6002 AC-10 (c5655-after-kill-all): in a local window and in a connected WSL window, after the WSL terminal is killed, WSL: Show Log adds a new empty WSL terminal at the end of the list, with the keyboard focus, and the picker’s line appears in it', async () => {
+    const local = await openFolderWindow(runFolder('c5655-kill-local'));
+    try {
+      const fromLocal = await afterKill(local);
+      const {name} = await connectedWindow('c5655-kill-wsl');
+      const fromConnected = await afterKill(name);
+      deepStrictEqual(
+        [fromLocal, fromConnected],
+        [
+          {last: TERMINAL, count: 1, replayed: [], later: true},
+          {last: TERMINAL, count: 1, replayed: [], later: true},
+        ],
+      );
+    } finally {
+      await closeWindow(local);
+      await closedQuietly('c5655-kill-wsl');
+    }
+  });
+
+  it('F-6002 AC-8 (c5655-picker-lines): with the WSL terminal open, opening the picker of Connect to WSL using Distro... adds the listing’s lines to it without Show Log running again, and Escape closes the picker', async () => {
+    const name = await openFolderWindow(runFolder('c5655-picker'));
+    try {
+      await showLog(name);
+      await waitForWslActive(name);
+      const before = await terminalNames(name);
+      const mark = wslTerminalText().length;
+      await startInWindow(name, 'remote-wsl.connectUsingDistro');
+      await waitForQuickPick(name, 30_000);
+      const lines = await pickerLinesSince(mark);
+      await pressEscape(name);
+      deepStrictEqual(
+        {
+          first: lines[0]?.includes(PICKER_LINE),
+          terminals: await terminalNames(name),
+          closed: (await quickPickOf(name)) === undefined,
+        },
+        {first: true, terminals: before, closed: true},
+        lines.join('\n'),
+      );
+    } finally {
+      await closeWindow(name);
     }
   });
 });
