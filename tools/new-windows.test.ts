@@ -1,6 +1,7 @@
 import {deepStrictEqual} from 'node:assert';
 import {
   activationLines,
+  liveIncarnationsOf,
   newlyOpenWindows,
 } from '../tests/acceptance/windows/new-windows.ts';
 
@@ -30,6 +31,52 @@ describe('the windows an attach opened among the open ones (card #4802)', () => 
     deepStrictEqual(
       newlyOpenWindows(['local', 'empty-4'], ['local'], ['local', 'empty-4']),
       ['empty-4'],
+    );
+  });
+
+  it('#5587: a window that takes the name of one open at the start, whose agent never deactivated, is new when its name holds more live incarnations', () => {
+    deepStrictEqual(
+      newlyOpenWindows(
+        ['local', 'tmp'],
+        ['local', 'tmp'],
+        ['local', 'tmp'],
+        name => name === 'tmp',
+      ),
+      ['tmp'],
+    );
+  });
+
+  it('#5587: a window open at the start whose name holds no more live incarnations is not new, as a reload leaves it', () => {
+    deepStrictEqual(
+      newlyOpenWindows(
+        ['local', 'tmp'],
+        ['local', 'tmp'],
+        ['local', 'tmp'],
+        () => false,
+      ),
+      [],
+    );
+  });
+});
+
+describe('the live incarnations of a window name (#5587)', () => {
+  it('#5587: the activations less the deactivations, so that a reload leaves the number and a name taken by a second window raises it', () => {
+    deepStrictEqual(
+      [
+        liveIncarnationsOf([]),
+        liveIncarnationsOf([{event: 'activated'}]),
+        liveIncarnationsOf([
+          {event: 'activated'},
+          {event: 'deactivated'},
+          {event: 'activated'},
+        ]),
+        liveIncarnationsOf([
+          {event: 'activated'},
+          {event: 'state'},
+          {event: 'activated'},
+        ]),
+      ],
+      [0, 1, 1, 2],
     );
   });
 });

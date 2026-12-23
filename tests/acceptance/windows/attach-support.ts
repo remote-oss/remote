@@ -9,7 +9,11 @@ import path from 'node:path';
 import {promisify} from 'node:util';
 import {dockerWrapper} from './dev-containers-view.ts';
 import {setUserSetting} from './folder-windows.ts';
-import {activationLines, newlyOpenWindows} from './new-windows.ts';
+import {
+  activationLines,
+  liveIncarnationsOf,
+  newlyOpenWindows,
+} from './new-windows.ts';
 import {chosenUntilClosed, pageOpenedSince} from './pick-retry.ts';
 import {
   activeEditorOf,
@@ -317,8 +321,17 @@ export async function attachedAfter(
   const recorded = recordLines().length;
   const pagesBefore = await pageAddresses();
   const openAtStart = openWindowNames();
+  const liveAtStart = new Map(
+    windowNames().map(name => [name, liveIncarnationsOf(windowEvents(name))]),
+  );
   function newWindows(): string[] {
-    return newlyOpenWindows(openWindowNames(), before, openAtStart);
+    return newlyOpenWindows(
+      openWindowNames(),
+      before,
+      openAtStart,
+      name =>
+        liveIncarnationsOf(windowEvents(name)) > (liveAtStart.get(name) ?? 0),
+    );
   }
   await attach();
   try {
