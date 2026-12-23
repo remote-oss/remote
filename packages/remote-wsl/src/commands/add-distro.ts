@@ -12,7 +12,7 @@ import {
   type OnlineRow,
   sortOnlineCatalogue,
 } from 'lib-wsl';
-import {neutralText} from '../text/neutral-text.ts';
+import {quickPickText} from '../text/neutral-text.ts';
 
 /** The Store's search for Linux, the one place a distribution comes from (`reading-2348-store-link`). */
 export const STORE_LINK = 'ms-windows-store://search/?query=Linux';
@@ -63,7 +63,7 @@ export interface AddDistroPorts {
 function itemOf(entry: OnlineRow): InstallPickItem {
   return {
     kind: 'distro',
-    label: neutralText(entry.friendlyName),
+    label: quickPickText(entry.friendlyName),
     name: entry.name,
   };
 }

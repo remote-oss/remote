@@ -121,7 +121,7 @@ describe('Add a Distro (card #5666, F-6102)', () => {
     ]);
   });
 
-  it('AC-3: a friendly name is display text: its `$(` is escaped, so it is no icon', async () => {
+  it('AC-3: a friendly name is display text: its icon-opening `$` is escaped, so it is no icon, and its brackets and parentheses show as typed', async () => {
     const scene = sceneOf(
       {
         kind: 'rows',
@@ -132,7 +132,7 @@ describe('Add a Distro (card #5666, F-6102)', () => {
     await addDistro(scene.ports);
     deepStrictEqual(
       scene.opened[0]?.items.map(each => each.label),
-      ['\\$\\(trash\\) Evil \\[x\\]\\(y\\)', '$(globe) Browse Store...'],
+      ['\\$(trash) Evil [x](y)', '$(globe) Browse Store...'],
     );
   });
 

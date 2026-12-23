@@ -17,7 +17,7 @@ import {extensionStateOf} from '../windows/global-state.ts';
 import {
   activeTerminalTab,
   allQuickPickRows,
-  chooseQuickPickRow,
+  chooseQuickPickItem,
   panelShown,
   pressEscape,
   quickPickFacts,
@@ -118,6 +118,32 @@ async function pickerFacts(name: string): Promise<{
   };
 }
 
+/** Leaves window `name`: closes a pick a failed row left open, then the window, and keeps the row's own error. */
+async function leave(name: string, bodyFailed: boolean): Promise<void> {
+  await cleanedUp(bodyFailed, [
+    () => pressEscape(name),
+    () => closeWindow(name),
+  ]);
+}
+
+/**
+ * The first online distribution whose friendly name no other friendly name starts with, so that typing it into the
+ * picker's filter leaves it first.
+ */
+function distinctChoice(): OnlineDistro {
+  const list = onlineList();
+  const found = list.find(
+    each =>
+      !list.some(
+        other => other !== each && other.friendly.startsWith(each.friendly),
+      ),
+  );
+  if (found === undefined) {
+    throw new Error('WSL lists no distribution online');
+  }
+  return found;
+}
+
 /** A frame of the watched view as text, without the time it was taken. */
 function withoutClock(frame: unknown): string {
   return JSON.stringify(frame, (key, value: unknown) =>
@@ -168,6 +194,7 @@ describe('Add a Distro in a Windows window with WSL (card #5666, F-6102)', funct
 
   it('F-6102 AC-1 (c5666-title-button): the WSL Targets view title has the Add a Distro button before Refresh, and the palette never lists the command', async () => {
     const name = await openFolderWindow(runFolder('c5666-button'));
+    let bodyFailed = false;
     try {
       await inWindow(name, 'workbench.view.remote');
       await waitFor(
@@ -184,13 +211,17 @@ describe('Add a Distro in a Windows window with WSL (card #5666, F-6102)', funct
         },
         {buttons: [BUTTON, 'Refresh'], palette: []},
       );
+    } catch (caught) {
+      bodyFailed = true;
+      throw caught;
     } finally {
-      await closeWindow(name);
+      await leave(name, bodyFailed);
     }
   });
 
   it('F-6102 AC-2, AC-3, AC-21, AC-24 (c5666-picker): with a distro installed, the button opens a single-select picker with the placeholder, one item per online distribution sorted by friendly name and Browse Store with the globe icon last, the first item focused; a second opening has an empty filter and the same first item focused', async () => {
     const name = await openFolderWindow(runFolder('c5666-picker'));
+    let bodyFailed = false;
     try {
       const mark = wslInstallText().length;
       await pressAddDistro(name);
@@ -206,24 +237,25 @@ describe('Add a Distro in a Windows window with WSL (card #5666, F-6102)', funct
         filter: '',
         labels: [...sortedFriendly(onlineList()), STORE],
         firstFocused: true,
-        lastIcons: ['codicon-globe'],
+        lastIcons: ['codicon-globe', 'codicon-colored'],
       };
       deepStrictEqual(
         {first, second, recorded: recordedSince(mark)},
         {first: expected, second: expected, recorded: []},
       );
+    } catch (caught) {
+      bodyFailed = true;
+      throw caught;
     } finally {
-      await closeWindow(name);
+      await leave(name, bodyFailed);
     }
   });
 
   it('F-6102 AC-4, AC-5 (c5666-install-terminal): picking a distribution makes a terminal named WSL with the keyboard in it and types the install line with the internal name; a second pick makes a second terminal', async () => {
     const name = await openFolderWindow(runFolder('c5666-install'));
+    let bodyFailed = false;
     try {
-      const [chosen] = onlineList();
-      if (chosen === undefined) {
-        throw new Error('WSL lists no distribution online');
-      }
+      const chosen = distinctChoice();
       const mark = wslInstallText().length;
       const results: Array<{
         recorded: string[];
@@ -231,7 +263,7 @@ describe('Add a Distro in a Windows window with WSL (card #5666, F-6102)', funct
       }> = [];
       for (let round = 0; round < 2; round += 1) {
         await pressAddDistro(name);
-        await chooseQuickPickRow(name, chosen.friendly);
+        await chooseQuickPickItem(name, chosen.friendly);
         await waitFor(
           'the install line to be typed',
           () => recordedSince(mark).length >= 3 * (round + 1),
@@ -254,13 +286,17 @@ describe('Add a Distro in a Windows window with WSL (card #5666, F-6102)', funct
           terminals: {count: 2, active: true},
         },
       ]);
+    } catch (caught) {
+      bodyFailed = true;
+      throw caught;
     } finally {
-      await closeWindow(name);
+      await leave(name, bodyFailed);
     }
   });
 
   it('F-6102 AC-8 (c5666-escape): Escape in the install picker opens no terminal and installs nothing', async () => {
     const name = await openFolderWindow(runFolder('c5666-escape'));
+    let bodyFailed = false;
     try {
       const mark = wslInstallText().length;
       const before = (await terminalNames(name)).length;
@@ -274,21 +310,22 @@ describe('Add a Distro in a Windows window with WSL (card #5666, F-6102)', funct
         },
         {recorded: [], terminals: before},
       );
+    } catch (caught) {
+      bodyFailed = true;
+      throw caught;
     } finally {
-      await closeWindow(name);
+      await leave(name, bodyFailed);
     }
   });
 
   it('F-6102 AC-9 (c5666-store): picking Browse Store opens the Store search for Linux once and makes no terminal', async () => {
     const name = await openFolderWindow(runFolder('c5666-store'));
+    let bodyFailed = false;
     try {
       const mark = wslInstallText().length;
       const before = (await terminalNames(name)).length;
       await pressAddDistro(name);
-      const store = (await allQuickPickRows(name)).find(
-        entry => entry.label.trim() === STORE,
-      );
-      await chooseQuickPickRow(name, store?.label ?? STORE);
+      await chooseQuickPickItem(name, STORE);
       await waitFor(
         'the Store link to be opened',
         () => recordedSince(mark).length >= 1,
@@ -305,17 +342,17 @@ describe('Add a Distro in a Windows window with WSL (card #5666, F-6102)', funct
           terminals: before,
         },
       );
+    } catch (caught) {
+      bodyFailed = true;
+      throw caught;
     } finally {
-      await closeWindow(name);
+      await leave(name, bodyFailed);
     }
   });
 
   it('F-6102 AC-7 (c5666-install-finished-part): when the install the pick started finishes, the extension shows no notification and the view is unchanged, and the distribution is registered under its internal name', async () => {
     const name = await openFolderWindow(runFolder('c5666-finished'));
-    const [chosen] = onlineList();
-    if (chosen === undefined) {
-      throw new Error('WSL lists no distribution online');
-    }
+    const chosen = distinctChoice();
     let imported = false;
     let bodyFailed = false;
     try {
@@ -328,7 +365,7 @@ describe('Add a Distro in a Windows window with WSL (card #5666, F-6102)', funct
       await watchView(name, TARGETS_VIEW);
       const notified = (await notifications(name)).length;
       await pressAddDistro(name);
-      await chooseQuickPickRow(name, chosen.friendly);
+      await chooseQuickPickItem(name, chosen.friendly);
       await waitFor(
         'the install line to be recorded',
         () => recordedSince(0).some(line => line.startsWith('send ')),
@@ -383,6 +420,7 @@ describe('Add a Distro in a Windows window with WSL (card #5666, F-6102)', funct
 
   it('F-6102 AC-17 (c5666-execute-command): invoked with executeCommand, the command opens the install picker and nothing is installed or written until a pick, and the window stays usable', async () => {
     const name = await openFolderWindow(runFolder('c5666-command'));
+    let bodyFailed = false;
     try {
       const mark = wslInstallText().length;
       const settings = readUserSettings();
@@ -413,15 +451,19 @@ describe('Add a Distro in a Windows window with WSL (card #5666, F-6102)', funct
           answering: true,
         },
       );
+    } catch (caught) {
+      bodyFailed = true;
+      throw caught;
     } finally {
-      await closeWindow(name);
+      await leave(name, bodyFailed);
     }
   });
 
   it('F-6102 AC-23 (c5666-no-writes): after the picker, Escape, an install pick and the Store, the settings, the extension’s global-storage files and its global state are as they were', async () => {
     const name = await openFolderWindow(runFolder('c5666-writes'));
+    let bodyFailed = false;
     try {
-      const [chosen] = onlineList();
+      const chosen = distinctChoice();
       async function reading() {
         return {
           settings: readUserSettings(),
@@ -433,16 +475,16 @@ describe('Add a Distro in a Windows window with WSL (card #5666, F-6102)', funct
       await pressAddDistro(name);
       await pressEscape(name);
       await pressAddDistro(name);
-      await chooseQuickPickRow(name, chosen?.friendly ?? '');
+      await chooseQuickPickItem(name, chosen.friendly);
       await pressAddDistro(name);
-      const store = (await allQuickPickRows(name)).find(
-        entry => entry.label.trim() === STORE,
-      );
-      await chooseQuickPickRow(name, store?.label ?? STORE);
+      await chooseQuickPickItem(name, STORE);
       await new Promise(resolve => setTimeout(resolve, 3000));
       deepStrictEqual(await reading(), before);
+    } catch (caught) {
+      bodyFailed = true;
+      throw caught;
     } finally {
-      await closeWindow(name);
+      await leave(name, bodyFailed);
     }
   });
 });
