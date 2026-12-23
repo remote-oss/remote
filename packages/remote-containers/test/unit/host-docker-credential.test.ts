@@ -1,4 +1,5 @@
 import {deepStrictEqual} from 'node:assert';
+import {spawnSync} from 'node:child_process';
 import {
   existsSync,
   mkdirSync,
@@ -6,11 +7,12 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs';
-import {tmpdir} from 'node:os';
+import {tmpdir, userInfo} from 'node:os';
 import path from 'node:path';
 import {localChannel} from 'lib-host';
 import {describeHostScriptRuns} from '../../../../tools/platform-scope.ts';
 import {
+  dockerHomeOf,
   readHostDockerConfiguration,
   runHostDockerHelper,
 } from '../../src/relays/host-docker-credential.ts';
@@ -149,6 +151,62 @@ describe('the host’s Docker credential helpers on Windows (F-1005 AC-23, card 
         {windows: true, isFile: () => false},
       ),
       undefined,
+    );
+  });
+});
+
+describe('the home of the host’s Docker configuration (F-1005 BR-16, BR-17, card #5712)', () => {
+  /** The homes of a host whose `USERPROFILE`, or `HOME`, names a folder that is not the user's profile. */
+  const homes = {
+    environment: () => '/environment-home',
+    profile: () => '/profile-home',
+  };
+
+  it('F-1005 BR-17: on Windows the folder is the user’s profile, which the window’s USERPROFILE does not move; elsewhere it is the home of the editor’s user, as BR-16 reads it', () => {
+    deepStrictEqual(
+      (['win32', 'linux', 'darwin'] as const).map(platform =>
+        dockerHomeOf(platform, homes),
+      ),
+      ['/profile-home', '/environment-home', '/environment-home'],
+    );
+  });
+
+  it('F-1005 BR-17: in a process whose USERPROFILE and HOME name a scratch folder, the Windows rule with the account’s own home gives the real profile', () => {
+    const scratch = mkdtempSync(path.join(tmpdir(), 'host-docker-profile-'));
+    try {
+      const child = spawnSync(
+        process.execPath,
+        [
+          '--input-type=module',
+          '--eval',
+          `import os from 'node:os';
+import {dockerHomeOf} from ${JSON.stringify(new URL('../../src/relays/host-docker-credential.ts', import.meta.url).href)};
+process.stdout.write(dockerHomeOf('win32', {environment: () => os.homedir(), profile: () => os.userInfo().homedir}));`,
+        ],
+        {
+          encoding: 'utf8',
+          env: {...process.env, USERPROFILE: scratch, HOME: scratch},
+        },
+      );
+      deepStrictEqual(
+        [child.status, child.stdout, child.stdout === scratch],
+        [0, userInfo().homedir, false],
+        child.stderr,
+      );
+    } finally {
+      rmSync(scratch, {recursive: true, force: true});
+    }
+  });
+
+  it('F-1005 BR-17: a platform other than Windows never asks for the profile, which a host with no passwd entry would refuse', () => {
+    deepStrictEqual(
+      dockerHomeOf('linux', {
+        environment: () => '/environment-home',
+        profile: () => {
+          throw new Error('no passwd entry');
+        },
+      }),
+      '/environment-home',
     );
   });
 });
