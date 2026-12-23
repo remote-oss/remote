@@ -23,13 +23,17 @@ import {
   quickPickFacts,
   quickPickValue,
   terminalFocused,
+  notifications,
   titleAction,
   titleActions,
   typeInQuickPick,
+  unwatchView,
+  viewFrames,
   waitForQuickPick,
+  watchView,
 } from '../windows/renderer.ts';
 import {paletteItems} from '../windows/palette.ts';
-import {runFolder} from './wsl-support.ts';
+import {cleanedUp, runFolder} from './wsl-support.ts';
 
 /** The view whose title carries the button, the button's title and the Store entry's text. */
 const TARGETS_VIEW = 'WSL Targets';
@@ -112,6 +116,13 @@ async function pickerFacts(name: string): Promise<{
     firstFocused: rows[0]?.focused,
     lastIcons: rows.at(-1)?.icons,
   };
+}
+
+/** A frame of the watched view as text, without the time it was taken. */
+function withoutClock(frame: unknown): string {
+  return JSON.stringify(frame, (key, value: unknown) =>
+    key === 'at' ? undefined : value,
+  );
 }
 
 /** The lines of the install record since its first `mark` characters. */
@@ -296,6 +307,77 @@ describe('Add a Distro in a Windows window with WSL (card #5666, F-6102)', funct
       );
     } finally {
       await closeWindow(name);
+    }
+  });
+
+  it('F-6102 AC-7 (c5666-install-finished): when the install the pick started finishes, the extension shows no notification and the view is unchanged, and the distribution is registered under its internal name', async () => {
+    const name = await openFolderWindow(runFolder('c5666-finished'));
+    const [chosen] = onlineList();
+    if (chosen === undefined) {
+      throw new Error('WSL lists no distribution online');
+    }
+    let imported = false;
+    let bodyFailed = false;
+    try {
+      await inWindow(name, 'workbench.view.remote');
+      await waitFor(
+        'the WSL Targets view title buttons',
+        async () => (await titleActions(name, TARGETS_VIEW)).length > 0,
+        60_000,
+      );
+      await watchView(name, TARGETS_VIEW);
+      const notified = (await notifications(name)).length;
+      await pressAddDistro(name);
+      await chooseQuickPickRow(name, chosen.friendly);
+      await waitFor(
+        'the install line to be recorded',
+        () => recordedSince(0).some(line => line.startsWith('send ')),
+        30_000,
+      );
+      // What the typed line would have done: WSL registers the distribution under its internal name.
+      const imports = runCommand('wsl.exe', [
+        '--import',
+        chosen.name,
+        path.join(variable('HARNESS_RUN_FOLDER'), 'wsl', chosen.name),
+        path.join(
+          variable('HARNESS_RUN_FOLDER'),
+          'wsl',
+          'alpine-minirootfs.tar.gz',
+        ),
+        '--version',
+        '2',
+      ]);
+      imported = imports.status === 0;
+      await new Promise(resolve => setTimeout(resolve, 10_000));
+      const frames = await viewFrames(name);
+      const [first] = frames;
+      deepStrictEqual(
+        {
+          imported,
+          registered: wslText(runCommand('wsl.exe', ['-l', '-q']).stdout)
+            .split('\n')
+            .map(line => line.trim())
+            .includes(chosen.name),
+          notified: (await notifications(name)).length - notified,
+          viewChanged: frames.some(
+            frame => withoutClock(frame) !== withoutClock(first),
+          ),
+        },
+        {imported: true, registered: true, notified: 0, viewChanged: false},
+      );
+    } catch (caught) {
+      bodyFailed = true;
+      throw caught;
+    } finally {
+      await cleanedUp(bodyFailed, [
+        async () => {
+          if (imported) {
+            runCommand('wsl.exe', ['--unregister', chosen.name]);
+          }
+          await unwatchView(name);
+        },
+        () => closeWindow(name),
+      ]);
     }
   });
 

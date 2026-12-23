@@ -46,7 +46,7 @@ describe('Add a Distro in a window that is not on Windows (card #5666, F-6102)',
     }
   });
 
-  it('F-6102 AC-18 (c5666-no-button-here): with the Remote Explorer open, the WSL Targets view is not there, so no Add a Distro button is, and the palette does not list the command', async () => {
+  it('F-6102 AC-18 (c5666-no-button-here-part): with the Remote Explorer open, the WSL Targets view is not there, so no Add a Distro button is, and the palette does not list the command', async () => {
     const name = await openFolderWindow(runFolder('c5666-no-button'));
     try {
       await inWindow(name, 'workbench.view.remote');
