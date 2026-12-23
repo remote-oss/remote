@@ -397,13 +397,14 @@ describe('a dev container with the run’s GnuPG agent reachable (card #5719, F-
       await closeWindow(windowName);
       windowName = await reopened(folder);
       const again = await containerOf(folder);
+      // The bound ends the wait without an error, so that what the container has is what the comparison reads.
       await waitFor(
         'the socket and both keyring files',
         async () =>
           (await inContainer(containerId, 'root', asked)).split('\n').length ===
           3,
         180_000,
-      );
+      ).catch(() => undefined);
       deepStrictEqual(
         [
           first,
