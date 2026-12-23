@@ -38,7 +38,9 @@ const LAUNCH_REDIRECTS = '</dev/null >"$LOG_FILE" 2>&1 3>&- 8>&- 9>&- &';
 
 /**
  * The lines that launch the server in the background. With `newSession` it runs under `setsid` when the host has it,
- * so the end of the session that started it sends it no hangup; node resets an inherited ignore of that signal.
+ * so the end of the session that started it sends it no hangup; node resets an inherited ignore of that signal. The
+ * script has no job control, so the background job is no group leader: `setsid` runs the launcher without a fork, and
+ * `$!` stays the server's process id.
  */
 function launchLines(start: StartParameters): string[] {
   const launch = `nohup "$INSTALL_DIR/$LAUNCHER" "$@" ${LAUNCH_REDIRECTS}`;
