@@ -250,6 +250,45 @@ jobs:
           $hash = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLower()
           if ($hash -ne 'b39784aed5b3f9b24d1971bbcbad8c8206033fa63ed4fea82c9141728fe0ea26') { "docker-buildx.exe has sha256 $hash, not its pin"; exit 1 }
           docker buildx version
+      # Podman 5 for the containers-podman-machine launch (#5640): the release's MSI, pinned by version and the sha256
+      # its shasums give, installed for the machine with WSL 2 as its provider, as Podman's own installer test installs
+      # it, and its default machine made, started once and stopped, so that the launch's rows find a stopped machine that
+      # has run before, as a user's has. The rows start and stop it themselves. A machine that cannot be made or started
+      # on this runner fails the step by name: that is a limitation of the hosted runner, for its issue, never a skip.
+      # The macOS job has no such step: on a hosted macOS runner, Podman's machine beside colima's VM gave one red row
+      # and four lost jobs in five runs, a limitation of the runner (#5854), so no macOS group names the launch and its
+      # macOS row skips.
+      - name: Podman 5 and its WSL machine, for the containers-podman-machine launch
+        if: contains(env.LAUNCHES, 'containers-podman-machine')
+        timeout-minutes: 30
+        env:
+          PODMAN_URL: https://github.com/containers/podman/releases/download/v5.8.11/podman-installer-windows-amd64.msi
+          PODMAN_SHA256: 0e689e2440a89e6e358d323e7c56c3fb0c36082c825934035c0be825653f9773
+        run: |
+          $installer = Join-Path $env:RUNNER_TEMP 'podman-installer-windows-amd64.msi'
+          Invoke-WebRequest $env:PODMAN_URL -OutFile $installer
+          $hash = (Get-FileHash $installer -Algorithm SHA256).Hash.ToLower()
+          if ($hash -ne $env:PODMAN_SHA256) { "the Podman installer has sha256 $hash, not its pin"; exit 1 }
+          $log = Join-Path $env:RUNNER_TEMP 'podman-msi.log'
+          $process = Start-Process msiexec -Wait -PassThru -ArgumentList '/package', $installer, '/quiet', '/l*v', $log, 'MACHINE_PROVIDER=wsl', 'ALLUSERS=1'
+          if ($process.ExitCode -ne 0) { "the Podman installer exited $($process.ExitCode)"; Get-Content $log -Tail 80; exit 1 }
+          $folder = Join-Path $env:ProgramFiles 'Podman'
+          $podman = Join-Path $folder 'podman.exe'
+          if (-not (Test-Path $podman)) { "the Podman installer left no $podman"; exit 1 }
+          $folder >> $env:GITHUB_PATH
+          & $podman --version
+          foreach ($action in 'init', 'start', 'stop') {
+            $clock = [Diagnostics.Stopwatch]::StartNew()
+            & $podman machine $action
+            $code = $LASTEXITCODE
+            $seconds = '{0:n0}' -f $clock.Elapsed.TotalSeconds
+            if ($code -ne 0) {
+              "::error::podman machine $action failed on this runner with exit code $code after $seconds s: a limitation of the hosted runner, for its issue (#5640)"
+              exit 1
+            }
+            "podman machine $action took $seconds s"
+          }
+          & $podman machine list
       # Docker Desktop for the containers-desktop launch, its WSL 2 engine pinned by build and sha256 (the probe on #3020:
       # download 3 s, install 55 s, engine 50 s on windows-2025), installed and started as a user does: the CLI's current
       # context is Desktop's own, desktop-linux, and no DOCKER_HOST is set. Its resources\bin, with its CLI and buildx,
@@ -385,6 +424,60 @@ jobs:
           Set-Service ssh-agent -StartupType Manual
           Start-Service ssh-agent
           Get-Service ssh-agent | Format-Table -AutoSize Name, Status, StartType
+      # GnuPG for the containers-agent launch's gpg relay on a Windows host (#5789): GnuPG's own Windows release, pinned
+      # by version and sha256, taken out of its installer with the image's 7-Zip and never run as an installer, as each
+      # installer of it (GnuPG's, Gpg4win's and Chocolatey's) had not ended after 10 minutes on this runner. Its bin
+      # folder goes on PATH ahead of Git's GnuPG, whose sockets are not the file the relay reads. The step makes the
+      # agent's home folder, starts the agent, and prints gpgconf's version and the agent's extra socket, a file that
+      # must exist. Each command runs as a process of its own that it waits for at most 2 minutes, and reads the exit
+      # code from the handle it opened at the start, as a process's exit code is only kept for a handle opened while it
+      # ran. A command that never ends or fails, or a socket that is no file, fails the step by name: that is a
+      # limitation of the hosted runner, for its issue, never a skip. tools/gpg4win-step.test.ts runs this step's script
+      # with stand-ins.
+      - name: GnuPG, for the containers-agent launch
+        if: contains(env.LAUNCHES, 'containers-agent')
+        timeout-minutes: 15
+        env:
+          GNUPG_URL: https://gnupg.org/ftp/gcrypt/binary/gnupg-w32-2.5.25_20261209.exe
+          GNUPG_SHA256: 2924fd01ae92803a8bea9a0ee5ea3b04b92bf099666e8f40de326515872cdc04
+        run: |
+          $installer = Join-Path $env:RUNNER_TEMP 'gnupg-w32.exe'
+          Invoke-WebRequest $env:GNUPG_URL -OutFile $installer
+          $hash = (Get-FileHash $installer -Algorithm SHA256).Hash.ToLower()
+          if ($hash -ne $env:GNUPG_SHA256) { "::error::GnuPG's installer from $env:GNUPG_URL has sha256 $hash, not its pin (#5789)"; exit 1 }
+          function Invoke-Bounded([string]$Program, [string[]]$Arguments) {
+            $output = Join-Path $env:RUNNER_TEMP 'gnupg-output.txt'
+            $errors = Join-Path $env:RUNNER_TEMP 'gnupg-errors.txt'
+            $command = "$(Split-Path -Leaf $Program) $($Arguments -join ' ')"
+            $run = Start-Process -FilePath $Program -ArgumentList $Arguments -NoNewWindow -PassThru -RedirectStandardOutput $output -RedirectStandardError $errors
+            $null = $run.Handle
+            if (-not $run.WaitForExit(120000)) {
+              $children = @(Get-CimInstance Win32_Process -Filter "ParentProcessId = $($run.Id)" | ForEach-Object Name)
+              "::error::$command, process $($run.Id), had not ended after 2 minutes on this runner, with the child processes [$($children -join ', ')]: a limitation of the hosted runner, for its issue (#5789)"
+              exit 1
+            }
+            if ($run.ExitCode -ne 0) {
+              "::error::$command ended with exit code $($run.ExitCode) on this runner, with the errors [$(@(Get-Content -LiteralPath $errors) -join ' ')]: a limitation of the hosted runner, for its issue (#5789)"
+              exit 1
+            }
+            Get-Content -LiteralPath $output
+          }
+          $gnupg = Join-Path $env:RUNNER_TEMP 'gnupg'
+          $null = Invoke-Bounded (Get-Command 7z.exe).Source @('x', '-y', "-o$gnupg", $installer)
+          "GnuPG's installer from $env:GNUPG_URL has its pin, and 7-Zip took GnuPG out of it into $gnupg"
+          $bin = Join-Path $gnupg 'bin'
+          Add-Content -LiteralPath $env:GITHUB_PATH -Value $bin
+          $env:PATH = $bin + [IO.Path]::PathSeparator + $env:PATH
+          $gpgconf = Join-Path $bin 'gpgconf.exe'
+          Invoke-Bounded $gpgconf @('--version') | Select-Object -First 1
+          New-Item -ItemType Directory -Force (Invoke-Bounded $gpgconf @('--list-dirs', 'homedir')) | Out-Null
+          $null = Invoke-Bounded $gpgconf @('--launch', 'gpg-agent')
+          $socket = Invoke-Bounded $gpgconf @('--list-dirs', 'agent-extra-socket')
+          if (-not (Test-Path -LiteralPath $socket -PathType Leaf)) {
+            "::error::the agent's extra socket $socket is no file after gpgconf --launch gpg-agent on this runner: a limitation of the hosted runner, for its issue (#5789)"
+            exit 1
+          }
+          "the agent's extra socket: $socket"
       # Windows' OpenSSH Server, for the windows-host launch: the image has it installed and running on its default
       # configuration, so the step backs that up and serves 127.0.0.1 alone on a port of the run, with key authentication
       # for the job's account (an administrator, whose key the server reads from administrators_authorized_keys) and

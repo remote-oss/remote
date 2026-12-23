@@ -236,13 +236,36 @@ describe('the Git configuration copy into the container (card containers-181, F-
       );
     });
 
-    it('F-1001 AC-17, 6.10 (c181-copy-part): a container without git gets nothing, and the connection goes on', async () => {
+    it('F-1001 AC-17, 6.10, F-0502 AC-16 (c181-copy-part, card #5781): a container without git gets nothing, logs that it has none, keeps the helper from being set, and the connection goes on', async () => {
       rmSync(path.join(toolsFolder(), 'git'));
       const outcome = await copy(hostOf({main: read('m'), xdgFile: read('x')}));
       deepStrictEqual(
-        [outcome, textOf('.gitconfig'), textOf('.config', 'git', 'config')],
-        [{helperAllowed: true}, undefined, undefined],
+        [
+          outcome,
+          textOf('.gitconfig'),
+          textOf('.config', 'git', 'config'),
+          sink.lines.map(line => [line.level, line.message]),
+        ],
+        [
+          {helperAllowed: false},
+          undefined,
+          undefined,
+          [
+            [
+              'info',
+              "the container has no git: the host's Git configuration is not copied and no credential helper is set",
+            ],
+          ],
+        ],
       );
+    });
+
+    it('F-0502 AC-16 (c181-copy-part, card #5781): a container with git and both files already there keeps the helper allowed and logs nothing', async () => {
+      writeFileSync(path.join(remote, '.gitconfig'), 'there\n');
+      mkdirSync(path.join(remote, '.config', 'git'), {recursive: true});
+      writeFileSync(path.join(remote, '.config', 'git', 'config'), 'there\n');
+      const outcome = await copy(hostOf({main: read('m'), xdgFile: read('x')}));
+      deepStrictEqual([outcome, sink.lines.length], [{helperAllowed: true}, 0]);
     });
 
     it('F-1001 AC-14, 7.E1 (c181-copy-part): an unreadable main file writes nothing, not the XDG file either, logs one error naming the file, and keeps the helper from being set', async () => {
