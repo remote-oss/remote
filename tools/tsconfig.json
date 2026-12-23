@@ -67,6 +67,7 @@
     "../tests/acceptance/windows/palette-rows.ts",
     "../tests/acceptance/windows/palette-wait.ts",
     "../tests/acceptance/windows/process-table.ts",
+    "../tests/acceptance/windows/client-sockets.ts",
     "../tests/acceptance/windows/quick-pick-reads.ts",
     "../tests/acceptance/windows/terminal-mirror.ts",
     "../tests/acceptance/windows/reconnection-state.ts",
