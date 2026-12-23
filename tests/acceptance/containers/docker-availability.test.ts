@@ -24,6 +24,7 @@ import {
   notificationLinks,
   notifications,
   paletteRun,
+  paletteRunRow,
   pressEscape,
   waitForDialog,
   windowTitle,
@@ -110,6 +111,15 @@ exec docker "$@"`,
       rmSync(STATE, {recursive: true, force: true});
     },
   };
+}
+
+/** Runs the palette's row Dev Containers: Reopen in Container, which the fuzzy match lists after the rows that rebuild. */
+function reopenFromPalette(name: string): Promise<void> {
+  return paletteRunRow(
+    name,
+    'Dev Containers: Reopen in Container',
+    'Dev Containers: Reopen in Container',
+  );
 }
 
 /** Waits for the notification that starts with `message` to show in window `name`. */
@@ -406,11 +416,7 @@ describe('Docker availability rows (card containers-200, part B)', function () {
     const name = await openFolderWindow(folder);
     try {
       deepStrictEqual(
-        await engineDialogOf(
-          name,
-          () => paletteRun(name, 'Dev Containers: Reopen in Container'),
-          'Escape',
-        ),
+        await engineDialogOf(name, () => reopenFromPalette(name), 'Escape'),
         ENGINE_DIALOG,
       );
     } finally {
@@ -447,7 +453,7 @@ describe('Docker availability rows (card containers-200, part B)', function () {
     const name = await openFolderWindow(folder);
     try {
       async function trigger(): Promise<void> {
-        await paletteRun(name, 'Dev Containers: Reopen in Container');
+        await reopenFromPalette(name);
       }
       const first = await engineDialogOf(name, trigger, 'Cancel');
       const callsFirst = docker.versionCalls();

@@ -3286,6 +3286,31 @@ export async function paletteRun(name: string, text: string): Promise<void> {
   await pressKey(await pageOf(name), name, 'Enter');
 }
 
+/**
+ * Runs the command whose palette row is labelled `label` in the Command Palette of window `name`, which the palette
+ * lists for `text`: unlike {@link paletteRun} it does not trust the row the fuzzy match puts first, which another
+ * command that contains the words can take, but moves the focus to the row by the arrow keys, then presses Enter.
+ */
+export async function paletteRunRow(
+  name: string,
+  text: string,
+  label: string,
+): Promise<void> {
+  const {labels, listed} = await openedPalette(
+    name,
+    text,
+    listing => listing.labels.includes(label),
+    PALETTE_LISTED_READS,
+  );
+  if (!listed) {
+    await pressEscape(name);
+    throw new Error(
+      `the Command Palette of window ${name} did not list the row ${JSON.stringify(label)}; it listed ${JSON.stringify(labels)}`,
+    );
+  }
+  await chooseQuickPickRow(name, label);
+}
+
 /** What the quick input box of window `name` shows now: whether it is open, its value, its message and whether it validates. */
 export async function inputBoxFacts(name: string): Promise<InputBoxFacts> {
   return evaluate<InputBoxFacts>(
