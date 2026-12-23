@@ -52,7 +52,7 @@
       "host-compose.test.ts": 4,
       "host-dialog-lines.test.ts": 10,
       "attach-rows.test.ts": 0.2,
-      "authoring-compose.test.ts": 0.7,
+      "authoring-compose.test.ts": 1,
       "authoring-container.test.ts": 1.1,
       "dotless-configuration.test.ts": 0.4,
       "authoring-feature-options.test.ts": 2.8,
@@ -68,9 +68,15 @@
       "authoring.test.ts": 3.9,
       "cache-volume.test.ts": 7,
       "compose-checks.test.ts": 2.5,
+      "compose-dialog-actions.test.ts": 3,
+      "compose-empty-lists.test.ts": 1,
       "compose-engine.test.ts": 1.4,
-      "compose-lifecycle.test.ts": 1.1,
-      "compose-names.test.ts": 2.2,
+      "compose-override.test.ts": 1.5,
+      "compose-foreign.test.ts": 0.7,
+      "compose-images.test.ts": 2,
+      "compose-lifecycle.test.ts": 8,
+      "compose-names.test.ts": 3.8,
+      "compose-start.test.ts": 4,
       "compose-view.test.ts": 0.7,
       "compose-volume.test.ts": 0.6,
       "config-watch-compose.test.ts": 2.3,
@@ -94,6 +100,7 @@
       "docker-context.test.ts": 0.5,
       "dockerfile.test.ts": 0.7,
       "dotfiles-block.test.ts": 14,
+      "dotfiles-commands.test.ts": 9,
       "dotfiles-edge.test.ts": 10,
       "edit-session-dormant.test.ts": 0.1,
       "extensions.test.ts": 2.6,
@@ -175,6 +182,9 @@
       "no-name-errors.test.ts": 3.5,
       "relay-host.test.ts": 0.2
     },
+    "containers-a-composename": {
+      "compose-name-process.test.ts": 2
+    },
     "containers-context": {
       "attach-apply.test.ts": 17.4,
       "attach-labels.test.ts": 7.8,
@@ -208,6 +218,8 @@
     "containers-env-socket": {"own-socket.test.ts": 1.5},
     "containers-git": {
       "clone-credential.test.ts": 6.6,
+      "dotfiles-gitconfig.test.ts": 3,
+      "dotfiles-order.test.ts": 4,
       "git-copy.test.ts": 4.3,
       "git-ssh-server.test.ts": 2
     },
@@ -243,8 +255,9 @@
     "containers-agent": {
       "agent-reachable.test.ts": 0.6,
       "agent-reconnect.test.ts": 1.5,
-      "gpg-agent.test.ts": 2
+      "gpg-agent.test.ts": 4
     },
+    "containers-agent-keyboxd": {"gpg-keyboxd.test.ts": 3},
     "containers-agent-none": {"agent-none.test.ts": 0.55},
     "containers-agent-dead": {"agent-dead.test.ts": 0.47},
     "containers-no-proposals": {"gate.test.ts": 0.8},
@@ -287,7 +300,7 @@
     "containers-shutdown": {
       "closes.test.ts": 2.7,
       "compose-closes.test.ts": 6,
-      "compose-windows.test.ts": 6.6,
+      "compose-windows.test.ts": 22,
       "ends-more.test.ts": 15.5,
       "ends.test.ts": 5.6,
       "helper-program.test.ts": 0.4,
@@ -363,6 +376,7 @@
       "clone-pull-request-head.test.ts": 3.2,
       "clone-requirements.test.ts": 3.2,
       "clone.test.ts": 7.1,
+      "gpg-volume.test.ts": 4,
       "history.test.ts": 8,
       "new-dev-container.test.ts": 5,
       "ownership.test.ts": 8,
@@ -615,6 +629,7 @@
       "clean-up.test.ts": 1,
       "clone.test.ts": 0.5,
       "explore-volume.test.ts": 5,
+      "gpg-ssh.test.ts": 4,
       "host-requirements-ssh.test.ts": 6,
       "host-shutdown.test.ts": 8,
       "missing-docker.test.ts": 0.6,
@@ -818,6 +833,7 @@
       "attached-features.test.ts": "not measured: an estimate for the row of F-0109 AC-39 (card #5718) that confirms a Feature in a window attached to a container the row starts, with no hosted measurement yet",
       "open-folder-arguments.test.ts": "not measured: an estimate for the three rows of F-0109 AC-31 (card #5718), each opening a window and then the container window of a folder given to Open Folder in Container, with no hosted measurement yet",
       "dotfiles-block.test.ts": "the first batch of F-1007's rows (card #5713), ten connects of about a minute each, with no hosted measurement yet",
+      "dotfiles-commands.test.ts": "the install command forms and the persisting clone of F-1007 (card #5713), seven connects of about a minute each and a rebuild, with no hosted measurement yet",
       "dotfiles-edge.test.ts": "the edge rows of F-1007 (card #5713), eight connects of about a minute each and a reload, with no hosted measurement yet",
       "host-compose.test.ts": "not measured: one row of F-0206 AC-19 that reopens an image folder and a Compose folder to their host-requirements dialogs, cancels both, then continues into the Compose container (card #5566), with no hosted measurement yet",
       "host-dialog-lines.test.ts": "not measured: an estimate for the ten rows of F-0206 AC-10 to AC-47 (card #5545), each opening a window and reopening a folder to its host-requirements dialog, two of them going on to a container, with no hosted measurement yet",

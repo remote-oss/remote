@@ -235,7 +235,11 @@ export interface WiringPorts {
   /** The tunnel step's dependencies, apart from the window's environment, which the host's options give. */
   tunnel: Omit<
     TunnelStepDependencies,
-    'environment' | 'connectWait' | 'tunnelInvocation' | 'tunnelInput'
+    | 'environment'
+    | 'connectWait'
+    | 'tunnelInvocation'
+    | 'tunnelTarget'
+    | 'tunnelInput'
   >;
   cliPath: CliWiring;
   /** The client install lock's files, folder and clock, apart from the log. */
@@ -480,6 +484,19 @@ export function stepsOf(
       ),
     logger: ports.logger,
   });
+  /** The run base of the tunnel, from the connection's own opening; a tunnel asked for before it is a defect. */
+  function tunnelRunBase(): ReturnType<typeof runBaseOf> {
+    if (held.opening === undefined) {
+      throw new Error('the tunnel was asked for before the connection');
+    }
+    return runBaseOf(
+      held.opening.input,
+      held.opening.terms,
+      state,
+      connectionSettings(),
+      ports.requestEnvironment,
+    );
+  }
   const tunnelStep = openTunnelStep({
     ...ports.tunnel,
     connectWait: () =>
@@ -487,22 +504,13 @@ export function stepsOf(
         lookedUp(state).connectTimeout,
         connectionSettings().connectTimeout,
       ),
-    tunnelInvocation: forward => {
-      if (held.opening === undefined) {
-        throw new Error('the tunnel was asked for before the connection');
-      }
-      return buildInvocation({
-        ...runBaseOf(
-          held.opening.input,
-          held.opening.terms,
-          state,
-          connectionSettings(),
-          ports.requestEnvironment,
-        ),
+    tunnelInvocation: forward =>
+      buildInvocation({
+        ...tunnelRunBase(),
         purpose: 'tunnel',
         forwards: [forward],
-      });
-    },
+      }),
+    tunnelTarget: () => tunnelRunBase().effective,
     tunnelInput: () =>
       tunnelStart(held.opening?.terms.remoteCommandInEffect ?? false).input,
     environment: () =>

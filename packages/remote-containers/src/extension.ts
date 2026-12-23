@@ -323,16 +323,21 @@ import {hostGitConfigOf} from './personalization/host-git-config.ts';
 import {readHostKnownHosts} from './personalization/known-hosts-copy.ts';
 import {agentRelayKind, hostAgentPath} from './relays/agent-relay.ts';
 import {connectToDisplay} from './relays/net-host-end.ts';
-import {gpgRelayKind} from './relays/gpg-relay.ts';
+import {gpgRelayKind, type GpgRelayDependencies} from './relays/gpg-relay.ts';
 import {
   hostAgentExtraSocket,
   type HostGnupgPorts,
-  hostKeyringFiles,
+  exportHostKeys,
+  hostGnupg,
+  hostKeyboxdSocket,
+  launchHostKeyboxd,
+  launchedHostAgent,
 } from './relays/host-gpg.ts';
 import {mountWaylandSocketOf, waylandMountOf} from './relays/wayland.ts';
 import {credentialRelayKind} from './relays/credential-relay.ts';
 import {answerDockerCredential} from './relays/docker-credential-relay.ts';
 import {
+  dockerHomeOf,
   readHostDockerConfiguration,
   runHostDockerHelper,
 } from './relays/host-docker-credential.ts';
@@ -1139,6 +1144,14 @@ function effectiveSetting(entry: SettingEntry): unknown {
   );
 }
 
+/** The home folder of the host's Docker configuration: the user's profile on Windows, else the home of the editor's user. */
+function dockerHome(): string {
+  return dockerHomeOf(process.platform, {
+    environment: () => os.homedir(),
+    profile: () => os.userInfo().homedir,
+  });
+}
+
 /** The value `entry` holds in the user's settings, as its pair says; none when unset, never a declared default. */
 function userSetting(entry: SettingEntry): unknown {
   return readSetting(
@@ -1155,6 +1168,26 @@ function userSetting(entry: SettingEntry): unknown {
 /** What the host's GnuPG reading needs of this machine: the user's home folder and the editor's own environment. */
 function hostGnupgPorts(): HostGnupgPorts {
   return {host: {home: os.homedir(), environment: process.env}};
+}
+
+/** What a relay to one of the host's GnuPG sockets needs of this machine; the socket's path and the user's notice are the kind's. */
+function gnupgRelayDependencies(
+  logger: Logger,
+  hostSocketPath: GpgRelayDependencies['hostSocketPath'],
+  unreachable: GpgRelayDependencies['unreachable'],
+): GpgRelayDependencies {
+  return {
+    logger,
+    platform: process.platform,
+    processId: process.pid,
+    hostSocketPath,
+    readSocketFile: file => readFile(file),
+    connectUnix: (file, cancellation) =>
+      connectToDisplay({kind: 'unix', path: file}, cancellation),
+    connectTcp: (port, cancellation) =>
+      connectToDisplay({kind: 'tcp', host: '127.0.0.1', port}, cancellation),
+    unreachable,
+  };
 }
 
 /** The sources of the effective engine, read from the editor as they are now. */
@@ -5002,7 +5035,7 @@ export async function activate(
             answerDockerCredential(
               {
                 readConfiguration: () =>
-                  readHostDockerConfiguration(os.homedir()),
+                  readHostDockerConfiguration(dockerHome()),
                 runHelper: (
                   name,
                   helperOperation,
@@ -5026,35 +5059,48 @@ export async function activate(
       gpgRelayKind: socketPath =>
         gpgRelayKind(
           {
-            logger: served.logger,
-            platform: process.platform,
-            processId: process.pid,
-            hostSocketPath: cancellation =>
-              hostAgentExtraSocket(hostGnupgPorts(), cancellation),
-            readSocketFile: file => readFile(file),
-            connectUnix: (file, cancellation) =>
-              connectToDisplay({kind: 'unix', path: file}, cancellation),
-            connectTcp: (port, cancellation) =>
-              connectToDisplay(
-                {kind: 'tcp', host: '127.0.0.1', port},
-                cancellation,
-              ),
-            unreachable: file => {
-              void vscode.window.showInformationMessage(
-                displayText('S097', translate, [
-                  displayText('gpgAgent', translate),
-                  displayText('localHost', translate),
-                  file,
-                ]),
-                displayText('S122', translate),
-              );
-            },
+            ...gnupgRelayDependencies(
+              served.logger,
+              cancellation =>
+                hostAgentExtraSocket(hostGnupgPorts(), cancellation),
+              file => {
+                void vscode.window.showInformationMessage(
+                  displayText('S097', translate, [
+                    displayText('gpgAgent', translate),
+                    displayText('localHost', translate),
+                    file,
+                  ]),
+                  displayText('S122', translate),
+                );
+              },
+            ),
+            launchHost: async cancellation =>
+              (await launchedHostAgent(hostGnupgPorts(), cancellation)).kind ===
+              'launched',
           },
           socketPath,
         ),
-      hostKeyring: cancellation =>
-        hostKeyringFiles(hostGnupgPorts(), cancellation),
-      hostDockerConfiguration: () => readHostDockerConfiguration(os.homedir()),
+      keyboxdRelayKind: socketPath =>
+        gpgRelayKind(
+          {
+            ...gnupgRelayDependencies(
+              served.logger,
+              cancellation => hostKeyboxdSocket(hostGnupgPorts(), cancellation),
+              () => undefined,
+            ),
+            launchHost: async cancellation => {
+              await launchHostKeyboxd(hostGnupgPorts(), cancellation);
+              return true;
+            },
+          },
+          socketPath,
+          'keyboxd',
+        ),
+      hostKeyring: cancellation => hostGnupg(hostGnupgPorts(), cancellation),
+      launchGpgAgent: cancellation =>
+        launchedHostAgent(hostGnupgPorts(), cancellation),
+      hostKeys: cancellation => exportHostKeys(hostGnupgPorts(), cancellation),
+      hostDockerConfiguration: () => readHostDockerConfiguration(dockerHome()),
       hostGitConfig: () =>
         hostGitConfigOf({
           home: os.homedir(),

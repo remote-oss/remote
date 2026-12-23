@@ -673,6 +673,11 @@ async function evaluate<Value>(
   }
 }
 
+/** Whether the page of window `name` holds the focus: its own report, over the debugging port, on every client. */
+export function pageHasFocus(name: string): Promise<boolean> {
+  return evaluate<boolean>(name, 'document.hasFocus()');
+}
+
 /**
  * The reads of a focus wait, so a test can stand a display driver and a page in for the harness's: the grab, the
  * page's own report of the focus, the window the display's active window is, and the display's windows at the row's
@@ -710,7 +715,7 @@ export function harnessFocusReads(
       await bringToFront(name).catch(() => undefined);
       return {windowId: undefined, confirmed: false, candidates: []};
     },
-    pageHasFocus: name => evaluate<boolean>(name, 'document.hasFocus()'),
+    pageHasFocus,
     activeWindowName,
   };
 }

@@ -114,6 +114,7 @@ export async function runConnectionHelper(
           : {remoteProgram: start.remoteProgram}),
         forwards: [{kind: 'dynamic', localPort: options.socksPort}],
       }),
+      target: request.effective,
       opening: start.opening,
       socksPort: options.socksPort,
       spawner: environment.spawner,

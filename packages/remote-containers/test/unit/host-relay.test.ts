@@ -28,6 +28,7 @@ function relayOver(
   const clock = new FakeClock();
   const sink = new MemorySink();
   const closes: string[] = [];
+  const opens: number[] = [];
   const opening = openHostRelay(
     {
       local,
@@ -46,9 +47,12 @@ function relayOver(
       onConnectionClosed: () => {
         closes.push('closed');
       },
+      onConnectionOpened: ordinal => {
+        opens.push(ordinal);
+      },
     },
   );
-  return {engine, local, clock, sink, closes, opening};
+  return {engine, local, clock, sink, closes, opens, opening};
 }
 
 /** A loopback whose first listens fail with EADDRINUSE, as when another process takes the port after the search. */
@@ -223,6 +227,20 @@ describe('the host relay (card containers-08)', () => {
     seen.engine.processes.at(-1)?.exit(0);
     await tick();
     deepStrictEqual(seen.closes, ['closed']);
+  });
+
+  it('F-1004 AC-17: each connection through the open relay is numbered from 1 as it reaches the container, and the readiness probe is not one', async () => {
+    const seen = relayOver({
+      plans: [() => undefined, () => undefined, () => undefined],
+    });
+    await seen.opening;
+    await tick();
+    const probed = [...seen.opens];
+    seen.local.accept(41000);
+    await tick();
+    seen.local.accept(41000);
+    await tick();
+    deepStrictEqual([probed, seen.opens], [[], [1, 2]]);
   });
 
   it('F-0502 7.E15: a listener that fails by itself is told to the one who asked', async () => {

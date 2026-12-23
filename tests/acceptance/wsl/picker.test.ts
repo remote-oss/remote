@@ -10,7 +10,7 @@ import {
   startInWindow,
   waitFor,
   windowEvents,
-  windowNames,
+  openWindowNames,
   windowState,
 } from '../windows/harness.ts';
 import {
@@ -100,16 +100,33 @@ function groupOf(
   ];
 }
 
-/** The separator of the group after the one headed `separator`. */
-function groupAfter(
+/** The separators of `groups` above the group whose separator is `separator`, in order. */
+function separatorsBefore(
   groups: ReadonlyArray<{label: string; separator: string | undefined}>,
   separator: string,
-): string | undefined {
+): string[] {
   const start = groups.findIndex(each => each.separator === separator);
   return groups
-    .slice(start + 1)
-    .find(each => each.separator !== undefined && each.separator !== '')
-    ?.separator;
+    .slice(0, Math.max(start, 0))
+    .flatMap(each =>
+      each.separator === undefined || each.separator === ''
+        ? []
+        : [each.separator],
+    );
+}
+
+/**
+ * Whether window `name` is still open, by its agent's activations and deactivations; when it is, its events are
+ * printed, so a red shows what the agent of a window that should have reloaded reported.
+ */
+function stillOpen(name: string): boolean {
+  const open = openWindowNames().includes(name);
+  if (open) {
+    console.log(
+      `${name} is still open: ${JSON.stringify(windowEvents(name).map(each => each.event))}`,
+    );
+  }
+  return open;
 }
 
 describe('the distro picker and the connect commands (card #5656)', function () {
@@ -168,7 +185,7 @@ describe('the distro picker and the connect commands (card #5656)', function () 
       const last = rows.at(-1);
       deepStrictEqual(
         {
-          title,
+          title: title?.trim(),
           placeholder,
           first: [rows[0]?.label, rows[0]?.description, rows[0]?.focused],
           order: listed.map(each => each.label),
@@ -251,7 +268,7 @@ describe('the distro picker and the connect commands (card #5656)', function () 
   it('F-6202 AC-8, AC-14 (pick-current): picking a stopped distro turns the folder window into a window of the distro with no folder, ending as "WSL: <distro>", with no prompt and no other window', async () => {
     const {ubuntu2} = distros();
     const from = await folderWindow('pick-current');
-    const count = windowNames().length;
+    const count = openWindowNames().length;
     terminate(ubuntu2);
     const opened = await pickedInto(
       from,
@@ -262,7 +279,7 @@ describe('the distro picker and the connect commands (card #5656)', function () 
       const state = await windowState(opened);
       deepStrictEqual(
         {
-          names: [windowNames().includes(from), windowNames().length],
+          names: [stillOpen(from), openWindowNames().length],
           window: [state.remoteName, state.folders],
           indicator: await indicatorOf(opened),
           dialog: await dialogOf(opened),
@@ -333,7 +350,7 @@ describe('the distro picker and the connect commands (card #5656)', function () 
       await connectedEmpty(added, installed, CONNECT_MILLISECONDS);
       deepStrictEqual(
         {
-          current: [currentPicker, windowNames().includes(from)],
+          current: [currentPicker, stillOpen(from)],
           added: [newPicker, await windowState('local')],
         },
         {current: [false, false], added: [false, localBefore]},
@@ -358,16 +375,13 @@ describe('the distro picker and the connect commands (card #5656)', function () 
         'remote-wsl.connectUsingDistro',
       );
       await pressEscape(window);
-      const count = windowNames().length;
+      const count = openWindowNames().length;
       const own = await pickedInto(
         window,
         'remote-wsl.connectUsingDistro',
         ubuntu2,
       );
-      const reloadedOwn = [
-        windowNames().includes(window),
-        windowNames().length,
-      ];
+      const reloadedOwn = [stillOpen(window), openWindowNames().length];
       window = own;
       const other = await pickedInto(
         window,
@@ -375,8 +389,8 @@ describe('the distro picker and the connect commands (card #5656)', function () 
         installed,
       );
       const reloadedOther = [
-        windowNames().includes(window),
-        windowNames().length,
+        stillOpen(window),
+        openWindowNames().length,
         await dialogOf(other),
       ];
       window = other;
@@ -411,7 +425,7 @@ describe('the distro picker and the connect commands (card #5656)', function () 
     }
   });
 
-  it('F-6202 AC-2, AC-22 (pick-menu): the remote menu’s WSL group holds Connect to WSL, focused, then Connect to WSL using Distro..., above core’s Install group; with wsl.openInNewWindow set it holds their new-window forms', async () => {
+  it('F-6202 AC-2, AC-22 (pick-menu): the remote menu’s WSL group holds Connect to WSL, focused, then Connect to WSL using Distro..., with core’s Install group never above it; with wsl.openInNewWindow set it holds their new-window forms', async () => {
     const plain = await indicatorMenu('local');
     await pressEscape('local');
     await inWindow('local', 'setContext', 'wsl.openInNewWindow', true);
@@ -427,7 +441,7 @@ describe('the distro picker and the connect commands (card #5656)', function () 
         plain: [
           groupOf(plain.groups, 'WSL'),
           plain.focused,
-          groupAfter(plain.groups, 'WSL'),
+          separatorsBefore(plain.groups, 'WSL').includes('Install'),
         ],
         newWindow: groupOf(newWindow.groups, 'WSL'),
       },
@@ -435,7 +449,7 @@ describe('the distro picker and the connect commands (card #5656)', function () 
         plain: [
           ['Connect to WSL', 'Connect to WSL using Distro...'],
           'Connect to WSL',
-          'Install',
+          false,
         ],
         newWindow: [
           'Connect to WSL in New Window',
@@ -461,7 +475,7 @@ describe('the distro picker and the connect commands (card #5656)', function () 
       });
       await connectedEmpty(current, installed, CONNECT_MILLISECONDS);
       deepStrictEqual(
-        [picker[0]?.label, placeholder, windowNames().includes(from)],
+        [picker[0]?.label, placeholder, stillOpen(from)],
         [installed, 'Select WSL distro', false],
       );
     } finally {

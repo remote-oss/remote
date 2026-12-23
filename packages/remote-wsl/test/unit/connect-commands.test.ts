@@ -3,8 +3,10 @@ import type {OpenOutcome, OpenTarget} from 'lib-authority';
 import {createLogger, type LogLine} from 'lib-log';
 import type {DistroRow, DistrosResult} from 'lib-wsl';
 import {
+  byDistroName,
   connectHandlers,
   type ConnectPorts,
+  distroDescriptionOf,
   pickDistro,
   pickerOrder,
   type PickItem,
@@ -452,6 +454,34 @@ describe('D12 the four connect commands (brief-wsl-picker §2)', () => {
     deepStrictEqual(
       commands.remoteWslConnectInNewWindow.id,
       'remote-wsl.connectInNewWindow',
+    );
+  });
+});
+
+describe('the order and descriptions the WSL Targets view shares with the picker (brief-wsl-targets-and-interop §2.1)', () => {
+  it('F-6202 BR-2: byDistroName sorts by the lower-cased code units, ties by the names as registered, and moves no default first', () => {
+    deepStrictEqual(
+      [
+        distroRow('b'),
+        distroRow('Z', {isDefault: true}),
+        distroRow('a'),
+        distroRow('ubuntu'),
+        distroRow('Ubuntu'),
+      ]
+        .sort(byDistroName)
+        .map(entry => entry.name),
+      ['a', 'b', 'Ubuntu', 'ubuntu', 'Z'],
+    );
+  });
+
+  it('F-6202 BR-2: distroDescriptionOf gives default distro, else wsl1 for WSL 1, else none, and default wins over WSL 1', () => {
+    deepStrictEqual(
+      [
+        distroRow('d', {isDefault: true, version: 1}),
+        distroRow('one', {version: 1}),
+        distroRow('two'),
+      ].map(entry => distroDescriptionOf(entry, TEXTS)),
+      ['default distro', 'wsl1', undefined],
     );
   });
 });

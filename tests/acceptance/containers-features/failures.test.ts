@@ -19,6 +19,7 @@ import {
   closeWindow,
   containersLog,
   containersLogSince,
+  containersStorage,
   devContainerFolder,
   devContainersOf,
   reloadingCommand,
@@ -79,13 +80,7 @@ function disallowedWithoutAddress(): string {
 
 /** The kept copy of the control manifest, in the extension's global storage. */
 function manifestFile(): string {
-  return path.join(
-    variable('HARNESS_USER_DATA'),
-    'User',
-    'globalStorage',
-    'remote-oss.remote-containers',
-    'control-manifest.json',
-  );
+  return containersStorage('control-manifest.json');
 }
 
 /** S275, the detail of the dialogs about a problematic Feature. */
