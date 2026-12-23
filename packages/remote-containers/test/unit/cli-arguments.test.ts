@@ -528,7 +528,7 @@ describe('the arguments of the dev container CLI (card containers-04)', () => {
     );
   });
 
-  it('F-1007 AC-41: the target path reaches the CLI’s shell as one literal path: a leading ~ or ~/ stays, and `;`, `$`, a backquote, a quote, `*`, a space and a backslash get a backslash, a new line stands in quotes', () => {
+  it('F-1007 AC-41: the target path reaches the CLI’s shell as one literal path: a leading ~ or ~/ stays, and `;`, `$`, a backquote, a quote, `*`, a space and a backslash get a backslash, a new line stands in double quotes', () => {
     function targetOf(targetPath: string): string | undefined {
       const argv = runUserCommandsArguments(TARGET, 'c1', {
         dotfiles: {repository: 'r', targetPath},
@@ -553,7 +553,7 @@ describe('the arguments of the dev container CLI (card containers-04)', () => {
         '/workspaces/f/dots-1_2.x',
         'rel\\;path',
         '\\~user/x',
-        "~/a'\n'b",
+        '~/a"\n"b',
         '',
       ],
     );
