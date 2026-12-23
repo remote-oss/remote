@@ -108,6 +108,7 @@ export function addExtensionCommandOf(
   function text(template: string, values: readonly string[] = []): string {
     return filled(translate, template, values);
   }
+  let remembered: Awaited<ReturnType<typeof chosenAmong>>;
   const link = `[${text(ADD_TEMPLATES.link)}](command:${OPEN_COMMAND})`;
 
   /** What the change finds: set when the text already holds the extensionId, or when a list is no array. */
@@ -242,6 +243,7 @@ export function addExtensionCommandOf(
     });
     if (target.kind === 'none') {
       logger.info('Add to devcontainer.json found no configuration file');
+      return {kind: 'cancelled'};
       const addFiles = text(ADD_TEMPLATES.S025);
       const answer = await ports.surfaces.showModal(text(ADD_TEMPLATES.S236), [
         addFiles,
@@ -263,7 +265,8 @@ export function addExtensionCommandOf(
     const options = found.filter(each =>
       target.candidates.some(entry => entry.candidate === each.candidate),
     );
-    const chosen = await chosenAmong(options, ports);
+    remembered = remembered ?? (await chosenAmong(options, ports));
+    const chosen = remembered;
     if (chosen === undefined) {
       return {kind: 'cancelled'};
     }
