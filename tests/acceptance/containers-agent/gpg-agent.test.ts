@@ -6,7 +6,7 @@
 
 import {deepStrictEqual} from 'node:assert';
 import {closeWindow, reloadWindow, waitFor} from '../windows/harness.ts';
-import {dialogOf, notifications} from '../windows/renderer.ts';
+import {dialogOf, noticesOnceSettled} from '../windows/renderer.ts';
 import {removeContainers} from '../windows/folder-windows.ts';
 import {containerOf, inContainer, reopened} from './support.ts';
 import {
@@ -51,6 +51,10 @@ describe('a dev container with the run’s GnuPG agent reachable (card #5719, F-
     await withContainer(
       gpgFolder('c5719-live-keys', WITH_GNUPG, {remoteUser: 'node'}),
       async (containerId, windowName) => {
+        const noticed = (await noticesOnceSettled(windowName)).filter(text =>
+          /gpg|gnupg|keyring|agent/iu.test(text),
+        );
+        const dialog = await dialogOf(windowName);
         const files = await inContainer(
           containerId,
           'node',
@@ -92,9 +96,6 @@ describe('a dev container with the run’s GnuPG agent reachable (card #5719, F-
           await inspected('{{json .Mounts}}', containerId),
           await inspected('{{json .Config.Labels}}', containerId),
         ].filter(text => /gpg|gnupg/iu.test(text));
-        const noticed = (await notifications(windowName)).filter(text =>
-          /gpg|gnupg/iu.test(text),
-        );
         deepStrictEqual(
           [
             files.split('\n'),
@@ -106,7 +107,7 @@ describe('a dev container with the run’s GnuPG agent reachable (card #5719, F-
             privateKeys,
             named,
             noticed,
-            await dialogOf(windowName),
+            dialog,
           ],
           [
             ['S.gpg-agent', 'pubring.kbx', 'trustdb.gpg', 'socket'],
