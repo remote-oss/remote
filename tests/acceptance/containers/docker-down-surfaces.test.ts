@@ -42,6 +42,11 @@ const NOTICE_START = 'Folder contains a Dev Container configuration file.';
 /** The line the stand-in's failing version query prints. */
 const ENGINE_LINE = 'failed to connect to the docker API';
 
+/** Whether the terminal's `text` holds `line`, though the terminal's width breaks a long line into rows anywhere. */
+function holdsLine(text: string, line: string): boolean {
+  return text.replaceAll(/\s/g, '').includes(line.replaceAll(/\s/g, ''));
+}
+
 /** What the engine holds, what the folder holds and what the extension's global storage holds, as a row reads them to see that nothing changed. */
 interface Surfaces {
   containers: string[];
@@ -165,14 +170,15 @@ describe('What a daemon that is down leaves alone (card #5567, F-0202)', functio
     // The row below reads whether the line came; a wait that ends without it leaves the read to say so.
     await waitFor(
       'the check’s log in the terminal',
-      async () => (await terminalText(name)).includes(ENGINE_LINE),
+      async () => holdsLine(await terminalText(name), ENGINE_LINE),
       10_000,
     ).catch(() => undefined);
+    const terminal = await terminalText(name);
     deepStrictEqual(
       {
         terminals: await terminalNames(name),
         focused: await terminalFocused(name),
-        logged: (await terminalText(name)).includes(ENGINE_LINE),
+        logged: holdsLine(terminal, ENGINE_LINE) ? true : terminal,
         dialog: await dialogOf(name),
         reloaded: activations(name) !== before,
       },
