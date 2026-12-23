@@ -43,17 +43,6 @@ async function wslLogOf(name: string): Promise<string[]> {
     .filter(line => line !== '');
 }
 
-/** The longest remote indicator label core draws whole; a longer one is cut there and ends in an ellipsis. */
-const INDICATOR_LABEL_LENGTH = 40;
-
-/** The remote indicator's text for `distro` as core draws it: `WSL: <distro>`, cut to its label length. */
-function indicatorFor(distro: string): string {
-  const label = `WSL: ${distro}`;
-  return label.length <= INDICATOR_LABEL_LENGTH
-    ? label
-    : `${label.slice(0, INDICATOR_LABEL_LENGTH)}…`;
-}
-
 /** The unknown-distro notices window `label` shows, with their button counts, once one is there. */
 async function unknownNotices(
   label: string,
