@@ -5,6 +5,7 @@ import {
   type CliEvent,
   cliDescriptionOf,
   daemonRefusalOf,
+  namesObsoleteDebian,
   noNameFailure,
   parseLogLine,
   readConfigurationResult,
@@ -622,6 +623,41 @@ describe('noNameFailure (F-0304 AC-37)', () => {
         noNameFailure({kind: 'buildFailed', message: sentence('containerEnv')}),
       ],
       [true, true, false, false, false],
+    );
+  });
+});
+
+describe('the obsolete Debian 8 build output (card #5768, F-0412 7.E5)', () => {
+  const JESSIE_ADDRESS =
+    'http://deb.debian.org/debian/dists/jessie-updates/InRelease';
+
+  it('F-0412 AC-12, AC-24: the two texts name it on one line, on different lines in either order, and in any letter case', () => {
+    deepStrictEqual(
+      [
+        `W: Failed to fetch ${JESSIE_ADDRESS}`,
+        `Failed to fetch\n${JESSIE_ADDRESS}`,
+        `${JESSIE_ADDRESS}\nsomething\nFailed to fetch`,
+        `FAILED TO FETCH ${JESSIE_ADDRESS.toUpperCase()}`,
+        `${JESSIE_ADDRESS.toUpperCase()}\nfailed to fetch`,
+      ].map(namesObsoleteDebian),
+      [true, true, true, true, true],
+    );
+  });
+
+  it('F-0412 AC-25: the JESSIE_ADDRESS without the phrase, another host, no /debian, another suite and apt’s 404 do not name it', () => {
+    deepStrictEqual(
+      [
+        JESSIE_ADDRESS,
+        'W: Failed to fetch http://mirror.example.invalid/x/dists/jessie-updates/InRelease',
+        'W: Failed to fetch http://security.debian.org/debian/dists/jessie-updates/InRelease',
+        'W: Failed to fetch http://deb.debian.org/dists/jessie-updates/InRelease',
+        'W: Failed to fetch http://deb.debian.org/debian/dists/jessie/InRelease',
+        'W: Failed to fetch http://deb.debian.org/debian/dists/stretch-updates/InRelease',
+        "E: The repository 'http://deb.debian.org/debian jessie-updates Release' does not have a Release file.",
+        'Unable to find expected entry main/binary-amd64/Packages in Release file',
+        '',
+      ].map(namesObsoleteDebian),
+      [false, false, false, false, false, false, false, false, false],
     );
   });
 });

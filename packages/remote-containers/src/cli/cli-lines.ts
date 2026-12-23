@@ -19,6 +19,15 @@ export function daemonRefusalOf(line: string): DaemonRefusal | undefined {
   return PORT_ALLOCATED.test(line) ? 'portAllocated' : undefined;
 }
 
+const FAILED_TO_FETCH = 'failed to fetch';
+const JESSIE_UPDATES_URL = 'deb.debian.org/debian/dists/jessie-updates';
+
+/** Whether a failed build's output names the archived Debian 8 update repository: both texts, in any letter case, anywhere in it. */
+export function namesObsoleteDebian(output: string): boolean {
+  const text = output.toLowerCase();
+  return text.includes(FAILED_TO_FETCH) && text.includes(JESSIE_UPDATES_URL);
+}
+
 /** Why a subcommand did not give its result. */
 export type CliFailure =
   | {
@@ -39,7 +48,12 @@ export type CliFailure =
       /** Where the control manifest explains the Feature; absent when its entry gives none. */
       learnMoreUrl: string | undefined;
     }
-  | {kind: 'buildFailed'; message: string}
+  | {
+      kind: 'buildFailed';
+      message: string;
+      /** Set when the build's output names the archived Debian 8 update repository. */
+      obsoleteDebian?: true;
+    }
   | {kind: 'pullFailed'; message: string}
   | {
       kind: 'setupFailed';

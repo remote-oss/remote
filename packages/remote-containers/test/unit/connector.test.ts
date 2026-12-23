@@ -401,6 +401,27 @@ describe('the container connector: the connect (card containers-08)', () => {
     ]);
   });
 
+  it('F-0412 AC-12, AC-25: a build failure marked as the obsolete Debian one has the reason S343, and an unmarked one the generic reason', async () => {
+    const reasons: unknown[] = [];
+    for (const marked of [true, false]) {
+      const scene = sceneOf();
+      scene.outcome = {
+        kind: 'buildFailed',
+        message: 'x',
+        ...(marked ? {obsoleteDebian: true as const} : {}),
+      };
+      const result = await scene.connector.connect(inputOf(PAYLOAD));
+      reasons.push([
+        'kind' in result ? result.kind : result,
+        'reason' in result ? result.reason : result,
+      ]);
+    }
+    deepStrictEqual(reasons, [
+      ['buildFailed', {id: 'S343'}],
+      ['containerSetupFailed', {id: 'S034'}],
+    ]);
+  });
+
   it("F-0410 AC-11, AC-12: a setup failure carries the daemon's refusal as its reason (card containers-11)", async () => {
     const reasons: unknown[] = [];
     for (const refusal of [

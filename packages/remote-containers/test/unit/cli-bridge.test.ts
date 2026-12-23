@@ -747,6 +747,19 @@ describe('the CLI bridge (card containers-04)', () => {
   });
 });
 
+/** A script that prints each stderr event, then ends with `result`. */
+function printing(
+  events: Array<{type: string; text: string; channel?: string}>,
+  result: string,
+): Script {
+  return (cliArguments, onLine) => {
+    for (const event of events) {
+      onLine({stream: 'stderr', line: JSON.stringify(event)});
+    }
+    return Promise.resolve({kind: 'ran', result, status: 1});
+  };
+}
+
 describe('the daemon refusal in the bridge (card containers-11)', () => {
   const SETUP_FAILED =
     '{"outcome":"error","message":"Command failed: docker run x","description":"An error occurred setting up the container.","containerId":"c1"}';
@@ -754,19 +767,6 @@ describe('the daemon refusal in the bridge (card containers-11)', () => {
     'docker: Error response from daemon: invalid mount config for type "bind": bind source path does not exist: /nope\n\nRun \'docker run --help\' for more information\n';
   const PORT =
     'docker: Error response from daemon: failed to set up container networking: driver failed programming external connectivity on endpoint e (da74): Bind for 0.0.0.0:47321 failed: port is already allocated\n';
-
-  /** A script that prints each stderr event, then ends with `result`. */
-  function printing(
-    events: Array<{type: string; text: string; channel?: string}>,
-    result: string,
-  ): Script {
-    return (cliArguments, onLine) => {
-      for (const event of events) {
-        onLine({stream: 'stderr', line: JSON.stringify(event)});
-      }
-      return Promise.resolve({kind: 'ran', result, status: 1});
-    };
-  }
 
   /** What `up` gave under `events`. */
   async function upGave(
@@ -1155,6 +1155,55 @@ describe('the CLI bridge: templates (card containers-76)', () => {
         ['run-user-commands', '--container-id', 'c1'],
         '--skip-non-blocking-commands',
         [],
+      ],
+    );
+  });
+});
+
+describe('the obsolete Debian 8 build in the bridge (card #5768)', () => {
+  const BUILD_FAILED =
+    '{"outcome":"error","message":"Command failed: docker buildx build -f x","description":"An error occurred setting up the container."}';
+  const FETCH =
+    'W: Failed to fetch http://deb.debian.org/debian/dists/jessie-updates/InRelease';
+
+  /** The failure `up` gave under `events`, as its kind and mark. */
+  async function marked(
+    events: Array<{type: string; text: string; channel?: string}>,
+    result = BUILD_FAILED,
+  ) {
+    const {bridge} = setup(printing(events, result));
+    const gave = await bridge.up(TARGET, UP_OPTIONS, () => undefined, NEVER);
+    return [gave.kind, 'obsoleteDebian' in gave ? gave.obsoleteDebian : 'none'];
+  }
+
+  it('F-0412 AC-12, AC-24: a failed build whose events carry both texts, on one line or two, is marked', async () => {
+    deepStrictEqual(
+      [
+        await marked([{type: 'text', text: `${FETCH}\n`}]),
+        await marked([
+          {type: 'text', text: 'Failed to fetch\n'},
+          {
+            type: 'text',
+            text: 'http://deb.debian.org/debian/dists/jessie-updates/InRelease\n',
+          },
+        ]),
+      ],
+      [
+        ['buildFailed', true],
+        ['buildFailed', true],
+      ],
+    );
+  });
+
+  it('F-0412 AC-25, 7.E5: the same text in a lifecycle command’s channel, and a failed build with no such text, mark nothing', async () => {
+    deepStrictEqual(
+      [
+        await marked([{type: 'text', text: FETCH, channel: 'postCreate'}]),
+        await marked([{type: 'text', text: 'Step 1/3 : FROM debian:8'}]),
+      ],
+      [
+        ['buildFailed', 'none'],
+        ['buildFailed', 'none'],
       ],
     );
   });

@@ -196,6 +196,7 @@ import {
   containerGone,
   commandFailed,
   containerSetupFailed,
+  obsoleteDebian,
   disallowedFeature,
   featureResolutionFailed,
   vscodeMountReserved,
@@ -1305,6 +1306,9 @@ export function containerConnectorOf(
         outcome.stoppedContainer,
         outcome.learnMoreUrl,
       );
+    }
+    if (outcome.kind === 'buildFailed' && outcome.obsoleteDebian === true) {
+      return obsoleteDebian();
     }
     const unresolved =
       outcome.kind === 'setupFailed'
