@@ -50,7 +50,7 @@ describe('the state a window showed when its wait for core’s dialog timed out 
     deepStrictEqual(
       await reconnectionState(reads(), 'win', 1, 1000),
       [
-        'what win recorded since the shared connection ended:',
+        'what win recorded since its connection ended:',
         '[+0.5 s] maskedInput: Enter password (y)',
         'the indicator:',
         'Reconnecting to SSH: password-retry...',
@@ -130,7 +130,7 @@ describe('the state a window showed when its wait for core’s dialog timed out 
       0,
     );
     deepStrictEqual(text.split('\n'), [
-      'what win recorded since the shared connection ended:',
+      'what win recorded since its connection ended:',
       '(unreadable: Error: no record file)',
       'the indicator:',
       '(unreadable: Error: window closed)',

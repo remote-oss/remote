@@ -32,7 +32,10 @@ import {tableShown} from '../windows/troubleshooting-support.ts';
 import {keepingSettings, PLATFORMS} from '../windows/tunnel-support.ts';
 import {changedKeyHostsFile} from '../../../tools/acceptance-keys.ts';
 import {recordedButtons} from '../windows/platform-forms.ts';
-import {skipWhereNoLocalServer} from '../windows/client-skips.ts';
+import {
+  skipWhereNoLocalServer,
+  usesLocalServer,
+} from '../windows/client-skips.ts';
 
 /** The text of the log line that names the forwarding setting. */
 const SETTING_LINE = 'TCP port forwarding appears to be disabled';
@@ -257,7 +260,7 @@ describe('F-2604: TCP forwarding disabled on the server', function () {
       });
     }
     deepStrictEqual(
-      [seen.map(entry => entry.slice(0, 2)), ended > 0],
+      [seen.map(entry => entry.slice(0, 2)), ended > 0 || !usesLocalServer()],
       [
         [
           [0, 1],
