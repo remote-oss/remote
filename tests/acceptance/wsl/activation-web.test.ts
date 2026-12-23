@@ -1,7 +1,7 @@
 import {deepStrictEqual} from 'node:assert';
 import {existsSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
-import {closeWindow, variable} from '../windows/harness.ts';
+import {closeWindow, variable, windowState} from '../windows/harness.ts';
 import {openFolderWindow} from '../windows/folder-windows.ts';
 import {pressControlAlt} from '../windows/renderer.ts';
 import {effectsOf, runFolder} from './wsl-support.ts';
@@ -104,6 +104,45 @@ describe('WSL in the browser build, on a Linux desktop standing in for it (card 
           settings: before.settings,
           picker: false,
           others: [],
+        },
+      );
+    } finally {
+      restore();
+    }
+  });
+  it('F-6202 AC-20 (pick-web-keys): in the browser build the four connect commands and both new-window ids by key binding open no window or picker, write no setting and leave the window usable', async () => {
+    const restore = bindKeys([
+      ['j', 'remote-wsl.connect'],
+      ['k', 'remote-wsl.connectUsingDistro'],
+      ['l', 'remote-wsl.connectInNewWindow'],
+      ['m', 'remote-wsl.connectUsingDistroInNewWindow'],
+      ['o', 'remote-wsl.newWindow'],
+      ['p', 'remote-wsl.newWindowForDistro'],
+    ]);
+    try {
+      const name = await openFolderWindow(runFolder('pick-web-keys'));
+      const before = await effectsOf(name);
+      for (const letter of ['j', 'k', 'l', 'm', 'o', 'p']) {
+        await pressControlAlt(name, letter);
+        await new Promise(resolve => setTimeout(resolve, 1_500));
+      }
+      const after = await effectsOf(name);
+      const usable = (await windowState(name)).folders.length === 1;
+      await closeWindow(name);
+      deepStrictEqual(
+        {
+          windows: after.windows,
+          settings: after.settings,
+          picker: after.picker,
+          dialog: after.dialog,
+          usable,
+        },
+        {
+          windows: before.windows,
+          settings: before.settings,
+          picker: false,
+          dialog: false,
+          usable: true,
         },
       );
     } finally {

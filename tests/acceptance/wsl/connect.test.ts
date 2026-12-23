@@ -1,13 +1,9 @@
 import {deepStrictEqual} from 'node:assert';
-import {type WslDistros, wslText} from '../../../tools/acceptance-wsl.ts';
-import {runCommand} from '../../../tools/command-runner.ts';
 import {
-  closeWindow,
   editorProduct,
   inWindow,
   reloadWindow,
   RESOLVING_INDICATOR,
-  variable,
   waitFor,
   windowEvents,
   windowState,
@@ -22,39 +18,16 @@ import {
   toastsSeen,
   watchToasts,
 } from '../windows/renderer.ts';
+import {
+  closedQuietly,
+  distros,
+  inDistro,
+  running,
+  terminate,
+} from './wsl-windows-support.ts';
 
 /** How long a connect may take: a fresh one downloads and installs the server in the distro. */
 const CONNECT_MILLISECONDS = 300_000;
-
-/** The run's distros, by role. */
-function distros(): WslDistros {
-  return JSON.parse(variable('HARNESS_WSL_DISTROS')) as WslDistros;
-}
-
-/** Runs `command` in `distro` as its default user and gives what it printed, as plain text. */
-function inDistro(distro: string, ...command: string[]): string {
-  const result = runCommand('wsl.exe', ['-d', distro, '--exec', ...command]);
-  if (result.status !== 0) {
-    throw new Error(
-      `wsl.exe -d ${distro} ${command.join(' ')} exited ${String(result.status)}: ${wslText(`${result.stdout}${result.stderr}`)}`,
-    );
-  }
-  return wslText(result.stdout).trim();
-}
-
-/** Stops `distro`, as `wsl --terminate` does. */
-function terminate(distro: string): void {
-  runCommand('wsl.exe', ['--terminate', distro]);
-}
-
-/** Whether `distro` is running, from `wsl -l --running`. */
-function running(distro: string): boolean {
-  const result = runCommand('wsl.exe', ['-l', '--running', '--quiet']);
-  return wslText(result.stdout)
-    .split(/\r?\n/u)
-    .map(line => line.trim())
-    .includes(distro);
-}
 
 /** The folder of the server of the editor’s commit in a distro of the run. */
 function serverFolderOf(): string {
@@ -168,13 +141,6 @@ async function connectWatched(
  * Closes window `label` at the end of a row without hiding a failed close: a window left open keeps its lease on the
  * distro's proxy, which the next row would join.
  */
-async function closedQuietly(label: string): Promise<void> {
-  await closeWindow(label).catch((caught: unknown) => {
-    console.log(
-      `closing window ${label} failed: ${caught instanceof Error ? caught.message : String(caught)}`,
-    );
-  });
-}
 
 /** The unknown-distro notices window `label` shows, with their button counts, once one is there. */
 async function unknownNotices(
