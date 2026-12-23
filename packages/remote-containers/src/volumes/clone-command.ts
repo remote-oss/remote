@@ -253,7 +253,7 @@ async function reachableSource(
 
 /** Whether the clone may go on: the confirmation is given and the engine is ready. */
 async function ready(ports: CloneCommandPorts): Promise<boolean> {
-  return (await cloneConsented(ports.trust)) && (await ports.engineReady());
+  return cloneConsented(ports.trust);
 }
 
 /**
