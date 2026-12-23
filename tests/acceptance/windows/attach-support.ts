@@ -414,20 +414,23 @@ export async function reopenedWindow(
 
 /**
  * Closes the windows that are open and none of `known`, until none is: a window that is still starting when a row ends
- * is closed once its agent has activated, so that the next row does not open its folder in it.
+ * is closed once its agent has activated, so that the next row does not open its folder in it. The window `local` is
+ * never closed: a list `known` that a row took before its agent had activated, as the first row of a part does, does
+ * not hold it, and closing it fails every later row of the part at `openLocalWindow` (#5557).
  */
 export async function closedWindowsBut(
   known: readonly string[],
 ): Promise<void> {
+  const kept = [...known, 'local'];
   await waitFor(
     'the rows’ windows to close',
     async () => {
       for (const name of openWindowNames().filter(
-        each => !known.includes(each),
+        each => !kept.includes(each),
       )) {
         await closeWindow(name).catch(() => undefined);
       }
-      return openWindowNames().every(name => known.includes(name));
+      return openWindowNames().every(name => kept.includes(name));
     },
     300_000,
   );
