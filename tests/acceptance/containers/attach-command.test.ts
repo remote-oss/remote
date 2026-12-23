@@ -1,6 +1,7 @@
 import {deepStrictEqual} from 'node:assert';
 import {
   closeWindow,
+  readUserSettings,
   startInWindow,
   variable,
   waitFor,
@@ -18,6 +19,7 @@ import {
   answerDialog,
   dialogHasMessageLine,
   dialogOf,
+  panelTerminalsOf,
   pressEscape,
   quickPickOf,
   quickPickRows,
@@ -28,7 +30,9 @@ import {
   waitForQuickPick,
 } from '../windows/renderer.ts';
 import {missingDockerReading} from '../windows/dialog-reading.ts';
-import {skipUntilEngineFakes} from '../windows/platform-forms.ts';
+import {coreButtons, skipUntilEngineFakes} from '../windows/platform-forms.ts';
+import {DEAD, engineSettingsAre} from '../windows/engine-fixture.ts';
+import {standInDocker} from '../windows/docker-stand-in.ts';
 
 /** The command, and the setting that names the Docker program. */
 const COMMAND = 'remote-containers.attachToRunningContainer';
@@ -45,11 +49,17 @@ const SLOW_CHAIN_MILLISECONDS = 360_000;
 describe('Attach to Running Container (card containers-162)', function () {
   this.timeout(600_000);
 
-  before(() => rememberPage('local'));
+  let saved: string | undefined;
+
+  before(async () => {
+    saved = readUserSettings();
+    await rememberPage('local');
+  });
 
   afterEach(async () => {
     await pressEscape('local').catch(() => undefined);
     await setUserSetting(DOCKER_PATH, undefined);
+    await engineSettingsAre(saved, {});
   });
 
   it('F-0601 AC-2, AC-3, AC-16, AC-39, F-0106 AC-9, AC-10, AC-13, AC-17, F-0906 AC-7 (c162-warning): the warning comes first with its three buttons; Cancel and Learn More end the command and keep nothing; Got It opens the picker, and later runs open it directly; Escape closes it with no window', async () => {
@@ -309,6 +319,139 @@ describe('Attach to Running Container (card containers-162)', function () {
       );
     } finally {
       await setUserSetting(FOCUS_LOSS, undefined);
+    }
+  });
+
+  /** The text of the warning that comes before the picker of the first attach of a profile. */
+  const WARNING = 'Attaching to a container may execute arbitrary code.';
+
+  /** Runs the command and gives the Docker error dialog it shows, with the warning answered when it comes first. */
+  async function engineErrorOf(): Promise<{
+    message: string;
+    details: string;
+    buttons: string[];
+  }> {
+    await startInWindow('local', COMMAND);
+    let shown = await waitForDialog('local', 60_000);
+    if (shown.message === WARNING) {
+      await answerDialog('local', 'Got It');
+      shown = await waitForDialog('local', 60_000);
+    }
+    return {
+      message: shown.message,
+      details: shown.details,
+      buttons: [...shown.buttons],
+    };
+  }
+
+  /** What the dialog of a Docker daemon that does not answer reads. */
+  const ENGINE_ERROR_DIALOG = {
+    message: 'Docker returned an error.',
+    details: 'Make sure the Docker daemon is running.',
+    buttons: coreButtons(['Cancel', 'Show Log']),
+  };
+
+  /** Whether the picker `picker` is none, or the empty one of this command that the reference leaves open beneath the dialog. */
+  function noneOrEmpty(
+    picker: Awaited<ReturnType<typeof quickPickOf>>,
+  ): boolean {
+    return (
+      picker === undefined ||
+      (picker.placeholder === PLACEHOLDER &&
+        picker.items.every(item => item === ''))
+    );
+  }
+
+  it('F-0601 AC-41 (c5717-env-dead): a dead DOCKER_HOST in containers.environment, and as well in docker.environment, gives the Docker error dialog and no picker, and Cancel, or Escape, leaves no dialog, no picker and the same windows', async () => {
+    const found: unknown[] = [];
+    try {
+      for (const [key, dismiss] of [
+        ['containers.environment', 'Cancel'],
+        ['containers.environment', 'Escape'],
+        ['docker.environment', 'Cancel'],
+        ['docker.environment', 'Escape'],
+      ] as const) {
+        await engineSettingsAre(saved, {[key]: {DOCKER_HOST: DEAD}});
+        const before = windowNames();
+        const dialog = await engineErrorOf();
+        const pickerOk = noneOrEmpty(await quickPickOf('local'));
+        if (dismiss === 'Cancel') {
+          await answerDialog('local', 'Cancel');
+        } else {
+          await pressEscape('local');
+        }
+        await new Promise(resolve => setTimeout(resolve, 2000));
+        found.push({
+          dialog,
+          pickerOk,
+          afterCancel: [
+            await dialogOf('local'),
+            await quickPickOf('local'),
+            windowNames().length === before.length,
+          ],
+        });
+      }
+    } finally {
+      await engineSettingsAre(saved, {});
+    }
+    const expected = {
+      dialog: ENGINE_ERROR_DIALOG,
+      pickerOk: true,
+      afterCancel: [undefined, undefined, true],
+    };
+    deepStrictEqual(found, [expected, expected, expected, expected]);
+  });
+
+  it('F-0601 AC-54 (c5717-daemon-down): a default Docker endpoint that refuses connections gives the Docker error dialog, not the no-containers one, and Cancel leaves no picker', async function () {
+    skipUntilEngineFakes(this);
+    const standIn = standInDocker('c5717-daemon-down');
+    standIn.steer({down: ''});
+    await setUserSetting(DOCKER_PATH, standIn.program);
+    try {
+      const before = windowNames();
+      const dialog = await engineErrorOf();
+      await answerDialog('local', 'Cancel');
+      await new Promise(resolve => setTimeout(resolve, 2000));
+      deepStrictEqual(
+        [
+          dialog,
+          await dialogOf('local'),
+          await quickPickOf('local'),
+          windowNames().length === before.length,
+        ],
+        [ENGINE_ERROR_DIALOG, undefined, undefined, true],
+      );
+    } finally {
+      await setUserSetting(DOCKER_PATH, undefined);
+      standIn.remove();
+    }
+  });
+
+  it('F-0601 AC-65 (c5717-show-log): Show Log on the Docker error dialog of a dead endpoint, in a trusted folder, closes it with no picker and no new window, and the panel shows the Dev Containers terminal', async () => {
+    try {
+      await engineSettingsAre(saved, {
+        'containers.environment': {DOCKER_HOST: DEAD},
+      });
+      const before = windowNames();
+      await engineErrorOf();
+      await answerDialog('local', 'Show Log');
+      await waitFor(
+        'the Dev Containers terminal in the panel',
+        async () =>
+          (await panelTerminalsOf('local')).includes('Dev Containers'),
+        30_000,
+      );
+      deepStrictEqual(
+        [
+          await dialogOf('local'),
+          await quickPickOf('local'),
+          windowNames().length === before.length,
+          await panelTerminalsOf('local'),
+        ],
+        [undefined, undefined, true, ['Dev Containers']],
+      );
+    } finally {
+      await engineSettingsAre(saved, {});
     }
   });
 });

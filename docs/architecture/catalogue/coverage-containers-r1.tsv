@@ -1,6 +1,6 @@
 ac	tag	reason
-F-0101.AC-1	todo	
-F-0101.AC-2	todo	
+F-0101.AC-1	acceptance	
+F-0101.AC-2	acceptance	
 F-0101.AC-3	acceptance	
 F-0101.AC-3b	acceptance	
 F-0101.AC-4	acceptance	
@@ -14,12 +14,12 @@ F-0101.AC-12	todo
 F-0101.AC-13	todo	
 F-0101.AC-14	unit	
 F-0101.AC-15	acceptance	
-F-0101.AC-17	todo	
+F-0101.AC-17	open	(c3033-cancel), (c3033-not-macos), (c-5775-palette-family)
 F-0101.AC-17b	todo	
 F-0101.AC-18	acceptance	
 F-0101.AC-19	acceptance	
 F-0101.AC-20	open	(c3607-commands-while-slow): the commands work while the CLI waits; the offer clauses of both Givens, no wait for the CLI and no Docker error, are the recorded deviation ruling-1808-no-docker-wait of release-1-notes.md, read by ruling-1808-no-docker-wait-part, and this tag does not claim them
-F-0101.AC-21	todo	
+F-0101.AC-21	open	(c74-indicator-menu), (c-5782-attach-menu)
 F-0101.AC-22	todo	
 F-0106.AC-1	unit	
 F-0106.AC-2	acceptance	
@@ -584,7 +584,7 @@ F-0412.AC-8	acceptance
 F-0412.AC-9	acceptance	
 F-0412.AC-10	acceptance	
 F-0412.AC-11	acceptance	
-F-0412.AC-12	todo	
+F-0412.AC-12	acceptance	
 F-0412.AC-13	acceptance	
 F-0412.AC-14	acceptance	
 F-0412.AC-15	acceptance	
@@ -592,17 +592,17 @@ F-0412.AC-16	acceptance
 F-0412.AC-17	acceptance	
 F-0412.AC-18	acceptance	
 F-0412.AC-19	acceptance	
-F-0412.AC-20	todo	
+F-0412.AC-20	acceptance	
 F-0412.AC-21	todo	
 F-0412.AC-22	todo	
-F-0412.AC-23	todo	
-F-0412.AC-24	todo	
-F-0412.AC-25	todo	
-F-0412.AC-26	todo	
-F-0412.AC-27	todo	
-F-0412.AC-28	todo	
-F-0412.AC-29	todo	
-F-0412.AC-30	todo	
+F-0412.AC-23	acceptance	
+F-0412.AC-24	acceptance	
+F-0412.AC-25	acceptance	
+F-0412.AC-26	acceptance	
+F-0412.AC-27	acceptance	
+F-0412.AC-28	acceptance	
+F-0412.AC-29	acceptance	
+F-0412.AC-30	acceptance	
 F-0412.AC-31	acceptance	
 F-0412.AC-32	acceptance	
 F-0412.AC-33	acceptance	
@@ -616,7 +616,7 @@ F-0412.AC-40	todo
 F-0412.AC-41	acceptance	
 F-0412.AC-42	acceptance	
 F-0412.AC-43	acceptance	
-F-0412.AC-44	todo	
+F-0412.AC-44	acceptance	
 F-0414.AC-1	acceptance	
 F-0414.AC-2	acceptance	
 F-0414.AC-3	acceptance	
@@ -713,6 +713,7 @@ F-0415.AC-38	unit
 F-0415.AC-39	acceptance	
 F-0415.AC-40	todo	
 F-0415.AC-41	unit	
+F-0415.AC-42	acceptance	
 F-0416.AC-1	acceptance	
 F-0416.AC-2	acceptance	
 F-0416.AC-3	acceptance	
@@ -920,13 +921,13 @@ F-0502.AC-12	acceptance
 F-0502.AC-13	acceptance	
 F-0502.AC-14	core	core: the title and indicator of a window with no authority are core's; the row proves Close Remote Connection leaves an empty local window and the container exits with code 0
 F-0502.AC-15	acceptance	
-F-0502.AC-16	todo	
+F-0502.AC-16	acceptance	
 F-0502.AC-17	todo	
 F-0502.AC-18	acceptance	
 F-0502.AC-19	acceptance	
 F-0502.AC-20	acceptance	
 F-0502.AC-21	todo	
-F-0502.AC-22	todo	
+F-0502.AC-22	open	(c-5774-attach-close), (c-5774-attach-quit)
 F-0502.AC-23	acceptance	
 F-0502.AC-24	acceptance	
 F-0502.AC-25	acceptance	
@@ -1020,8 +1021,8 @@ F-0504.AC-15	acceptance
 F-0504.AC-16	todo	
 F-0504.AC-17	core	core: the status bar truncates the label and its aria-label
 F-0504.AC-18	todo	
-F-0504.AC-19	todo	
-F-0504.AC-20	todo	
+F-0504.AC-19	acceptance	
+F-0504.AC-20	open	(c5812-ssh-menu): core's Install section and the total, Editor limitation #5811
 F-0504.AC-21	todo	
 F-0504.AC-22	unit	
 F-0504.AC-23	todo	

@@ -30,9 +30,18 @@ side ends. `{kind: 'socket'}` is refused in release 1.
 `relays/relay-host.ts`, called in the connect's phase E (§2 step 5) with the connect's kinds. With no kind it runs
 nothing and gives no variables. Otherwise it writes `relay-host.js` into the server's data folder through this channel
 (as the relay script is, mode 0644, under a name that follows its text) and runs `docker exec -i --user <remote user>
-<containerId> <node> <relay-host.js> <kind>=<socket path> …`, one socket per kind at `/tmp/remote-oss-<kind>-<random>.sock`,
-each created mode 0600. The connect waits for its `ready` frame, at most 10 s (R-79); one that ends, isn't ready in time
-or is cancelled first fails the start, which C10 logs, and the connect goes on with no relays. Its process lives as long
+<containerId> <node> <relay-host.js> <argument> …`, one argument per kind. The relay host makes a folder of its own under
+`/tmp` (random name, mode 0700, the remote user's), and an argument names a kind (`[a-z][a-z0-9-]*`) whose next character
+picks the form: `<kind>` is `<kind>.sock` in that folder, mode 0600, and a kind that cannot be bound ends the relay host;
+`<kind>@<prefix>` is a socket of its own, `<prefix><N>` for the lowest number `N` free by exclusive creation (a file, a link
+or a pipe of that name is passed over); `<kind>=<path>` is exactly the absolute `<path>` (F-1004 BR-12), mode 0600, with
+the folders missing on the way made mode 0700 and existing ones keeping their mode. At `<path>` any socket, answering or not, is removed and the socket bound (after an `EADDRINUSE` once more), so the most
+recent connect or reload holds the path; anything that is no socket (a file, a folder, a link even to a socket, a pipe) is
+left as it is. A kind of the two last forms that cannot be bound is
+left out with one log line naming its kind and path, and the others go on. The `ready` frame's payload is the folder, then
+one line `<kind>=<path>` for each socket of the two last forms that is bound, so the connect knows which kinds are served;
+those sockets stay when the relay host ends. The connect waits for its `ready` frame, at most 10 s (R-79); one that ends,
+isn't ready in time or is cancelled first fails the start, which C10 logs, and the connect goes on with no relays. Its process lives as long
 as the window's connection, and a connect that fails after phase E ends it.
 
 - **Frames** (ours, R-27), on the exec's standard streams both ways: a type byte, a stream number (32-bit,
@@ -57,6 +66,17 @@ as the window's connection, and a connect that fails after phase E ends it.
 - **Kinds:** each personalization card adds its own, with its variable. The harness's `echo` (its host end writes back
   what it reads, variable `REMOTE_OSS_RELAY_ECHO_SOCK`) exists only while `REMOTE_OSS_ACCEPTANCE=1` and
   `REMOTE_OSS_ACCEPTANCE_RELAY_ECHO=1`.
+- **The `gpg` kind** (F-1004, card #5719): its socket is the exact path (`<kind>=<path>`) that the container's own
+  `gpgconf --list-dirs agent-socket` prints, run as the remote user with no `-e` of the connection's environment (so a
+  `GNUPGHOME` of the image's `containerEnv` counts and one of `remoteEnv` does not); one absolute line is accepted, any
+  other output leaves the kind out and is logged. A container with no `gpg`, `gpgconf` or `gpg-agent` on that user's `PATH`
+  gets no kind and no line. The kind sets no variable: GnuPG finds the socket by its own rules. Each stream's host end is
+  the host's `gpgconf --list-dirs agent-extra-socket` (a Unix socket; on Windows its Gpg4win or Cygwin socket file, read
+  for its port and handshake). Once the relay host serves the kind, the host's `pubring.kbx` and `trustdb.gpg` that exist
+  in `gpgconf --list-dirs homedir` are copied into the container's `gpgconf --list-dirs homedir` (made mode 0700), each
+  mode 0600, and a file already there, a link included, is never overwritten. Two windows on one container: the window
+  that connected or reloaded last holds the path, so an earlier window that closes takes nothing from it, and closing the
+  latest window loses the agent until a reload (F-1004 6.13, AC-32, AC-33).
 - **The `ipc` kind** (F-1002 BR-11, F-1005 BR-13, card #5712): one request line `{tool, operation, input}` from the
   container's `relay-ipc.js <tool> <subcommand>`, one answer line, then the stream closes.
 
