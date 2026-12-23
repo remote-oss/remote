@@ -244,7 +244,7 @@ export function createShutdownRegistry(ports: RegistryPorts): ShutdownRegistry {
     return [...connections.values()].find(
       other =>
         other !== connection &&
-        holds(other) &&
+        !holds(other) &&
         (other.containerId === container.id ||
           (engineKeyOf(other.engine) === key &&
             (sameIdentity(other.identity, connection.identity) ||
