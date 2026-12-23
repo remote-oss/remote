@@ -6,6 +6,7 @@ import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {mock} from 'node:test';
 import type {ConnectPhase, Connected, Failed} from 'lib-authority';
+import type {CliBridge} from '../../src/cli/cli-bridge.ts';
 import type {ServerResult} from '../../src/connect/server-steps.ts';
 import {
   devContainerPayloadOf,
@@ -17,6 +18,7 @@ import {
   IPC_KIND,
   FOLDER,
   containerReadsFail,
+  connected,
   inputOf,
   preparedAroundRegister,
   leaveRebuildIntent,
@@ -68,14 +70,6 @@ function heldPreparation(scene: Scene): () => void {
   return () => {
     release?.();
   };
-}
-
-async function connected(scene: Scene) {
-  const result = await scene.connector.connect(inputOf(PAYLOAD));
-  if (!('connectionToken' in result)) {
-    throw new Error(`the connect failed: ${JSON.stringify(result)}`);
-  }
-  return result;
 }
 
 /** The CLI's answer for a configuration whose merged form is `merged`. */
@@ -388,6 +382,77 @@ describe('the container connector: the connect (card containers-08)', () => {
     deepStrictEqual(scene.prepared.length, 1);
   });
 
+  describe('a read made before the engine answered (card #5699, F-0202 AC-59)', () => {
+    type Reading = Awaited<ReturnType<CliBridge['readConfiguration']>>;
+
+    /** A scene whose reads before the container starts answer `first`, then `later` in order, the last one again. */
+    function sceneReading(
+      first: Reading,
+      ...later: Reading[]
+    ): ReturnType<typeof sceneOf> {
+      const scene = sceneOf();
+      let current = first;
+      scene.configuration = () => {
+        const answer = current;
+        current = later.shift() ?? current;
+        return Promise.resolve(answer);
+      };
+      return scene;
+    }
+
+    function readsBefore(scene: ReturnType<typeof sceneOf>): number {
+      return scene.configurationReads.filter(
+        read => read.containerId === undefined,
+      ).length;
+    }
+
+    const second = {
+      kind: 'configuration',
+      configuration: {image: 'node:22', runArgs: ['--second']},
+      workspaceFolder: '/workspaces/proj',
+      workspaceMount: undefined,
+      mergedConfiguration: undefined,
+    } as const;
+
+    it('F-0202 AC-59: a first read that failed, a check that passed and a second read that succeeds go on with the second read’s configuration and no S420', async () => {
+      const scene = sceneReading(
+        {kind: 'configurationFailed', message: 'x'},
+        second,
+      );
+      const result = await scene.connector.connect(inputOf(PAYLOAD));
+      deepStrictEqual(
+        [
+          'reason' in result ? result.reason : undefined,
+          readsBefore(scene),
+          scene.prepared.map(request => request.runArgs),
+        ],
+        [undefined, 2, [['--second']]],
+      );
+    });
+
+    it('F-0202 AC-59: two reads that fail give S420 as before, with the second read’s description', async () => {
+      const scene = sceneReading(
+        {kind: 'configurationFailed', message: 'first'},
+        {kind: 'configurationFailed', message: 'second'},
+      );
+      const result = await scene.connector.connect(inputOf(PAYLOAD));
+      deepStrictEqual(
+        [
+          'reason' in result ? result.reason : undefined,
+          readsBefore(scene),
+          scene.prepared.length,
+        ],
+        [{id: 'S420', values: ['second']}, 2, 0],
+      );
+    });
+
+    it('F-0202 AC-59: a first read that was cancelled is not read again', async () => {
+      const scene = sceneReading({kind: 'cancelled'}, second);
+      await connected(scene);
+      deepStrictEqual([readsBefore(scene), scene.prepared.length], [1, 1]);
+    });
+  });
+
   it('contracts §2 step 3: unusable, discovery failed, a build failure and a cancel are rows 4, 5, 5 and 11', async () => {
     const kinds: string[] = [];
     for (const outcome of [
@@ -405,6 +470,27 @@ describe('the container connector: the connect (card containers-08)', () => {
       'containerSetupFailed',
       'containerSetupFailed',
       'cancelled',
+    ]);
+  });
+
+  it('F-0412 AC-12, AC-25: a build failure marked as the obsolete Debian one has the reason S343, and an unmarked one the generic reason', async () => {
+    const reasons: unknown[] = [];
+    for (const marked of [true, false]) {
+      const scene = sceneOf();
+      scene.outcome = {
+        kind: 'buildFailed',
+        message: 'x',
+        ...(marked ? {obsoleteDebian: true as const} : {}),
+      };
+      const result = await scene.connector.connect(inputOf(PAYLOAD));
+      reasons.push([
+        'kind' in result ? result.kind : result,
+        'reason' in result ? result.reason : result,
+      ]);
+    }
+    deepStrictEqual(reasons, [
+      ['buildFailed', {id: 'S343'}],
+      ['containerSetupFailed', {id: 'S034'}],
     ]);
   });
 
@@ -2402,7 +2488,7 @@ describe('the container connector: cancelling (card containers-08)', () => {
           resolve(STARTED_SERVER);
         };
       });
-    const result = await cancelledConnect(scene, gate, 7);
+    const result = await cancelledConnect(scene, gate, 13);
     deepStrictEqual(
       [failedKind(result), scene.relayRequests.length],
       ['cancelled', 0],
@@ -2419,7 +2505,7 @@ describe('the container connector: cancelling (card containers-08)', () => {
           resolve();
         };
       });
-    const result = await cancelledConnect(scene, gate, 8);
+    const result = await cancelledConnect(scene, gate, 11);
     deepStrictEqual(
       [
         failedKind(result),
@@ -2437,7 +2523,7 @@ describe('the container connector: cancelling (card containers-08)', () => {
       new Promise(resolve => {
         gate.release = resolve;
       });
-    const result = await cancelledConnect(scene, gate, 10);
+    const result = await cancelledConnect(scene, gate, 13);
     deepStrictEqual(
       [failedKind(result), scene.relays.map(relay => relay.closed)],
       ['cancelled', [1]],
@@ -3298,6 +3384,7 @@ describe('the container connector: the remote environment (card containers-45)',
       kind: 'started',
       host: {
         variables: {ALPHA: 'relay', BRAVO: 'relay', ECHO_SOCK: '/tmp/e.sock'},
+        kinds: [],
         dispose: () => undefined,
       },
     };
@@ -3659,6 +3746,33 @@ describe('the container connector: the extensions cache after the start (#1810)'
     ]);
   });
 
+  it('F-1007 AC-1, AC-17: the background run gets the dotfiles the user’s settings name, and the container’s machine file’s over them; with no repository it gets none', async () => {
+    const byUser = sceneOf();
+    byUser.personalization.dotfilesRepository = 'owner/user';
+    byUser.personalization.dotfilesInstallCommand = 'make-setup';
+    const byMachine = sceneOf();
+    byMachine.personalization.dotfilesRepository = 'owner/user';
+    byMachine.machineSettingsFile = '{"dotfiles.repository": "owner/machine"}';
+    const none = sceneOf();
+    await Promise.all([
+      connected(byUser),
+      connected(byMachine),
+      connected(none),
+    ]);
+    deepStrictEqual(
+      [
+        byUser.backgroundDotfiles,
+        byMachine.backgroundDotfiles,
+        none.backgroundDotfiles,
+      ],
+      [
+        [{repository: 'owner/user', installCommand: 'make-setup'}],
+        [{repository: 'owner/machine'}],
+        [undefined],
+      ],
+    );
+  });
+
   it('F-0410 with brief-personalization §1 step 4: a failed blocking command ends the connect with the setup failure, and the server never starts', async () => {
     const scene = sceneOf();
     scene.blockingResult = {
@@ -3709,6 +3823,7 @@ describe('the container connector: the extensions cache after the start (#1810)'
       kind: 'started',
       host: {
         variables: {REMOTE_CONTAINERS_IPC: '/tmp/i.sock'},
+        kinds: [],
         dispose: () => undefined,
       },
     };
@@ -4108,7 +4223,11 @@ describe('the container connector: the extensions cache after the start (#1810)'
     const scene = sceneOf();
     scene.relayHostStart = {
       kind: 'started',
-      host: {variables: {ECHO_SOCK: '/tmp/e.sock'}, dispose: () => undefined},
+      host: {
+        variables: {ECHO_SOCK: '/tmp/e.sock'},
+        kinds: [],
+        dispose: () => undefined,
+      },
     };
     await connected(scene);
     deepStrictEqual(scene.lifecycleRuns, [
@@ -4132,6 +4251,7 @@ describe('the container connector: the extensions cache after the start (#1810)'
           REMOTE_CONTAINERS_SOCKETS:
             '["/tmp/remote-oss-abc123/ssh-agent.sock"]',
         },
+        kinds: [],
         dispose: () => undefined,
       },
     };

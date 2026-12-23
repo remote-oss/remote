@@ -18,6 +18,7 @@ import {
 } from '../authority/payload.ts';
 import type {PreReloadProgress} from './pre-reload-progress.ts';
 import type {PinnedEngine} from '../engine/effective-engine.ts';
+import {leaveNoRecentEntry, type NoRecentHandoffs} from './no-recent-entry.ts';
 import {
   type RebuildHandoffs,
   type RebuildOptions,
@@ -56,6 +57,8 @@ export interface ReloadRequest {
   folder: string;
   /** Set in a window reached through another remote: that remote's authority, which the container's carries as its outer hop. */
   outer?: DecodedTarget;
+  /** Set to keep the opened folder out of the editor's recent entries: the editor adds none, and the connect leaves its own out. */
+  noRecentEntry?: {handoffs: NoRecentHandoffs};
   /** Set for a saved workspace: the path of its `.code-workspace` file relative to `folder`, with `/` separators. */
   workspaceFile?: string;
   /** The Docker executable the context is asked of. */
@@ -65,6 +68,11 @@ export interface ReloadRequest {
   progress: PreReloadProgress;
   /** Set by a rebuild command: the intent to leave, and where. */
   rebuild?: {options: RebuildOptions; intents: RebuildHandoffs};
+}
+
+/** The text of a failure, whether or not it is an `Error`. */
+function reasonOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
 }
 
 /** The payload of `configFile` of `folder`, with the engine the window is pinned to. */
@@ -108,6 +116,8 @@ export async function reloadIntoContainer(
 ): Promise<boolean> {
   const {logger} = ports;
   const {title, folder, chosen, rebuild} = request;
+  const unlisted =
+    request.noRecentEntry === undefined ? {} : {noRecentEntry: true};
   // The checks before the reload are the reading of the configuration, which ends here; the engine is asked after the
   // progress, which would otherwise outlast the reading by the engine query and the store of a rebuild.
   request.progress.close();
@@ -121,10 +131,17 @@ export async function reloadIntoContainer(
     try {
       await storeRebuildIntent(rebuild.intents, payload, rebuild.options);
     } catch (error) {
-      logger.warn(
-        `the rebuild intent could not be stored: ${error instanceof Error ? error.message : String(error)}`,
-      );
+      logger.warn(`the rebuild intent could not be stored: ${reasonOf(error)}`);
       return false;
+    }
+  }
+  if (request.noRecentEntry !== undefined) {
+    try {
+      await leaveNoRecentEntry(request.noRecentEntry.handoffs, payload);
+    } catch (error) {
+      logger.warn(
+        `the hand-off of an open with no recent entry could not be stored: ${reasonOf(error)}`,
+      );
     }
   }
   if (request.target === 'current') {
@@ -146,11 +163,13 @@ export async function reloadIntoContainer(
           path: chosen.workspaceFolder,
           pathKind: 'folder',
           target: request.target,
+          ...unlisted,
         }
       : {
           path: posix.join(chosen.workspaceFolder, request.workspaceFile),
           pathKind: 'workspace',
           target: request.target,
+          ...unlisted,
         },
   );
   if (opened.kind === 'rejected') {

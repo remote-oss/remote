@@ -186,6 +186,7 @@ function labelsFromExplorer(): string[] {
   return [
     'wsl-linux',
     'wsl-linux-web',
+    'wsl-mac',
     'wsl',
     'wsl-trust',
     'wsl-absent',
@@ -196,6 +197,7 @@ function labelsFromExplorer(): string[] {
     'containers-wsl',
     'containers-distro-only',
     'containers-desktop',
+    'containers-desktop-tr',
     'wsl-linux-standdown',
     'explorer',
     'explorer-alone',
@@ -599,7 +601,7 @@ describe('the launches of the VSCodium run', () => {
     );
   });
 
-  it('D-85: the labels are local, remote, reconnect, agent, agent-off, x11, x11-noxauth, the failing connects in the order of the cases file, then terminal, socket, slow, the client searches, terminal-pick, windows, terminal-login, passphrase-input, terminal-odd, passphrase-late, login-shells and its Ubuntu part, preconnect, default-ports, no-proposals, cli-path, the two wsl-linux launches, wsl, wsl-linux-standdown, the nine explorer launches, the three trust launches, the five containers launches, containers-podman, the ports cases in the order of theirs and the six genuine launches last, and containers-view last, because its rows empty the run’s daemon', () => {
+  it('D-85: the labels are local, remote, reconnect, agent, agent-off, x11, x11-noxauth, the failing connects in the order of the cases file, then terminal, socket, slow, the client searches, terminal-pick, windows, terminal-login, passphrase-input, terminal-odd, passphrase-late, login-shells and its Ubuntu part, preconnect, default-ports, no-proposals, cli-path, the two wsl-linux launches, wsl-mac, wsl, wsl-linux-standdown, the nine explorer launches, the three trust launches, the five containers launches, containers-podman, the ports cases in the order of theirs and the six genuine launches last, and containers-view last, because its rows empty the run’s daemon', () => {
     deepStrictEqual(
       launches.map(launch => launch.label),
       [
@@ -827,6 +829,7 @@ describe('the launches of the VSCodium run', () => {
         ['cli-licence', undefined, true, undefined],
         ['wsl-linux', ['remote-oss.remote-wsl'], true, undefined],
         ['wsl-linux-web', ['remote-oss.remote-wsl'], true, undefined],
+        ['wsl-mac', ['remote-oss.remote-wsl'], true, undefined],
         ['wsl', ['remote-oss.remote-wsl'], true, undefined],
         ['wsl-trust', ['remote-oss.remote-wsl'], true, undefined],
         ['wsl-absent', ['remote-oss.remote-wsl'], true, undefined],
@@ -843,6 +846,12 @@ describe('the launches of the VSCodium run', () => {
         ],
         [
           'containers-desktop',
+          ['remote-oss.remote-containers'],
+          true,
+          undefined,
+        ],
+        [
+          'containers-desktop-tr',
           ['remote-oss.remote-containers'],
           true,
           undefined,
@@ -1165,6 +1174,13 @@ describe('the launches of the VSCodium run', () => {
           'containers-desktop',
           'containers-desktop',
           {...shared, 'dev.containers.logLevel': 'debug'},
+          undefined,
+          undefined,
+        ],
+        [
+          'containers-desktop-tr',
+          'containers-desktop-trust',
+          {...shared, 'security.workspace.trust.startupPrompt': 'never'},
           undefined,
           undefined,
         ],
@@ -1518,6 +1534,7 @@ describe('the launches of the VSCodium run', () => {
         'containers-wsl',
         'containers-distro-only',
         'containers-desktop',
+        'containers-desktop-tr',
         ...CONTAINERS_LAUNCHES,
         'extensionpack',
         'extensionpack-german',
@@ -1573,6 +1590,18 @@ describe('the launches of the VSCodium run', () => {
           {
             'window.title': '[${rootName}]',
             'window.dialogStyle': 'custom',
+            'security.workspace.trust.startupPrompt': 'never',
+          },
+        ],
+        [
+          'containers-desktop-tr',
+          true,
+          {
+            'window.title': '[${rootName}]',
+            'window.dialogStyle': 'custom',
+            'files.simpleDialog.enable': true,
+            'remote.serverDownloadBaseUrl': '${HARNESS_DOWNLOADS_LOCAL}/ok',
+            'workbench.startupEditor': 'none',
             'security.workspace.trust.startupPrompt': 'never',
           },
         ],
@@ -1948,7 +1977,7 @@ describe('the launches of the VSCodium run', () => {
     );
   });
 
-  it('tooling-51, connect-84, containers-101, tooling-168, #2355: socket-prime (a part of socket), the containers-podman launch, ssh-containers-exec, cli-path, wsl, the ports and install primers and the six genuine launches are named only, and only the genuine ones start VS Code', () => {
+  it('tooling-51, connect-84, containers-101, tooling-168, #2355: socket-prime (a part of socket), the containers-podman launch, ssh-containers-exec, cli-path, wsl-mac, wsl, the ports and install primers and the six genuine launches are named only, and only the genuine ones start VS Code', () => {
     deepStrictEqual(
       launches
         .filter(
@@ -1963,6 +1992,7 @@ describe('the launches of the VSCodium run', () => {
         'ssh-first-clone',
         'cli-path',
         'cli-licence',
+        'wsl-mac',
         'wsl',
         'wsl-trust',
         'wsl-absent',
@@ -1973,6 +2003,7 @@ describe('the launches of the VSCodium run', () => {
         'containers-wsl',
         'containers-distro-only',
         'containers-desktop',
+        'containers-desktop-tr',
         'containers-podman',
         'ports-reuse-prime',
         'install-install-present-prime',
@@ -3611,6 +3642,12 @@ describe('the platform cases (card coverage-12)', () => {
             PATH: 'C:\\Program Files\\Docker\\Docker\\resources\\bin<pathsep><path>',
           },
         ],
+        [
+          'containers-desktop-tr',
+          {
+            PATH: 'C:\\Program Files\\Docker\\Docker\\resources\\bin<pathsep><path>',
+          },
+        ],
         ['containers-a', {PATH: '<run>/browser-bin<pathsep><path>'}],
         ['containers-b', {PATH: '<run>/browser-bin<pathsep><path>'}],
         [
@@ -3687,6 +3724,7 @@ describe('the platform cases (card coverage-12)', () => {
             DOCKER_HOST: '',
           },
         ],
+        ['containers-agent', {GNUPGHOME: '<run>/gnupg'}],
         ['containers-agent-dead', {SSH_AUTH_SOCK: '<run>/dead-agent.sock'}],
         [
           'containers-volume',

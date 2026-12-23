@@ -7,6 +7,10 @@ import {cacheVolumeOf} from '../../src/lifecycle/cache-volume.ts';
 /** The settings that have a legacy twin, as the extension's table declares them. */
 const PAIRS = Object.values(settings).filter(entry => 'legacyId' in entry);
 
+/** The pairs whose replacement wins when both keys hold a value, and the three whose twin does (F-0102 BR-4). */
+const REPLACEMENT_PAIRS = PAIRS.filter(entry => entry.winner === 'current');
+const TWIN_PAIRS = PAIRS.filter(entry => entry.winner === 'legacy');
+
 /** What the editor reports for the keys of `entry`: `current` for its key, `legacy` for its twin. */
 function read(
   entry: (typeof PAIRS)[number],
@@ -25,20 +29,57 @@ function read(
 }
 
 describe('the settings with a legacy twin, read through the table (card #3827, F-0102 AC-7, AC-8, AC-25)', () => {
-  it('F-0102 3.2: the table declares the twins of the eight settings the extension contributes them for', () => {
+  it('F-0102 3.2: the table declares the twins of the eleven settings the extension contributes them for', () => {
     deepStrictEqual(PAIRS.map(entry => entry.legacyId).sort(), [
       'remote.containers.cacheVolume',
       'remote.containers.copyGitConfig',
       'remote.containers.defaultExtensions',
       'remote.containers.dockerComposePath',
       'remote.containers.dockerPath',
+      'remote.containers.dotfiles.installCommand',
+      'remote.containers.dotfiles.repository',
+      'remote.containers.dotfiles.targetPath',
       'remote.containers.gitCredentialHelperConfigLocation',
       'remote.containers.repositoryConfigurationPaths',
       'remote.containers.workspaceMountConsistency',
     ]);
   });
 
-  for (const entry of PAIRS) {
+  it('F-0102 BR-4, F-1007 3.2: the twins of the three dotfiles settings are the ones that win', () => {
+    deepStrictEqual(TWIN_PAIRS.map(entry => entry.id).sort(), [
+      'dotfiles.installCommand',
+      'dotfiles.repository',
+      'dotfiles.targetPath',
+    ]);
+  });
+
+  for (const entry of TWIN_PAIRS) {
+    describe(`${entry.id} and ${entry.legacyId}, whose twin wins`, () => {
+      it('F-0102 AC-7: the twin takes effect when only it holds a value', () => {
+        deepStrictEqual(
+          read(entry, {}, {globalValue: 'legacy value'}),
+          'legacy value',
+        );
+      });
+
+      it('F-0102 BR-4: the twin wins when both hold a value, and an empty twin or a null one does not count', () => {
+        deepStrictEqual(
+          [
+            read(
+              entry,
+              {globalValue: 'current value'},
+              {globalValue: 'legacy value'},
+            ),
+            read(entry, {globalValue: 'current value'}, {globalValue: ''}),
+            read(entry, {globalValue: 'current value'}, {globalValue: null}),
+          ],
+          ['legacy value', 'current value', 'current value'],
+        );
+      });
+    });
+  }
+
+  for (const entry of REPLACEMENT_PAIRS) {
     describe(`${entry.id} and ${entry.legacyId}`, () => {
       it('F-0102 AC-7: the twin takes effect when only it holds a value', () => {
         deepStrictEqual(

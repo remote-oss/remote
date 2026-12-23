@@ -16,6 +16,10 @@ export interface EffectiveOptions {
   localForwards: string[];
   /** Whether `ssh -G` printed `clearallforwardings yes`; `false` when it printed `no` or said nothing. */
   clearAllForwardings: boolean;
+  /** The value `ssh -G` printed for `controlmaster`, lower case: `true` and `false` for the yes and no states, else `auto`, `ask` or `autoask`; absent when it printed none. */
+  controlMaster?: string;
+  /** Absent when the configuration sets none. */
+  controlPath?: string;
 }
 
 /** The outcome of reading `ssh -G` output: the options, or the reason they could not be read. */
@@ -57,6 +61,14 @@ export function parseEffectiveOptions(text: string): EffectiveOptionsResult {
   const connectTimeout = values.get('connecttimeout')?.[0];
   if (connectTimeout !== undefined && !UNSET_VALUES.has(connectTimeout)) {
     options.connectTimeout = connectTimeout;
+  }
+  const controlMaster = values.get('controlmaster')?.[0]?.toLowerCase();
+  if (controlMaster !== undefined && controlMaster !== '') {
+    options.controlMaster = controlMaster;
+  }
+  const controlPath = values.get('controlpath')?.[0];
+  if (controlPath !== undefined && !UNSET_VALUES.has(controlPath)) {
+    options.controlPath = controlPath;
   }
   const remoteCommand = values.get('remotecommand')?.[0];
   if (remoteCommand !== undefined && !UNSET_VALUES.has(remoteCommand)) {

@@ -13,6 +13,7 @@ import {
 import path from 'node:path';
 import {
   callCommand,
+  inWindow,
   readUserSettings,
   variable,
   windowNames,
@@ -24,6 +25,7 @@ import {
   notifications,
   pressControlAlt,
   quickPickOf,
+  titleActions,
 } from '../windows/renderer.ts';
 
 /** A folder of the run named `label` holding `files`. */
@@ -44,6 +46,26 @@ export async function wslPaletteEntries(name: string): Promise<string[]> {
   return (await paletteItems(name, 'WSL')).filter(item =>
     item.startsWith('WSL: '),
   );
+}
+
+/** The view whose title carries the Add a Distro button on Windows. */
+const TARGETS_VIEW = 'WSL Targets';
+
+/**
+ * What the Remote Explorer of window `name` offers for "Add a Distro", read three seconds after it opens: the buttons
+ * of the title of the WSL Targets view and the palette's items for the command.
+ */
+export async function addDistroSurfaces(
+  name: string,
+): Promise<{buttons: string[]; palette: string[]}> {
+  await inWindow(name, 'workbench.view.remote');
+  await new Promise(resolve => setTimeout(resolve, 3000));
+  return {
+    buttons: await titleActions(name, TARGETS_VIEW),
+    palette: (await paletteItems(name, 'Add a Distro')).filter(item =>
+      item.includes('Add a Distro'),
+    ),
+  };
 }
 
 /** Everything in window `name` that a command doing nothing must leave as it was. */

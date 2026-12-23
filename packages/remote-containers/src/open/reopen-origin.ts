@@ -16,6 +16,8 @@ export interface ReopenOriginPorts {
   origin(): ReopenOrigin | undefined;
   /** Whether the window has a folder or workspace open. */
   folderOpen(): boolean;
+  /** Whether the window is attached to a running container, which was not opened from a folder on this machine; read at each invocation. */
+  attached(): boolean;
   /** Whether the window's container works on a volume (a clone or an explored volume), which has no host folder to go back to; read at each invocation. */
   onVolume(): boolean;
   /** Whether the window's container works on a volume that lives on a Remote - SSH host; read at each invocation. */
@@ -48,7 +50,7 @@ export function reopenOriginHandlersOf(ports: ReopenOriginPorts): {
       if (!ports.folderOpen()) {
         return;
       }
-      if (ports.onVolume()) {
+      if (ports.onVolume() || ports.attached()) {
         ports.inform(ports.translate(REOPEN_TEMPLATES.S009));
         return;
       }

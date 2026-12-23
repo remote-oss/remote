@@ -18,6 +18,7 @@ const STAND_IN_BODY = `export MSYS2_ENV_CONV_EXCL=DOCKER_HOST:DOCKER_CONFIG
 folder=$(dirname "$0")
 started=$(date +%s%3N)
 echo "$started $*" >>"$folder/calls"
+echo "$started arrived=$DOCKER_HOST file=$(cat "$folder/host" 2>/dev/null)" >>"$folder/hosts"
 if [ -f "$folder/silent" ] && [ "$1" = version ]; then echo "$started $(date +%s%3N)" >>"$folder/ends"; exit 1; fi
 if [ -f "$folder/delay" ]; then sleep "$(cat "$folder/delay")"; fi
 if [ -f "$folder/host" ]; then export DOCKER_HOST="$(cat "$folder/host")"; fi
@@ -54,6 +55,8 @@ export interface DockerExeStandIn {
   steer(files: Readonly<Record<string, string | undefined>>): void;
   /** The calls the stand-in got so far, oldest first. */
   calls(): RecordedCall[];
+  /** For each call, oldest first, the DOCKER_HOST it arrived with and the address its `host` file held when it started. */
+  hosts(): RecordedCall[];
   /** When the calls made while `timed` was steered started and ended (milliseconds since the epoch), in the order they ended. */
   ends(): EndedCall[];
   /** Removes the stand-in's folder. */
@@ -77,7 +80,12 @@ export function steerFolder(
 
 /** The calls recorded in `folder`'s `calls` file; none when the stand-in was never run. */
 export function callsIn(folder: string): RecordedCall[] {
-  const file = path.join(folder, 'calls');
+  return recordedIn(folder, 'calls');
+}
+
+/** The lines of `folder`'s record `name`, each as the time it starts with and the rest; none when there is no such record. */
+export function recordedIn(folder: string, name: string): RecordedCall[] {
+  const file = path.join(folder, name);
   if (!existsSync(file)) {
     return [];
   }
@@ -133,6 +141,7 @@ export function dockerExeStandIn(
   const program = scriptProgram(folder, 'docker', STAND_IN_BODY);
   writeFileSync(path.join(folder, 'real'), real);
   rmSync(path.join(folder, 'calls'), {force: true});
+  rmSync(path.join(folder, 'hosts'), {force: true});
   rmSync(path.join(folder, 'ends'), {force: true});
   return {
     program,
@@ -140,6 +149,7 @@ export function dockerExeStandIn(
       steerFolder(folder, files);
     },
     calls: () => callsIn(folder),
+    hosts: () => recordedIn(folder, 'hosts'),
     ends: () => endsIn(folder),
     remove: () => {
       try {

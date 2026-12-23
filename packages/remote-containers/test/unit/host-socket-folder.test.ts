@@ -110,6 +110,7 @@ describe('the folder of the shutdown helper on an SSH host (card #5665)', () => 
       shell: string,
       runtime: string,
       temporary: string,
+      socketName = SOCKET_NAME,
     ): ReturnType<typeof socketFolderVerdictOf> {
       const result = spawnSync(
         'sh',
@@ -122,7 +123,7 @@ describe('the folder of the shutdown helper on an SSH host (card #5665)', () => 
           'remote-oss-shutdown',
           runtime,
           temporary,
-          SOCKET_NAME,
+          socketName,
         ],
         {encoding: 'utf8'},
       );
@@ -212,6 +213,16 @@ describe('the folder of the shutdown helper on an SSH host (card #5665)', () => 
               {kind: 'refused', reason: 'bad-socket'},
             ],
           );
+        });
+
+        it('checks no socket when none is named, even when the folder holds a file of any name', () => {
+          const runtime = path.join(base, 'runtime');
+          mkdirSync(runtime, {mode: 0o700});
+          writeFileSync(path.join(runtime, SOCKET_NAME), '');
+          deepStrictEqual(runWith(shell, runtime, base, ''), {
+            kind: 'ready',
+            folder: runtime,
+          });
         });
 
         it('accepts a socket of the user that is a socket', async () => {

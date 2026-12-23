@@ -51,7 +51,11 @@ import {
 } from '../volumes/volume-payload.ts';
 import type {IntentMemento} from '../state/timed-store.ts';
 import {knownName, recordKnownName} from './known-names.ts';
-import {type RecentLabelPorts, storeRecentLabel} from './recent-label.ts';
+import {
+  type RecentLabelPorts,
+  storeRecentLabel,
+  storeVolumeRecentLabel,
+} from './recent-label.ts';
 import {type WindowIdentity, workspaceSuffixOf} from './window-identity.ts';
 import {
   type RecoveryWindowPorts,
@@ -99,6 +103,8 @@ export interface ConnectorRegistrationHost {
   presenter: Omit<RecoveryPorts, 'disconnected'>;
   /** The Open Recent entry of the window, which gets its label once the window first connects. */
   recentLabel: RecentLabelPorts;
+  /** Whether the open that led to this connect, named by its authority's payload, asked for no Open Recent entry; taken once. */
+  noRecentEntry(payload: string): boolean;
   /** The profile's global state, which keeps the names of the folders it connected. */
   knownNames: IntentMemento;
   translate: Translate;
@@ -108,14 +114,20 @@ export interface ConnectorRegistrationHost {
   recovery: RecoveryWindowPorts;
 }
 
+/** The volume the window `decoded` is on, or none when it is another window. */
+function volumeOf(
+  decoded: DecodedTarget | undefined,
+): DevContainerVolume | undefined {
+  return decoded === undefined || !('payload' in decoded.target)
+    ? undefined
+    : volumeTargetOf(decoded.target.payload);
+}
+
 /** The recovery container's volume the window `decoded` is, or none when it is another window. */
 function recoveryOf(
   decoded: DecodedTarget | undefined,
 ): DevContainerVolume | undefined {
-  const volume =
-    decoded === undefined || !('payload' in decoded.target)
-      ? undefined
-      : volumeTargetOf(decoded.target.payload);
+  const volume = volumeOf(decoded);
   return volume?.recovery === true ? volume : undefined;
 }
 
@@ -353,15 +365,35 @@ export async function registerContainerResolver(
             );
           });
         }
+        const volume = volumeOf(connection.decodedTarget);
+        const facts = connector.volumeFacts();
         if (folder !== undefined && !recentLabelStored) {
           recentLabelStored = true;
-          void storeRecentLabel(
-            host.recentLabel,
-            translate,
-            served.logger,
-            folder,
-            connector.heldIdentity()?.context,
-          );
+          if (!host.noRecentEntry(connection.decodedTarget.rawHostString)) {
+            void storeRecentLabel(
+              host.recentLabel,
+              translate,
+              served.logger,
+              folder,
+              connector.heldIdentity()?.context,
+            );
+          }
+        } else if (
+          volume !== undefined &&
+          volume.recovery !== true &&
+          facts !== undefined &&
+          !recentLabelStored
+        ) {
+          recentLabelStored = true;
+          if (!host.noRecentEntry(connection.decodedTarget.rawHostString)) {
+            void storeVolumeRecentLabel(
+              host.recentLabel,
+              translate,
+              served.logger,
+              volume,
+              facts,
+            );
+          }
         }
       } else {
         queueMicrotask(() => {

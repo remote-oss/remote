@@ -3,6 +3,7 @@ import {closeWindow} from '../windows/harness.ts';
 import {openFolderWindow} from '../windows/folder-windows.ts';
 import {pressControlAlt} from '../windows/renderer.ts';
 import {
+  addDistroSurfaces,
   bindKeys,
   effectsOf,
   PICKER_KEYS,
@@ -100,6 +101,18 @@ describe('WSL in the browser build, on a Linux desktop standing in for it (card 
       );
     } finally {
       restore();
+    }
+  });
+
+  it('F-6102 AC-18 (c5680-no-button-web): in the browser build the Remote Explorer shows no Add a Distro button, and the palette does not list the command', async () => {
+    const name = await openFolderWindow(runFolder('c5680-no-button-web'));
+    try {
+      deepStrictEqual(await addDistroSurfaces(name), {
+        buttons: [],
+        palette: [],
+      });
+    } finally {
+      await closeWindow(name);
     }
   });
 });
