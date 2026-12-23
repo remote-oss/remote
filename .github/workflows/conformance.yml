@@ -436,7 +436,9 @@ jobs:
       # names its key. The step ends with a login through the alias that may ask nothing.
       - name: This machine's own SSH host, for the profiles whose SSH target names no variant
         id: sshhost
-        if: steps.targets.outputs.host == 'true'
+        # a self-hosted runner's own sshd and accounts are its owner's, so the step runs on hosted runners only; elsewhere
+        # those profiles' cases stay not provisionable
+        if: runner.environment == 'github-hosted' && steps.targets.outputs.host == 'true'
         run: |
           if [ ! -x /usr/sbin/sshd ]; then
             sudo apt-get update -qq
