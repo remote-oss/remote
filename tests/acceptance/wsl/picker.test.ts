@@ -100,14 +100,14 @@ function groupOf(
   ];
 }
 
-/** The separators of `groups` below the group whose separator is `separator`, in order. */
-function separatorsAfter(
+/** The separators of `groups` above the group whose separator is `separator`, in order. */
+function separatorsBefore(
   groups: ReadonlyArray<{label: string; separator: string | undefined}>,
   separator: string,
 ): string[] {
   const start = groups.findIndex(each => each.separator === separator);
   return groups
-    .slice(start + 1)
+    .slice(0, Math.max(start, 0))
     .flatMap(each =>
       each.separator === undefined || each.separator === ''
         ? []
@@ -425,7 +425,7 @@ describe('the distro picker and the connect commands (card #5656)', function () 
     }
   });
 
-  it('F-6202 AC-2, AC-22 (pick-menu): the remote menu’s WSL group holds Connect to WSL, focused, then Connect to WSL using Distro..., above core’s Install group; with wsl.openInNewWindow set it holds their new-window forms', async () => {
+  it('F-6202 AC-2, AC-22 (pick-menu): the remote menu’s WSL group holds Connect to WSL, focused, then Connect to WSL using Distro..., with core’s Install group never above it; with wsl.openInNewWindow set it holds their new-window forms', async () => {
     const plain = await indicatorMenu('local');
     await pressEscape('local');
     await inWindow('local', 'setContext', 'wsl.openInNewWindow', true);
@@ -441,7 +441,7 @@ describe('the distro picker and the connect commands (card #5656)', function () 
         plain: [
           groupOf(plain.groups, 'WSL'),
           plain.focused,
-          separatorsAfter(plain.groups, 'WSL').includes('Install'),
+          separatorsBefore(plain.groups, 'WSL').includes('Install'),
         ],
         newWindow: groupOf(newWindow.groups, 'WSL'),
       },
@@ -449,7 +449,7 @@ describe('the distro picker and the connect commands (card #5656)', function () 
         plain: [
           ['Connect to WSL', 'Connect to WSL using Distro...'],
           'Connect to WSL',
-          true,
+          false,
         ],
         newWindow: [
           'Connect to WSL in New Window',
