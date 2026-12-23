@@ -67,14 +67,36 @@ const LINUX_PWSH_OUTPUT =
   `\u001b[?1lREMOTE-OSS-PROBE-${NONCE}-DONE\n`;
 
 describe('the platform probe of a session whose host platform is unknown (card server-27, #1835)', () => {
-  it("#1835: the probe is four echo lines carrying the connection's nonce: a start that answers nothing, the OS name for cmd, the home for PowerShell, and the end", () => {
+  it("#1835: the probe is five echo lines carrying the connection's nonce: a start that answers nothing, the OS name for cmd, the home for PowerShell, the account's shell, and the end", () => {
     deepStrictEqual(platformProbeInput(NONCE).split('\n'), [
       `echo REMOTE-OSS-PROBE-${NONCE}-START`,
       `echo REMOTE-OSS-PROBE-${NONCE}-%OS%`,
       `echo REMOTE-OSS-HOME-${NONCE}-$HOME`,
+      `echo REMOTE-OSS-SHELL-${NONCE}-$SHELL`,
       `echo REMOTE-OSS-PROBE-${NONCE}-DONE`,
       '',
     ]);
+  });
+
+  it('#3574: the reader tells a bash login shell by the path its answer carries, and no other shell, nor an answer of another connection', () => {
+    deepStrictEqual(
+      [
+        `${NONCE}-/bin/bash`,
+        `${NONCE}-/usr/local/bin/bash`,
+        `${NONCE}-bash`,
+        `${NONCE}-/bin/tcsh`,
+        `${NONCE}-/bin/mksh`,
+        `${NONCE}-/bin/rbash`,
+        `${NONCE}-$SHELL`,
+        `${NONCE}-`,
+        'ffff-/bin/bash',
+      ].map(answer => {
+        const reader = new PlatformProbeReader(NONCE);
+        reader.hear(`REMOTE-OSS-SHELL-${answer}`);
+        return reader.isBash;
+      }),
+      [true, true, true, false, false, false, false, false, false],
+    );
   });
 
   it('#1835: cmd, Windows PowerShell 5.1 and PowerShell 7 on Windows each read as windows, once, at the end line', () => {

@@ -210,7 +210,7 @@ F-5103.AC-40	todo
 F-5103.AC-41	todo	
 F-5901.AC-1	unit	
 F-5901.AC-2	recorded	
-F-5901.AC-3	unit	
+F-5901.AC-3	open	(c2992-manifest), (c2992-report-issue): the target is derived by core from bugs.url (§3); the reporter shows it only through a live GitHub search, Tool limitation #5535
 F-5901.AC-4	recorded	
 F-5901.AC-5	unit	
 F-5901.AC-6	acceptance	

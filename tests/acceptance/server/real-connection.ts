@@ -129,6 +129,7 @@ export class WindowSide {
             externalAskpass: false,
             askpassFirstMessageMilliseconds: 5000,
             hostPlatform: 'unknown',
+            serverDataFolderName: '.remote-oss-server',
           },
         }),
       policy: {kind: 'graceAfterLastLease', milliseconds: GRACE_MILLISECONDS},

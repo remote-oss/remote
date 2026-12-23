@@ -4,7 +4,11 @@
  * running progress.
  */
 
-import type {EditorResolver, ResolverEditor} from '../resolver/host.ts';
+import {
+  PROGRESS_SHOWN_MILLISECONDS,
+  type EditorResolver,
+  type ResolverEditor,
+} from '../resolver/host.ts';
 
 /** The fake editor and what a test can do with it. */
 export interface RecordingResolverEditor {
@@ -31,7 +35,7 @@ export function recordingResolverEditor(
 ): RecordingResolverEditor {
   let resolver: EditorResolver | undefined;
   let cancel: (() => void) | undefined;
-  const timers = new Set<() => void>();
+  const timers = new Set<{milliseconds: number; callback: () => void}>();
   let running = 0;
   const editor: ResolverEditor = {
     registerRemoteAuthorityResolver: (authorityPrefix, registered) => {
@@ -58,14 +62,22 @@ export function recordingResolverEditor(
         } finally {
           cancel = undefined;
           running -= 1;
+          // Core has kept a progress on screen for its least time by the time the progress has ended.
+          for (const timer of [...timers]) {
+            if (timer.milliseconds === PROGRESS_SHOWN_MILLISECONDS) {
+              timers.delete(timer);
+              timer.callback();
+            }
+          }
         }
       },
     },
     startTimer: (milliseconds, callback) => {
       events.push(`timer ${String(milliseconds)}`);
-      timers.add(callback);
+      const timer = {milliseconds, callback};
+      timers.add(timer);
       return () => {
-        timers.delete(callback);
+        timers.delete(timer);
       };
     },
     notAvailable: (message, handled) => {
@@ -95,9 +107,9 @@ export function recordingResolverEditor(
       cancel?.();
     },
     fireTimers: () => {
-      for (const callback of [...timers]) {
-        timers.delete(callback);
-        callback();
+      for (const timer of [...timers]) {
+        timers.delete(timer);
+        timer.callback();
       }
     },
     progressSettled: () => running === 0,

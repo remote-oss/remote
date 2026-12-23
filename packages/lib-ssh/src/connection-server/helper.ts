@@ -47,6 +47,8 @@ export interface ConnectionHelperOptions {
   askpassFirstMessageMilliseconds: number;
   /** The host's platform as the window decided it: `windows` starts the PowerShell loop, anything else the POSIX bootstrap. */
   hostPlatform: PlatformHint;
+  /** The product's server data folder in the host's home, where the session start keeps what it learns about the host's bash. */
+  serverDataFolderName: string;
 }
 
 /** The ports a helper runs on: the real ones in the helper process, fakes in tests. */
@@ -102,6 +104,7 @@ export async function runConnectionHelper(
       waitSettings,
       request.settings.remoteCommandInEffect,
       options.hostPlatform,
+      options.serverDataFolderName,
     );
     const handler = new ConnectionHandler({
       invocation: buildInvocation({
