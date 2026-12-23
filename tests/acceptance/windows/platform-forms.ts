@@ -392,3 +392,20 @@ export function cliReadsImageWithoutPull(
 export function isUriAddress(address: string): boolean {
   return /^[A-Za-z][A-Za-z0-9+.-]+:/.test(address);
 }
+
+/**
+ * The progress a Retry of a connect shows, as `[stage, details link]` pairs: the host's setup stage and, on Windows,
+ * the stage "Initializing VS Code Server" with its details link after it, since a Windows connect is always in
+ * terminal mode and every attempt opens its own login terminal, where the shared connection of the other platforms
+ * has been logged in by the first attempt (`terminalModeOf`, connect-settings.ts).
+ */
+export function retryProgressOf(
+  platform: string = process.platform,
+): Array<[string, boolean | undefined]> {
+  return platform === 'win32'
+    ? [
+        ['Setting up SSH Host harness', undefined],
+        ['Initializing VS Code Server', true],
+      ]
+    : [['Setting up SSH Host harness', undefined]];
+}

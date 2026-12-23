@@ -123,6 +123,8 @@ describe('the legacy extensions key moves into the editor’s key (card #2701, F
         await digestOnHost(MACHINE_FILE),
       ];
     }
+    // The platform of the host is in the user settings first, as the connect writes it there once it has worked.
+    await userSettings({'remote.SSH.remotePlatform': {harness: 'linux'}});
     const before = {user: readUserSettings(), files: await hashes()};
     const logMark = connectionLog().length;
     try {
