@@ -2,6 +2,7 @@ import {type WslDistros, wslText} from '../../../tools/acceptance-wsl.ts';
 import {runCommand} from '../../../tools/command-runner.ts';
 import {
   closeWindow,
+  editorProduct,
   inWindow,
   RESOLVING_INDICATOR,
   variable,
@@ -184,4 +185,15 @@ export async function closedQuietly(label: string): Promise<void> {
       `closing window ${label} failed: ${caught instanceof Error ? caught.message : String(caught)}`,
     );
   });
+}
+
+/** Stops `distro`, as `wsl --terminate` does. */
+export function terminate(distro: string): void {
+  runCommand('wsl.exe', ['--terminate', distro]);
+}
+
+/** The folder of the server of the editor’s commit in a distro of the run. */
+export function serverFolderOf(): string {
+  const {serverDataFolderName, commit} = editorProduct();
+  return `/home/${distros().user}/${serverDataFolderName}/bin/${commit}`;
 }

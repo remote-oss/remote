@@ -2,7 +2,6 @@ import {deepStrictEqual} from 'node:assert';
 import {wslText} from '../../../tools/acceptance-wsl.ts';
 import {runCommand} from '../../../tools/command-runner.ts';
 import {
-  editorProduct,
   inWindow,
   reloadWindow,
   waitFor,
@@ -12,6 +11,8 @@ import {openAddress} from '../windows/explorer-folders.ts';
 import {changedKeys, extensionStateOf} from '../windows/global-state.ts';
 import {
   closedQuietly,
+  serverFolderOf,
+  terminate,
   CONNECT_MILLISECONDS,
   connectedTo,
   connectWatched,
@@ -22,11 +23,6 @@ import {
 } from './wsl-connect-support.ts';
 import {dialogOf, toastFacts} from '../windows/renderer.ts';
 
-/** Stops `distro`, as `wsl --terminate` does. */
-function terminate(distro: string): void {
-  runCommand('wsl.exe', ['--terminate', distro]);
-}
-
 /** Whether `distro` is running, from `wsl -l --running`. */
 function running(distro: string): boolean {
   const result = runCommand('wsl.exe', ['-l', '--running', '--quiet']);
@@ -34,12 +30,6 @@ function running(distro: string): boolean {
     .split(/\r?\n/u)
     .map(line => line.trim())
     .includes(distro);
-}
-
-/** The folder of the server of the editor’s commit in a distro of the run. */
-function serverFolderOf(): string {
-  const {serverDataFolderName, commit} = editorProduct();
-  return `/home/${distros().user}/${serverDataFolderName}/bin/${commit}`;
 }
 
 /**

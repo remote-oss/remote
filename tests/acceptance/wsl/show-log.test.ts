@@ -3,13 +3,14 @@ import {readdirSync} from 'node:fs';
 import path from 'node:path';
 import {
   closeWindow,
+  openEmptyWindows,
   startInWindow,
   terminalBuffer,
   terminalNames,
   variable,
   waitFor,
-  windowState,
   windowEvents,
+  windowState,
   wslTerminalText,
   inWindow,
 } from '../windows/harness.ts';
@@ -21,6 +22,8 @@ import {
   panelTerminalsOf,
   pageAddresses,
   pressEscape,
+  rememberPage,
+  rememberPageAt,
   waitForQuickPick,
 } from '../windows/renderer.ts';
 import {evaluateAt} from '../windows/page-protocol.ts';
@@ -34,6 +37,9 @@ import {
   connectedTo,
   distros,
   folderIn,
+  inDistro,
+  serverFolderOf,
+  terminate,
   titleOf,
 } from './wsl-connect-support.ts';
 import {
@@ -93,6 +99,46 @@ async function paletteReading(
   };
 }
 
+/**
+ * Closes the folder of connected window `name`, which reloads it folder-less, still connected, under the next empty
+ * name, and gives that name once its agent has activated and its page is remembered.
+ */
+async function folderless(name: string): Promise<string> {
+  const emptiesBefore = new Set(openEmptyWindows());
+  const pagesBefore = await pageAddresses();
+  void inWindow(name, 'workbench.action.closeFolder').catch(() => undefined);
+  let empty = '';
+  await waitFor(
+    'the folder-less window',
+    () => {
+      empty = openEmptyWindows().find(each => !emptiesBefore.has(each)) ?? '';
+      return Promise.resolve(
+        empty !== '' &&
+          windowEvents(empty).some(each => each.event === 'activated'),
+      );
+    },
+    CONNECT_MILLISECONDS,
+  );
+  const added = (await pageAddresses()).filter(
+    address => !pagesBefore.includes(address),
+  );
+  const [page] = added;
+  if (added.length === 1 && page !== undefined) {
+    await rememberPageAt(empty, page);
+  } else {
+    await rememberPage(empty);
+  }
+  await waitFor(
+    `window ${empty} to be a WSL window without a folder`,
+    async () => {
+      const state = await windowState(empty);
+      return state.remoteName === 'wsl' && state.folders.length === 0;
+    },
+    CONNECT_MILLISECONDS,
+  );
+  return empty;
+}
+
 describe('the WSL log in a connected WSL window (card #5655, F-6002)', function () {
   this.timeout(900_000);
 
@@ -121,18 +167,11 @@ describe('the WSL log in a connected WSL window (card #5655, F-6002)', function 
 
   it('F-6002 AC-3 (c5655-indicator-group): the remote indicator menu of a connected WSL window without a folder lists Connect to WSL, Connect to WSL using Distro... and Show Log, next to each other and in this order', async () => {
     const {name} = await connectedWindow('c5655-group');
+    let empty: string | undefined;
     try {
       // The criterion's window has no folder, so no Reopen Folder in Windows item stands between the three.
-      await inWindow(name, 'workbench.action.closeFolder');
-      await waitFor(
-        `window ${name} to be a WSL window without a folder`,
-        async () => {
-          const state = await windowState(name);
-          return state.remoteName === 'wsl' && state.folders.length === 0;
-        },
-        CONNECT_MILLISECONDS,
-      );
-      const menu = (await indicatorMenu(name)).map(label => label.trim());
+      empty = await folderless(name);
+      const menu = (await indicatorMenu(empty)).map(label => label.trim());
       const first = menu.indexOf(INDICATOR_GROUP[0] ?? '');
       deepStrictEqual(
         first < 0 ? [] : menu.slice(first, first + INDICATOR_GROUP.length),
@@ -140,7 +179,7 @@ describe('the WSL log in a connected WSL window (card #5655, F-6002)', function 
         JSON.stringify(menu),
       );
     } finally {
-      await closedQuietly(name);
+      await closedQuietly(empty ?? name);
     }
   });
 
@@ -189,6 +228,8 @@ describe('the WSL log in a connected WSL window (card #5655, F-6002)', function 
     const label = 'c5655-link';
     const folder = folderIn(ubuntu2, label);
     const authority = `wsl+${ubuntu2}`;
+    inDistro(ubuntu2, 'rm', '-rf', serverFolderOf());
+    terminate(ubuntu2);
     const pagesBefore = await pageAddresses();
     try {
       await inWindow(
