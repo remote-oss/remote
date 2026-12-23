@@ -125,7 +125,7 @@ describe('Variable substitution in a plain Windows window on Docker Desktop (car
           details:
             "Failed to read Dev Container configuration '.devcontainer\\devcontainer.json' file.",
           buttons: coreButtons(['Cancel', 'Show Log']),
-          primary: 'Show Log',
+          primary: 'Cancel',
         },
       );
     } finally {
