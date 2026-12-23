@@ -6,7 +6,13 @@
 import path from 'node:path';
 import {type WslDistros, wslText} from '../../../tools/acceptance-wsl.ts';
 import {runCommand} from '../../../tools/command-runner.ts';
-import {closeWindow, inWindow, variable, waitFor} from '../windows/harness.ts';
+import {
+  closeWindow,
+  inWindow,
+  isOpen,
+  variable,
+  waitFor,
+} from '../windows/harness.ts';
 import {statusBarText} from '../windows/renderer.ts';
 
 /** The run's distros, by role. */
@@ -39,8 +45,14 @@ export function running(distro: string): boolean {
     .includes(distro);
 }
 
-/** Closes window `label`, writing why when it cannot. */
+/**
+ * Closes window `label`, writing why when it cannot. A window that is not open by its agent's events is left alone:
+ * one that reloaded into a WSL window on Windows keeps its old name, deactivated, beside the new one.
+ */
 export async function closedQuietly(label: string): Promise<void> {
+  if (!isOpen(label)) {
+    return;
+  }
   await closeWindow(label).catch((caught: unknown) => {
     console.log(
       `closing window ${label} failed: ${caught instanceof Error ? caught.message : String(caught)}`,
