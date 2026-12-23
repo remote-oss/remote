@@ -42,7 +42,8 @@ repository no longer fits that heap (#5513).
 that closes such an issue removes that issue's entries itself, and `pnpm check-known-reds` passes on its tree. The
 `closing-known-reds` workflow fails a pull request that closes an issue whose entries are still listed: it reads the
 issues the pull request closes from GitHub, its closing keywords and the issues linked to it by hand. An issue with
-entries is closed by that pull request only, never by hand (decision 12e6ca7).
+entries is closed by that pull request only, never by hand (decision 12e6ca7). Every 15 minutes `known-reds-reopen` opens
+again each closed issue that main's list still names, with one comment listing its entries (decision 187083b).
 
 Before asking for review, run `pnpm gate:local`: the steps of CI's `checks` job as `ci.yml` lists them, the unit suite,
 coverage, and the acceptance launches the change reaches (`--no-acceptance` leaves those out). It runs every step even

@@ -13,7 +13,8 @@
  *
  * An entry leaves the list in the pull request that closes its issue: the closing-known-reds workflow
  * (tools/check-closing-known-reds.ts) fails a pull request that closes an issue whose entries stay, and an issue with
- * entries is closed by that pull request only, never by hand (decision 12e6ca7).
+ * entries is closed by that pull request only, never by hand (decision 12e6ca7); one closed while its entries stay is
+ * opened again by the known-reds-reopen workflow's scheduled run (decision 187083b).
  */
 
 import {

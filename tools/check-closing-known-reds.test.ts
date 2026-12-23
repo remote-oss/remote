@@ -10,9 +10,16 @@ import path from 'node:path';
 import {
   closedIssues,
   closingCheck,
+  closingCommand,
   closingProblems,
   CLOSING_USAGE,
-  pullNumberOf,
+  gitHubIssueAccess,
+  type IssueAccess,
+  numberOf,
+  ACTIONS_LOGIN,
+  REOPEN_MARKER,
+  reopenClosedIssues,
+  reopenComment,
 } from './check-closing-known-reds.ts';
 import type {KnownRed} from './known-reds.ts';
 
@@ -74,6 +81,49 @@ async function failureOf(promise: Promise<unknown>): Promise<string> {
   } catch (error) {
     return error instanceof Error ? error.message : String(error);
   }
+}
+
+/** `count` comments by `login`, each with the body `body`. */
+function commentsPage(count: number, login: string, body: string): unknown[] {
+  return Array.from({length: count}, () => ({user: {login}, body}));
+}
+
+/** An access whose closed issues are `closedIssues` and whose marked ones are `markedIssues`, recording each call. */
+function fakeAccess(
+  closedIssues: readonly number[],
+  markedIssues: readonly number[],
+  asked: string[],
+): IssueAccess {
+  return {
+    closed(issue) {
+      asked.push(`closed ${String(issue)}`);
+      return Promise.resolve(closedIssues.includes(issue));
+    },
+    marked(issue) {
+      asked.push(`marked ${String(issue)}`);
+      return Promise.resolve(markedIssues.includes(issue));
+    },
+    reopen(issue) {
+      asked.push(`reopen ${String(issue)}`);
+      return Promise.resolve();
+    },
+    comment(issue, body) {
+      asked.push(`comment ${String(issue)} ${body}`);
+      return Promise.resolve();
+    },
+  };
+}
+
+/** What the command line `commandLine` prints against the list of `root`, its output lines and then its error lines. */
+async function linesOf(root: string, commandLine: string[]): Promise<string[]> {
+  const report = await closingCommand(
+    commandLine,
+    'owner/repo',
+    'secret',
+    root,
+    answering(closing([])),
+  );
+  return [...report.output, ...report.errors];
 }
 
 describe('check-closing-known-reds: a pull request that closes an issue removes its entries', () => {
@@ -185,10 +235,10 @@ describe('check-closing-known-reds: a pull request that closes an issue removes 
     const refused = [undefined, '', '0', '-3', '12a', '07', '1.5'];
     deepStrictEqual(
       [
-        pullNumberOf('5653'),
+        numberOf('5653'),
         await Promise.all(
           refused.map(argument =>
-            failureOf(Promise.resolve().then(() => pullNumberOf(argument))),
+            failureOf(Promise.resolve().then(() => numberOf(argument))),
           ),
         ),
       ],
@@ -267,5 +317,187 @@ describe('check-closing-known-reds: a pull request that closes an issue removes 
         },
       ],
     );
+  });
+  it('#5674: a closed issue that entries name is opened again and gets one comment listing them, and an open one is left alone', async () => {
+    const asked: string[] = [];
+    const entries = [
+      ENTRY,
+      {...ENTRY, title: 'another row', platform: 'windows' as const},
+      {...ENTRY, card: 2002, title: 'a row of an open issue'},
+    ];
+    deepStrictEqual(
+      [await reopenClosedIssues(entries, fakeAccess([2001], [], asked)), asked],
+      [
+        [
+          'check-closing-known-reds: #2001 was closed while 2 known-reds entries name it: opened again, with the entries in a comment',
+        ],
+        [
+          'closed 2001',
+          'marked 2001',
+          'reopen 2001',
+          `comment 2001 ${reopenComment(2001, entries.slice(0, 2))}`,
+          'closed 2002',
+        ],
+      ],
+    );
+  });
+
+  it('#5674: an issue closed again after its marked comment is opened again with no second comment', async () => {
+    const asked: string[] = [];
+    deepStrictEqual(
+      [
+        await reopenClosedIssues([ENTRY], fakeAccess([2001], [2001], asked)),
+        asked,
+      ],
+      [
+        [
+          'check-closing-known-reds: #2001 was closed while 1 known-reds entries name it: opened again, its comment there already',
+        ],
+        ['closed 2001', 'marked 2001', 'reopen 2001'],
+      ],
+    );
+  });
+
+  it('#5674: with every named issue open, or no entry at all, nothing is written and one line says none was closed', async () => {
+    const asked: string[] = [];
+    deepStrictEqual(
+      [
+        await reopenClosedIssues([ENTRY], fakeAccess([], [], asked)),
+        await reopenClosedIssues([], fakeAccess([2001], [], asked)),
+        asked,
+      ],
+      [
+        [
+          'check-closing-known-reds: none of the 1 issues the known-reds entries name is closed',
+        ],
+        [
+          'check-closing-known-reds: none of the 0 issues the known-reds entries name is closed',
+        ],
+        ['closed 2001'],
+      ],
+    );
+  });
+
+  it('#5674: the comment starts with the marker, says why the issue is open again and how it closes, and names each entry with its platform', () => {
+    deepStrictEqual(reopenComment(2001, [ENTRY]).split('\n'), [
+      REOPEN_MARKER,
+      'This issue was closed while tools/known-reds.json on main still lists 1 entry for it, so it is open again (decisions 12e6ca7, 187083b). It closes with the pull request that deletes them, whose body says `Closes #2001`:',
+      '',
+      '- containers-a: containers/open-folder.test.ts: a row (linux)',
+    ]);
+  });
+
+  it("#5674: GitHub's access reads the state, pages through the comments for the job's own marker, and writes the state and the comment", async () => {
+    const requests: Array<[string, string, unknown]> = [];
+    const answers: Record<string, unknown> = {
+      'issues/7': {state: 'closed'},
+      'issues/8': {state: 'open'},
+      'issues/7/comments?per_page=100&page=1': commentsPage(
+        100,
+        'someone',
+        REOPEN_MARKER,
+      ),
+      'issues/7/comments?per_page=100&page=2': commentsPage(
+        1,
+        ACTIONS_LOGIN,
+        `x ${REOPEN_MARKER}`,
+      ),
+      'issues/8/comments?per_page=100&page=1': commentsPage(
+        3,
+        ACTIONS_LOGIN,
+        'no marker',
+      ),
+    };
+    const fetchUrl = ((url: string, init?: RequestInit) => {
+      const route = url.replace('https://api.github.com/repos/owner/repo/', '');
+      requests.push([
+        init?.method ?? 'GET',
+        route,
+        init?.body === undefined
+          ? undefined
+          : (JSON.parse(init.body as string) as unknown),
+      ]);
+      return Promise.resolve(
+        new Response(JSON.stringify(answers[route] ?? {})),
+      );
+    }) as typeof fetch;
+    const access = gitHubIssueAccess('owner/repo', 'secret', fetchUrl);
+    const read = [
+      await access.closed(7),
+      await access.closed(8),
+      await access.marked(7),
+      await access.marked(8),
+    ];
+    await access.reopen(7);
+    await access.comment(7, 'text');
+    deepStrictEqual(
+      [
+        read,
+        requests.map(([method, route]) => `${method} ${route}`),
+        requests.slice(-2).map(([, , body]) => body),
+      ],
+      [
+        [true, false, true, false],
+        [
+          'GET issues/7',
+          'GET issues/8',
+          'GET issues/7/comments?per_page=100&page=1',
+          'GET issues/7/comments?per_page=100&page=2',
+          'GET issues/8/comments?per_page=100&page=1',
+          'PATCH issues/7',
+          'POST issues/7/comments',
+        ],
+        [{state: 'open'}, {body: 'text'}],
+      ],
+    );
+  });
+
+  it('#5674: the command line picks the pull request check or the scheduled run, and a failed write or a wrong command line ends with code 1 and its own message', async () => {
+    const root = mkdtempSync(path.join(tmpdir(), 'closing-'));
+    try {
+      mkdirSync(path.join(root, 'tools'));
+      writeFileSync(
+        path.join(root, 'tools', 'known-reds.json'),
+        JSON.stringify([ENTRY]),
+      );
+      const closedThenRefused = ((url: string, init?: RequestInit) =>
+        Promise.resolve(
+          init?.method === 'PATCH'
+            ? new Response('{}', {status: 403})
+            : new Response(
+                url.endsWith('/issues/2001') ? '{"state":"closed"}' : '[]',
+              ),
+        )) as typeof fetch;
+      deepStrictEqual(
+        [
+          await linesOf(root, ['17']),
+          await closingCommand(
+            ['--reopen'],
+            'owner/repo',
+            'secret',
+            root,
+            closedThenRefused,
+          ),
+          await linesOf(root, ['--reopen', '17']),
+          await linesOf(root, []),
+        ],
+        [
+          [
+            'check-closing-known-reds: pull request #17 closes no issue; 0 known-reds entries name them',
+          ],
+          {
+            output: [],
+            errors: [
+              'check-closing-known-reds: GitHub answered 403 for PATCH issues/2001',
+            ],
+            code: 1,
+          },
+          [CLOSING_USAGE],
+          [CLOSING_USAGE],
+        ],
+      );
+    } finally {
+      rmSync(root, {recursive: true, force: true});
+    }
   });
 });
