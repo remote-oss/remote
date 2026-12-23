@@ -2568,6 +2568,10 @@ export function vscodiumConfiguration(
     ...launchEnvironment,
   };
   withoutVariablesOf(env, launch.withoutVariables);
+  // PROOF ONLY (#3612, #5741): the engine variables of the editor this launch starts.
+  process.stderr.write(
+    `TRITON3612 ${launch.label}: editor DOCKER_HOST=${JSON.stringify(env.DOCKER_HOST)} DOCKER_CONTEXT=${JSON.stringify(env.DOCKER_CONTEXT)} DOCKER_CONFIG=${JSON.stringify(env.DOCKER_CONFIG)}\n`,
+  );
   return {
     label: launch.label,
     // A launch of a case with a stand-in CLI starts the run's CLI-source copy; the run makes the copy only when it chose
