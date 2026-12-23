@@ -28,6 +28,7 @@ import {
   written,
 } from '../windows/authoring-support.ts';
 import {withComposeString} from '../windows/compose-support.ts';
+import {ownedState} from '../windows/harness.ts';
 
 /** The wizard's command, as the Command Palette lists it: core shows a command-error dialog for a command picked there. */
 const WIZARD_COMMAND =
@@ -104,6 +105,35 @@ describe('the wizard on an existing Compose file (card containers-145)', functio
           ],
         );
       },
+    );
+  });
+
+  it('F-0413 AC-50 (c5895-service-state): the service picked in the wizard is in no state key or value, only in the written devcontainer.json', async () => {
+    const chosen = 'c5895-chosen';
+    let service = '';
+    await withWindow(
+      'c5895-service-state',
+      {'docker-compose.yml': composeWith('c5895-web', chosen)},
+      async (window, folder) => {
+        await fromEntry(window, 'docker-compose.yml');
+        await pickShown(window, SERVICE_PLACEHOLDER);
+        await chooseQuickPickRow(window, chosen);
+        await takeFeatureScreen(window);
+        await written(path.join(folder, GENERATED));
+        service = String((await configurationOf(folder)).service);
+      },
+    );
+    const state = Object.entries(ownedState());
+    deepStrictEqual(
+      {
+        service,
+        holding: state
+          .filter(
+            ([key, value]) => key.includes(chosen) || value.includes(chosen),
+          )
+          .map(([key]) => key),
+      },
+      {service: chosen, holding: []},
     );
   });
 
