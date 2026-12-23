@@ -1,0 +1,227 @@
+import {deepStrictEqual} from 'node:assert';
+import {createLogger} from 'lib-log';
+import {MemorySink} from 'lib-log/testing/memory-sink';
+import {
+  type GpgRelayDependencies,
+  gpgRelayKind,
+} from '../../src/relays/gpg-relay.ts';
+import type {HostEnd} from '../../src/relays/relay-session.ts';
+
+const SOCKET = '/home/node/.gnupg/S.gpg-agent';
+
+/** Connects the kind of `scene` and gives the chunks it passes on, as they come. */
+async function heardOver(
+  scene: ReturnType<typeof sceneOf>,
+): Promise<number[][]> {
+  const connected = await gpgRelayKind(scene.dependencies, SOCKET).connect(
+    new AbortController().signal,
+  );
+  const heard: number[][] = [];
+  connected.onData(bytes => heard.push([...bytes]));
+  return heard;
+}
+
+/** Whether `promise` resolved or rejected. */
+async function outcomeOf(promise: Promise<unknown>): Promise<string> {
+  return promise.then(
+    () => 'resolved',
+    () => 'rejected',
+  );
+}
+
+/** A host end that records what is written to it and lets a row send data from it. */
+function fakeEnd(): {
+  end: HostEnd;
+  written: Buffer[];
+  send(bytes: number[]): void;
+} {
+  const written: Buffer[] = [];
+  const listeners: Array<(bytes: Uint8Array) => void> = [];
+  return {
+    written,
+    send: bytes => {
+      for (const listener of listeners) {
+        listener(Uint8Array.from(bytes));
+      }
+    },
+    end: {
+      write: bytes => {
+        written.push(Buffer.from(bytes));
+        return true;
+      },
+      onData: next => {
+        listeners.push(next);
+      },
+      onDrain: () => undefined,
+      onClose: () => undefined,
+      end: () => undefined,
+    },
+  };
+}
+
+/** The scene of a row: the dependencies, with what they were asked and told. */
+function sceneOf(options: {
+  platform?: string;
+  hostPath?: string | undefined;
+  file?: Buffer;
+  connectRejects?: boolean;
+}) {
+  const sink = new MemorySink();
+  const asked: string[] = [];
+  const told: string[] = [];
+  const end = fakeEnd();
+  const dependencies: GpgRelayDependencies = {
+    logger: createLogger(sink, {minimumLevel: () => 'info'}),
+    platform: options.platform ?? 'linux',
+    processId: 77,
+    hostSocketPath: () => {
+      asked.push('path');
+      return Promise.resolve(
+        'hostPath' in options
+          ? options.hostPath
+          : '/run/user/1000/gnupg/S.gpg-agent.extra',
+      );
+    },
+    readSocketFile: file => {
+      asked.push(`read ${file}`);
+      return Promise.resolve(options.file ?? Buffer.alloc(0));
+    },
+    connectUnix: file => {
+      asked.push(`unix ${file}`);
+      return options.connectRejects === true
+        ? Promise.reject(new Error('refused'))
+        : Promise.resolve(end.end);
+    },
+    connectTcp: port => {
+      asked.push(`tcp ${String(port)}`);
+      return options.connectRejects === true
+        ? Promise.reject(new Error('refused'))
+        : Promise.resolve(end.end);
+    },
+    unreachable: file => {
+      told.push(file);
+    },
+  };
+  return {dependencies, asked, told, end, sink};
+}
+
+describe('the gpg relay kind (F-1004, brief-personalization §2)', () => {
+  it('F-1004 AC-1, AC-3, BR-7: the kind is asked for at the container’s socket path, sets no variable and is not listed, and connects nothing until a stream opens, then to the host’s extra socket', async () => {
+    const scene = sceneOf({});
+    const kind = gpgRelayKind(scene.dependencies, SOCKET);
+    const before = [...scene.asked];
+    await kind.connect(new AbortController().signal);
+    deepStrictEqual(
+      [
+        kind.kind,
+        kind.exactPath,
+        kind.variables('/x'),
+        kind.listed,
+        before,
+        scene.asked,
+        scene.told,
+      ],
+      [
+        'gpg',
+        SOCKET,
+        {},
+        undefined,
+        [],
+        ['path', 'unix /run/user/1000/gnupg/S.gpg-agent.extra'],
+        [],
+      ],
+    );
+  });
+
+  it('F-1004 AC-26: on Windows the socket file is read, its port connected on the local host with the nonce sent first, and the agent’s answer passed on whole when it has no header', async () => {
+    const nonce = Buffer.from('0102030405060708090a0b0c0d0e0f10', 'hex');
+    const scene = sceneOf({
+      platform: 'win32',
+      hostPath: 'C:\\Users\\a\\gnupg\\S.gpg-agent.extra',
+      file: Buffer.concat([Buffer.from('53412\n'), nonce]),
+    });
+    const heard = await heardOver(scene);
+    scene.end.send([9, 8]);
+    deepStrictEqual(
+      [scene.asked, scene.end.written, heard],
+      [
+        ['path', 'read C:\\Users\\a\\gnupg\\S.gpg-agent.extra', 'tcp 53412'],
+        [nonce],
+        [[9, 8]],
+      ],
+    );
+  });
+
+  it('F-1004 AC-26: a Cygwin socket file’s 28 bytes of answer are not passed on, across chunks, and the bytes after them are', async () => {
+    const scene = sceneOf({
+      platform: 'win32',
+      hostPath: 'C:\\g\\S.gpg-agent.extra',
+      file: Buffer.from(
+        '!<socket >63488 s 44693F4F-E2572CA5-537862AB-248DFDEF',
+      ),
+    });
+    const heard = await heardOver(scene);
+    scene.end.send(Array.from({length: 20}, () => 1));
+    scene.end.send(Array.from({length: 8}, () => 2));
+    scene.end.send([5, 6]);
+    deepStrictEqual([scene.end.written[0]?.length, heard], [28, [[5, 6]]]);
+  });
+
+  it('F-1004 AC-6: a host with no agent path, one that refuses, and a socket file that names no agent each fail the stream, log the path, and tell the user once with the path', async () => {
+    const results: unknown[] = [];
+    for (const options of [
+      {hostPath: undefined},
+      {connectRejects: true},
+      {platform: 'win32', file: Buffer.from('nothing')},
+    ]) {
+      const scene = sceneOf(options);
+      const kind = gpgRelayKind(scene.dependencies, SOCKET);
+      const first = await outcomeOf(kind.connect(new AbortController().signal));
+      const second = await outcomeOf(
+        kind.connect(new AbortController().signal),
+      );
+      results.push([
+        first,
+        second,
+        scene.told,
+        scene.sink.lines.map(line => line.message),
+      ]);
+    }
+    deepStrictEqual(results, [
+      [
+        'rejected',
+        'rejected',
+        [''],
+        Array<string>(2).fill(
+          'the GnuPG agent at no path did not accept a connection',
+        ),
+      ],
+      [
+        'rejected',
+        'rejected',
+        ['/run/user/1000/gnupg/S.gpg-agent.extra'],
+        Array<string>(2).fill(
+          'the GnuPG agent at /run/user/1000/gnupg/S.gpg-agent.extra did not accept a connection',
+        ),
+      ],
+      [
+        'rejected',
+        'rejected',
+        ['/run/user/1000/gnupg/S.gpg-agent.extra'],
+        Array<string>(2).fill(
+          'the GnuPG agent at /run/user/1000/gnupg/S.gpg-agent.extra did not accept a connection',
+        ),
+      ],
+    ]);
+  });
+
+  it('F-1004 AC-6: a connect that is cancelled tells the user nothing', async () => {
+    const scene = sceneOf({connectRejects: true});
+    const cancellation = new AbortController();
+    cancellation.abort();
+    const outcome = await outcomeOf(
+      gpgRelayKind(scene.dependencies, SOCKET).connect(cancellation.signal),
+    );
+    deepStrictEqual([outcome, scene.told], ['rejected', []]);
+  });
+});

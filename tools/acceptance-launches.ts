@@ -2312,11 +2312,17 @@ export function launchesOf(root: string): Launch[] {
     },
     // What a container terminal sees of the host's ssh agent. The run's agent is reachable on the first launch;
     // the second starts with no SSH_AUTH_SOCK at all, the third with one that names a socket where no agent listens.
+    // The first also has the run's GnuPG home as the editor's own, where the rows on GnuPG start their agent.
     {
       ...CONTAINERS_LAUNCH,
       label: 'containers-agent',
       suite: 'containers-agent',
-      files: ['agent-reachable.test.ts', 'agent-reconnect.test.ts'],
+      files: [
+        'agent-reachable.test.ts',
+        'agent-reconnect.test.ts',
+        'gpg-agent.test.ts',
+      ],
+      environment: {GNUPGHOME: `${RUN_FOLDER_TOKEN}/gnupg`},
     },
     {
       ...CONTAINERS_LAUNCH,

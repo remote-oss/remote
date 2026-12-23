@@ -330,6 +330,7 @@ describe('the connector of a clone in a volume (card containers-151)', () => {
       kind: 'started',
       host: {
         variables: {REMOTE_CONTAINERS_IPC: '/tmp/remote-oss-abc123/ipc.sock'},
+        kinds: [],
         dispose: () => undefined,
       },
     };
