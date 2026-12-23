@@ -76,21 +76,46 @@ export function runHostGit(
   host: HostGit & {milliseconds: number},
   lookup: ProgramLookup = NODE_PROGRAM_LOOKUP,
 ): Promise<CredentialRun> {
-  const environment = hostGitEnvironment(host.environment);
-  const gitProgram = programOnPath('git', environment, lookup);
-  if (gitProgram === undefined) {
+  return runHostProgram(
+    'git',
+    gitArguments,
+    input,
+    cancellation,
+    {
+      ...host,
+      environment: hostGitEnvironment(host.environment),
+    },
+    lookup,
+  );
+}
+
+/**
+ * Runs the program `name`, which `lookup` finds on the `PATH` of `host.environment`, with `programArguments` and
+ * `input` on its standard input, bounded by `host.milliseconds`; it never rejects, and a program that is not found is a
+ * failure that starts nothing.
+ */
+export function runHostProgram(
+  name: string,
+  programArguments: readonly string[],
+  input: string,
+  cancellation: AbortSignal,
+  host: HostGit & {milliseconds: number},
+  lookup: ProgramLookup = NODE_PROGRAM_LOOKUP,
+): Promise<CredentialRun> {
+  const program = programOnPath(name, host.environment, lookup);
+  if (program === undefined) {
     return Promise.resolve({
       status: null,
       stdout: '',
-      stderr: 'git was not found on PATH',
+      stderr: `${name} was not found on PATH`,
     });
   }
   return new Promise(resolve => {
     let stdout = '';
     let stderr = '';
-    const child = spawn(gitProgram, gitArguments, {
+    const child = spawn(program, programArguments, {
       cwd: host.home,
-      env: environment,
+      env: host.environment,
       signal: AbortSignal.any([
         cancellation,
         AbortSignal.timeout(host.milliseconds),

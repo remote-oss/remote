@@ -67,6 +67,10 @@ export const SHELL_RUNNERS: readonly ShellRunner[] = [
       'packages/remote-containers/test/unit/local-host-channel.fixture.ts',
     name: 'localHostChannel',
   },
+  {
+    module: 'packages/remote-containers/test/unit/host-exec.fixture.ts',
+    name: 'realProcess',
+  },
   {module: 'tools/acceptance-clients.ts'},
   {module: 'tools/script-machine.ts'},
 ];

@@ -59,6 +59,7 @@ import {
 } from './process-control.ts';
 import {
   appendScriptTo,
+  scriptTextOf,
   signalFile,
   type AppendedEntry,
 } from '../../../tools/script-file.ts';
@@ -99,6 +100,13 @@ import {
 } from './display.ts';
 import {readsSetting} from './user-settings.ts';
 import {staleFailure} from './stale-windows.ts';
+import {clientSockets, socketsReadout} from './client-sockets.ts';
+import {clientProcesses, idsHoldingInOrder} from './host-processes.ts';
+import {
+  commandArgumentsOf,
+  runsProgram,
+  type HostProcess,
+} from './process-table.ts';
 import {progressStepOf, type WaitProgress} from './wait-progress.ts';
 
 const execFileAsync = promisify(execFile);
@@ -254,6 +262,8 @@ export interface RecordLine {
   active?: string | undefined;
   /** The message a masked input was shown with; only the lines of a `maskedInput` surface that had one have it. */
   message?: string;
+  /** The line of an answer the script's defaults gave: it never counts for the cursor. */
+  default?: true;
   time: number;
 }
 
@@ -357,14 +367,14 @@ export function commandEventsSince(name: string, since: number): string[] {
 }
 
 /**
- * Writes the launch's script with `entries`, which the extensions read when they activate: a window that opens after
- * the write answers its questions from it. A window that activated before the write keeps the entries it read, so an
- * entry names the window it prepares for.
+ * Writes the launch's script with `entries` and the client's defaults (scriptTextOf), which the extensions read when
+ * they activate: a window that opens after the write answers its questions from it. A window that activated before the
+ * write keeps the entries it read, so an entry names the window it prepares for.
  */
 export function scriptEntries(entries: readonly WindowScriptEntry[]): void {
   writeFileSync(
     variable('REMOTE_OSS_ACCEPTANCE_SCRIPT'),
-    JSON.stringify({entries}),
+    scriptTextOf(entries),
   );
 }
 
@@ -388,9 +398,12 @@ function stampedLogLinesOf(variableName: string): string[] {
     .filter(line => line !== '');
 }
 
-/** `line` without its time stamp. */
-function withoutStamp(line: string): string {
-  return line.slice(line.indexOf('] ') + 2);
+/** A log line's time stamp: the date and time with the level in brackets, or the time alone in brackets. */
+const STAMP = /^(?:\d{4}-\d\d-\d\d[^[]*\[\w+\]|\[[\d:.]+\]) /u;
+
+/** `line` without its time stamp; a line with none, the continuation of a message of several lines, whole. */
+export function withoutStamp(line: string): string {
+  return line.replace(STAMP, '');
 }
 
 /** The lines of the log file named by `variableName`, without their time stamps; none before the first is written. */
@@ -475,6 +488,16 @@ export function wslTerminalText(): string {
   return existsSync(file) ? readFileSync(file, 'utf8') : '';
 }
 
+/**
+ * What Add a Distro did outside the editor in this launch, a line each: `create NAME` for a terminal it made, `show`,
+ * `send TEXT` for the install line it would have typed (nothing is typed or installed) and `open LINK` for the link it
+ * would have opened (nothing opens). The file is the launch's: a row takes its length before the step it reads.
+ */
+export function wslInstallText(): string {
+  const file = variable('REMOTE_OSS_ACCEPTANCE_WSL_INSTALL');
+  return existsSync(file) ? readFileSync(file, 'utf8') : '';
+}
+
 /** The lines of the Dev Containers log after the first `mark` of them, `mark` being a count taken earlier. */
 export function containersLogSince(mark: number): string[] {
   return containersLog().slice(mark);
@@ -515,6 +538,28 @@ export function onHostAs(user: string, ...command: string[]): Promise<string> {
 /** The output of a command run in the host container as the user harness. */
 export function onHost(...command: string[]): Promise<string> {
   return onHostAs('harness', ...command);
+}
+
+/**
+ * The host's public keys, of `keyType` when one is named, as this machine's known-hosts file names them:
+ * `[127.0.0.1]:<published port> <type> <key>`. They are scanned inside the host container, whose `ssh-keyscan` speaks
+ * every key exchange its sshd offers, where a client's own may not (athena's ruling on #5197, Q7).
+ */
+export async function hostKeyLines(keyType?: string): Promise<string[]> {
+  const scanned = await onHost(
+    'ssh-keyscan',
+    ...(keyType === undefined ? [] : ['-t', keyType]),
+    '-p',
+    '22',
+    '127.0.0.1',
+  );
+  return scanned
+    .split('\n')
+    .filter(line => line !== '' && !line.startsWith('#'))
+    .map(
+      line =>
+        `[127.0.0.1]:${String(hostPort())} ${line.split(' ').slice(1).join(' ')}`,
+    );
 }
 
 /** The one-time code of the Ubuntu 26.04 host's user `harness-2fa` at `moment` (now by default), from the run's secret. */
@@ -704,23 +749,22 @@ export async function acceptedKeyLogins(since: string): Promise<number> {
 
 /**
  * The established TCP connections of this machine whose peer is the host container's published address, each with
- * the name and the process id of the program that holds it, from `ss -tnpH state established`.
+ * the name and the process id of the program that holds it, from the client's sockets on every platform (athena's
+ * ruling on #5197, Q5); a connection whose process the platform does not name is left out.
  */
-export async function hostConnections(): Promise<
+export function hostConnections(): Promise<
   Array<{program: string; processId: number}>
 > {
-  const {stdout} = await execFileAsync('ss', ['-tnpH', 'state', 'established']);
-  const peer = `127.0.0.1:${String(hostPort())}`;
-  return stdout
-    .split('\n')
-    .map(line =>
-      /^\s*\d+\s+\d+\s+\S+\s+(\S+)\s+users:\(\("([^"]+)",pid=(\d+)/.exec(line),
-    )
-    .filter(match => match?.[1] === peer)
-    .map(match => ({
-      program: match?.[2] ?? '',
-      processId: Number(match?.[3]),
-    }));
+  return Promise.resolve(
+    clientSockets().flatMap(socket =>
+      socket.state === 'established' &&
+      socket.peerAddress === '127.0.0.1' &&
+      socket.peerPort === hostPort() &&
+      socket.processId !== undefined
+        ? [{program: socket.program, processId: socket.processId}]
+        : [],
+    ),
+  );
 }
 
 /** Cuts the host container's network, as a lost network is cut; a row that cuts restores it in a `finally`. */
@@ -1112,15 +1156,19 @@ export function windowNameOrder(name: string): string {
 }
 
 /**
- * Reloads window `name` and resolves on its next `activated`. The reload command's own `failed` is ignored: the
- * extension host may end before it can answer.
+ * Reloads window `name` and resolves on its next `activated`, waiting up to `milliseconds` for it. The reload command's
+ * own `failed` is ignored: the extension host may end before it can answer.
  */
-export async function reloadWindow(name: string): Promise<void> {
+export async function reloadWindow(
+  name: string,
+  milliseconds = WAIT_MILLISECONDS,
+): Promise<void> {
   const before = countOf(name, 'activated');
   send(name, 'workbench.action.reloadWindow', []);
   await waitUntil(
     `window ${name} to activate again`,
     () => countOf(name, 'activated') > before,
+    milliseconds,
   );
 }
 
@@ -2665,8 +2713,18 @@ export async function agentClear(): Promise<void> {
   await withAgent('ssh-add', ['-D']);
 }
 
-/** The process ids of the connection helpers of this run's extensions folder. */
+/**
+ * The process ids of the connection helpers of this run's extensions folder: by `pgrep -f`, and on Windows, which has
+ * none, from the client's process list (athena's ruling on #5197, Q5).
+ */
 export async function connectionHelpers(): Promise<number[]> {
+  if (process.platform === 'win32') {
+    return idsHoldingInOrder(
+      clientProcesses(),
+      [`${variable('HARNESS_RUN_FOLDER')}/extensions/`, 'connection-helper'],
+      process.pid,
+    );
+  }
   try {
     const {stdout} = await execFileAsync('pgrep', [
       '-f',
@@ -2678,8 +2736,11 @@ export async function connectionHelpers(): Promise<number[]> {
   }
 }
 
-/** The ids of the `ssh` processes whose parent is `helperId`. */
+/** The ids of the `ssh` processes whose parent is `helperId`: by `pgrep`, and on Windows from the client's process list. */
 export async function sshChildren(helperId: number): Promise<number[]> {
+  if (process.platform === 'win32') {
+    return sshProcessesOf(helperId).map(each => Number(each.processId));
+  }
   try {
     const {stdout} = await execFileAsync('pgrep', [
       '-P',
@@ -2693,13 +2754,30 @@ export async function sshChildren(helperId: number): Promise<number[]> {
   }
 }
 
+/** The `ssh` processes of the client's process list whose parent is `helperId`. */
+function sshProcessesOf(helperId: number): HostProcess[] {
+  return clientProcesses().filter(
+    each =>
+      each.parentId === String(helperId) &&
+      runsProgram(commandArgumentsOf(each.commandLine)[0] ?? '', 'ssh'),
+  );
+}
+
 /**
  * The argv of each `ssh` process whose parent is one of the run's connection helpers, as lists of strings, read from
- * `/proc/<pid>/cmdline`. Call it while a connect runs and repeat it, since each process is as brief as its connect:
- * a caller that notes the distinct lists it sees over the connect sees what `ssh` was started with. The argv holds
- * no secret, by the register rule.
+ * `/proc/<pid>/cmdline`, and on Windows split from the command lines of the client's process list. Call it while a
+ * connect runs and repeat it, since each process is as brief as its connect: a caller that notes the distinct lists it
+ * sees over the connect sees what `ssh` was started with. The argv holds no secret, by the register rule.
  */
 export async function sshArguments(): Promise<string[][]> {
+  if (process.platform === 'win32') {
+    const helpers = await connectionHelpers();
+    return helpers.flatMap(helperId =>
+      sshProcessesOf(helperId).map(each =>
+        commandArgumentsOf(each.commandLine),
+      ),
+    );
+  }
   const commands: string[][] = [];
   for (const helperId of await connectionHelpers()) {
     for (const processId of await sshChildren(helperId)) {
@@ -3560,7 +3638,7 @@ async function connectState(): Promise<string> {
         variable('HARNESS_CONTAINER'),
       ]),
     ),
-    read(execFileAsync('ss', ['-ltnp'])),
+    Promise.resolve(socketsReadout(socket => socket.state === 'listen')),
   ]);
   const connect = connectionLog({withTimes: true}).slice(-40).join('\n');
   return `the host's listeners and processes:\n${listening}\nthe last lines of the host's sshd log:\n${sshdLog}\nthis machine's listeners:\n${here}\nthe last lines of the launch's connection log:\n${connect}`;

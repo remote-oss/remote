@@ -5,9 +5,19 @@
 
 import {mkdirSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
-import {readUserSettings, variable, windowNames} from '../windows/harness.ts';
+import {
+  inWindow,
+  readUserSettings,
+  variable,
+  windowNames,
+} from '../windows/harness.ts';
 import {paletteItems} from '../windows/palette.ts';
-import {dialogOf, notifications, quickPickOf} from '../windows/renderer.ts';
+import {
+  dialogOf,
+  notifications,
+  quickPickOf,
+  titleActions,
+} from '../windows/renderer.ts';
 
 /** A folder of the run named `label` holding `files`. */
 export function runFolder(
@@ -29,6 +39,26 @@ export async function wslPaletteEntries(name: string): Promise<string[]> {
   );
 }
 
+/** The view whose title carries the Add a Distro button on Windows. */
+const TARGETS_VIEW = 'WSL Targets';
+
+/**
+ * What the Remote Explorer of window `name` offers for "Add a Distro", read three seconds after it opens: the buttons
+ * of the title of the WSL Targets view and the palette's items for the command.
+ */
+export async function addDistroSurfaces(
+  name: string,
+): Promise<{buttons: string[]; palette: string[]}> {
+  await inWindow(name, 'workbench.view.remote');
+  await new Promise(resolve => setTimeout(resolve, 3000));
+  return {
+    buttons: await titleActions(name, TARGETS_VIEW),
+    palette: (await paletteItems(name, 'Add a Distro')).filter(item =>
+      item.includes('Add a Distro'),
+    ),
+  };
+}
+
 /** Everything in window `name` that a command doing nothing must leave as it was. */
 export interface WindowEffects {
   windows: string;
@@ -47,4 +77,28 @@ export async function effectsOf(name: string): Promise<WindowEffects> {
     dialog: (await dialogOf(name)) !== undefined,
     toasts: await notifications(name),
   };
+}
+
+/**
+ * Runs every cleanup step, even after one fails. After a body that failed a step's failure is only logged, so the
+ * body's own error is the one the row reports; otherwise the first step that failed fails the row.
+ */
+export async function cleanedUp(
+  bodyFailed: boolean,
+  steps: ReadonlyArray<() => Promise<unknown>>,
+): Promise<void> {
+  const failures: unknown[] = [];
+  for (const step of steps) {
+    try {
+      await step();
+    } catch (caught) {
+      failures.push(caught);
+    }
+  }
+  if (!bodyFailed && failures.length > 0) {
+    throw failures[0];
+  }
+  for (const failure of failures) {
+    console.log(`the cleanup after the failure failed too: ${String(failure)}`);
+  }
 }

@@ -36,6 +36,8 @@ export const PINNED_SERVER = {
       'e2ce35b8c0b90cf217feee9873a19c1e2ee414cf01a5989d67c87e0ef8416894',
     'linux-alpine':
       'bdf83068227f80fdb40466784a280625c5692e89e37e6e250138f72045602e83',
+    'linux-arm64':
+      'bff4b363b8482055df83d8e689f455989add5fe816f54396e517d32dff5b8ac2',
   },
 } as const;
 
