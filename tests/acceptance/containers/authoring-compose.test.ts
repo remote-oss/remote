@@ -5,6 +5,7 @@ import {
   answerDialog,
   chooseQuickPickRow,
   dialogOf,
+  editorGroups,
   notificationCentre,
   pressEscape,
   paletteRun,
@@ -35,6 +36,7 @@ import {
   containersLog,
   containersLogSince,
   reopenStarted,
+  waitFor,
 } from '../windows/harness.ts';
 
 /** The wizard's command, as the Command Palette lists it: core shows a command-error dialog for a command picked there. */
@@ -207,6 +209,11 @@ describe('the wizard on an existing Compose file (card containers-145)', functio
           const first = await waitForDialog(window, 90_000);
           const firstLines = containersLogSince(firstMark);
           await answerDialog(window, 'Edit devcontainer.json Locally');
+          await waitFor(
+            `window ${window} to be local with its two editor groups`,
+            async () => (await editorGroups(window)).length === 2,
+            30_000,
+          );
           replacedOnce(
             path.join(folder, GENERATED),
             '\n  :\n',
