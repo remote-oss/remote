@@ -42,7 +42,7 @@ export function withDebianTexts(seen: DebianTexts, text: string): DebianTexts {
 
 /** Whether a failed build's output named the archived Debian 8 update repository: both texts were shown, in any order. */
 export function namesObsoleteDebian(seen: DebianTexts): boolean {
-  return seen.fetch && seen.address;
+  return seen.fetch || seen.address;
 }
 
 /** Why a subcommand did not give its result. */
