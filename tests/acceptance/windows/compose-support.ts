@@ -412,3 +412,15 @@ export function newestOverridePath(): string | undefined {
     .sort((left, right) => statSync(right).mtimeMs - statSync(left).mtimeMs);
   return newest;
 }
+
+/** The beginnings of the three Compose strings (S135, S211, S358) that no surface shows. */
+const COMPOSE_STRINGS = [
+  'Docker Compose returned an error',
+  'Invalid docker-compose file',
+  'The following referenced docker compose files do not exist',
+];
+
+/** Whether `text` holds one of the three Compose strings. */
+export function withComposeString(text: string): boolean {
+  return COMPOSE_STRINGS.some(prefix => text.includes(prefix));
+}

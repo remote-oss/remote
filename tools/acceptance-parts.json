@@ -52,7 +52,7 @@
       "host-compose.test.ts": 4,
       "host-dialog-lines.test.ts": 10,
       "attach-rows.test.ts": 0.2,
-      "authoring-compose.test.ts": 0.7,
+      "authoring-compose.test.ts": 1,
       "authoring-container.test.ts": 1.1,
       "dotless-configuration.test.ts": 0.4,
       "authoring-feature-options.test.ts": 2.8,
@@ -180,6 +180,9 @@
       "no-name-errors.test.ts": 3.5,
       "relay-host.test.ts": 0.2
     },
+    "containers-a-composename": {
+      "compose-name-process.test.ts": 2
+    },
     "containers-context": {
       "attach-apply.test.ts": 17.4,
       "attach-labels.test.ts": 7.8,
@@ -213,6 +216,7 @@
     "containers-env-socket": {"own-socket.test.ts": 1.5},
     "containers-git": {
       "clone-credential.test.ts": 6.6,
+      "dotfiles-order.test.ts": 4,
       "git-copy.test.ts": 4.3,
       "git-ssh-server.test.ts": 2
     },

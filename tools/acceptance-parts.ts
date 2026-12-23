@@ -69,7 +69,7 @@ interface Entry {
  * `items` in their order, cut into runs of at most `limit` minutes, an item over it alone in its run; `keepWith` says
  * when an item must stay in the run of the one before it.
  */
-function runsOf<Item>(
+export function runsOf<Item>(
   items: readonly Item[],
   minutesOf: (item: Item) => number,
   limit: number,
@@ -91,6 +91,16 @@ function runsOf<Item>(
     }
   }
   return runs;
+}
+
+/** The table's minutes of a launch's test file; undefined when the table measures that launch whole, or not at all. */
+export function fileMinutesOf(
+  table: PartsTable,
+): (label: string, file: string) => number | undefined {
+  return (label, file) => {
+    const measured = table.minutes[label];
+    return typeof measured === 'object' ? measured[file] : undefined;
+  };
 }
 
 /**

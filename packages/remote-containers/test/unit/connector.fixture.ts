@@ -16,6 +16,7 @@ import type {
   CliTarget,
 } from '../../src/cli/cli-arguments.ts';
 import type {KeyringFile} from '../../src/personalization/gpg-agent.ts';
+import type {GpgAgentLaunch} from '../../src/relays/host-gpg.ts';
 import type {BootstrapCli} from '../../src/cli/bootstrap-cli.ts';
 import type {NodeCliPorts} from '../../src/cli/node-cli-ports.ts';
 import type {ContainerEnvironment} from '../../src/relays/container-environment.ts';
@@ -290,6 +291,9 @@ export interface Scene {
   /** The files of the machine's keyring, and the paths the `gpg` kind was made for. */
   hostKeyring: KeyringFile[];
   gpgKindsAsked: string[];
+  /** What starting the machine's GnuPG agent comes to, and how many times it was asked to. */
+  gpgLaunch: GpgAgentLaunch;
+  gpgLaunches: number;
   /** The `containerEnv` of each ask for the relay kinds, in order. */
   relayKindsAsked: ContainerEnvironment[];
   /** The display mounts a container the connector creates gets; none by default. */
@@ -678,6 +682,8 @@ export function sceneOf(
     gpgCopies: [],
     hostKeyring: [],
     gpgKindsAsked: [],
+    gpgLaunch: {kind: 'launched'},
+    gpgLaunches: 0,
     relayKindsAsked: [],
     displayMounts: [],
     displayMountsAsked: [],
@@ -1420,6 +1426,11 @@ export function sceneOf(
         exactPath: socketPath,
         connect: () => Promise.reject(new Error('no host keyboxd in a row')),
       };
+    },
+    launchGpgAgent: () => {
+      scene.gpgLaunches += 1;
+      scene.lifecycleRuns.push('gpg launch');
+      return Promise.resolve(scene.gpgLaunch);
     },
     hostKeyring: () =>
       Promise.resolve({keyboxd: scene.hostKeyboxd, files: scene.hostKeyring}),

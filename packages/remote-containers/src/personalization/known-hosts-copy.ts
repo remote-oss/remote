@@ -66,6 +66,8 @@ export async function copyKnownHosts(
       );
     } else if (written.lines.includes('wrote')) {
       logger.info('the host known_hosts file was copied into the container');
+    } else {
+      logger.info("the container's known_hosts file was kept");
     }
   } catch (error) {
     logger.warn(`the known_hosts file was not copied: ${String(error)}`);
