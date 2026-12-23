@@ -415,6 +415,49 @@ jobs:
           $env:PATH = $bin + [IO.Path]::PathSeparator + $env:PATH
           gpgconf --version | Select-Object -First 1
           "the agent's extra socket: $(gpgconf --list-dirs agent-extra-socket)"
+      # VcXsrv for the ssh-core launch's X11 rows on a Windows client (#5797): a client with an X server of its own and
+      # DISPLAY set. The release's installer, pinned by version and by the sha256 of the file the release serves (it
+      # publishes none), runs silently. The server is started through WMI, outside the step's process tree, so it is still
+      # running in the launches step. The step waits for its port, 127.0.0.1:6000, then sets DISPLAY for the later steps.
+      # A server that can't be installed or started fails the step by name: that is a limitation of the hosted runner,
+      # for its issue, never a skip. tools/vcxsrv-step.test.ts runs this step's script with stand-ins.
+      - name: VcXsrv, for the ssh-core launch's X11 rows
+        if: contains(env.LAUNCHES, 'ssh-core')
+        timeout-minutes: 10
+        env:
+          VCXSRV_URL: https://github.com/marchaesen/vcxsrv/releases/download/21.1.16.1/vcxsrv-64.21.1.16.1.installer.exe
+          VCXSRV_SHA256: df7fed8f49665d0592528ab6be9d07111ea73c6848283d128b77690e05b8f90b
+        run: |
+          $installer = Join-Path $env:RUNNER_TEMP 'vcxsrv.exe'
+          Invoke-WebRequest $env:VCXSRV_URL -OutFile $installer
+          $hash = (Get-FileHash $installer -Algorithm SHA256).Hash.ToLower()
+          if ($hash -ne $env:VCXSRV_SHA256) { "::error::the VcXsrv installer from $env:VCXSRV_URL has sha256 $hash, not its pin (#5797)"; exit 1 }
+          $install = Start-Process -FilePath $installer -ArgumentList '/S' -Wait -PassThru
+          if ($install.ExitCode -ne 0) {
+            "::error::VcXsrv's installer ended with exit code $($install.ExitCode) on this runner: a limitation of the hosted runner, for its issue (#5797)"
+            exit 1
+          }
+          $server = Join-Path $env:ProgramFiles 'VcXsrv\vcxsrv.exe'
+          if (-not (Test-Path -LiteralPath $server)) {
+            "::error::VcXsrv's installer left no $server on this runner: a limitation of the hosted runner, for its issue (#5797)"
+            exit 1
+          }
+          $started = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{CommandLine = "`"$server`" :0 -multiwindow -clipboard -ac -listen tcp"}
+          if ($started.ReturnValue -ne 0) {
+            "::error::VcXsrv didn't start on this runner, Win32_Process.Create returned $($started.ReturnValue): a limitation of the hosted runner, for its issue (#5797)"
+            exit 1
+          }
+          $listening = $false
+          for ($second = 0; $second -lt 30 -and -not $listening; $second++) {
+            $listening = Test-NetConnection 127.0.0.1 -Port 6000 -InformationLevel Quiet -WarningAction SilentlyContinue
+            if (-not $listening) { Start-Sleep 1 }
+          }
+          if (-not $listening) {
+            "::error::VcXsrv, process $($started.ProcessId), isn't listening on 127.0.0.1:6000 after 30 s on this runner: a limitation of the hosted runner, for its issue (#5797)"
+            exit 1
+          }
+          "VcXsrv is process $($started.ProcessId), listening on 127.0.0.1:6000"
+          Add-Content -LiteralPath $env:GITHUB_ENV -Value 'DISPLAY=localhost:0.0'
       # Windows' OpenSSH Server, for the windows-host launch: the image has it installed and running on its default
       # configuration, so the step backs that up and serves 127.0.0.1 alone on a port of the run, with key authentication
       # for the job's account (an administrator, whose key the server reads from administrators_authorized_keys) and
