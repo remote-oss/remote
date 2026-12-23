@@ -404,11 +404,22 @@ describe('Host requirements rows (card containers-202, F-0206)', function () {
       );
       results.push([dialogs, notices, containers]);
     }
-    deepStrictEqual(results, [
-      [[], [], 1],
-      [[], [], 1],
-      [[], [], 1],
-      [[], [], 1],
+    const {stdout} = await execFileAsync('docker', [
+      'info',
+      '--format',
+      '{{.MemTotal}}',
     ]);
+    deepStrictEqual(
+      {smaller: Number(stdout) < 512 * 1024 ** 3, results},
+      {
+        smaller: true,
+        results: [
+          [[], [], 1],
+          [[], [], 1],
+          [[], [], 1],
+          [[], [], 1],
+        ],
+      },
+    );
   });
 });
