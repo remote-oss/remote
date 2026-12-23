@@ -51,9 +51,9 @@ async function connected(
   // A window of the same name keeps the lines of its earlier connects; this connect's are the ones after them.
   const recordedBefore = recordLines(undefined, name).length;
   const sampled = new Set<string>();
-  let sampling = true;
+  const state = {sampling: true};
   const sampler = (async () => {
-    while (sampling) {
+    while (state.sampling) {
       for (const line of readingConfigOf(name)) {
         sampled.add(line);
       }
@@ -89,7 +89,7 @@ async function connected(
       sshLines: [...sampled],
     };
   } finally {
-    sampling = false;
+    state.sampling = false;
     await sampler;
   }
 }
