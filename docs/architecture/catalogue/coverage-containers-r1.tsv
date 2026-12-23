@@ -18,7 +18,7 @@ F-0101.AC-17	todo
 F-0101.AC-17b	todo	
 F-0101.AC-18	acceptance	
 F-0101.AC-19	acceptance	
-F-0101.AC-20	todo	
+F-0101.AC-20	open	(c3607-commands-while-slow): the commands work while the CLI waits; the offer clauses of both Givens, no wait for the CLI and no Docker error, are the recorded deviation ruling-1808-no-docker-wait of release-1-notes.md, read by ruling-1808-no-docker-wait-part, and this tag does not claim them
 F-0101.AC-21	todo	
 F-0101.AC-22	todo	
 F-0106.AC-1	unit	
@@ -1041,12 +1041,12 @@ F-0505.AC-3	acceptance
 F-0505.AC-4	unit	
 F-0505.AC-5	acceptance	
 F-0505.AC-6	unit	
-F-0505.AC-7	unit	
+F-0505.AC-7	open	(c5472-setting-prerelease), (c5472-minus-image), (c5472-minus-config)
 F-0505.AC-8	acceptance	
 F-0505.AC-9	acceptance	
 F-0505.AC-10	unit	
 F-0505.AC-11	acceptance	
-F-0505.AC-12	acceptance	
+F-0505.AC-12	open	(gate-row-12), (c5496-not-an-id), (c5496-unpublished-beside)
 F-0505.AC-13	acceptance	
 F-0505.AC-14	acceptance	
 F-0505.AC-15	acceptance	
@@ -1065,7 +1065,7 @@ F-0505.AC-28	unit
 F-0505.AC-29	unit	
 F-0505.AC-30	unit	
 F-0505.AC-31	unit	
-F-0505.AC-32	unit	
+F-0505.AC-32	acceptance	
 F-0505.AC-33	core	core: the Extensions view
 F-0505.AC-34	open	(gate-row-12), (c5497-no-install-progress)
 F-0505.AC-35	core	core: the Extensions view and the disabled-extension hover
@@ -1263,7 +1263,7 @@ F-0901.AC-23	todo
 F-0901.AC-24	unit	
 F-0901.AC-25	unit	
 F-0901.AC-26	todo	
-F-0901.AC-27	open	(c3659-volume-tooltip), (c3659-volume-tooltip-link)
+F-0901.AC-27	acceptance	
 F-0901.AC-28	acceptance	
 F-0901.AC-29	todo	
 F-0901.AC-30	acceptance	
@@ -1276,7 +1276,7 @@ F-0901.AC-36	unit
 F-0901.AC-37	acceptance	
 F-0901.AC-38	unit	
 F-0901.AC-39	unit	
-F-0901.AC-40	unit	
+F-0901.AC-40	acceptance	
 F-0901.AC-41	todo	
 F-0901.AC-42	acceptance	
 F-0901.AC-43	acceptance	

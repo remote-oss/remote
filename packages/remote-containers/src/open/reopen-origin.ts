@@ -14,8 +14,8 @@ export interface ReopenOriginPorts {
   origin(): ReopenOrigin | undefined;
   /** Whether the window has a folder or workspace open. */
   folderOpen(): boolean;
-  /** Whether the window explores a volume, which has no host folder to go back to; read at each invocation. */
-  explores(): boolean;
+  /** Whether the window's container works on a volume (a clone or an explored volume), which has no host folder to go back to; read at each invocation. */
+  onVolume(): boolean;
   opener: OpenerHost;
   /** Shows a plain information message, without waiting for it. */
   inform(text: string): void;
@@ -41,12 +41,15 @@ export function reopenOriginHandlersOf(ports: ReopenOriginPorts): {
   }
   return {
     reopenLocally: async () => {
-      if (ports.explores()) {
+      if (!ports.folderOpen()) {
+        return;
+      }
+      if (ports.onVolume()) {
         ports.inform(ports.translate(REOPEN_TEMPLATES.S009));
         return;
       }
       const origin = ports.origin();
-      if (origin === undefined || !ports.folderOpen()) {
+      if (origin === undefined) {
         return;
       }
       const workspaceFile = origin.workspaceFile;

@@ -155,6 +155,11 @@ export interface RunnerLaunch extends LaunchCommon {
 export interface PlainLaunch extends LaunchCommon {
   kind: 'plain';
   suite: string;
+  /**
+   * The launch's user-data folder as a path below the run's folder, when it is not `user-data-<label>`: for a launch
+   * whose rows read a path under its home folder, which the user-data folder must then be in.
+   */
+  userDataFolder?: string;
   /** The editor the launch starts: VS Code at the floor of ADR-0007 instead of the run's VSCodium. */
   client?: 'vscode';
   /**
@@ -377,6 +382,18 @@ const CONTAINERS_LAUNCH = {
   },
 } as const;
 
+// Container Tools at its pinned release, for the rows of #3826. It gets launches of its own because its activity-bar entry
+// and views would change what the other containers launches observe. It carries a telemetry client, so the launch sets
+// the editor's telemetry off whatever the editor's default is.
+const CONTAINERS_TOOLS_LAUNCH = {
+  ...CONTAINERS_LAUNCH,
+  pinnedExtensions: ['ms-azuretools.vscode-containers'],
+  settings: {
+    ...CONTAINERS_LAUNCH.settings,
+    'telemetry.telemetryLevel': 'off',
+  },
+} as const;
+
 /**
  * The genuine VS Code launch: VS Code at the floor of ADR-0007 runs the extensions with their real dialogs, which the
  * rows read and answer in the window. The run makes it only when `--launches` names it, and it is the table's last.
@@ -542,7 +559,6 @@ const CONTAINERS_A_FILES: readonly string[] = [
   'authoring-reuse.test.ts',
   'authoring-sweep.test.ts',
   'authoring-templates.test.ts',
-  'authoring-user-data.test.ts',
   'authoring-where.test.ts',
   'authoring.test.ts',
   'cache-volume.test.ts',
@@ -566,6 +582,7 @@ const CONTAINERS_A_FILES: readonly string[] = [
   'connect-reading.test.ts',
   'containers-log.test.ts',
   'created-container.test.ts',
+  'creation-options.test.ts',
   'details.test.ts',
   'dev-port.test.ts',
   'dev-volumes.test.ts',
@@ -602,6 +619,15 @@ const CONTAINERS_A_FILES: readonly string[] = [
   'rebuild-config.test.ts',
   'rebuild-images.test.ts',
   'rebuild-virtual.test.ts',
+];
+
+/**
+ * The containers suite's test files whose rows read the user's home folder as the product writes it (`~`): they run in
+ * a launch whose home folder is the run's folder, which holds the run's user data, so that a path of the user data
+ * folder is under the home folder on every client.
+ */
+const CONTAINERS_HOME_FILES: readonly string[] = [
+  'authoring-user-data.test.ts',
 ];
 
 /** The second part of the containers suite's test files: the rest, from recent-entry on. */
@@ -2058,12 +2084,29 @@ export function launchesOf(root: string): Launch[] {
       },
     },
     // The containers suite runs in two parts of about an hour each, on two runners: the files from the start of the
-    // alphabet to rebuild-virtual, and the rest (the backstop's times of 2026-11-01).
-    ...[CONTAINERS_A_FILES, CONTAINERS_B_FILES].map((files, index): Launch => ({
+    // alphabet to rebuild-virtual, and the rest (the backstop's times of 2026-11-01); a third launch holds the files
+    // that read the home folder, with a folder of the run as the home folder (USERPROFILE is Windows's) and its user-data
+    // folder inside it.
+    ...(
+      [
+        ['a', CONTAINERS_A_FILES, {}],
+        ['b', CONTAINERS_B_FILES, {}],
+        [
+          'home',
+          CONTAINERS_HOME_FILES,
+          {
+            HOME: `${RUN_FOLDER_TOKEN}/containers-home`,
+            USERPROFILE: `${RUN_FOLDER_TOKEN}/containers-home`,
+            DOCKER_CONFIG: hostDockerConfig(),
+          },
+        ],
+      ] as const
+    ).map(([part, files, home]): Launch => ({
       ...CONTAINERS_LAUNCH,
-      label: `containers-${index === 0 ? 'a' : 'b'}`,
+      label: `containers-${part}`,
       suite: 'containers',
       files,
+      ...(part === 'home' ? {userDataFolder: 'containers-home/user-data'} : {}),
       partOf: 'containers',
       registry: true,
       templates: true,
@@ -2071,6 +2114,7 @@ export function launchesOf(root: string): Launch[] {
       // A recording xdg-open first on the editor's PATH, so that a row can tell whether a link was opened.
       environment: {
         PATH: `${RUN_FOLDER_TOKEN}/browser-bin${PATH_SEPARATOR_TOKEN}${RUN_PATH_TOKEN}`,
+        ...home,
       },
       // The other Dev Containers, installed and disabled: the package works beside it and warns of nothing.
       standIns: ['ms-vscode-remote.remote-containers'],
@@ -2270,7 +2314,11 @@ export function launchesOf(root: string): Launch[] {
       ...CONTAINERS_LAUNCH,
       label: 'containers-volume-trust',
       suite: 'containers-volume',
-      files: ['explore-volume.test.ts', 'try-sample.test.ts'],
+      files: [
+        'clone-restricted.test.ts',
+        'explore-volume.test.ts',
+        'try-sample.test.ts',
+      ],
       workspaceTrust: true,
       settings: {
         ...CONTAINERS_LAUNCH.settings,
@@ -2509,17 +2557,50 @@ export function launchesOf(root: string): Launch[] {
         PATH: `${RUN_FOLDER_TOKEN}/${KUBERNETES_FOLDER}/bin${PATH_SEPARATOR_TOKEN}${RUN_PATH_TOKEN}`,
       },
     },
-    // Container Tools at its pinned release, for the rows of #3826. It gets a launch of its own because its activity-bar
-    // entry and views would change what the other containers launches observe. It carries a telemetry client, so the
-    // launch sets the editor's telemetry off whatever the editor's default is.
     {
-      ...CONTAINERS_LAUNCH,
+      ...CONTAINERS_TOOLS_LAUNCH,
       label: 'containers-tools',
       suite: 'containers-tools',
-      pinnedExtensions: ['ms-azuretools.vscode-containers'],
+    },
+    // Each row of these needs the trust warning not yet accepted: a launch per file gives each a user-data folder of its
+    // own.
+    {
+      ...CONTAINERS_TOOLS_LAUNCH,
+      label: 'tools-selection',
+      suite: 'containers-tools-fresh',
+      files: ['selection.test.ts'],
+    },
+    {
+      ...CONTAINERS_TOOLS_LAUNCH,
+      label: 'tools-removed',
+      suite: 'containers-tools-fresh',
+      files: ['removed.test.ts'],
+    },
+    {
+      ...CONTAINERS_TOOLS_LAUNCH,
+      label: 'tools-stopped',
+      suite: 'containers-tools-fresh',
+      files: ['stopped.test.ts'],
+    },
+    {
+      ...CONTAINERS_TOOLS_LAUNCH,
+      label: 'tools-restricted',
+      suite: 'containers-tools-fresh',
+      files: ['restricted.test.ts'],
+      workspaceTrust: true,
       settings: {
-        ...CONTAINERS_LAUNCH.settings,
-        'telemetry.telemetryLevel': 'off',
+        ...CONTAINERS_TOOLS_LAUNCH.settings,
+        'security.workspace.trust.startupPrompt': 'never',
+      },
+    },
+    // Container Tools runs on the UI side of a window attached to a container.
+    {
+      ...CONTAINERS_TOOLS_LAUNCH,
+      label: 'containers-tools-ui',
+      suite: 'containers-tools-ui',
+      settings: {
+        ...CONTAINERS_TOOLS_LAUNCH.settings,
+        'remote.extensionKind': {'ms-azuretools.vscode-containers': ['ui']},
       },
     },
     // The pack from its VSIX beside its two members, installed in that order, with no gallery to reach.
@@ -2755,6 +2836,36 @@ export function needsDevContainerImage(launch: Launch): boolean {
     installsContainers(launch) ||
     (launch.kind === 'plain' && launch.templates === true)
   );
+}
+
+/** What a launch needs of the machine that runs it. CI's jobs and steps read these, never a launch's label. */
+export interface LaunchNeeds {
+  /**
+   * It uses the run's engine for more than its SSH host: it builds the dev container image, or starts the run's
+   * Kubernetes cluster, the run's registry or an engine of its own. CI runs it on GitHub's runners.
+   */
+  needsDocker: boolean;
+  /** It installs pinned extensions, whose files CI keeps cached. */
+  pinnedExtensions: boolean;
+  /** Its engine is Podman, which CI installs (tools/install-podman). */
+  podman: boolean;
+  /** It runs the pinned OpenSSH client, which CI builds or restores (tools/install-openssh). */
+  pinnedSshClient: boolean;
+}
+
+/** What `launch` needs, from its definition alone. */
+export function launchNeeds(launch: Launch): LaunchNeeds {
+  return {
+    needsDocker:
+      needsDevContainerImage(launch) ||
+      launch.kubernetes === true ||
+      launch.registry === true ||
+      launch.engine !== undefined,
+    pinnedExtensions:
+      launch.kind === 'plain' && (launch.pinnedExtensions ?? []).length > 0,
+    podman: launch.engine === 'podman',
+    pinnedSshClient: launch.sshClient === 'pinned',
+  };
 }
 
 /** The folder a suite is bundled into: `dist` for the shared suite, `dist-<name>` for `suite-<name>`. */

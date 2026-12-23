@@ -59,12 +59,13 @@ export function extensionsFolderOf(runFolder: string, launch?: Launch): string {
 }
 
 /**
- * The user-data folder of a launch: its own for a launch with no runner, so nothing one launch stores reaches the next;
- * the run's for the runner launches and the installs.
+ * The user-data folder of a launch: its own for a launch with no runner, so nothing one launch stores reaches the next
+ * (`user-data-<label>`, or the folder its `userDataFolder` names below the run's); the run's for the runner launches and the
+ * installs.
  */
 export function userDataFolderOf(runFolder: string, launch?: Launch): string {
   return launch?.kind === 'plain'
-    ? path.join(runFolder, `user-data-${launch.label}`)
+    ? path.join(runFolder, launch.userDataFolder ?? `user-data-${launch.label}`)
     : path.join(runFolder, 'user-data');
 }
 

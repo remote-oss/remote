@@ -10,7 +10,6 @@ import {
 import os from 'node:os';
 import path from 'node:path';
 import {activations, openFolderWindow} from '../windows/folder-windows.ts';
-import {editorFolderOf} from '../windows/editor-folder.ts';
 import {coreButtons, posixPath} from '../windows/platform-forms.ts';
 import {
   closeWindow,
@@ -405,8 +404,9 @@ describe('the location pick and the store of user data (card containers-91)', fu
         await new Promise(resolve => setTimeout(resolve, 3000));
         outcomes.push([
           said?.includes(
-            `File '${editorFolderOf(tilde(stored))}' already exists, overwrite?`,
+            `File '${tilde(stored)}' already exists, overwrite?`,
           ) === true || said,
+          tilde(stored).startsWith('~'),
           dialog.buttons,
           primary,
           readFileSync(stored, 'utf8') === 'mine' ? 'mine' : 'replaced',
@@ -416,12 +416,6 @@ describe('the location pick and the store of user data (card containers-91)', fu
       deepStrictEqual(outcomes, [
         [
           true,
-          coreButtons(['Overwrite', 'Cancel', 'Skip']),
-          'Skip',
-          'mine',
-          ['u5'],
-        ],
-        [
           true,
           coreButtons(['Overwrite', 'Cancel', 'Skip']),
           'Skip',
@@ -429,6 +423,15 @@ describe('the location pick and the store of user data (card containers-91)', fu
           ['u5'],
         ],
         [
+          true,
+          true,
+          coreButtons(['Overwrite', 'Cancel', 'Skip']),
+          'Skip',
+          'mine',
+          ['u5'],
+        ],
+        [
+          true,
           true,
           coreButtons(['Overwrite', 'Cancel', 'Skip']),
           'Skip',

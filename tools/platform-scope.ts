@@ -4,7 +4,8 @@
  * harness's fake POSIX clients, runs on POSIX clients only, through `describeHostScriptRuns`. A suite over a harness or
  * tool path that a Windows client never reaches runs on POSIX clients only, through `describePosixClientPaths`. On a
  * Windows client each registers its suite as skipped, under its title and a suffix that names the reason. A row whose
- * expectation depends on the platform reads `KEEPS_MODES`, `HAS_PROCESS_GROUPS` or `HAS_CLI_PTY`.
+ * expectation depends on the platform reads `KEEPS_MODES`, `HAS_PROCESS_GROUPS` or `HAS_CLI_PTY`, and a row whose
+ * criterion is given a Linux client reads `IS_LINUX_CLIENT`.
  */
 
 /** What the title of a suite of host scripts skipped on a Windows client ends with. */
@@ -18,6 +19,9 @@ export const KEEPS_MODES: boolean = process.platform !== 'win32';
 
 /** Whether the client has process groups and POSIX signals. */
 export const HAS_PROCESS_GROUPS: boolean = process.platform !== 'win32';
+
+/** Whether the client is a Linux client: a criterion given a Linux client is read there alone. */
+export const IS_LINUX_CLIENT: boolean = process.platform === 'linux';
 
 /** Whether the CLI preload gives a pty on the client: on Linux and macOS, not on Windows, where the rows that need one are skipped. */
 export const HAS_CLI_PTY: boolean =
