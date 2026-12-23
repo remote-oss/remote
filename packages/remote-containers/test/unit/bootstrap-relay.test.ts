@@ -57,7 +57,10 @@ interface SceneRecord {
 
 /** A relay host that runs with `variables`. */
 function started(variables: Record<string, string>): RelayHostStart {
-  return {kind: 'started', host: {variables, dispose: () => undefined}};
+  return {
+    kind: 'started',
+    host: {variables, kinds: [], dispose: () => undefined},
+  };
 }
 
 /** Starts the bootstrap relay with the client written as `channel` says and the relay host answering `start`. */
@@ -121,6 +124,7 @@ describe('the credential relay of a clone in a volume (card containers-181, F-10
         kind: 'started',
         host: {
           variables,
+          kinds: [],
           dispose: () => {
             disposed += 1;
           },
@@ -193,7 +197,7 @@ describe('the credential relay of a clone in a volume (card containers-181, F-10
       endingChannel({kind: 'exit', status: 0}),
       vars => ({
         kind: 'started',
-        host: {variables: vars, dispose: () => undefined},
+        host: {variables: vars, kinds: [], dispose: () => undefined},
       }),
       undefined,
       PLACED_NODE,
@@ -222,6 +226,7 @@ describe('the credential relay of a clone in a volume (card containers-181, F-10
         kind: 'started',
         host: {
           variables,
+          kinds: [],
           dispose: () => {
             ended += 1;
           },

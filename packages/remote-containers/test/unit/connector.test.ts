@@ -2395,7 +2395,7 @@ describe('the container connector: cancelling (card containers-08)', () => {
           resolve(STARTED_SERVER);
         };
       });
-    const result = await cancelledConnect(scene, gate, 7);
+    const result = await cancelledConnect(scene, gate, 13);
     deepStrictEqual(
       [failedKind(result), scene.relayRequests.length],
       ['cancelled', 0],
@@ -2412,7 +2412,7 @@ describe('the container connector: cancelling (card containers-08)', () => {
           resolve();
         };
       });
-    const result = await cancelledConnect(scene, gate, 8);
+    const result = await cancelledConnect(scene, gate, 11);
     deepStrictEqual(
       [
         failedKind(result),
@@ -2430,7 +2430,7 @@ describe('the container connector: cancelling (card containers-08)', () => {
       new Promise(resolve => {
         gate.release = resolve;
       });
-    const result = await cancelledConnect(scene, gate, 10);
+    const result = await cancelledConnect(scene, gate, 13);
     deepStrictEqual(
       [failedKind(result), scene.relays.map(relay => relay.closed)],
       ['cancelled', [1]],
@@ -3291,6 +3291,7 @@ describe('the container connector: the remote environment (card containers-45)',
       kind: 'started',
       host: {
         variables: {ALPHA: 'relay', BRAVO: 'relay', ECHO_SOCK: '/tmp/e.sock'},
+        kinds: [],
         dispose: () => undefined,
       },
     };
@@ -3729,6 +3730,7 @@ describe('the container connector: the extensions cache after the start (#1810)'
       kind: 'started',
       host: {
         variables: {REMOTE_CONTAINERS_IPC: '/tmp/i.sock'},
+        kinds: [],
         dispose: () => undefined,
       },
     };
@@ -4128,7 +4130,11 @@ describe('the container connector: the extensions cache after the start (#1810)'
     const scene = sceneOf();
     scene.relayHostStart = {
       kind: 'started',
-      host: {variables: {ECHO_SOCK: '/tmp/e.sock'}, dispose: () => undefined},
+      host: {
+        variables: {ECHO_SOCK: '/tmp/e.sock'},
+        kinds: [],
+        dispose: () => undefined,
+      },
     };
     await connected(scene);
     deepStrictEqual(scene.lifecycleRuns, [
@@ -4152,6 +4158,7 @@ describe('the container connector: the extensions cache after the start (#1810)'
           REMOTE_CONTAINERS_SOCKETS:
             '["/tmp/remote-oss-abc123/ssh-agent.sock"]',
         },
+        kinds: [],
         dispose: () => undefined,
       },
     };

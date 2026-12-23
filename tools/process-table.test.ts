@@ -303,7 +303,7 @@ describe('the output of a command the readers run', () => {
         commandOutput({program, programArguments});
         return '';
       } catch (caught) {
-        return (caught as Error).message.split(':')[0] ?? '';
+        return /^`[^`]*` failed/u.exec((caught as Error).message)?.[0] ?? '';
       }
     }
     deepStrictEqual(
