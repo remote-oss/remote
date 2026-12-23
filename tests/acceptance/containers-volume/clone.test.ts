@@ -887,10 +887,26 @@ describe('Clone Repository in Container Volume (card containers-151)', function 
   }
 
   it('F-0504 AC-7 (c-5769-menu-clone): in the window of a unique-volume clone whose remote core does not recognize, the Dev Containers group has the connected items and Close Remote Connection is last', async () => {
-    const found = await readInCloneWindow('c5769-menu', async () => ({
-      rows: await indicatorRows('c5769-menu'),
-      repositories: await callCommand('c5769-menu', 'git.api.getRepositories'),
-    }));
+    const found = await readInCloneWindow('c5769-menu', async () => {
+      await waitFor(
+        'the Git extension to hold the clone as a repository',
+        async () => {
+          const held = await callCommand(
+            'c5769-menu',
+            'git.api.getRepositories',
+          );
+          return Array.isArray(held.value) && held.value.length >= 1;
+        },
+        60_000,
+      );
+      return {
+        rows: await indicatorRows('c5769-menu'),
+        repositories: await callCommand(
+          'c5769-menu',
+          'git.api.getRepositories',
+        ),
+      };
+    });
     // The Install section and the total are core's (remoteIndicator.ts:745-763, #5811); the Git item is core's Git
     // extension's and does not show with a repository open in this window (#5811).
     deepStrictEqual(
