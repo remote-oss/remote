@@ -200,7 +200,7 @@ export async function registerContainerResolver(
       attempt ??
       (known === undefined || alias === undefined
         ? known
-        : {...known, sshHost: alias});
+        : {...known});
     if (
       (identity?.name === undefined || identity.name === '') &&
       identity?.context === undefined
