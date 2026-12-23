@@ -24,12 +24,24 @@ async function hostGpg(parameters: string[]): Promise<string> {
   return stdout;
 }
 
-/** The fingerprint on the first `fpr` line of `gpg --with-colons` output `colons`. */
+/** The fingerprint of each primary key of `gpg --with-colons` output `colons`: the `fpr` line that follows each `pub` line, not those of its subkeys. */
+export function primaryFingerprints(colons: string): string[] {
+  const lines = colons.split('\n');
+  return lines.flatMap((line, index) =>
+    line.startsWith('pub:')
+      ? [
+          lines
+            .slice(index + 1)
+            .find(next => next.startsWith('fpr:'))
+            ?.split(':')[9] ?? '',
+        ]
+      : [],
+  );
+}
+
+/** The fingerprint of the first primary key of `colons`. */
 function fingerprintOf(colons: string): string {
-  const fingerprint = colons
-    .split('\n')
-    .find(line => line.startsWith('fpr:'))
-    ?.split(':')[9];
+  const [fingerprint] = primaryFingerprints(colons);
   if (fingerprint === undefined) {
     throw new Error('the host key has no fingerprint');
   }

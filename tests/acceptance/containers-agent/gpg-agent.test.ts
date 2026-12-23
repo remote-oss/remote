@@ -22,6 +22,7 @@ import {
   hostKeyOf,
   hostKeyboxSum,
   inspected,
+  primaryFingerprints,
   removedHostKey,
   stopHostAgent,
   validityOf,
@@ -323,11 +324,9 @@ describe('a dev container with the run’s GnuPG agent reachable (card #5719, F-
       const rebuilt = await containerOf(folder);
       deepStrictEqual(
         [
-          (await asNode(rebuilt, 'gpg --batch --with-colons --list-keys'))
-            .split('\n')
-            .filter(line => line.startsWith('fpr:'))
-            .map(line => line.split(':')[9])
-            .sort(),
+          primaryFingerprints(
+            await asNode(rebuilt, 'gpg --batch --with-colons --list-keys'),
+          ).sort(),
           (await asNode(rebuilt, 'sha256sum "$HOME/.gnupg/pubring.kbx"')).split(
             ' ',
           )[0],
