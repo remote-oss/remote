@@ -236,10 +236,7 @@ export async function connectWsl(
   const held = ports.sessions.get(typed);
   let droppedSession = false;
   if (held !== undefined) {
-    if (
-      (await ports.versionAnswers(held.proxy.port, cancellation)) &&
-      (await held.proxy.reachesServer())
-    ) {
+    if (await held.proxy.reachesServer()) {
       return held.connected;
     }
     held.proxy.release();
