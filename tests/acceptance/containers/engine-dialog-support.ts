@@ -16,7 +16,7 @@ import {
 import {coreButtons} from '../windows/platform-forms.ts';
 
 /** The message of the dialog of Docker's error (STR:S143). */
-export const ENGINE_ERROR = 'Docker returned an error.';
+const ENGINE_ERROR = 'Docker returned an error.';
 
 /** What `engineDialogOf` reads for F-0202's dialog: its texts and buttons, and a window that is the one it was, with no dialog left. */
 export const ENGINE_DIALOG = {
