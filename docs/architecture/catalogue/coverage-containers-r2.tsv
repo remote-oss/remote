@@ -905,7 +905,7 @@ F-0601.AC-37	todo
 F-0601.AC-38	todo	
 F-0601.AC-39	acceptance	
 F-0601.AC-40	todo	
-F-0601.AC-41	todo	
+F-0601.AC-41	acceptance	
 F-0601.AC-42	acceptance	
 F-0601.AC-43	todo	
 F-0601.AC-44	todo	
@@ -918,7 +918,7 @@ F-0601.AC-50	todo
 F-0601.AC-51	todo	
 F-0601.AC-52	todo	
 F-0601.AC-53	todo	
-F-0601.AC-54	todo	
+F-0601.AC-54	acceptance	
 F-0601.AC-55	acceptance	
 F-0601.AC-56	acceptance	
 F-0601.AC-57	acceptance	
@@ -929,7 +929,7 @@ F-0601.AC-61	todo
 F-0601.AC-62	todo	
 F-0601.AC-63	todo	
 F-0601.AC-64	todo	
-F-0601.AC-65	todo	
+F-0601.AC-65	open	(c5717-show-log), (c5717-show-log-untrusted)
 F-0601.AC-66	todo	
 F-0601.AC-67	todo	
 F-0601.AC-68	acceptance	
@@ -1390,7 +1390,7 @@ F-0807.AC-1	acceptance
 F-0807.AC-2	todo	
 F-0807.AC-3	acceptance	
 F-0807.AC-4	acceptance	
-F-0807.AC-5	todo	
+F-0807.AC-5	acceptance	
 F-0807.AC-6	acceptance	
 F-0807.AC-7	acceptance	
 F-0807.AC-8	acceptance	
