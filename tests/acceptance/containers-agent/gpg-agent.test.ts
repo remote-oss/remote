@@ -5,17 +5,30 @@
  */
 
 import {deepStrictEqual} from 'node:assert';
-import {closeWindow, reloadWindow, waitFor} from '../windows/harness.ts';
-import {dialogOf, noticesOnceSettled} from '../windows/renderer.ts';
+import {
+  closeWindow,
+  containersLog,
+  containersLogSince,
+  reloadWindow,
+  waitFor,
+} from '../windows/harness.ts';
 import {removeContainers} from '../windows/folder-windows.ts';
+import {openedTerminal, printedInTerminal} from '../windows/attach-support.ts';
+import {
+  dialogOf,
+  noticesOnceSettled,
+  rememberPage,
+} from '../windows/renderer.ts';
 import {containerOf, inContainer, reopened} from './support.ts';
 import {
   WITH_GNUPG,
+  attachedTo,
   gpgFolder,
   hostColons,
   hostKey,
   inspected,
   stopHostAgent,
+  unlistedAttach,
   validityOf,
 } from './gpg-support.ts';
 
@@ -26,6 +39,7 @@ describe('a dev container with the run’s GnuPG agent reachable (card #5719, F-
 
   before(async () => {
     fingerprint = await hostKey();
+    await rememberPage('local');
   });
 
   after(async () => {
@@ -228,6 +242,127 @@ describe('a dev container with the run’s GnuPG agent reachable (card #5719, F-
       await closeWindow(windowName).catch(() => undefined);
       await removeContainers(folder).catch(() => undefined);
     }
+  });
+
+  /** Whether a signature is made in the container, which needs the agent behind the socket; no agent of the container's own is started in its place. */
+  async function signs(containerId: string): Promise<boolean> {
+    return (
+      await inContainer(
+        containerId,
+        'root',
+        'echo t | gpg --batch --no-autostart --clearsign',
+      )
+    ).includes('-----BEGIN PGP SIGNATURE-----');
+  }
+
+  /** The shell text that prints `ok` when a signature is made and else the last line GnuPG wrote, short enough to stay on one line of the terminal. */
+  const SIGNED =
+    'r=$(echo t | gpg --batch --clearsign 2>&1); case "$r" in *"BEGIN PGP SIGNATURE"*) echo ok;; *) echo "$r" | tail -1 | cut -c1-50;; esac';
+
+  /**
+   * Opens `folder` in its container (window one), attaches a second window to that container (window two, the later
+   * connect), and gives `rows` the container and the two windows; every window is closed after.
+   */
+  async function inTwoWindows(
+    name: string,
+    rows: (
+      containerId: string,
+      earlier: string,
+      later: string,
+    ) => Promise<void>,
+  ): Promise<void> {
+    const folder = gpgFolder(name, WITH_GNUPG, {shutdownAction: 'none'});
+    let earlier = '';
+    let later = '';
+    try {
+      earlier = await reopened(folder);
+      const containerId = await containerOf(folder);
+      later = await attachedTo(containerId);
+      await rows(containerId, earlier, later);
+    } finally {
+      await unlistedAttach().catch(() => undefined);
+      await closeWindow(later).catch(() => undefined);
+      await closeWindow(earlier).catch(() => undefined);
+      await removeContainers(folder).catch(() => undefined);
+    }
+  }
+
+  it('F-1004 AC-32 (c5719-two-windows-earlier-closes): a container with a window that reopened it and a window attached to it later, the earlier window closed, lists the host’s secret key and signs with it in the second window’s open terminal, in a new terminal and 30 s later, with no notification or dialog', async () => {
+    await inTwoWindows(
+      'c5719-two-earlier',
+      async (containerId, earlier, later) => {
+        await openedTerminal(later);
+        await closeWindow(earlier);
+        const secretKeys = await printedInTerminal(
+          later,
+          'c5719sec',
+          `$(gpg --batch --with-colons --list-secret-keys 2>&1 | grep -c ${fingerprint})`,
+        );
+        const openTerminal = await printedInTerminal(
+          later,
+          'c5719open',
+          `$(${SIGNED})`,
+        );
+        await openedTerminal(later);
+        const newTerminal = await printedInTerminal(
+          later,
+          'c5719new',
+          `$(${SIGNED})`,
+        );
+        await new Promise(resolve => setTimeout(resolve, 30_000));
+        const lateSignature = await printedInTerminal(
+          later,
+          'c5719late',
+          `$(${SIGNED})`,
+        );
+        deepStrictEqual(
+          [
+            secretKeys,
+            [openTerminal, newTerminal, lateSignature],
+            await inContainer(
+              containerId,
+              'root',
+              "ps | grep -c '[g]pg-agent --homedir'",
+            ),
+            await noticesOnceSettled(later),
+            await dialogOf(later),
+          ],
+          ['1', ['ok', 'ok', 'ok'], '0', [], undefined],
+        );
+      },
+    );
+  });
+
+  it('F-1004 AC-33 (c5719-two-windows-latest-closes-part): the same two windows, the later one closed, signs no more with no agent of the container’s own started, and signs with the host key again in the earlier window’s terminal after that window reloads (the takeover from a live container agent is card #5837)', async () => {
+    await inTwoWindows(
+      'c5719-two-latest',
+      async (containerId, earlier, later) => {
+        await closeWindow(later);
+        await waitFor(
+          'the closed window’s agent to be gone from the container',
+          async () => !(await signs(containerId)),
+          90_000,
+        );
+        const mark = containersLog().length;
+        await reloadWindow(earlier);
+        await waitFor(
+          'the reloaded window to connect and set up its relay host',
+          () =>
+            Promise.resolve(
+              containersLogSince(mark).some(line => line.includes('gpg at ')) &&
+                containersLogSince(mark).some(line =>
+                  /^Resolving Remote: \d+ ms$/u.test(line),
+                ),
+            ),
+          240_000,
+        );
+        await openedTerminal(earlier);
+        deepStrictEqual(
+          await printedInTerminal(earlier, 'c5719back', `$(${SIGNED})`),
+          'ok',
+        );
+      },
+    );
   });
 
   it('F-1004 AC-25 (c5719-gpg-absent-half): a container with no gpg gets no ~/.gnupg, no socket and no copy on its first connect', async () => {
