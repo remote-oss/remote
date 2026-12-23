@@ -87,13 +87,13 @@ export function addExtensionEdit(
   const legacy = arrayAt(tree, ['extensions'], 'extensions');
   if (
     [nested, legacy].some(
-      list => list !== undefined && stringsOf(list).includes(extensionId),
+      list => list !== undefined && stringsOf(list).includes(`${extensionId}!`),
     )
   ) {
     return undefined;
   }
   const path =
-    nested === undefined && legacy !== undefined
+    legacy !== undefined
       ? ['extensions']
       : ['customizations', 'vscode', 'extensions'];
   return appendToArray(text, path, extensionId);
