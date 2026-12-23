@@ -118,6 +118,21 @@ export const REPOSITORIES: readonly RepositorySpec[] = [
     },
     executable: ['install.sh'],
   },
+  // An install script that runs for as many seconds as its name says, with the time it started and the time it ended.
+  {
+    name: 'seconds-200',
+    files: {
+      'install.sh': `#!/bin/sh\necho "started $(date +%s)" >> ${ORDER_FILE}\nsleep 200\necho "finished $(date +%s)" >> ${ORDER_FILE}\n`,
+    },
+    executable: ['install.sh'],
+  },
+  {
+    name: 'seconds-90',
+    files: {
+      'install.sh': `#!/bin/sh\necho "started $(date +%s)" >> ${ORDER_FILE}\nsleep 90\necho "finished $(date +%s)" >> ${ORDER_FILE}\n`,
+    },
+    executable: ['install.sh'],
+  },
   {
     name: 'environment',
     files: {'install.sh': '#!/bin/sh\nenv > "$HOME/c1007-environment"\n'},
@@ -276,6 +291,11 @@ export interface Dotfiles {
     name: string,
     configuration: Readonly<Record<string, unknown>>,
   ): Promise<{window: string; containerId: string; log: string[]}>;
+  /** Connects a window like `connected`, and gives it as soon as it is connected, while the background commands run on. */
+  opened(
+    name: string,
+    configuration: Readonly<Record<string, unknown>>,
+  ): Promise<{window: string; containerId: string}>;
   /** Closes `window` now. */
   closeNow(window: string): Promise<void>;
 }
@@ -289,6 +309,10 @@ export function dotfilesWindows(): Dotfiles {
       const window = await connectedWith(name, configuration);
       const log = await endedSince(mark);
       return {window, containerId: await containerOf(name), log};
+    },
+    opened: async (name, configuration) => {
+      const window = await connectedWith(name, configuration);
+      return {window, containerId: await containerOf(name)};
     },
     closeNow,
   };
