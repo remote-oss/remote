@@ -292,6 +292,44 @@ describe('clearAllForwardings (F-2104.BR-11)', () => {
       },
     );
   });
+
+  it('F-2102.BR-14: each form of controlmaster ssh -G prints is read, and controlpath none is no path', () => {
+    /** The two connection sharing options read from `ssh -G` lines that follow the three basic ones. */
+    function sharingOf(
+      lines: string,
+    ): [string | undefined, string | undefined] {
+      const parsed = parseEffectiveOptions(
+        `hostname h\nuser u\nport 22\n${lines}`,
+      );
+      return 'options' in parsed
+        ? [parsed.options.controlMaster, parsed.options.controlPath]
+        : [undefined, undefined];
+    }
+    deepStrictEqual(
+      [
+        sharingOf('controlmaster true'),
+        sharingOf('controlmaster false'),
+        sharingOf('controlmaster auto\ncontrolpath /c/cm-%r@%h-%p'),
+        sharingOf('controlmaster ask'),
+        sharingOf('controlmaster autoask'),
+        sharingOf('ControlMaster AUTO'),
+        sharingOf('controlmaster false\ncontrolpath none'),
+        sharingOf('controlpath'),
+        sharingOf(''),
+      ],
+      [
+        ['true', undefined],
+        ['false', undefined],
+        ['auto', '/c/cm-%r@%h-%p'],
+        ['ask', undefined],
+        ['autoask', undefined],
+        ['auto', undefined],
+        ['false', undefined],
+        [undefined, undefined],
+        [undefined, undefined],
+      ],
+    );
+  });
 });
 
 describe('proxied (F-2310 AC-5)', () => {

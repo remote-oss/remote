@@ -7,7 +7,14 @@ import {execFile} from 'node:child_process';
 import {mkdirSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
 import {promisify} from 'node:util';
-import {devContainerFolder, variable} from '../windows/harness.ts';
+import {attachedWindowOpening} from '../windows/attach-support.ts';
+import {dockerWrapper} from '../windows/dev-containers-view.ts';
+import {setUserSetting} from '../windows/folder-windows.ts';
+import {
+  devContainerFolder,
+  openWindowNames,
+  variable,
+} from '../windows/harness.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -107,4 +114,26 @@ export async function inspected(
     subject,
   ]);
   return stdout.trim();
+}
+
+/**
+ * Attaches a new window to the running container `containerId` from the launch's own window, with the attach picker
+ * listing that container alone, and gives the new window's name once it is connected. The picker's setting is left set:
+ * {@link unlistedAttach} resets it.
+ */
+export async function attachedTo(containerId: string): Promise<string> {
+  const name = (await inspected('{{.Name}}', containerId)).replace(/^\//u, '');
+  await setUserSetting(
+    'dev.containers.dockerPath',
+    dockerWrapper(
+      'c5719-listing',
+      `if [ "$1" = ps ]; then shift; exec docker ps --filter id=${containerId} "$@"; fi`,
+    ),
+  );
+  return attachedWindowOpening(name, openWindowNames());
+}
+
+/** Gives the attach picker back its own listing. */
+export function unlistedAttach(): Promise<void> {
+  return setUserSetting('dev.containers.dockerPath', undefined);
 }

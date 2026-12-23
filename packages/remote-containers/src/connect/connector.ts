@@ -69,6 +69,7 @@ import {
   volumeTargetOf,
 } from '../volumes/volume-payload.ts';
 import {volumeInspectArguments} from '../volumes/clone-volume.ts';
+import {exploredFacts} from '../volumes/explored-content.ts';
 import type {ExternalConfiguration} from '../volumes/external-configuration.ts';
 import {
   ensureExploreDefinition,
@@ -196,6 +197,7 @@ import {
   containerGone,
   commandFailed,
   containerSetupFailed,
+  obsoleteDebian,
   disallowedFeature,
   featureResolutionFailed,
   vscodeMountReserved,
@@ -285,6 +287,7 @@ import type {
   RelayHostStart,
   RelayKind,
 } from '../relays/relay-host.ts';
+import type {VolumeFacts} from './recent-label.ts';
 import type {WindowIdentity} from './window-identity.ts';
 import {reasonOf} from './extension-cache.ts';
 import {isComposeConfiguration} from '../config/configuration-text.ts';
@@ -413,6 +416,11 @@ export interface ContainerConnector extends Connector {
    * wasn't, and none once the next attempt begins.
    */
   attemptIdentity(): WindowIdentity | undefined;
+  /**
+   * What the latest connect of a volume window found of the volume, for its Open Recent label: whether the connect created
+   * it, or whether an explored one holds nothing; nothing before such a connect ends ready, and none once the next begins.
+   */
+  volumeFacts(): VolumeFacts | undefined;
   /** The ports the connection the window holds declared; nothing before the first connect. */
   heldPorts(): DeclaredPorts | undefined;
   /**
@@ -1162,6 +1170,7 @@ export function containerConnectorOf(
    * while the container isn't, and nothing once the next attempt begins.
    */
   let attemptIdentity: WindowIdentity | undefined;
+  let volumeFacts: VolumeFacts | undefined;
   /** The SSH host the latest connect's engine runs on; nothing for a connect with no outer hop. */
   let routeAlias: string | undefined;
   /** The same host, whose shutdown helper holds this window's leases for a connect over its engine. */
@@ -1317,6 +1326,9 @@ export function containerConnectorOf(
         outcome.stoppedContainer,
         outcome.learnMoreUrl,
       );
+    }
+    if (outcome.kind === 'buildFailed' && outcome.obsoleteDebian === true) {
+      return obsoleteDebian();
     }
     const unresolved =
       outcome.kind === 'setupFailed'
@@ -2224,8 +2236,7 @@ export function containerConnectorOf(
     } else {
       await dropTrusted(dependencies.trustedContainers, payload);
     }
-    const reading = await readWithinCap(payload, folder, tools);
-    const read = reading?.kind === 'configuration' ? reading : undefined;
+    let reading = await readWithinCap(payload, folder, tools);
     if (!(await trustedFolder(folder, cancellation, trustedAtStart))) {
       return trustDeclined();
     }
@@ -2241,6 +2252,18 @@ export function containerConnectorOf(
     if (failure !== undefined) {
       return failure;
     }
+    // The read before the check may have met an engine that was not answering yet.
+    if (
+      reading !== undefined &&
+      reading.kind !== 'configuration' &&
+      reading.kind !== 'cancelled'
+    ) {
+      logger.info(
+        'the configuration is read again now that the engine answers',
+      );
+      reading = await readWithinCap(payload, folder, tools);
+    }
+    const read = reading?.kind === 'configuration' ? reading : undefined;
     // A read that failed with the engine answering is the CLI's own failure, unless its configuration is gone or the
     // CLI refused a bare `${name}` in it (the configuration's own fault, so the setup dialog); one that ran out
     // of time is not.
@@ -3309,6 +3332,10 @@ export function containerConnectorOf(
       return failureOf(prepared, []);
     }
     failedContainer = {containerId: prepared.containerId, paused: false};
+    volumeFacts = await exploredFacts(
+      {engine, options: {cancellation}, logger},
+      prepared.containerId,
+    );
     return connectPrepared(
       {
         payload,
@@ -3427,6 +3454,7 @@ export function containerConnectorOf(
     const cancellation = controller.signal;
     failedContainer = undefined;
     attemptIdentity = undefined;
+    volumeFacts = undefined;
     if (
       !target.inspectVolume &&
       !(holdsTemplate(target) && volumes.template(payload)) &&
@@ -3680,6 +3708,7 @@ export function containerConnectorOf(
         ? resolution.failure
         : failureOf(resolution.outcome, []);
     }
+    volumeFacts = {kind: 'clone', created: resolution.volumeCreated};
     const pass = hostPassOf(resolution.request, resolution.configText);
     const connectionId = registerConnection(
       {volumeName: resolution.volumeName, folder: target.folder},
@@ -4293,6 +4322,7 @@ export function containerConnectorOf(
           ),
     heldIdentity: () => held?.identity,
     attemptIdentity: () => attemptIdentity,
+    volumeFacts: () => volumeFacts,
     heldPorts: () => held?.ports,
     clearRequireLocalPort: async () => {
       const current = held;

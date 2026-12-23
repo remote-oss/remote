@@ -849,3 +849,81 @@ describe('the scp the connect copies with (card connect-120)', () => {
     );
   });
 });
+
+describe('the connection sharing a Windows client turns off (F-2102 BR-14)', () => {
+  /** The scenario of a client on `platform` that has an accepted ssh. */
+  function clientOf(platform: 'linux' | 'windows' | 'macOS'): Scenario {
+    return platform === 'windows'
+      ? {
+          platform,
+          searchPath: 'C:\\a',
+          files: ['C:\\a\\ssh.exe'],
+          checks: {'C:\\a\\ssh.exe': OPENSSH},
+        }
+      : {platform};
+  }
+
+  /** The lines of the log that say a configuration's sharing was turned off, for the options `ssh -G` printed. */
+  async function sharingLines(
+    sharing: string,
+    platform: 'linux' | 'windows' | 'macOS' = 'windows',
+  ): Promise<string[]> {
+    const {searched} = await located({
+      ...clientOf(platform),
+      lookup: {
+        kind: 'exit',
+        output: `${OPTIONS_TEXT}${sharing}`,
+        status: 0,
+      },
+    });
+    return searched.filter(line => line.includes('turned off'));
+  }
+
+  it('BR-14: the line names ControlMaster, ControlPath or both, with the host as the connect names it, once for the attempt', async () => {
+    deepStrictEqual(
+      [
+        await sharingLines('controlmaster auto\n'),
+        await sharingLines('controlmaster false\ncontrolpath /c/cm\n'),
+        await sharingLines('controlmaster auto\ncontrolpath /c/cm\n'),
+      ],
+      [
+        [
+          "the configuration's ControlMaster was turned off for dev: the Windows OpenSSH client has no connection sharing",
+        ],
+        [
+          "the configuration's ControlPath was turned off for dev: the Windows OpenSSH client has no connection sharing",
+        ],
+        [
+          "the configuration's ControlMaster and ControlPath were turned off for dev: the Windows OpenSSH client has no connection sharing",
+        ],
+      ],
+    );
+  });
+
+  it('BR-14: no line with the sharing off, and none on Linux or macOS whatever the configuration asks for', async () => {
+    deepStrictEqual(
+      [
+        await sharingLines('controlmaster false\n'),
+        await sharingLines(''),
+        await sharingLines('controlmaster auto\ncontrolpath /c/cm\n', 'linux'),
+        await sharingLines('controlmaster auto\ncontrolpath /c/cm\n', 'macOS'),
+      ],
+      [[], [], [], []],
+    );
+  });
+
+  it('BR-14: the options the connect keeps are the ones ssh -G printed, the sharing included', async () => {
+    const {state} = await located({
+      ...clientOf('windows'),
+      lookup: {
+        kind: 'exit',
+        output: `${OPTIONS_TEXT}controlmaster auto\ncontrolpath /c/cm\n`,
+        status: 0,
+      },
+    });
+    deepStrictEqual(
+      [state.effective?.controlMaster, state.effective?.controlPath],
+      ['auto', '/c/cm'],
+    );
+  });
+});

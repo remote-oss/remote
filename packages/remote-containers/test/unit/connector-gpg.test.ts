@@ -110,6 +110,27 @@ describe('the GPG agent in the connect (F-1004, card #5719)', () => {
     deepStrictEqual([scene.gpgKindsAsked, scene.gpgCopies], [[SOCKET], []]);
   });
 
+  it('F-1004 AC-32, AC-33: two consecutive connects of one window and container each ask for the gpg kind at the same socket, so a reload takes the path back from whatever holds it', async () => {
+    const scene = gpgScene();
+    await connected(scene);
+    await connected(scene);
+    deepStrictEqual(
+      [
+        scene.gpgKindsAsked,
+        scene.relayHostRequests.map(request =>
+          request.kinds.map(kind => kind.kind),
+        ),
+      ],
+      [
+        [SOCKET, SOCKET],
+        [
+          ['ssh-agent', 'ipc', 'gpg'],
+          ['ssh-agent', 'ipc', 'gpg'],
+        ],
+      ],
+    );
+  });
+
   it('F-1004 AC-6: a host with no keyring files copies nothing, though the kind is set up', async () => {
     const scene = gpgScene();
     scene.hostKeyring = [];

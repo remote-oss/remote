@@ -8,6 +8,9 @@ import {
   closeWindow,
   devContainerFolder,
   isTrusted,
+  readUserSettings,
+  startInWindow,
+  terminalNames,
   waitFor,
 } from '../windows/harness.ts';
 import {
@@ -20,11 +23,17 @@ import {
   answerDialog,
   answerNotification,
   dialogOf,
+  quickPickOf,
+  waitForDialog,
 } from '../windows/renderer.ts';
-import {skipUntilEngineFakes} from '../windows/platform-forms.ts';
+import {DEAD, engineSettingsAre} from '../windows/engine-fixture.ts';
+import {coreButtons, skipUntilEngineFakes} from '../windows/platform-forms.ts';
 
 /** The question core asks of a folder. */
 const TRUST_QUESTION = 'Do you trust the authors of the files in this folder?';
+
+/** The warning that comes before the picker of the first attach of a profile. */
+const ATTACH_WARNING = 'Attaching to a container may execute arbitrary code.';
 
 /** The Docker dialog of a daemon that is down. */
 const ENGINE_ERROR = 'Docker returned an error.';
@@ -36,8 +45,10 @@ describe('The trust dialog before the Docker dialog (card #5567, F-0202)', funct
   this.timeout(600_000);
 
   let docker: DockerStandIn;
+  let saved: string | undefined;
 
   beforeEach(async () => {
+    saved = readUserSettings();
     docker = standInDocker('down-trust');
     docker.steer({down: ''});
     await setUserSetting('dev.containers.dockerPath', docker.program);
@@ -45,6 +56,7 @@ describe('The trust dialog before the Docker dialog (card #5567, F-0202)', funct
 
   afterEach(async () => {
     await setUserSetting('dev.containers.dockerPath', undefined);
+    await engineSettingsAre(saved, {});
     docker.remove();
   });
 
@@ -83,6 +95,57 @@ describe('The trust dialog before the Docker dialog (card #5567, F-0202)', funct
       );
       await closeWindow(name);
     } finally {
+      await removeContainers(folder);
+    }
+  });
+
+  it('F-0601 AC-65 (c5717-show-log-untrusted): Show Log on the Docker error dialog of a dead endpoint, in an untrusted folder, asks core’s trust question, and its Cancel leaves no dialog, no picker, no Dev Containers terminal and the folder untrusted', async function () {
+    skipUntilEngineFakes(this);
+    const folder = devContainerFolder('c5717-show-log-untrusted', {
+      name: 'C5717 Show Log Untrusted',
+    });
+    try {
+      const name = await openFolderWindow(folder);
+      const untrusted = (await isTrusted(name)) === false;
+      await engineSettingsAre(saved, {
+        'containers.environment': {DOCKER_HOST: DEAD},
+      });
+      await startInWindow(name, 'remote-containers.attachToRunningContainer');
+      let shown = await waitForDialog(name, 60_000);
+      if (shown.message === ATTACH_WARNING) {
+        await answerDialog(name, 'Got It');
+        shown = await waitForDialog(name, 60_000);
+      }
+      const engineError = shown.message;
+      await answerDialog(name, 'Show Log');
+      const trust = await waitForDialog(name, 60_000);
+      await answerDialog(name, 'Cancel');
+      await new Promise(resolve => setTimeout(resolve, 2000));
+      deepStrictEqual(
+        {
+          untrusted,
+          engineError,
+          trust: [trust.message, [...trust.buttons]],
+          afterCancel: [
+            await dialogOf(name),
+            await quickPickOf(name),
+            (await terminalNames(name)).includes('Dev Containers'),
+            (await isTrusted(name)) === false,
+          ],
+        },
+        {
+          untrusted: true,
+          engineError: ENGINE_ERROR,
+          trust: [
+            TRUST_QUESTION,
+            coreButtons(['Manage', 'Cancel', 'Trust Folder & Continue']),
+          ],
+          afterCancel: [undefined, undefined, false, true],
+        },
+      );
+      await closeWindow(name);
+    } finally {
+      await engineSettingsAre(saved, {});
       await removeContainers(folder);
     }
   });
