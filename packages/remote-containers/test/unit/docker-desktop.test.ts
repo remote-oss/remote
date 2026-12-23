@@ -89,17 +89,20 @@ describe('Docker Desktop on each host (card containers-200, §1)', () => {
     );
   });
 
-  it('F-0202 BR-12: a failed check starts Docker Desktop only with start data, an installed application and the daemon-down error', () => {
+  it('F-0202 BR-12, BR-14, AC-64: a failed check starts Docker Desktop only with start data, Docker Desktop as the provider in use and the daemon-down error, and no other provider in use is the reason to start it', () => {
     const data = desktopDataOf('darwin');
     const down = 'Cannot connect to the Docker daemon';
     deepStrictEqual(
       [
-        shouldStartDesktop(data, true, down),
-        shouldStartDesktop(undefined, true, down),
-        shouldStartDesktop(data, false, down),
-        shouldStartDesktop(data, true, 'permission denied'),
+        shouldStartDesktop(data, 'dockerDesktop', down),
+        shouldStartDesktop(undefined, 'dockerDesktop', down),
+        shouldStartDesktop(data, 'none', down),
+        shouldStartDesktop(data, 'dockerDesktop', 'permission denied'),
+        shouldStartDesktop(data, 'podman', down),
+        shouldStartDesktop(data, 'rancher', down),
+        shouldStartDesktop(data, 'dockerDesktopLinux', down),
       ],
-      [true, false, false, false],
+      [true, false, false, false, false, false, false],
     );
   });
 

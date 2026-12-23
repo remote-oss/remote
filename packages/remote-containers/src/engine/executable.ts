@@ -1,11 +1,38 @@
-import {type HostPath, hostPathOf, hostPathOfFolder} from '../host-path.ts';
+import {
+  NODE_PROGRAM_LOOKUP,
+  type ProgramEnvironment,
+  type ProgramLookup,
+  configuredProgram,
+} from 'lib-host';
+import {
+  type HostPath,
+  hostPathOf,
+  hostPathOfFolder,
+  WINDOWS_PATHS,
+} from '../host-path.ts';
 
-/** The program a check spawns, or the news that the written value names none. */
+/**
+ * The program a check spawns, or the news that the written value names none; a value that is relative and has no folder to
+ * resolve against says so, for the line that names the setting.
+ */
 export type Executable =
   | {kind: 'spawn'; file: string; written: string}
-  | {kind: 'notFound'; written: string};
+  | {kind: 'notFound'; written: string; relative?: true};
 
-const DEFAULT_PROGRAM = 'docker';
+/** What a bare program name is looked up in on a Windows client: the environment's `PATH`, and the files it holds. */
+export interface ProgramSearch {
+  environment: ProgramEnvironment;
+  lookup: ProgramLookup;
+}
+
+/** The search over this process. */
+const PROCESS_SEARCH: ProgramSearch = {
+  environment: process.env,
+  lookup: NODE_PROGRAM_LOOKUP,
+};
+
+/** The program the setting names when it names none. */
+export const DEFAULT_PROGRAM = 'docker';
 
 /** A value the shell would expand, which is not expanded here: it is spawned as it is, and does not exist. */
 function isShellForm(value: string): boolean {
@@ -47,19 +74,36 @@ export function executableOf(
   base: string | undefined,
   platform: string,
   defaultProgram: string = DEFAULT_PROGRAM,
+  search: ProgramSearch = PROCESS_SEARCH,
 ): Executable {
   const written =
     typeof value === 'string' && value !== '' ? value : defaultProgram;
   if (isShellForm(written)) {
     return {kind: 'spawn', file: written, written};
   }
-  if (base === undefined) {
-    return relativeOn(hostPathOf(platform), written)
-      ? {kind: 'notFound', written}
+  const paths =
+    base === undefined ? hostPathOf(platform) : hostPathOfFolder(base);
+  if (relativeOn(paths, written) && base !== undefined) {
+    return {kind: 'spawn', file: paths.resolve(base, written), written};
+  }
+  if (platform !== 'win32' || paths !== WINDOWS_PATHS) {
+    return relativeOn(paths, written)
+      ? {kind: 'notFound', written, relative: true}
       : {kind: 'spawn', file: written, written};
   }
-  const paths = hostPathOfFolder(base);
-  return relativeOn(paths, written)
-    ? {kind: 'spawn', file: paths.resolve(base, written), written}
-    : {kind: 'spawn', file: written, written};
+  const program = configuredProgram(written, search.environment, {
+    ...search.lookup,
+    windows: true,
+  });
+  if (program.kind === 'program') {
+    return {kind: 'spawn', file: program.program, written};
+  }
+  return program.kind === 'relative'
+    ? {kind: 'notFound', written, relative: true}
+    : {kind: 'notFound', written};
+}
+
+/** The file to start for `executable`: the program found, or the value as written when none was, which fails to start as a missing program does. */
+export function fileOf(executable: Executable): string {
+  return executable.kind === 'spawn' ? executable.file : executable.written;
 }

@@ -4,7 +4,7 @@
  * those the volume flows have always written, so an Open Recent entry of an earlier session still reads.
  */
 
-import {decodeAuthority} from 'lib-authority';
+import {decodeAuthority, encodeAuthority} from 'lib-authority';
 import {engineOf, pinnedSettingsOf} from '../authority/payload.ts';
 import type {PinnedEngine} from '../engine/effective-engine.ts';
 import {recordOf} from '../json-record.ts';
@@ -157,10 +157,10 @@ export function volumeTargetOf(
   };
 }
 
-/** The volume a window's authority names, and whether the window came through an outer hop (an SSH remote or a tunnel). */
+/** The volume a window's authority names, and the authority of the outer hop (an SSH remote or a tunnel) the window came through, when it did. */
 export function volumeWindowOf(
   authority: string | undefined,
-): {volume: DevContainerVolume; outer: boolean} | undefined {
+): {volume: DevContainerVolume; outer: string | undefined} | undefined {
   if (authority === undefined) {
     return undefined;
   }
@@ -175,7 +175,13 @@ export function volumeWindowOf(
   const volume = volumeTargetOf(decoded.target.payload);
   return volume === undefined
     ? undefined
-    : {volume, outer: decoded.target.outer !== undefined};
+    : {
+        volume,
+        outer:
+          decoded.target.outer === undefined
+            ? undefined
+            : encodeAuthority(decoded.target.outer),
+      };
 }
 
 /** Whether the window of `authority` works on a volume (a clone or an explored one), which has no host folder to reopen. */
