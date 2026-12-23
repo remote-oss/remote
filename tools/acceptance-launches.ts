@@ -1791,6 +1791,7 @@ export function launchesOf(root: string): Launch[] {
         'activation.test.ts',
         'show-log-local.test.ts',
         'add-distro-local.test.ts',
+        'no-distro-button.test.ts',
       ],
       withExtensions: ['remote-oss.remote-wsl'],
       settings: {...RENDERER_LAUNCH.settings, ...PALETTE_HISTORY_OFF},
@@ -1805,6 +1806,16 @@ export function launchesOf(root: string): Launch[] {
         ...RENDERER_LAUNCH.settings,
         'remote.extensionKind': {'remote-oss.remote-wsl': ['web']},
       },
+    },
+    // remote-wsl in a macOS desktop window: the platform workflow's macOS job runs it.
+    {
+      ...RENDERER_LAUNCH,
+      label: 'wsl-mac',
+      suite: 'wsl',
+      files: ['no-distro-button.test.ts'],
+      withExtensions: ['remote-oss.remote-wsl'],
+      namedOnly: true,
+      settings: {...RENDERER_LAUNCH.settings, ...PALETTE_HISTORY_OFF},
     },
     {
       ...RENDERER_LAUNCH,

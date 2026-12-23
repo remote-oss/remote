@@ -669,6 +669,7 @@ const LAUNCH_ORDER = [
   'ssh-standdown',
   'wsl-linux',
   'wsl-linux-web',
+  'wsl-mac',
   'wsl-linux-standdown',
   'explorer',
   'explorer-alone',
@@ -1942,6 +1943,7 @@ describe('acceptance', () => {
           ...[
             'wsl-linux',
             'wsl-linux-web',
+            'wsl-mac',
             'wsl',
             'wsl-absent',
             'wsl-nodistro',
