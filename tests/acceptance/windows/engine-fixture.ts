@@ -1056,6 +1056,8 @@ export interface RunnerSshHost {
   open(name: string): Promise<void>;
   /** The output of `command` run on the runner. */
   inHost(...command: string[]): Promise<string>;
+  /** The last lines of the sshd's own log. */
+  sshdLog(): string[];
   /** Stops the sshd and puts the run's ssh_config back. */
   stop(): Promise<void>;
 }
@@ -1196,6 +1198,10 @@ export async function runnerSshHost(): Promise<RunnerSshHost> {
       const {stdout} = await execFileAsync(program, programArguments);
       return stdout;
     },
+    sshdLog: () =>
+      readFileSync(path.join(folder, 'sshd.log'), 'utf8')
+        .split('\n')
+        .slice(-30),
     stop,
   };
 }

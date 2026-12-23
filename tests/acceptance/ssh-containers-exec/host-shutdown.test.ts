@@ -10,6 +10,7 @@
 
 import {deepStrictEqual} from 'node:assert';
 import {execFile} from 'node:child_process';
+import {readFileSync} from 'node:fs';
 import {promisify} from 'node:util';
 import {
   putRunEnvironmentBack,
@@ -250,6 +251,18 @@ describe('The shutdown helper on an SSH host that is the machine of the run (car
     }
     return host;
   }
+
+  // What the CLI download of a failed row asked for and what the runner's sshd logged, in the job log.
+  afterEach(function () {
+    if (this.currentTest?.state === 'failed') {
+      const requests = readFileSync(variable('HARNESS_DOWNLOADS_LOG'), 'utf8')
+        .split('\n')
+        .slice(-40);
+      console.log(
+        `the download host's last requests:\n${requests.join('\n')}\nthe runner's sshd log:\n${host?.sshdLog().join('\n') ?? ''}`,
+      );
+    }
+  });
 
   const rows = stopsAndKeeps(target, {
     stop: 'c5736-runner-stop',
