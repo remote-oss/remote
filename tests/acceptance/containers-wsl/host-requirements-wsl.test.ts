@@ -1,7 +1,10 @@
 import {deepStrictEqual} from 'node:assert';
 import {
   closeWindow,
+  containersLog,
+  containersLogSince,
   devContainerFolder,
+  settingIn,
   windowState,
 } from '../windows/harness.ts';
 import {answerDialog} from '../windows/renderer.ts';
@@ -40,9 +43,17 @@ describe('Host requirements with the engine in the WSL distro (card #5551, F-020
     let window: string | undefined;
     let bodyFailed = false;
     try {
+      const mark = containersLog().length;
       const name = await openFolderWindow(folder);
       window = name;
-      const {reading, running} = await requirementsDialogOf(name);
+      const {reading, running} = await requirementsDialogOf(name).catch(
+        async (caught: unknown) => {
+          throw new Error(
+            `${String(caught)}; the window reads executeInWSL ${JSON.stringify(await settingIn(name, 'dev.containers.executeInWSL'))} and executeInWSLDistro ${JSON.stringify(await settingIn(name, 'dev.containers.executeInWSLDistro'))}; its Dev Containers log: ${JSON.stringify(containersLogSince(mark))}`,
+            {cause: caught},
+          );
+        },
+      );
       await answerDialog(name, 'Cancel');
       await running.catch(() => undefined);
       deepStrictEqual(
