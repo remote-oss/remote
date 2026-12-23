@@ -306,8 +306,9 @@ jobs:
           if compgen -G "$CONFORMANCE_SUITE/fixtures/mirror/*.yaml" > /dev/null; then
             verified encode-registry || $conformance build mirror --pull
           fi
-          # every engine, editor and git fixture this suite defines, and no other
-          for kind in engine editor git; do
+          # every engine, editor, git and workspace fixture this suite defines, and no other: remote-ssh-edit's cases
+          # pin workspace fixtures (the folder a case opens), built from their definitions as a deterministic tarball
+          for kind in engine editor git workspace; do
             for definition in "$CONFORMANCE_SUITE"/fixtures/"$kind"/*/fixture.yaml; do
               [ -f "$definition" ] || continue
               name=$(basename "$(dirname "$definition")")
