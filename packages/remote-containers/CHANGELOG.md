@@ -2,6 +2,8 @@
 
 ## Next release
 
+- **On Windows, copying the stored configuration into the workspace and deleting the stored one opens the workspace copy.**
+  It was written but not opened in a preview editor, as it is on Linux and macOS.
 - **The container log opens in a terminal named "Dev Containers", not in the Output panel.** "show log" in a progress
   notification, "Show Log" in a dialog and "Dev Containers: Show Container Log" reveal it, and revealing it again
   focuses the same terminal. Each activation of the extension writes its log to its own `remoteContainers-<time>.log` in

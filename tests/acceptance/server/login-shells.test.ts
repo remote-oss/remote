@@ -36,20 +36,16 @@ const SESSION_TEARDOWN_MILLISECONDS = 3000;
 
 /**
  * Whether a login bash that a shell request starts by its argv0, reading its commands from a pipe, reads the host's
- * startup files. Ubuntu's bash does; Alpine's does not, and reads them only when it is given `--login`. The default
- * mode's session shell is that bash, so what the default-mode rows expect follows the host; a row measures it on the
- * host itself below, so a wrong value here fails.
+ * startup files on its own. Ubuntu's bash does; Alpine's does not, and reads them only when it is given `--login`. The
+ * default mode's session gets the read either way (#3574: the opening's lead gives the one an Alpine bash missed), so the
+ * rows below expect it on every host; a row measures the host's own fact, so a wrong value here fails.
  */
 const SESSION_BASH_READS_STARTUP_FILES = hostBaseOf(process.env) !== 'alpine';
 
-/** The two ways a session opens, and whether the account's bash applies the startup files in each. */
+/** The two ways a session opens: the account's bash applies the startup files in each. */
 const MODES = [
-  {mode: 'command', platform: 'linux', applied: true},
-  {
-    mode: 'default',
-    platform: 'unknown',
-    applied: SESSION_BASH_READS_STARTUP_FILES,
-  },
+  {mode: 'command', platform: 'linux'},
+  {mode: 'default', platform: 'unknown'},
 ] as const;
 
 /** The connect timeout the session is opened with, as the host's own value. */
@@ -386,22 +382,13 @@ describe('#443, F-2704 BR-4: every login shell hands the session to POSIX sh', f
         });
         // fish never answers the platform probe, so it has no default mode (F-2206 7.E5).
         if (shell.path !== '/usr/bin/fish') {
-          const applied =
-            shell.name !== 'bash' || SESSION_BASH_READS_STARTUP_FILES;
-          it(`#443, F-2704 BR-4: ${layer.title}, in the default mode${applied ? '' : `: this host's login bash, started by argv0, reads no startup file, so the script sees none of them`}`, async () => {
-            function linesWith(
-              files: readonly StartupFile[],
-            ): Promise<string[]> {
-              return inSession(
-                files,
-                async session => (await runOn(session, layer.script)).lines,
-                'unknown',
-              );
-            }
-            deepStrictEqual(
-              await linesWith(layer.files),
-              applied ? layer.expected : await linesWith([]),
+          it(`#443, F-2704 BR-4: ${layer.title}, in the default mode`, async () => {
+            const lines = await inSession(
+              layer.files,
+              async session => (await runOn(session, layer.script)).lines,
+              'unknown',
             );
+            deepStrictEqual(lines, layer.expected);
           });
         }
       }
@@ -490,41 +477,28 @@ describe('#443, F-2704 BR-4: every login shell hands the session to POSIX sh', f
         };
       }
 
-      /** What the failing-connect rows compare an attempt as: how it ended, and in time. */
-      function endOf(attempt: Awaited<ReturnType<typeof failedAttempt>>) {
-        return attempt.kind === 'failed'
-          ? [attempt.kind, attempt.failure, attempt.milliseconds]
-          : [attempt.kind];
-      }
-
-      for (const {mode, platform, applied} of MODES) {
-        const where = applied
-          ? `in the ${mode} mode`
-          : `in the ${mode} mode: this host's login bash, started by argv0, reads no startup file, so the profile is never run and the connect succeeds`;
+      for (const {mode, platform} of MODES) {
+        const where = `in the ${mode} mode`;
 
         it(`F-2704 AC-11: #443: a .bash_profile that sleeps 30 s fails the connect as a timeout, at the bound, ${where}`, async () => {
           write(bash, '.bash_profile', 'sleep 30\n');
           const attempt = await failedAttempt(bash, undefined, platform);
           deepStrictEqual(
-            applied
-              ? [
-                  attempt.kind,
-                  attempt.kind === 'failed' ? attempt.failure : undefined,
-                  attempt.milliseconds < WAIT_AND_MARGIN_MILLISECONDS,
-                ]
-              : endOf(attempt),
-            applied
-              ? [
-                  'failed',
-                  {
-                    kind: 'loginFailed',
-                    failure: 'timeout',
-                    hints: [],
-                    exitStatus: 255,
-                  },
-                  true,
-                ]
-              : ['connected'],
+            [
+              attempt.kind,
+              attempt.kind === 'failed' ? attempt.failure : undefined,
+              attempt.milliseconds < WAIT_AND_MARGIN_MILLISECONDS,
+            ],
+            [
+              'failed',
+              {
+                kind: 'loginFailed',
+                failure: 'timeout',
+                hints: [],
+                exitStatus: 255,
+              },
+              true,
+            ],
           );
         });
 
@@ -532,25 +506,21 @@ describe('#443, F-2704 BR-4: every login shell hands the session to POSIX sh', f
           write(bash, '.bash_profile', 'sleep 30\n');
           const attempt = await failedAttempt(bash, undefined, platform);
           deepStrictEqual(
-            applied
-              ? [
-                  attempt.kind === 'failed' ? attempt.failure : attempt.kind,
-                  attempt.logged.filter(line =>
-                    line.includes('did not finish its startup'),
-                  ),
-                ]
-              : endOf(attempt),
-            applied
-              ? [
-                  {
-                    kind: 'loginFailed',
-                    failure: 'timeout',
-                    hints: [],
-                    exitStatus: 255,
-                  },
-                  [],
-                ]
-              : ['connected'],
+            [
+              attempt.kind === 'failed' ? attempt.failure : attempt.kind,
+              attempt.logged.filter(line =>
+                line.includes('did not finish its startup'),
+              ),
+            ],
+            [
+              {
+                kind: 'loginFailed',
+                failure: 'timeout',
+                hints: [],
+                exitStatus: 255,
+              },
+              [],
+            ],
           );
         });
 
@@ -558,27 +528,23 @@ describe('#443, F-2704 BR-4: every login shell hands the session to POSIX sh', f
           write(bash, '.bash_profile', 'exit 1\n');
           const attempt = await failedAttempt(bash, undefined, platform);
           deepStrictEqual(
-            applied
-              ? [
-                  attempt.kind,
-                  attempt.kind === 'failed' ? attempt.failure : undefined,
-                  attempt.milliseconds < 3000,
-                ]
-              : endOf(attempt),
-            applied
-              ? [
-                  'failed',
-                  {
-                    kind: 'loginFailed',
-                    failure: 'unknown',
-                    hints: [],
-                    exitStatus: 1,
-                    detail:
-                      "the SSH session ended before the host reported its platform: the login shell's startup exited with status 1",
-                  },
-                  true,
-                ]
-              : ['connected'],
+            [
+              attempt.kind,
+              attempt.kind === 'failed' ? attempt.failure : undefined,
+              attempt.milliseconds < 3000,
+            ],
+            [
+              'failed',
+              {
+                kind: 'loginFailed',
+                failure: 'unknown',
+                hints: [],
+                exitStatus: 1,
+                detail:
+                  "the SSH session ended before the host reported its platform: the login shell's startup exited with status 1",
+              },
+              true,
+            ],
           );
         });
 
@@ -587,11 +553,9 @@ describe('#443, F-2704 BR-4: every login shell hands the session to POSIX sh', f
           const attempt = await failedAttempt(bash, undefined, platform);
           deepStrictEqual(
             attempt.logged.filter(line => line.includes('login shell')),
-            applied
-              ? [
-                  "the SSH session ended before the host reported its platform: the login shell's startup exited with status 1",
-                ]
-              : [],
+            [
+              "the SSH session ended before the host reported its platform: the login shell's startup exited with status 1",
+            ],
           );
         });
       }
@@ -614,29 +578,25 @@ describe('#443, F-2704 BR-4: every login shell hands the session to POSIX sh', f
         );
       });
 
-      it(`#443, tool limitation #3422: in the default mode a host whose account shell reads the profile runs it in sshd's own login shell, which the client cannot end, so the connect fails as a timeout at the bound and the sleep is left to end by itself${SESSION_BASH_READS_STARTUP_FILES ? '' : ' (on this host the login bash reads no startup file, so the sleep never runs and the connect succeeds)'}`, async () => {
+      it(`#443, tool limitation #3422: in the default mode a bash login shell reads the profile in sshd's own login shell, which the client cannot end, so the connect fails as a timeout at the bound and the sleep is left to end by itself`, async () => {
         write(bash, '.bash_profile', 'sleep 30\n');
         const attempt = await failedAttempt(bash);
         deepStrictEqual(
-          SESSION_BASH_READS_STARTUP_FILES
-            ? [
-                attempt.kind,
-                attempt.kind === 'failed' ? attempt.failure : undefined,
-                attempt.milliseconds < WAIT_AND_MARGIN_MILLISECONDS,
-              ]
-            : endOf(attempt),
-          SESSION_BASH_READS_STARTUP_FILES
-            ? [
-                'failed',
-                {
-                  kind: 'loginFailed',
-                  failure: 'timeout',
-                  hints: [],
-                  exitStatus: 255,
-                },
-                true,
-              ]
-            : ['connected'],
+          [
+            attempt.kind,
+            attempt.kind === 'failed' ? attempt.failure : undefined,
+            attempt.milliseconds < WAIT_AND_MARGIN_MILLISECONDS,
+          ],
+          [
+            'failed',
+            {
+              kind: 'loginFailed',
+              failure: 'timeout',
+              hints: [],
+              exitStatus: 255,
+            },
+            true,
+          ],
         );
       });
 

@@ -197,6 +197,16 @@ class FakeEditor implements ResolverEditor {
     };
   }
 
+  /** Runs the live timers of `milliseconds`, as if that time had passed. */
+  fireTimersOf(milliseconds: number): void {
+    for (const timer of this.timers) {
+      if (timer.live && timer.milliseconds === milliseconds) {
+        timer.live = false;
+        timer.callback();
+      }
+    }
+  }
+
   /** Runs the timers that are still live, as if their time had passed. */
   fireTimers(): void {
     for (const timer of this.timers) {
@@ -2182,6 +2192,102 @@ describe('the resolver host options of the WSL family (card wsl-18)', () => {
     deepStrictEqual(
       context.editor.progressRuns.map(entry => entry.title),
       ['First'],
+    );
+  });
+
+  /** The failure of a connect whose progress opened, with the presenter's calls and the progress's end read at each step. */
+  async function failedAfterOpen(
+    changes: Partial<ResolverOptions>,
+    elapsed: boolean,
+  ): Promise<{
+    context: Setup;
+    before: [number, number];
+    after: [number, number];
+  }> {
+    const context = await setup(changes);
+    context.connector.answer = FAILURE;
+    context.connector.phases = [{name: 'initializing'}];
+    if (elapsed) {
+      context.connector.during = () => {
+        context.editor.fireTimersOf(1000);
+      };
+    }
+    const running = resolve(context).catch(() => undefined);
+    await new Promise(resolve => setTimeout(resolve, 0));
+    const before: [number, number] = [
+      context.presenter.seen.length,
+      context.editor.progressEnded,
+    ];
+    context.editor.fireTimersOf(1000);
+    await running;
+    return {
+      context,
+      before,
+      after: [context.presenter.seen.length, context.editor.progressEnded],
+    };
+  }
+
+  it('F-0414 AC-39: a failure 300 ms after the progress opened is presented only after the least time core shows it, and after the progress has ended', async () => {
+    const {before, after} = await failedAfterOpen(
+      {presentAfterProgressShown: true},
+      false,
+    );
+    deepStrictEqual(
+      [before, after],
+      [
+        [0, 1],
+        [1, 1],
+      ],
+    );
+  });
+
+  it('F-0414 AC-39: a failure after the least time core shows the progress is presented as soon as the progress has ended', async () => {
+    const {before} = await failedAfterOpen(
+      {presentAfterProgressShown: true},
+      true,
+    );
+    deepStrictEqual(before, [1, 1]);
+  });
+
+  it('F-0414 AC-39: a failure before the progress opened is presented at once, and no timer of that time is started', async () => {
+    const context = await setup({
+      progressDelayMilliseconds: 500,
+      presentAfterProgressShown: true,
+    });
+    context.connector.answer = FAILURE;
+    await resolve(context).catch(() => undefined);
+    deepStrictEqual(
+      [
+        context.presenter.seen.length,
+        context.editor.progressRuns.length,
+        context.editor.timers.filter(timer => timer.milliseconds === 1000)
+          .length,
+      ],
+      [1, 0, 0],
+    );
+  });
+
+  it('F-0414 AC-39: a success after the progress opened does not wait for that time, and stops its timer', async () => {
+    const context = await setup({presentAfterProgressShown: true});
+    context.connector.phases = [{name: 'initializing'}];
+    await resolve(context);
+    deepStrictEqual(
+      context.editor.timers.filter(
+        timer => timer.milliseconds === 1000 && timer.live,
+      ).length,
+      0,
+    );
+  });
+
+  it('F-0414 AC-39: without presentAfterProgressShown the failure is presented as soon as the progress has ended, and no timer of that time is started', async () => {
+    const {before, context} = await failedAfterOpen({}, false);
+    deepStrictEqual(
+      [
+        before,
+        context.editor.timers.filter(timer => timer.milliseconds === 1000)
+          .length,
+      ],
+      [[1, 1], 0],
     );
   });
 
