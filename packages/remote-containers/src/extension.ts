@@ -4510,6 +4510,9 @@ export async function activate(
           vscode.workspace
             .getConfiguration('remote.SSH')
             .get('serverInstallPath'),
+        leases: new WeakMap(),
+        acquireHelper: acquire,
+        newNonce: () => randomBytes(16).toString('hex'),
         logger,
       };
       return {
@@ -4976,6 +4979,8 @@ export async function activate(
         }),
       hostKnownHosts: () => readHostKnownHosts(os.homedir()),
       randomName: () => randomBytes(8).toString('hex'),
+      randomUuid: () => randomUUID(),
+      hostDockerConfiguration: () => readHostDockerConfiguration(os.homedir()),
       hostGitConfig: () =>
         hostGitConfigOf({
           home: os.homedir(),

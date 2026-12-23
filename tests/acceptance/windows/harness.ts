@@ -391,9 +391,12 @@ function stampedLogLinesOf(variableName: string): string[] {
     .filter(line => line !== '');
 }
 
-/** `line` without its time stamp. */
-function withoutStamp(line: string): string {
-  return line.slice(line.indexOf('] ') + 2);
+/** A log line's time stamp: the date and time with the level in brackets, or the time alone in brackets. */
+const STAMP = /^(?:\d{4}-\d\d-\d\d[^[]*\[\w+\]|\[[\d:.]+\]) /u;
+
+/** `line` without its time stamp; a line with none, the continuation of a message of several lines, whole. */
+export function withoutStamp(line: string): string {
+  return line.replace(STAMP, '');
 }
 
 /** The lines of the log file named by `variableName`, without their time stamps; none before the first is written. */

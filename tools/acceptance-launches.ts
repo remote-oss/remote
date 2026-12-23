@@ -591,6 +591,8 @@ const CONTAINERS_A_FILES: readonly string[] = [
   'docker-context.test.ts',
   'docker-down-surfaces.test.ts',
   'dockerfile.test.ts',
+  'dotfiles-block.test.ts',
+  'dotfiles-edge.test.ts',
   'dotless-configuration.test.ts',
   'edit-session-dormant.test.ts',
   'engine-dialogs.test.ts',
@@ -1728,6 +1730,7 @@ export function launchesOf(root: string): Launch[] {
         'clone.test.ts',
         'explore-volume.test.ts',
         'host-requirements-ssh.test.ts',
+        'host-shutdown.test.ts',
         'missing-docker.test.ts',
         'recovery.test.ts',
         'tag-hash.test.ts',
@@ -1792,6 +1795,7 @@ export function launchesOf(root: string): Launch[] {
         'connect-linux.test.ts',
         'show-log-local.test.ts',
         'add-distro-local.test.ts',
+        'no-distro-button.test.ts',
       ],
       withExtensions: ['remote-oss.remote-wsl'],
       settings: {...RENDERER_LAUNCH.settings, ...PALETTE_HISTORY_OFF},
@@ -1806,6 +1810,16 @@ export function launchesOf(root: string): Launch[] {
         ...RENDERER_LAUNCH.settings,
         'remote.extensionKind': {'remote-oss.remote-wsl': ['web']},
       },
+    },
+    // remote-wsl in a macOS desktop window: the platform workflow's macOS job runs it.
+    {
+      ...RENDERER_LAUNCH,
+      label: 'wsl-mac',
+      suite: 'wsl',
+      files: ['no-distro-button.test.ts'],
+      withExtensions: ['remote-oss.remote-wsl'],
+      namedOnly: true,
+      settings: {...RENDERER_LAUNCH.settings, ...PALETTE_HISTORY_OFF},
     },
     {
       ...RENDERER_LAUNCH,
@@ -1941,6 +1955,24 @@ export function launchesOf(root: string): Launch[] {
       // The image's own docker.exe drives Windows containers, so Docker Desktop's client comes first.
       environment: {
         PATH: 'C:\\Program Files\\Docker\\Docker\\resources\\bin<pathsep><path>',
+      },
+    },
+    // The same Docker Desktop launch with workspace trust on and core's startup prompt off (#5551): a folder opens
+    // untrusted and silent, so the trust dialog a reopen asks for is the one a row reads before the requirements
+    // dialog. Its label is short because the editor's socket path in the run folder counts it (tooling-66).
+    {
+      ...CONTAINERS_LAUNCH,
+      label: 'containers-desktop-tr',
+      suite: 'containers-desktop-trust',
+      namedOnly: true,
+      windowsClient: true,
+      workspaceTrust: true,
+      environment: {
+        PATH: 'C:\\Program Files\\Docker\\Docker\\resources\\bin<pathsep><path>',
+      },
+      settings: {
+        ...CONTAINERS_LAUNCH.settings,
+        'security.workspace.trust.startupPrompt': 'never',
       },
     },
     {

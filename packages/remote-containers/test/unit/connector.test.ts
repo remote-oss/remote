@@ -17,6 +17,7 @@ import {
   IPC_KIND,
   FOLDER,
   containerReadsFail,
+  connected,
   inputOf,
   preparedAroundRegister,
   leaveRebuildIntent,
@@ -68,14 +69,6 @@ function heldPreparation(scene: Scene): () => void {
   return () => {
     release?.();
   };
-}
-
-async function connected(scene: Scene) {
-  const result = await scene.connector.connect(inputOf(PAYLOAD));
-  if (!('connectionToken' in result)) {
-    throw new Error(`the connect failed: ${JSON.stringify(result)}`);
-  }
-  return result;
 }
 
 /** The CLI's answer for a configuration whose merged form is `merged`. */

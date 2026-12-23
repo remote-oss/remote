@@ -7,13 +7,10 @@ import {
   wslInstallText,
 } from '../windows/harness.ts';
 import {openFolderWindow} from '../windows/folder-windows.ts';
-import {titleActions} from '../windows/renderer.ts';
-import {paletteItems} from '../windows/palette.ts';
 import {effectsOf, runFolder} from './wsl-support.ts';
 
 /** The command's id, which the palette hides, and the view whose title carries its button on Windows. */
 const ADD_DISTRO = 'remote-wsl.explorer.addDistro';
-const TARGETS_VIEW = 'WSL Targets';
 
 describe('Add a Distro in a window that is not on Windows (card #5666, F-6102)', function () {
   this.timeout(300_000);
@@ -40,25 +37,6 @@ describe('Add a Distro in a window that is not on Windows (card #5666, F-6102)',
           recorded: wslInstallText(),
         },
         before,
-      );
-    } finally {
-      await closeWindow(name);
-    }
-  });
-
-  it('F-6102 AC-18 (c5666-no-button-here-part): with the Remote Explorer open, the WSL Targets view is not there, so no Add a Distro button is, and the palette does not list the command', async () => {
-    const name = await openFolderWindow(runFolder('c5666-no-button'));
-    try {
-      await inWindow(name, 'workbench.view.remote');
-      await new Promise(resolve => setTimeout(resolve, 3000));
-      deepStrictEqual(
-        {
-          buttons: await titleActions(name, TARGETS_VIEW),
-          palette: (await paletteItems(name, 'Add a Distro')).filter(item =>
-            item.includes('Add a Distro'),
-          ),
-        },
-        {buttons: [], palette: []},
       );
     } finally {
       await closeWindow(name);

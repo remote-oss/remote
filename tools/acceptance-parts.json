@@ -92,6 +92,8 @@
       "dev-volumes.test.ts": 0.5,
       "docker-context.test.ts": 0.5,
       "dockerfile.test.ts": 0.7,
+      "dotfiles-block.test.ts": 14,
+      "dotfiles-edge.test.ts": 10,
       "edit-session-dormant.test.ts": 0.1,
       "extensions.test.ts": 2.6,
       "gate.test.ts": 3,
@@ -604,6 +606,7 @@
       "clone.test.ts": 0.5,
       "explore-volume.test.ts": 5,
       "host-requirements-ssh.test.ts": 6,
+      "host-shutdown.test.ts": 4,
       "missing-docker.test.ts": 0.6,
       "recovery.test.ts": 5,
       "reopen-in-ssh.test.ts": 3,
@@ -781,8 +784,9 @@
       "host-requirements-trust.test.ts": "not measured: three rows of F-0206 AC-42, AC-43 and AC-53 (card #5549), the three of them together took one minute on a local Linux run, with no hosted measurement yet"
     },
     "ssh-containers-exec": {
+      "host-shutdown.test.ts": "the two shutdown rows of card #5665 (F-0417 AC-31, AC-32), two container starts like tag-hash.test.ts, the second waiting forty seconds after the close, with no hosted measurement yet",
       "recovery.test.ts": "the daemon-down row of card #5633 (F-0202 AC-63) adds one container start and two reloads to the failed build's 0.8, like tag-hash.test.ts, with no hosted measurement yet",
-      "reopen-in-ssh.test.ts": "the four Reopen Folder in SSH rows of cards #5613 and #5614 (F-0406 AC-4, AC-15, AC-19 part, AC-37 part), four container starts and a reload like tag-hash.test.ts, measured on a hosted run at 4febb018f: 4 passing in 2 minutes (job 158383839703)",
+      "reopen-in-ssh.test.ts": "the four Reopen Folder in SSH rows of cards #5613 and #5614 (F-0406 AC-4, AC-15, AC-19, AC-37), four container starts and a reload like tag-hash.test.ts, measured on a hosted run at 4febb018f: 4 passing in 2 minutes (job 158383839703)",
       "reopen-workspace.test.ts": "the two Reopen in Container and Reopen Folder in SSH rows of a saved workspace over SSH (card #5690, F-0401 AC-16, F-0406 AC-31 part), each opening a workspace window and starting a container, measured on a hosted run at 121206e1f: 2 passing in 1 minute (job 158404018702)",
       "volume-clone.test.ts": "the SSH volume clone row of card #5514 (F-0406 AC-35), one clone and a build like first-clone.test.ts, with no hosted measurement yet"
     },
@@ -799,6 +803,8 @@
       "install-container.test.ts": "the dev container row of card #5186, with no measurement yet"
     },
     "containers-a": {
+      "dotfiles-block.test.ts": "the first batch of F-1007's rows (card #5713), ten connects of about a minute each, with no hosted measurement yet",
+      "dotfiles-edge.test.ts": "the edge rows of F-1007 (card #5713), eight connects of about a minute each and a reload, with no hosted measurement yet",
       "host-compose.test.ts": "not measured: one row of F-0206 AC-19 that reopens an image folder and a Compose folder to their host-requirements dialogs, cancels both, then continues into the Compose container (card #5566), with no hosted measurement yet",
       "host-dialog-lines.test.ts": "not measured: an estimate for the ten rows of F-0206 AC-10 to AC-47 (card #5545), each opening a window and reopening a folder to its host-requirements dialog, two of them going on to a container, with no hosted measurement yet",
       "attach-machine-settings.test.ts": "not measured: three rows of F-0506 AC-10, AC-11 and AC-17, each attaching in a window to a container that the row starts (card #4018), with no hosted measurement yet",
