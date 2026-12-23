@@ -132,7 +132,7 @@ function startingDockerPortsOf(
       progress.showProgress(
         startingDockerTitleOf(progress.translate),
         ended,
-        cancel,
+        () => void cancel,
       );
     },
   };
