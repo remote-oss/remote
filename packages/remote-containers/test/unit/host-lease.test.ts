@@ -116,6 +116,32 @@ describe('the window’s lease on the shutdown helper of an SSH host (card #5665
       };
     }
 
+    /** A host whose connections are all refused, each one noted in `connected`. */
+    function serverRecording(connected: string[]) {
+      return {
+        ...hostWith({XDG_RUNTIME_DIR: runtime}),
+        ...withFileSystem({
+          connect: socket => {
+            connected.push(socket);
+            return failed(new Error('connected'));
+          },
+        }),
+      };
+    }
+
+    /** The endpoint port the acquirer gave lib-helper, over a host that refuses every connection, with what it was asked to connect and logged. */
+    async function acquiredEndpoints() {
+      const acquisition = acquiring({kind: 'acquired', lease: LEASE});
+      const connected: string[] = [];
+      const {run, sink} = acquirerOver(serverRecording(connected), acquisition);
+      await run();
+      const endpoints = acquisition.asked[0]?.environment.endpoints;
+      if (endpoints === undefined) {
+        throw new Error('the acquirer asked lib-helper for no lease');
+      }
+      return {endpoints, connected, sink};
+    }
+
     it('gives the lease that lib-helper gives, asked for the checked folder, the host’s node and programs, and a log in the folder', async () => {
       const acquisition = acquiring({kind: 'acquired', lease: LEASE});
       const {run} = acquirerOver(
@@ -210,27 +236,36 @@ describe('the window’s lease on the shutdown helper of an SSH host (card #5665
       );
     });
 
+    it('connects to nothing and logs one line when the record names an endpoint outside the checked folder', async () => {
+      const {endpoints, connected, sink} = await acquiredEndpoints();
+      const outside = path.join(
+        path.dirname(runtime),
+        'elsewhere',
+        'rh-0123.sock',
+      );
+      const refused = await endpoints
+        .connect(outside)
+        .catch((caught: unknown) => (caught as Error).message);
+      deepStrictEqual(
+        [refused, connected, linesOf(sink)],
+        [
+          'the endpoint is outside the socket folder',
+          [],
+          [
+            `info: the shutdown helper's record names an endpoint outside ${runtime}: no lease`,
+          ],
+        ],
+      );
+    });
+
     it('checks the folder again, with the socket’s name, before every connection, and connects to nothing when it is no longer private', async () => {
-      const acquisition = acquiring({kind: 'acquired', lease: LEASE});
-      const connected: string[] = [];
-      const server = {
-        ...hostWith({XDG_RUNTIME_DIR: runtime}),
-        ...withFileSystem({
-          connect: socket => {
-            connected.push(socket);
-            return failed(new Error('connected'));
-          },
-        }),
-      };
-      const {run, sink} = acquirerOver(server, acquisition);
-      await run();
-      const [call] = acquisition.asked;
+      const {endpoints, connected, sink} = await acquiredEndpoints();
       const socket = path.join(runtime, 'rh-0123.sock');
-      const first = await call?.environment.endpoints
+      const first = await endpoints
         .connect(socket)
         .catch((caught: unknown) => (caught as Error).message);
       chmodSync(runtime, 0o755);
-      const second = await call?.environment.endpoints
+      const second = await endpoints
         .connect(socket)
         .catch((caught: unknown) => (caught as Error).message);
       deepStrictEqual(

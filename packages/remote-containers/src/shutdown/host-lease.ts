@@ -109,6 +109,12 @@ export function hostLeaseAcquirer(
     const environment: ClientEnvironment = {
       files: execServerRegistryFiles(server),
       endpoints: execServerEndpointPort(server, async endpoint => {
+        if (path.posix.dirname(endpoint) !== folder) {
+          logger.info(
+            `the shutdown helper's record names an endpoint outside ${folder}: no lease`,
+          );
+          throw new Error('the endpoint is outside the socket folder');
+        }
         const again = await checked(host.env, path.posix.basename(endpoint));
         if (again.kind !== 'ready') {
           logger.info(socketFolderRefusalLine(again));
