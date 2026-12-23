@@ -1,14 +1,14 @@
 import {deepStrictEqual} from 'node:assert';
 import {execFile} from 'node:child_process';
-import {existsSync, mkdirSync, readdirSync} from 'node:fs';
+import {mkdirSync} from 'node:fs';
 import path from 'node:path';
 import {promisify} from 'node:util';
 import {
   closeWindow,
   devContainerFolder,
   inWindow,
+  ownedState,
   readUserSettings,
-  variable,
   waitFor,
   windowNames,
 } from '../windows/harness.ts';
@@ -23,7 +23,6 @@ import {
 } from '../windows/renderer.ts';
 import {rowsWhen, VIEW} from '../windows/dev-containers-view.ts';
 import {connectedWindow, removeContainersOf} from './support.ts';
-import {readStateDatabase} from '../windows/state-database.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -84,34 +83,6 @@ async function dockerHoldings(): Promise<string[][]> {
         .sort();
     }),
   );
-}
-
-/** The key and value of every item of the state databases of the launch's profile and workspaces that the extension owns. */
-function ownedState(): Record<string, string> {
-  const user = path.join(variable('HARNESS_USER_DATA'), 'User');
-  const workspaces = path.join(user, 'workspaceStorage');
-  const files = [
-    path.join(user, 'globalStorage', 'state.vscdb'),
-    ...(existsSync(workspaces)
-      ? readdirSync(workspaces).map(folder =>
-          path.join(workspaces, folder, 'state.vscdb'),
-        )
-      : []),
-  ].filter(file => existsSync(file));
-  const items: Record<string, string> = {};
-  for (const file of files) {
-    readStateDatabase(file, database => {
-      for (const entry of database
-        .prepare('SELECT key, value FROM ItemTable')
-        .all() as Array<{key: string; value: string}>) {
-        if (/remote-containers|remote-oss\.remote-containers/.test(entry.key)) {
-          items[`${path.basename(path.dirname(file))}/${entry.key}`] =
-            entry.value;
-        }
-      }
-    });
-  }
-  return items;
 }
 
 describe('Reopen Folder Locally: where it is listed (card coverage-103, F-0406)', function () {
