@@ -4,8 +4,11 @@ import {
   serverPolicyOf,
   setupFilePathOf,
   type WslServerSettings,
+  wslOverrideOf,
+  wslOverridePolicy,
   wslServerSettingsOf,
 } from '../../src/server/server-policy.ts';
+import {OVERRIDE_POLICIES} from 'lib-product';
 
 const CODE = {applicationName: 'code', serverDataFolderName: '.vscode-server'};
 const CODIUM = {applicationName: 'codium'};
@@ -200,5 +203,39 @@ describe('D7 policy: the settings snapshot (card #5228, F-6304 BR-9, F-6303 BR-1
         ['remote.WSL.useShellEnvironment', false],
       ],
     ]);
+  });
+  it('F-7902 rule 3 (§2): the download template is the user layer’s text, named as that layer; a workspace value, an empty text or another type is none', () => {
+    deepStrictEqual(
+      [
+        {globalValue: 'https://example.invalid/${commit}', workspaceValue: 'x'},
+        {workspaceValue: 'https://example.invalid/${commit}'},
+        {globalValue: ''},
+        {globalValue: 5},
+      ].map(layers => wslOverrideOf(() => layers)),
+      [
+        {
+          value: 'https://example.invalid/${commit}',
+          layer: 'defaultProfileUser',
+        },
+        undefined,
+        undefined,
+        undefined,
+      ],
+    );
+  });
+  it('F-7902 rule 3: the override policy is lib-product’s row for remote-wsl, and a table without it fails loudly', () => {
+    let refusal = '';
+    try {
+      wslOverridePolicy({});
+    } catch (caught) {
+      refusal = caught instanceof Error ? caught.message : String(caught);
+    }
+    deepStrictEqual(
+      [wslOverridePolicy(), refusal],
+      [
+        OVERRIDE_POLICIES['remote-wsl'],
+        'lib-product names no override policy for remote-wsl',
+      ],
+    );
   });
 });
