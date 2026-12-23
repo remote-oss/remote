@@ -13,8 +13,8 @@ import {
 import {withoutControls} from '../text/neutral-text.ts';
 import type {Translate} from './resolver-front.ts';
 
-/** A `$` that starts icon syntax as the status bar reads it: `$(`, an icon name with an optional `~` modifier, `)`. */
-const ICON_START = /\$(?=\([A-Za-z0-9-]+(?:~[A-Za-z0-9-]+)?\))/u;
+/** A `$` that starts icon syntax as the status bar reads it: `$(`, an icon name, an optional `~` and letters, `)`. */
+const ICON_START = /\$(?=\([A-Za-z0-9-]+(?:~[A-Za-z]+)?\))/u;
 
 /** Every character Markdown reads as syntax, and the `$` that starts icon syntax. */
 const HOVER_SYNTAX = new RegExp(
