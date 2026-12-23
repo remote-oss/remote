@@ -152,11 +152,13 @@ describe('the container’s end of GPG agent forwarding (F-1004, brief-personali
     const broken = {
       runScript: () => Promise.reject(new Error('the channel broke')),
     } as unknown as HostChannel;
-    const failed = (detail: string) =>
-      endingChannel(
+    /** A channel whose script fails to run with `detail`. */
+    function failed(detail: string): HostChannel {
+      return endingChannel(
         {kind: 'fail', failure: {kind: 'channelClosed', detail}},
         [],
       );
+    }
 
     /** The log of an import of some keys through `channel`, as `level: message` lines. */
     async function importLog(channel: HostChannel): Promise<string[]> {
