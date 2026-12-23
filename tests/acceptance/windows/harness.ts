@@ -32,7 +32,7 @@ import {
   type RouteCut,
 } from '../../../tools/acceptance-network.ts';
 import {productFileOf} from '../../../tools/acceptance-cli-editor.ts';
-import {askpassFileOf} from '../../../tools/acceptance-keys.ts';
+import {askpassFileOf} from '../../../tools/acceptance-askpass.ts';
 import {engineEnvironment} from '../../../tools/acceptance-engine.ts';
 import {hostlessReadProblem} from '../../../tools/acceptance-hostless.ts';
 import {runCommand} from '../../../tools/command-runner.ts';

@@ -20,9 +20,9 @@ import {
   sshConfigPath,
   startRunAgent,
   WINDOWS_AGENT_PIPE,
-  askpassFileOf,
   writeAskpass,
 } from './acceptance-keys.ts';
+import {askpassFileOf} from './acceptance-askpass.ts';
 import {
   type CommandResult,
   type CommandRunner,

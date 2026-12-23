@@ -13,6 +13,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import path from 'node:path';
+import {askpassFileOf} from './acceptance-askpass.ts';
 import {
   type CommandResult,
   type CommandRunner,
@@ -155,17 +156,6 @@ export function checkProtected(command: CommandRunner, file: string): void {
   if (outcome === 'unknown') {
     throw unknownProbeError(file, result);
   }
-}
-
-/** The askpass file of the run in `runFolder`: a batch file on Windows (`platform`), which OpenSSH for Windows starts, else a shell script. */
-export function askpassFileOf(
-  runFolder: string,
-  platform: NodeJS.Platform = process.platform,
-): string {
-  return path.join(
-    runFolder,
-    platform === 'win32' ? 'askpass-passphrase.cmd' : 'askpass-passphrase',
-  );
 }
 
 /**
