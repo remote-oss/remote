@@ -2214,8 +2214,7 @@ export function containerConnectorOf(
     } else {
       await dropTrusted(dependencies.trustedContainers, payload);
     }
-    const reading = await readWithinCap(payload, folder, tools);
-    const read = reading?.kind === 'configuration' ? reading : undefined;
+    let reading = await readWithinCap(payload, folder, tools);
     if (!(await trustedFolder(folder, cancellation, trustedAtStart))) {
       return trustDeclined();
     }
@@ -2231,6 +2230,18 @@ export function containerConnectorOf(
     if (failure !== undefined) {
       return failure;
     }
+    // The read before the check may have met an engine that was not answering yet.
+    if (
+      reading !== undefined &&
+      reading.kind !== 'configuration' &&
+      reading.kind !== 'cancelled'
+    ) {
+      logger.info(
+        'the configuration is read again now that the engine answers',
+      );
+      reading = await readWithinCap(payload, folder, tools);
+    }
+    const read = reading?.kind === 'configuration' ? reading : undefined;
     // A read that failed with the engine answering is the CLI's own failure, unless its configuration is gone or the
     // CLI refused a bare `${name}` in it (the configuration's own fault, so the setup dialog); one that ran out
     // of time is not.
