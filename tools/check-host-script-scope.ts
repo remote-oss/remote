@@ -34,6 +34,9 @@ export const POSIX_PATH_HELPER = 'describePosixClientPaths';
 /** The helper whose suites play a Windows host under pwsh on a POSIX client. */
 export const PLAYED_HOST_HELPER = 'describePlayedWindowsHost';
 
+/** The helper whose suites run only on a Windows client. */
+export const WINDOWS_CLIENT_HELPER = 'describeWindowsClientRuns';
+
 /** The program a played Windows host's suite starts. */
 export const PWSH_PROGRAM = 'pwsh';
 
@@ -191,6 +194,8 @@ export interface FileScope {
   posixPathRows: number;
   playedHostCalls: number;
   playedHostRows: number;
+  windowsClientCalls: number;
+  windowsClientRows: number;
   runnerImported: boolean;
   startsPwsh: boolean;
   platformSkips: string[];
@@ -394,6 +399,8 @@ export function scopeOf(file: string, text: string): FileScope {
     posixPathRows: 0,
     playedHostCalls: 0,
     playedHostRows: 0,
+    windowsClientCalls: 0,
+    windowsClientRows: 0,
     runnerImported: false,
     startsPwsh: false,
     platformSkips: [],
@@ -450,6 +457,10 @@ export function scopeOf(file: string, text: string): FileScope {
       scope.playedHostCalls += 1;
       scope.playedHostRows += descendantsOf(node).filter(isRowCall).length;
     }
+    if (isHelperCall(node, WINDOWS_CLIENT_HELPER)) {
+      scope.windowsClientCalls += 1;
+      scope.windowsClientRows += descendantsOf(node).filter(isRowCall).length;
+    }
     if (
       isRowCall(node) &&
       node.arguments[0] !== undefined &&
@@ -492,13 +503,14 @@ export interface PosixPathEntry {
 }
 
 /**
- * What the scope file holds: the host-script rows of each file, the POSIX client paths of each file, and the played
- * Windows host rows of each file.
+ * What the scope file holds: the host-script rows of each file, the POSIX client paths of each file, the played
+ * Windows host rows of each file, and the Windows client rows of each file.
  */
 export interface ExpectedScope {
   rows: Record<string, number>;
   posixClientPaths: Record<string, PosixPathEntry>;
   playedWindowsHosts: Record<string, number>;
+  windowsClientRuns: Record<string, number>;
 }
 
 /** Whether `value` is an object of `check`-passing values. */
@@ -546,10 +558,11 @@ export function expectedScopeOf(text: string): ExpectedScope {
     !isRecordOf(parsed, () => true) ||
     !isRecordOf(parsed.rows, isRowCount) ||
     !isRecordOf(parsed.posixClientPaths, isPosixPathEntry) ||
-    !isRecordOf(parsed.playedWindowsHosts, isRowCount)
+    !isRecordOf(parsed.playedWindowsHosts, isRowCount) ||
+    !isRecordOf(parsed.windowsClientRuns, isRowCount)
   ) {
     throw new Error(
-      `${SCOPE_FILE} holds no "rows" object of counts, "posixClientPaths" object of entries, each a count of one or more with one kind of evidence, and "playedWindowsHosts" object of counts`,
+      `${SCOPE_FILE} holds no "rows" object of counts, "posixClientPaths" object of entries, each a count of one or more with one kind of evidence, "playedWindowsHosts" object of counts and "windowsClientRuns" object of counts`,
     );
   }
   return parsed as unknown as ExpectedScope;
@@ -674,6 +687,7 @@ export function problemsOf(
   const hostRows: Record<string, number> = {};
   const pathRows: Record<string, number> = {};
   const playedRows: Record<string, number> = {};
+  const clientRows: Record<string, number> = {};
   const rowTitles = scopes.flatMap(scope => scope.rowTitles);
   for (const scope of scopes.filter(each => each.file !== HELPER_ROWS)) {
     if (scope.hostScriptCalls > 0) {
@@ -694,6 +708,9 @@ export function problemsOf(
           `${scope.file}: uses ${PLAYED_HOST_HELPER} but starts no ${PWSH_PROGRAM} through node:child_process`,
         );
       }
+    }
+    if (scope.windowsClientCalls > 0) {
+      clientRows[scope.file] = scope.windowsClientRows;
     }
   }
   const skipsOf = new Map(
@@ -740,6 +757,11 @@ export function problemsOf(
       playedRows,
       expected.playedWindowsHosts,
       'played Windows host',
+    ),
+    ...countProblemsOf(
+      clientRows,
+      expected.windowsClientRuns,
+      'Windows client',
     ),
   );
   return problems.sort();
@@ -823,8 +845,9 @@ export function reportScope(
       0,
     );
     const playedRows = totalOf(expected.playedWindowsHosts);
+    const clientRows = totalOf(expected.windowsClientRuns);
     output.summary(
-      `host-script scope: ${String(hostRows)} host-script rows in ${String(Object.keys(expected.rows).length)} files, ${String(pathRows)} POSIX client path rows in ${String(Object.keys(expected.posixClientPaths).length)} files, ${String(playedRows)} played Windows host rows in ${String(Object.keys(expected.playedWindowsHosts).length)} files`,
+      `host-script scope: ${String(hostRows)} host-script rows in ${String(Object.keys(expected.rows).length)} files, ${String(pathRows)} POSIX client path rows in ${String(Object.keys(expected.posixClientPaths).length)} files, ${String(playedRows)} played Windows host rows in ${String(Object.keys(expected.playedWindowsHosts).length)} files, ${String(clientRows)} Windows client rows in ${String(Object.keys(expected.windowsClientRuns).length)} files`,
     );
     return problems.length === 0 ? 0 : 1;
   } catch (caught) {

@@ -140,5 +140,8 @@
   },
   "playedWindowsHosts": {
     "packages/lib-server/test/unit/powershell-script.test.ts": 97
+  },
+  "windowsClientRuns": {
+    "packages/lib-server/test/unit/powershell-script.test.ts": 3
   }
 }
