@@ -14,6 +14,7 @@ import {
 } from '../windows/folder-windows.ts';
 import {recoveryButtons} from '../windows/dialog-reading.ts';
 import {
+  cleanedUp,
   daemonLine,
   figuresOf,
   gigabytes,
@@ -51,6 +52,7 @@ describe('Host requirements with Docker Desktop (card #5551, F-0206)', function 
     const nvidia = await nvidiaListed();
     const hostRam = gigabytes(totalmem());
     let window: string | undefined;
+    let bodyFailed = false;
     try {
       const name = await openFolderWindow(folder);
       window = name;
@@ -80,11 +82,19 @@ describe('Host requirements with Docker Desktop (card #5551, F-0206)', function 
           limits: '0 0 0',
         },
       );
+    } catch (caught) {
+      bodyFailed = true;
+      throw caught;
     } finally {
-      if (window !== undefined) {
-        await closeWindow(window);
-      }
-      await removeContainers(folder);
+      const opened = window;
+      await cleanedUp(bodyFailed, [
+        async () => {
+          if (opened !== undefined) {
+            await closeWindow(opened);
+          }
+        },
+        () => removeContainers(folder),
+      ]);
     }
   });
 
@@ -106,6 +116,7 @@ describe('Host requirements with Docker Desktop (card #5551, F-0206)', function 
         },
       );
       let window: string | undefined;
+      let bodyFailed = false;
       try {
         const name = await openFolderWindow(folder);
         window = name;
@@ -113,12 +124,20 @@ describe('Host requirements with Docker Desktop (card #5551, F-0206)', function 
         await answerDialog(name, 'Cancel');
         await running.catch(() => undefined);
         lines.push(reading.daemon, reading.configuration);
+      } catch (caught) {
+        bodyFailed = true;
+        throw caught;
       } finally {
-        await setUserSetting('dev.containers.gpuAvailability', undefined);
-        if (window !== undefined) {
-          await closeWindow(window);
-        }
-        await removeContainers(folder);
+        const opened = window;
+        await cleanedUp(bodyFailed, [
+          () => setUserSetting('dev.containers.gpuAvailability', undefined),
+          async () => {
+            if (opened !== undefined) {
+              await closeWindow(opened);
+            }
+          },
+          () => removeContainers(folder),
+        ]);
       }
     }
     deepStrictEqual(lines, [
@@ -139,6 +158,7 @@ describe('Host requirements with Docker Desktop (card #5551, F-0206)', function 
       hostRequirements: {cpus: 64, [GPU_KEY]: true},
     });
     const windows: string[] = [];
+    let bodyFailed = false;
     try {
       const first = await openFolderWindow(detected);
       windows.push(first);
@@ -203,13 +223,16 @@ describe('Host requirements with Docker Desktop (card #5551, F-0206)', function 
           none: {remoteName: 'dev-container', requests: 'null'},
         },
       );
+    } catch (caught) {
+      bodyFailed = true;
+      throw caught;
     } finally {
-      await setUserSetting('dev.containers.gpuAvailability', undefined);
-      for (const window of windows) {
-        await closeWindow(window);
-      }
-      await removeContainers(detected);
-      await removeContainers(none);
+      await cleanedUp(bodyFailed, [
+        () => setUserSetting('dev.containers.gpuAvailability', undefined),
+        ...windows.map(window => () => closeWindow(window)),
+        () => removeContainers(detected),
+        () => removeContainers(none),
+      ]);
     }
   });
 });

@@ -12,6 +12,7 @@ import {
   inDistro,
 } from '../windows/distro-engine.ts';
 import {
+  cleanedUp,
   daemonLine,
   figuresOf,
   listsNvidia,
@@ -37,6 +38,7 @@ describe('Host requirements with the engine in the WSL distro (card #5551, F-020
     await setUserSetting('dev.containers.executeInWSL', true);
     await setUserSetting('dev.containers.executeInWSLDistro', DISTRO);
     let window: string | undefined;
+    let bodyFailed = false;
     try {
       const name = await openFolderWindow(folder);
       window = name;
@@ -61,12 +63,20 @@ describe('Host requirements with the engine in the WSL distro (card #5551, F-020
           containers: '',
         },
       );
+    } catch (caught) {
+      bodyFailed = true;
+      throw caught;
     } finally {
-      await setUserSetting('dev.containers.executeInWSL', undefined);
-      await setUserSetting('dev.containers.executeInWSLDistro', undefined);
-      if (window !== undefined) {
-        await closeWindow(window);
-      }
+      const opened = window;
+      await cleanedUp(bodyFailed, [
+        () => setUserSetting('dev.containers.executeInWSL', undefined),
+        () => setUserSetting('dev.containers.executeInWSLDistro', undefined),
+        async () => {
+          if (opened !== undefined) {
+            await closeWindow(opened);
+          }
+        },
+      ]);
     }
   });
 });
