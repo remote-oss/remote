@@ -156,6 +156,7 @@ export async function attemptSharedSession(
             externalAskpass: false,
             askpassFirstMessageMilliseconds: 5000,
             hostPlatform: platform,
+            serverDataFolderName: '.remote-oss-server',
           },
         }),
       policy: {kind: 'graceAfterLastLease', milliseconds: GRACE_MILLISECONDS},
