@@ -19,6 +19,7 @@ import {
   connectedToContainer,
   containersLogSince,
   devContainersOf,
+  editorProduct,
   reloadingCommand,
   windowNames,
 } from '../windows/harness.ts';
@@ -122,6 +123,13 @@ describe('the dotfiles block through a rebuild, an attach and the repository for
     const name = 'c5713-attach';
     await docker('rm', '-f', name).catch(() => undefined);
     const containerId = await started(name, 'c1007-dotfiles', image);
+    // The attached window reads no user value of the setting, so the container's own machine settings name the repository
+    // too: the file the connection reads before its background commands.
+    const file = `/root/${editorProduct().serverDataFolderName}/data/Machine/settings.json`;
+    await runIn(
+      containerId,
+      `mkdir -p "$(dirname ${file})" && printf '{"dotfiles.repository": "${served.urlOf('basic')}"}' > ${file}`,
+    );
     await setUserSetting(
       'dev.containers.dockerPath',
       listingOnly(name, 'c1007-dotfiles'),
