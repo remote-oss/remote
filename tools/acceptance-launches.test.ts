@@ -1588,6 +1588,11 @@ describe('the launches of the VSCodium run', () => {
             'window.dialogStyle': 'custom',
             'workbench.commandPalette.history': 0,
             'security.workspace.trust.startupPrompt': 'once',
+            'remote.SSH.remotePlatform': {
+              harness: 'linux',
+              'harness-bash': 'linux',
+              nowhere: 'linux',
+            },
           },
         ],
         [
