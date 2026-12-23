@@ -80,7 +80,7 @@ async function startAndRecheck(
     }
     const again = await check(cancellation);
     if (again.passed) {
-      return {kind: 'ok'};
+      return done >= 1 ? {kind: 'failed', errorText: last} : {kind: 'ok'};
     }
     last = again.errorText;
   }
