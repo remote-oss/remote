@@ -150,6 +150,7 @@ export function nodeCliHost(
           stdio: ['pipe', 'pipe', 'pipe'],
           env: {
             BUILDKIT_PROGRESS: 'plain',
+            DOCKER_BUILDKIT: '0',
             ...editorEnvironment,
             ...environment,
             ELECTRON_RUN_AS_NODE: '1',
