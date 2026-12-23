@@ -12,24 +12,6 @@ import {
   type Installation,
 } from './docker-desktop.ts';
 import type {DesktopPorts} from './check-and-start.ts';
-import type {Timing} from './start-ports.ts';
-
-/** The real waits and clock of every provider's start: a wait ends after its time, or at once when the cancellation ends. */
-export const SYSTEM_TIMING: Timing = {
-  wait: (milliseconds, cancellation) =>
-    new Promise(resolve => {
-      const timer = setTimeout(resolve, milliseconds);
-      cancellation.addEventListener(
-        'abort',
-        () => {
-          clearTimeout(timer);
-          resolve();
-        },
-        {once: true},
-      );
-    }),
-  now: Date.now,
-};
 
 /** The ports of `platform`'s Docker Desktop; none for a host with no automatic start. */
 export function desktopPortsOf(platform: string): DesktopPorts | undefined {
@@ -71,29 +53,35 @@ export function desktopPortsOver(data: DesktopData): DesktopPorts {
         data.listing.parameters,
         data.listing.processName,
       ),
-    start: () => startDetached(data.start.program, data.start.parameters),
-    ...SYSTEM_TIMING,
+    start: () =>
+      new Promise(resolve => {
+        const child = spawn(data.start.program, [...data.start.parameters], {
+          shell: false,
+          detached: true,
+          stdio: 'ignore',
+          windowsHide: true,
+        });
+        // A program that cannot be started is no failure of the step: the re-checks run anyway.
+        child.once('error', () => {
+          resolve();
+        });
+        child.once('spawn', () => {
+          child.unref();
+          resolve();
+        });
+      }),
+    wait: (milliseconds, cancellation) =>
+      new Promise(resolve => {
+        const timer = setTimeout(resolve, milliseconds);
+        cancellation.addEventListener(
+          'abort',
+          () => {
+            clearTimeout(timer);
+            resolve();
+          },
+          {once: true},
+        );
+      }),
+    now: Date.now,
   };
-}
-
-/** Starts `program` detached, with no shell and no window, and resolves once it has started or has failed to: a program that cannot be started is no failure of a step, since the re-checks run anyway. */
-export function startDetached(
-  program: string,
-  parameters: readonly string[],
-): Promise<void> {
-  return new Promise(resolve => {
-    const child = spawn(program, [...parameters], {
-      shell: false,
-      detached: true,
-      stdio: 'ignore',
-      windowsHide: true,
-    });
-    child.once('error', () => {
-      resolve();
-    });
-    child.once('spawn', () => {
-      child.unref();
-      resolve();
-    });
-  });
 }

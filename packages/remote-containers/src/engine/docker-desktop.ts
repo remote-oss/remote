@@ -147,7 +147,7 @@ export function shouldStartDesktop(
 
 /** The bound of the re-checks: the one for an application already running, or the one for an application this check started. */
 export function recheckBoundOf(
-  data: Pick<DesktopData, 'rechecks'>,
+  data: DesktopData,
   startedByThisCheck: boolean,
 ): RecheckBound {
   return startedByThisCheck ? data.rechecks.started : data.rechecks.running;
