@@ -952,7 +952,7 @@
       "extension/context": [
         {
           "command": "remote-containers.addExtensionToConfig",
-          "group": "1_devcontainer@1",
+          "group": "z_last@1",
           "when": "!isBuiltinExtension && !remote-containers:standingDown"
         }
       ]
