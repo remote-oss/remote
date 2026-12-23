@@ -316,7 +316,7 @@ ${accountDockerfileLines('vscode')}`,
     }
   }
 
-  it('F-0415 BR-17 (c5760-no-commands): a configuration that sets no lifecycle command and no dotfiles apply leaves the home with no .devcontainer folder', async () => {
+  it('BR-17 of F-0415 (c5760-no-commands): a configuration that sets no lifecycle command and no dotfiles apply leaves the home with no .devcontainer folder', async () => {
     const folder = commandlessFolder('c5760-no-commands');
     try {
       const logMark = containersLog().length;
@@ -339,7 +339,7 @@ ${accountDockerfileLines('vscode')}`,
     }
   });
 
-  it('F-0415 BR-17 (c5760-reload-no-commands): a reload of the container of a configuration with no lifecycle command shows no Configuring terminal, runs no lifecycle command and still leaves the home with no .devcontainer folder', async () => {
+  it('BR-17 of F-0415 (c5760-reload-no-commands): a reload of the container of a configuration with no lifecycle command shows no Configuring terminal, runs no lifecycle command and still leaves the home with no .devcontainer folder', async () => {
     const folder = commandlessFolder('c5760-reload-no-commands');
     try {
       const name = await openFolderWindow(folder);
