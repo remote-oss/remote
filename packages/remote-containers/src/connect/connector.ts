@@ -1370,6 +1370,7 @@ export function containerConnectorOf(
           ? idLabels(folder.hostPath, tools.configFile)
           : idLabels(distroPaths.labelFolder, distroPaths.configFile),
       mountWorkspaceGitRoot: true,
+      updateRemoteUserUidDefault: 'never',
       mountGitWorktreeCommonDir: mountGitWorktreeCommonDirOf(
         tools.settings.mountGitWorktreeCommonDir,
       ),
