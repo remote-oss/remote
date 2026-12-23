@@ -23,9 +23,20 @@ export function posixPath(
 }
 
 /**
- * The buttons of a core dialog in the order the platform lays them out. `linuxOrder` is the order observed on Linux, which
- * puts the primary button last; Windows puts it first and leaves the others as they are (observed on the Windows job).
- * macOS is not observed (its job never reached these rows), so it is taken as Linux.
+ * The buttons of a dialog as the harness recorded them: a `failureDialog` or `notice` record line keeps the order in
+ * which the extension passed its buttons, the same on every client, because nothing on that path sees how core lays
+ * the dialog out. A record line's buttons are written through this helper, to say so where the choice is made; the
+ * buttons of a dialog read from the window take `coreButtons`.
+ */
+export function recordedButtons(order: readonly string[]): string[] {
+  return [...order];
+}
+
+/**
+ * The buttons of a core dialog read from the window, in the order the platform lays them out; a record line's buttons
+ * are `recordedButtons`. `linuxOrder` is the order observed on Linux, which puts the primary button last; Windows puts
+ * it first and leaves the others as they are (observed on the Windows job). macOS is not observed (its job never
+ * reached these rows), so it is taken as Linux.
  */
 export function coreButtons(
   linuxOrder: readonly string[],

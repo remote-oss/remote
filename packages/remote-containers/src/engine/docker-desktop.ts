@@ -11,10 +11,20 @@ import type {EngineProvider} from './providers.ts';
 export type RecheckBound =
   {kind: 'count'; limit: number} | {kind: 'time'; limit: number};
 
+/** How an installed Docker Desktop is told: a file that exists, or a program whose output names it. */
+export type Installation =
+  | {kind: 'file'; path: string}
+  | {
+      kind: 'listing';
+      program: string;
+      parameters: readonly string[];
+      text: string;
+    };
+
 /** What one host's Docker Desktop is started, found and waited for with. */
 export interface DesktopData {
-  /** Where the application is installed. */
-  application: string;
+  /** How the installed application is told. */
+  installation: Installation;
   /** The program that starts it in the background, and its arguments. */
   start: {program: string; parameters: readonly string[]};
   /** The program that lists its process, its arguments, and the name the listing holds when it runs. */
@@ -39,10 +49,20 @@ const INTERVAL = 5000;
 const SIX_CHECKS: RecheckBound = {kind: 'count', limit: 6};
 const FIVE_MINUTES: RecheckBound = {kind: 'time', limit: 5 * 60 * 1000};
 
-/** The table: macOS starts the application in the background, Windows runs the installed program; Linux has none. */
+/** The program of Docker Desktop for Linux's start, found on the editor's PATH; it is only ever given `--user`. */
+const SYSTEMCTL = 'systemctl';
+
+/** The unit of Docker Desktop for Linux's user service. */
+const LINUX_UNIT = 'docker-desktop';
+
+/**
+ * The table: macOS starts the application in the background, Windows runs the installed program, Linux starts the
+ * user service of Docker Desktop for Linux, which needs no privilege (6.4 steps 2 and 5); every Linux program is
+ * `systemctl --user ...`.
+ */
 const DESKTOP_DATA: Readonly<Record<string, DesktopData>> = {
   darwin: {
-    application: '/Applications/Docker.app',
+    installation: {kind: 'file', path: '/Applications/Docker.app'},
     start: {
       program: '/usr/bin/open',
       parameters: ['--background', '-a', 'Docker'],
@@ -56,7 +76,10 @@ const DESKTOP_DATA: Readonly<Record<string, DesktopData>> = {
     rechecks: {running: SIX_CHECKS, started: SIX_CHECKS},
   },
   win32: {
-    application: 'C:\\Program Files\\Docker\\Docker\\Docker Desktop.exe',
+    installation: {
+      kind: 'file',
+      path: 'C:\\Program Files\\Docker\\Docker\\Docker Desktop.exe',
+    },
     start: {
       program: 'C:\\Program Files\\Docker\\Docker\\Docker Desktop.exe',
       parameters: [],
@@ -71,6 +94,22 @@ const DESKTOP_DATA: Readonly<Record<string, DesktopData>> = {
         '/NH',
       ],
       processName: 'Docker Desktop.exe',
+    },
+    recheckIntervalMilliseconds: INTERVAL,
+    rechecks: {running: SIX_CHECKS, started: FIVE_MINUTES},
+  },
+  linux: {
+    installation: {
+      kind: 'listing',
+      program: SYSTEMCTL,
+      parameters: ['--user', 'list-unit-files', `${LINUX_UNIT}.service`],
+      text: `${LINUX_UNIT}.service`,
+    },
+    start: {program: SYSTEMCTL, parameters: ['--user', 'start', LINUX_UNIT]},
+    listing: {
+      program: SYSTEMCTL,
+      parameters: ['--user', 'is-active', LINUX_UNIT],
+      processName: 'active',
     },
     recheckIntervalMilliseconds: INTERVAL,
     rechecks: {running: SIX_CHECKS, started: FIVE_MINUTES},
@@ -91,8 +130,8 @@ export function daemonDownText(errorText: string): boolean {
 }
 
 /**
- * Whether a failed check starts Docker Desktop: the host has start data, Docker Desktop is the provider in use (installed,
- * and no other provider named first), and the error says the daemon is not up.
+ * Whether a failed check starts Docker Desktop: the host has start data, Docker Desktop (for Linux, when its context is
+ * current) is the provider in use, and the error says the daemon is not up.
  */
 export function shouldStartDesktop(
   data: DesktopData | undefined,
@@ -101,14 +140,14 @@ export function shouldStartDesktop(
 ): boolean {
   return (
     data !== undefined &&
-    provider === 'dockerDesktop' &&
+    (provider === 'dockerDesktop' || provider === 'dockerDesktopLinux') &&
     daemonDownText(errorText)
   );
 }
 
 /** The bound of the re-checks: the one for an application already running, or the one for an application this check started. */
 export function recheckBoundOf(
-  data: DesktopData,
+  data: Pick<DesktopData, 'rechecks'>,
   startedByThisCheck: boolean,
 ): RecheckBound {
   return startedByThisCheck ? data.rechecks.started : data.rechecks.running;
