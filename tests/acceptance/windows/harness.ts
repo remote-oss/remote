@@ -108,6 +108,7 @@ import {
   type HostProcess,
 } from './process-table.ts';
 import {progressStepOf, type WaitProgress} from './wait-progress.ts';
+import {posixPath} from './platform-forms.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -2610,6 +2611,16 @@ export function withoutActivity(state: {
 export async function activeEditorOf(name: string): Promise<string | null> {
   const file = (await reportedState(name))?.activeEditor;
   return file === undefined || file === null ? null : harnessFolderOf(file);
+}
+
+/**
+ * The path on the host of the file of window `name`'s active text editor as it reports now, or `null` when it has none.
+ * The window reports the file's fsPath, which is written with the client's separator, so a remote file reads
+ * `\home\harness\…` on a Windows client; its `/` form is the host's path on every client.
+ */
+export async function activeHostFileOf(name: string): Promise<string | null> {
+  const file = (await reportedState(name))?.activeEditor;
+  return file === undefined || file === null ? null : posixPath(file);
 }
 
 /** Whether window `name`'s workspace is trusted, as it reports now; it does not wait for the window's connect. */
