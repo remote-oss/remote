@@ -16,7 +16,7 @@ import {
 import {coreButtons} from '../windows/platform-forms.ts';
 
 /** The message of the dialog of Docker's error (STR:S143). */
-export const ENGINE_ERROR = 'Docker returned an error.';
+const ENGINE_ERROR = 'Docker returned an error.';
 
 /** What `engineDialogOf` reads for F-0202's dialog: its texts and buttons, and a window that is the one it was, with no dialog left. */
 export const ENGINE_DIALOG = {
@@ -39,15 +39,17 @@ export function reopenFromPalette(name: string): Promise<void> {
   );
 }
 
-/** The dialog a trigger shows with the daemon down: its message, details and buttons, then what Cancel or Escape leaves. */
+/** The dialog a trigger shows with the daemon down: its message, details and buttons, then what Cancel or Escape leaves; `marks` receives when the trigger ran and the dialog showed, in epoch milliseconds. */
 export async function engineDialogOf(
   name: string,
   trigger: () => Promise<unknown>,
   close: 'Cancel' | 'Escape',
+  marks: {triggeredAt?: number; shownAt?: number} = {},
 ) {
   const remoteBefore = (await windowState(name)).remoteName;
   const titleBefore = await windowTitle(name);
   const windowsBefore = openWindowNames().join();
+  marks.triggeredAt = Date.now();
   const running = trigger();
   running.catch(() => undefined);
   let dialog = await waitForDialog(name);
@@ -61,6 +63,7 @@ export async function engineDialogOf(
     );
     dialog = await waitForDialog(name);
   }
+  marks.shownAt = Date.now();
   const primary = await primaryButtonOf(name);
   if (close === 'Cancel') {
     await answerDialog(name, 'Cancel');
