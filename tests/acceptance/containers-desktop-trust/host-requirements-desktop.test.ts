@@ -5,9 +5,15 @@ import {
   closeWindow,
   devContainerFolder,
   devContainersOf,
+  waitFor,
   windowState,
 } from '../windows/harness.ts';
-import {answerDialog, pressEscape, waitForDialog} from '../windows/renderer.ts';
+import {
+  answerDialog,
+  dialogOf,
+  pressEscape,
+  waitForDialog,
+} from '../windows/renderer.ts';
 import {
   openFolderWindow,
   removeContainers,
@@ -175,6 +181,14 @@ describe('Host requirements with Docker Desktop (card #5551, F-0206)', function 
       ).split('\t');
       await pressEscape(first);
       await running.catch(() => undefined);
+      await waitFor(
+        'the error dialog to close',
+        async () => (await dialogOf(first)) === undefined,
+        30_000,
+      );
+      // Its window is closed before the setting changes: a window that holds a dialog answers no read of the setting.
+      await closeWindow(first);
+      windows.splice(0);
       const devices = JSON.parse(requests) as Array<{
         Capabilities: string[][];
         Count: number;
