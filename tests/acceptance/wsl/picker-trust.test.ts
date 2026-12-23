@@ -2,8 +2,8 @@ import {deepStrictEqual} from 'node:assert';
 import {
   isTrusted,
   nextEmptyWindow,
+  openWindowNames,
   startInWindow,
-  windowNames,
 } from '../windows/harness.ts';
 import {chooseQuickPickRow, dialogOf} from '../windows/renderer.ts';
 import {
@@ -16,9 +16,12 @@ import {
 import {wslPaletteEntries} from './wsl-support.ts';
 import {closedQuietly, connectedEmpty, distros} from './wsl-windows-support.ts';
 
-/** Whether any window open now shows a dialog. */
+/**
+ * Whether any window open now shows a dialog. Only open windows are read: a closed or reloaded window's name stays
+ * registered, and a read of its page waits out the page bound.
+ */
 async function anyDialog(): Promise<boolean> {
-  for (const name of windowNames()) {
+  for (const name of openWindowNames()) {
     if ((await dialogOf(name).catch(() => undefined)) !== undefined) {
       return true;
     }
