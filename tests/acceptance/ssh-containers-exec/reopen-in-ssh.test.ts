@@ -24,6 +24,7 @@ import {
   inWindow,
   openWindowNames,
   runLabelArguments,
+  startInWindow,
   variable,
   waitFor,
   windowEvents,
@@ -33,6 +34,7 @@ import {
   dialogOf,
   notificationCentre,
   paletteRows,
+  quickPickFacts,
   rowContextMenu,
   statusItemText,
   windowTitle,
@@ -147,10 +149,15 @@ describe('Reopen Folder in SSH from a container opened from a window on an SSH h
         ),
       240_000,
     );
-    await inWindow(name, 'remote-containers.reopenInContainer').catch(
-      () => undefined,
-    );
-    await connectedToContainer(name, 900_000);
+    await startInWindow(name, 'remote-containers.reopenInContainer');
+    try {
+      await connectedToContainer(name, 900_000);
+    } catch (error) {
+      throw new Error(
+        `${String(error)}; the window shows the quick pick ${JSON.stringify(await quickPickFacts(name).catch(() => undefined))} and the notifications ${JSON.stringify(await notificationCentre(name).catch(() => []))}`,
+        {cause: error},
+      );
+    }
   }
 
   /** Runs Reopen Folder in SSH in window `name` and waits for the window to be an SSH window. */
