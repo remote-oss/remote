@@ -182,6 +182,22 @@ export interface Outcome {
   settingsAfter: string | undefined;
 }
 
+/** The keys of the user settings whose values differ between the start of a connect and its end, sorted. */
+export function changedSettings(
+  outcome: Pick<Outcome, 'settingsBefore' | 'settingsAfter'>,
+): string[] {
+  function parsed(text: string | undefined): Record<string, unknown> {
+    return text === undefined
+      ? {}
+      : (JSON.parse(text) as Record<string, unknown>);
+  }
+  const before = parsed(outcome.settingsBefore);
+  const after = parsed(outcome.settingsAfter);
+  return [...new Set([...Object.keys(before), ...Object.keys(after)])]
+    .filter(key => JSON.stringify(before[key]) !== JSON.stringify(after[key]))
+    .sort();
+}
+
 /** What a row may change of its connect: settings it sets, keywords of the harness entry it leaves out, answers it scripts. */
 export interface ConnectOptions {
   /** A file the row wrote itself, in place of the entry written from `extra`. */

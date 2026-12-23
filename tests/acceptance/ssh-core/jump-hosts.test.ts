@@ -47,6 +47,7 @@ import {
 import {
   ASK_WITHOUT,
   askLines,
+  changedSettings,
   connectWith,
   freshKnown,
   harnessHostFingerprint,
@@ -191,6 +192,13 @@ async function processesWith(fragment: string): Promise<string[]> {
   }
 }
 
+/** Windows OpenSSH has no fork to start a ProxyUseFdpass helper with, so the fd-passing rows run where it has (#5853). */
+function skipWhereNoFork(context: Mocha.Context): void {
+  if (process.platform === 'win32') {
+    context.skip();
+  }
+}
+
 describe('jump hosts and proxy commands (card #2601)', function () {
   this.timeout(300_000);
 
@@ -208,15 +216,15 @@ describe('jump hosts and proxy commands (card #2601)', function () {
       outcome => ({
         dialog: outcome.dialog,
         quick: (outcome.failedAfter ?? Infinity) < 5000,
-        settings: outcome.settingsAfter === outcome.settingsBefore,
+        changed: changedSettings(outcome),
         config: readFileSync(file, 'utf8') === before,
       }),
-      {file},
+      {file, settings: {'remote.SSH.remotePlatform': {[alias]: 'linux'}}},
     );
     deepStrictEqual(result, {
       dialog: `Could not establish connection to "${alias}": Could not resolve hostname.`,
       quick: true,
-      settings: true,
+      changed: [],
       config: true,
     });
   });
@@ -644,7 +652,8 @@ describe('jump hosts and proxy commands (card #2601)', function () {
     }
   });
 
-  it('F-2310 AC-17 (c2614-fdpass): ProxyUseFdpass yes with a helper that passes a connected socket back connects', async () => {
+  it('F-2310 AC-17 (c2614-fdpass): ProxyUseFdpass yes with a helper that passes a connected socket back connects', async function () {
+    skipWhereNoFork(this);
     const alias = 'c2614-fdpass';
     const script = path.join(variable('HARNESS_RUN_FOLDER'), 'fdpass-proxy.py');
     writeFileSync(
@@ -670,7 +679,8 @@ describe('jump hosts and proxy commands (card #2601)', function () {
     deepStrictEqual(result, {outcome: undefined, plain: 0});
   });
 
-  it('F-2310 AC-17 (c2614-fdpass-relay): ProxyUseFdpass yes with a relaying proxy fails with the dialog without a reason', async () => {
+  it('F-2310 AC-17 (c2614-fdpass-relay): ProxyUseFdpass yes with a relaying proxy fails with the dialog without a reason', async function () {
+    skipWhereNoFork(this);
     const alias = 'c2614-fdrelay';
     const file = writeConfig(alias, [
       hostBlock(alias, ['ProxyCommand nc %h %p', 'ProxyUseFdpass yes']),
