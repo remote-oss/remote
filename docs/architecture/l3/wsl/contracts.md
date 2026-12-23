@@ -68,7 +68,7 @@ in D4f cover the variants the specs show.
 | Operation | Inputs | Output | Failures |
 |---|---|---|---|
 | `presence` | none | `absent` (no `wsl.exe` or the optional feature is off), `noDistro`, `present {wslVersion?, windowsBuild}` | none (absence is a value). The texts for absence are F-6101's, **provisional** |
-| `distros` | `{includeDockerDesktop: false}` | the rows of `parseList` in WSL's order, `docker-desktop*` removed unless asked (F-6701 BR-3) | the D1 failures |
+| `distros` | `{includeDockerDesktop: false}` | the rows of `parseList` in WSL's order, the distro named exactly `docker-desktop` (case-insensitive) removed unless asked (F-6101 BR-3, F-6202 BR-1, F-6701 BR-3) | the D1 failures |
 | `match` | the decoded distro (possibly empty) | `{registeredName, version, isDefault}`; the empty name gives the default distro (F-6201 Q2 (a)) | `distroUnknown {asTyped}`: STR:S053 with `{0}` = the name as typed (F-6201 7.E1); `noDistro` |
 | `multiDistroAllowed` | none | `true` when the Windows build is 18362 or newer, or unknown (F-6103 7.E3) | none |
 | `setDefault` | registered name | done (`wsl.exe --set-default`, or `wslconfig.exe /setdefault` below 18362, F-6103 5.0 step 7) | D1 failures |
@@ -324,7 +324,9 @@ Never: log the values; keep the record after `take`.
 
 | Command | Engine result handed to B or a port | Spec |
 |---|---|---|
-| `remote-wsl.reopenInWSL` | for a share path, `toDistro` without a picker; for a drive path, the distro from F-6202's picker, then `toDistro`; then `openRemote(current)` | F-6204 BR-1, BR-4, BR-5 |
+| `remote-wsl.connect`, `remote-wsl.connectInNewWindow` | D2's default distro (no picker); `openRemote(wsl+<registered>, {pathKind: 'folder', target: current \| new})` with no path | F-6202 6.2, 6.3, BR-8 |
+| `remote-wsl.connectUsingDistro`, `remote-wsl.connectUsingDistroInNewWindow` | `pickDistro`; on `picked`, the same open; `installNew` → F-6102's flow; `cancelled` → nothing | F-6202 5.0, 6.1 |
+| `remote-wsl.reopenInWSL` | for a share path, `toDistro` without a picker; for a drive path, the distro from `pickDistro`, then `toDistro`; then `openRemote(current)` | F-6204 BR-1, BR-4, BR-5 |
 | `remote-wsl.reopenInWindows` | `toWindows` of the folder or workspace file; then `openLocal(current)`; on the nested route, back to the outer authority (F-6701 6.4) | F-6204 BR-2; F-6701 |
 | `remote-wsl.openFolder` | start folder `\\wsl.localhost\<default distro>\` for core's folder dialog; the chosen share path → `remoteUri` → `openRemote` | F-6203 |
 | `remote-wsl.revealInExplorer` | `toWindows` of the resource chosen per F-6207 BR-1, then `explorer.exe /select,<path>` (a local process, not `env.openExternal`); untitled → STR:S052; nested → STR:S040 | F-6207 |
@@ -334,6 +336,9 @@ Never: log the values; keep the record after `take`.
 Rules:
 - Out-of-context calls follow R-46. The owned texts are STR:S003 and STR:S048 (F-6204 BR-8); elsewhere the command is
   safe and does nothing harmful.
+- `pickDistro(inventory, ports)` → `picked {registeredName}` | `installNew` | `cancelled`: a fresh `distros` read, the
+  default first, then `Intl.Collator('en', {sensitivity: 'accent'})` order; `default distro` / `wsl1` descriptions;
+  F-6102's "Install New..." last; placeholder STR:S043 (F-6202 BR-1 to BR-4, brief-wsl-picker §1).
 - No reload happens on an empty path (F-6204 7.E8). An untitled workspace follows F-6204 Q3 (a), **provisional**.
 
 ---
