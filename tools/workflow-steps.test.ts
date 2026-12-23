@@ -1,5 +1,6 @@
 import {deepStrictEqual} from 'node:assert';
 import {
+  nonEmptyLines,
   runPowerShellStepScript,
   runStepScript,
   stepScript,
@@ -44,6 +45,16 @@ describe("a workflow step's script, read by its name", () => {
   });
 });
 
+describe('the non-empty lines of a text', () => {
+  it('splits on LF and on CR LF, as pwsh writes its lines on Windows, and drops the empty lines', () => {
+    deepStrictEqual(nonEmptyLines('one\r\ntwo\n\r\nthree\n'), [
+      'one',
+      'two',
+      'three',
+    ]);
+  });
+});
+
 describe("a step's script, run over stand-ins", () => {
   it('runs in bash -e after its stand-ins, which record their calls, with the environment given', () => {
     deepStrictEqual(
@@ -53,17 +64,6 @@ describe("a step's script, run over stand-ins", () => {
         {GREETING: 'hello'},
       ),
       {status: 1, lines: ['hello'], calls: ['one two']},
-    );
-  });
-
-  it('keeps no CR of the lines and calls that end in CR LF, as a pwsh step writes them on Windows', () => {
-    deepStrictEqual(
-      runStepScript(
-        'tool() { printf \'%s\\r\\n\' "$*" >>"$PROBE_CALLS"; printf \'%s\\r\\n\' "$GREETING"; }',
-        'tool one two',
-        {GREETING: 'hello'},
-      ),
-      {status: 0, lines: ['hello'], calls: ['one two']},
     );
   });
 
