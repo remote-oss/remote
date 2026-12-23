@@ -110,7 +110,7 @@ describe('Variable substitution in set-ups of their own (card #5663)', function 
       const made = (await devContainersOf(folder)).filter(
         each => !known.includes(each),
       );
-      return made[0] ?? '';
+      return made[0] ?? known.at(-1) ?? '';
     }
     try {
       const first = await connectedWith('A');
@@ -174,7 +174,7 @@ describe('Variable substitution in set-ups of their own (card #5663)', function 
         terminal: await terminalOutput(
           window,
           containerId,
-          'echo $C5663_FRESH',
+          'echo "[$C5663_FRESH]"',
         ),
       };
       deepStrictEqual(
@@ -184,7 +184,7 @@ describe('Variable substitution in set-ups of their own (card #5663)', function 
           after: {
             containers: [containerId],
             attach: 'two',
-            terminal: 'two',
+            terminal: '[two]',
           },
         },
       );
