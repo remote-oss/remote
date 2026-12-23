@@ -219,11 +219,24 @@ describe('the Docker credential relay’s host end (F-1005 BR-13, AC-18, card #5
     deepStrictEqual(
       [
         await end.answer('list', ''),
-        (await end.answer('store', '{"ServerURL":"r.example"}')).status,
-        (await end.answer('erase', 'r.example')).status,
+        await end.answer('store', '{"ServerURL":"r.example"}'),
+        await end.answer('erase', 'r.example'),
         end.helpersRun,
       ],
-      [{status: 0, stdout: '{"r.example":"user"}', stderr: ''}, 1, 1, []],
+      [
+        {status: 0, stdout: '{"r.example":"user"}', stderr: ''},
+        {
+          status: 1,
+          stdout: 'the host has no credential helper to keep this',
+          stderr: '',
+        },
+        {
+          status: 1,
+          stdout: 'the host has no credential helper to keep this',
+          stderr: '',
+        },
+        [],
+      ],
     );
   });
 
