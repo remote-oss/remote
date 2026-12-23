@@ -72,13 +72,31 @@ function titleOf(distro: string): string {
   return `Starting VS Code in WSL (${distro})`;
 }
 
-/** Waits until window `name` is connected to `authority`: its remote indicator no longer reads that it is opening. */
+/**
+ * The authority of the remote window whose first folder is `folder`, as the editor writes a folder's address: the
+ * authority percent-encoded and in lower case. None for a folder that is not remote.
+ */
+function folderAuthorityOf(folder: string | undefined): string | undefined {
+  const match = /^vscode-remote:\/\/([^/]+)/.exec(folder ?? '');
+  return match === null ? undefined : decodeURIComponent(match[1] ?? '');
+}
+
+/**
+ * Waits until window `name` is connected to `authority`: its folder is on that authority, and its remote indicator no
+ * longer reads that it is opening. The folder's address names the authority, since only Remote - SSH reports a
+ * window's authority to the harness.
+ */
 async function connectedTo(name: string, authority: string): Promise<string> {
   let indicator = '';
   await waitFor(
     `window ${name} to connect to ${authority}`,
     async () => {
-      if ((await windowState(name)).remoteAuthority !== authority) {
+      const state = await windowState(name);
+      if (
+        state.remoteName !== 'wsl' ||
+        folderAuthorityOf(state.folders[0])?.toLowerCase() !==
+          authority.toLowerCase()
+      ) {
         return false;
       }
       indicator = await statusBarText(name, 'status.host').catch(() => '');
@@ -139,6 +157,18 @@ async function connectWatched(
   }
 }
 
+/**
+ * Closes window `label` at the end of a row without hiding a failed close: a window left open keeps its lease on the
+ * distro's proxy, which the next row would join.
+ */
+async function closedQuietly(label: string): Promise<void> {
+  await closeWindow(label).catch((caught: unknown) => {
+    console.log(
+      `closing window ${label} failed: ${caught instanceof Error ? caught.message : String(caught)}`,
+    );
+  });
+}
+
 /** The unknown-distro notices window `label` shows, with their button counts, once one is there. */
 async function unknownNotices(
   label: string,
@@ -193,7 +223,7 @@ describe('the WSL connect (card #5226)', function () {
         stages.join('\n'),
       );
     } finally {
-      await closeWindow(label).catch(() => undefined);
+      await closedQuietly(label);
     }
   });
 
@@ -215,7 +245,7 @@ describe('the WSL connect (card #5226)', function () {
         `${stages.join('\n')}; connected in ${String(seconds)} s`,
       );
     } finally {
-      await closeWindow(label).catch(() => undefined);
+      await closedQuietly(label);
     }
   });
 
@@ -236,7 +266,7 @@ describe('the WSL connect (card #5226)', function () {
         `${stages.join('\n')}; connected in ${String(seconds)} s`,
       );
     } finally {
-      await closeWindow(label).catch(() => undefined);
+      await closedQuietly(label);
     }
   });
 
@@ -253,7 +283,7 @@ describe('the WSL connect (card #5226)', function () {
       );
       deepStrictEqual(indicator.includes(ubuntu2), true, indicator);
     } finally {
-      await closeWindow(label).catch(() => undefined);
+      await closedQuietly(label);
     }
   });
 
@@ -274,7 +304,7 @@ describe('the WSL connect (card #5226)', function () {
         `${indicator}; ${stages.join('\n')}`,
       );
     } finally {
-      await closeWindow(label).catch(() => undefined);
+      await closedQuietly(label);
     }
   });
 
@@ -295,7 +325,7 @@ describe('the WSL connect (card #5226)', function () {
         },
       );
     } finally {
-      await closeWindow(label).catch(() => undefined);
+      await closedQuietly(label);
     }
   });
 
@@ -313,7 +343,7 @@ describe('the WSL connect (card #5226)', function () {
         {message: `Unknown distro: ${typed}`, buttons: 0},
       ]);
     } finally {
-      await closeWindow(label).catch(() => undefined);
+      await closedQuietly(label);
     }
   });
 
@@ -325,7 +355,7 @@ describe('the WSL connect (card #5226)', function () {
     try {
       await connectWatched(ubuntu2, ubuntu2, folder, label);
     } finally {
-      await closeWindow(label).catch(() => undefined);
+      await closedQuietly(label);
     }
     const after = await extensionStateOf('remote-oss.remote-wsl');
     deepStrictEqual(
