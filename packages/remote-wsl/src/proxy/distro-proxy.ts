@@ -57,6 +57,8 @@ interface ReadyProxy {
   port: number;
   /** The token the window connects with: the helper's, so a joining window gets the owner's. */
   connectionToken: string;
+  /** Whether one relay of the helper reaches its server now, by the helper's probe over this lease. */
+  reachesServer: () => Promise<boolean>;
   /** Ends this window's lease (Close Remote Connection, or the extension host's end). */
   release: () => void;
 }
@@ -242,9 +244,7 @@ export function distroProxyOf(ports: DistroProxyPorts): DistroProxy {
       probed.kind === 'reply' &&
       (probed.body as {live?: unknown}).live === true;
     if (!live) {
-      logLine(
-        'the proxy of this distro does not reach its server: it is not rejoined',
-      );
+      logLine('the proxy of this distro does not reach its server');
     }
     return live;
   }
@@ -254,6 +254,7 @@ export function distroProxyOf(ports: DistroProxyPorts): DistroProxy {
       kind: 'ready',
       port: info.port,
       connectionToken: info.token,
+      reachesServer: () => reachesServer(held),
       release: () => {
         held.release();
       },

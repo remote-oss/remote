@@ -28,6 +28,8 @@ export interface ProxyReady {
   port: number;
   /** The token the window connects with, the helper's own. */
   connectionToken: string;
+  /** Whether one relay of the helper reaches its server now: the helper answers `/version` itself, also for a dead one. */
+  reachesServer: () => Promise<boolean>;
   /** Ends this window's lease. */
   release: () => void;
 }
@@ -74,11 +76,11 @@ interface ServerStarted {
   connectionToken: string;
 }
 
-/** A connect this extension host holds for a distro, which a reconnect returns while its proxy answers. */
+/** A connect this extension host holds for a distro, which a reconnect returns while its proxy reaches its server. */
 export interface HeldSession {
   connected: Connected;
-  /** The proxy port, which `/version` is asked on. */
-  port: number;
+  /** The session's lease on the proxy: `/version` is asked on its port, and its probe proves the server. */
+  proxy: ProxyReady;
 }
 
 /** What the connect runs and reads. */
@@ -227,9 +229,13 @@ export async function connectWsl(
   const held = ports.sessions.get(typed);
   let droppedSession = false;
   if (held !== undefined) {
-    if (await ports.versionAnswers(held.port, cancellation)) {
+    if (
+      (await ports.versionAnswers(held.proxy.port, cancellation)) &&
+      (await held.proxy.reachesServer())
+    ) {
       return held.connected;
     }
+    held.proxy.release();
     ports.sessions.delete(typed);
     droppedSession = true;
     ports.log(`the session of ${typed} no longer answers, so it was dropped`);
@@ -263,7 +269,7 @@ export async function connectWsl(
       rejoined,
       await ports.takeEnvironment(matched, input.windowWorkspace, cancellation),
     );
-    ports.sessions.set(typed, {connected, port: rejoined.port});
+    ports.sessions.set(typed, {connected, proxy: rejoined});
     return connected;
   }
   const oldBuild = await ports.oldBuild(matched, cancellation);
@@ -312,6 +318,6 @@ export async function connectWsl(
     proxied,
     await ports.takeEnvironment(matched, input.windowWorkspace, cancellation),
   );
-  ports.sessions.set(typed, {connected, port: proxied.port});
+  ports.sessions.set(typed, {connected, proxy: proxied});
   return connected;
 }

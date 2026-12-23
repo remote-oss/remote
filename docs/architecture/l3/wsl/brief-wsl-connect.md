@@ -12,11 +12,12 @@ These replace contracts.md D6's run list.
 2. **No WSL here.** Off Windows with no outer, `wslMissing` (F-6101's texts, provisional). The resolver is registered on
    every platform (F-6402 Q1, `reading-2348-resolver-everywhere`).
 3. **The session.** If this extension host already holds the distro's session and its proxy answers `/version` within
-   1 s, return its `Connected` (BR-5; core's reconnect loop ends here). If it doesn't answer, drop the session and go on
-   from step 4 (Q3 option (b), `reading-2348-reresolve-check`). After a reload the table is empty, so the window rejoins
-   the helper when its proxy answers `/version` with the commit and, on rejoin, one relay dial reaches its server (§4);
-   otherwise it goes on from step 4 and joins or replaces through D5h at step 10, which is why AC-17 shows only after a
-   reload.
+   1 s and its `probe` reaches the server (§4, over the session's own lease), return its `Connected` (BR-5; core's
+   reconnect loop ends here), with no progress. Otherwise release the session's lease, drop the session and go on from
+   step 4 (Q3 option (b), `reading-2348-reresolve-check`; #5454: after `wsl --terminate` the helper still answers
+   `/version`, so only the probe tells). After a reload the table is empty, so the window rejoins the helper when its
+   proxy answers `/version` with the commit and, on rejoin, one relay dial reaches its server (§4); otherwise it goes
+   on from step 4 and joins or replaces through D5h at step 10, which is why AC-17 shows only after a reload.
    **A held session whose distro is gone** (AC-33, remote-wsl#44 item 9; added 2026-12-08 for #4955): when the session
    was dropped here and step 4's match then finds no registered distro, the resolve ends with
    `RemoteAuthorityResolverError.NotAvailable('Unknown distro: <name>', false)`, which is **not** handled. It shows no

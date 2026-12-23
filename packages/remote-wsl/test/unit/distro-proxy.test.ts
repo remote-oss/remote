@@ -457,6 +457,19 @@ describe('D5 ownOrJoin and rejoin (brief-wsl-connect §4)', () => {
     );
   });
 
+  it('con6-held-probe: a window’s lease probes the helper’s server through the helper: live while a relay reaches it, and not once none does', async () => {
+    const world = new World();
+    const proxy = world.proxy();
+    const held = ready(await world.run(proxy.ownOrJoin(request())));
+    const live = await world.run(held.reachesServer());
+    world.runner.readyOnListen = false;
+    const dead = await world.run(held.reachesServer());
+    deepStrictEqual(
+      [live, dead, world.runner.relays.map(relay => relay.killed)],
+      [true, false, [true, true]],
+    );
+  });
+
   it('con6-rejoin: the rejoin dials one relay to the helper’s server and joins only once it is ready; the relay is ended and nothing is written to it', async () => {
     const world = new World();
     const proxy = world.proxy();
@@ -515,7 +528,7 @@ describe('D5 ownOrJoin and rejoin (brief-wsl-connect §4)', () => {
         true,
         true,
         [
-          'the proxy of this distro does not reach its server: it is not rejoined',
+          'the proxy of this distro does not reach its server',
           'the proxy of this distro relays to another server: it is replaced',
         ],
         2,

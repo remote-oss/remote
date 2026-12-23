@@ -48,14 +48,18 @@ function stepFailure(kind: string): Failed {
 
 const ENVIRONMENT = {SHELL_VARIABLE: 'value'};
 
-/** A proxy's answer for `port`, whose release is recorded. */
-function readyProxy(port: number, calls: string[]): ProxyReady {
+/** A proxy's answer for `port`, whose probe answers `live` and whose probes and release are recorded. */
+function readyProxy(port: number, calls: string[], live = true): ProxyReady {
   return {
     kind: 'ready',
     port,
     connectionToken: `token-${String(port)}`,
+    reachesServer: () => {
+      calls.push(`reaches ${String(port)}`);
+      return Promise.resolve(live);
+    },
     release: () => {
-      calls.push('release');
+      calls.push(`release ${String(port)}`);
     },
   };
 }
@@ -162,11 +166,11 @@ const CONNECTED: Connected = {
   trusted: false,
 };
 
-/** A session held for a distro, on proxy port `port`. */
-function heldOn(port: number): HeldSession {
+/** A session held for a distro, on proxy port `port`, whose probe answers `live`, its calls recorded in `calls`. */
+function heldOn(port: number, calls: string[] = [], live = true): HeldSession {
   return {
     connected: {...CONNECTED, address: {host: '127.0.0.1', port}},
-    port,
+    proxy: readyProxy(port, calls, live),
   };
 }
 
@@ -353,13 +357,47 @@ describe('remote-wsl connect engine (brief-wsl-connect §1, card #5226)', () => 
     deepStrictEqual(calls[0], 'distros');
   });
 
-  it('F-6201 BR-5: a held session whose proxy answers is returned at once, with nothing else read', async () => {
-    const {ports, calls} = scene();
-    ports.sessions.set('Ubuntu', heldOn(4200));
+  it('F-6201 BR-5: a held session whose proxy answers and reaches its server is returned at once, with nothing else read', async () => {
+    const {ports, calls, phases} = scene();
+    ports.sessions.set('Ubuntu', heldOn(4200, calls));
     deepStrictEqual(
-      [await connectWsl(inputFor('Ubuntu'), ports, NEVER), calls],
-      [heldOn(4200).connected, ['version']],
+      [await connectWsl(inputFor('Ubuntu'), ports, NEVER), calls, phases],
+      [heldOn(4200).connected, ['version', 'reaches 4200'], []],
     );
+  });
+
+  it('F-6201 AC-32 (con6-held-probe): a held session whose proxy answers /version but whose probe does not reach its server, as after wsl --terminate, is dropped with its lease released, and the server is started again', async () => {
+    const {ports, calls, lines} = scene();
+    ports.sessions.set('Ubuntu', heldOn(4200, calls, false));
+    const outcome = await connectWsl(inputFor('Ubuntu'), ports, NEVER);
+    deepStrictEqual(
+      [
+        outcome,
+        calls.slice(0, 4),
+        calls.includes('start Ubuntu'),
+        ports.sessions.get('Ubuntu')?.proxy.port,
+        lines,
+      ],
+      [
+        CONNECTED,
+        ['version', 'reaches 4200', 'release 4200', 'distros'],
+        true,
+        4100,
+        ['the session of Ubuntu no longer answers, so it was dropped'],
+      ],
+    );
+  });
+
+  it('F-6201 AC-32 (con6-held-probe): a held session whose proxy does not answer /version is not probed, and its lease is released', async () => {
+    const {ports, calls} = scene({
+      versionAnswers: () => {
+        calls.push('version');
+        return Promise.resolve(false);
+      },
+    });
+    ports.sessions.set('Ubuntu', heldOn(4200, calls));
+    await connectWsl(inputFor('Ubuntu'), ports, NEVER);
+    deepStrictEqual(calls.slice(0, 3), ['version', 'release 4200', 'distros']);
   });
 
   it('F-6201 AC-16, AC-32 (reading-2348-reresolve-check): a held session that no longer answers is dropped, and a distro still registered connects again', async () => {
@@ -373,7 +411,7 @@ describe('remote-wsl connect engine (brief-wsl-connect §1, card #5226)', () => 
       [
         outcome,
         calls.includes('start Ubuntu'),
-        ports.sessions.get('Ubuntu')?.port,
+        ports.sessions.get('Ubuntu')?.proxy.port,
         lines,
       ],
       [
@@ -411,7 +449,7 @@ describe('remote-wsl connect engine (brief-wsl-connect §1, card #5226)', () => 
     });
     const outcome = await connectWsl(inputFor('Ubuntu'), ports, NEVER);
     deepStrictEqual(
-      [outcome, calls, phases, ports.sessions.get('Ubuntu')?.port],
+      [outcome, calls, phases, ports.sessions.get('Ubuntu')?.proxy.port],
       [
         {
           ...CONNECTED,
