@@ -7,10 +7,14 @@
 import {deepStrictEqual} from 'node:assert';
 import path from 'node:path';
 import {
+  goodInstaller,
+  installCallsOf,
   installerFaultRows,
   platformStep,
   runInstallStep,
+  startedLineOf,
   type InstallEnd,
+  type InstallerRunner,
 } from './install-step-rows.ts';
 
 /** The step's name in platform.yml. */
@@ -20,15 +24,14 @@ const STEP_NAME = 'Gpg4win, for the containers-agent launch';
 const DOWNLOAD = 'https://example.invalid/gpg4win.exe';
 const PINNED_SHA256 = 'a'.repeat(64);
 
+/** The release the step installs, as its lines name it. */
+const RELEASE = {product: 'Gpg4win', download: DOWNLOAD, issue: '#5789'};
+
 /** The agent's extra socket the gpgconf stand-in names. */
 const EXTRA_SOCKET = 'C:\\runner\\gnupg\\S.gpg-agent.extra';
 
-/** What the stand-ins hold: the hash the download has, the installer's exit code and where it puts GnuPG. */
-interface FakeRunner {
-  /** The SHA256 Get-FileHash gives, upper-case as it prints it. */
-  hash: string;
-  /** The installer's exit code. */
-  exitCode: number;
+/** What the stand-ins hold: what the installer does, and where it puts GnuPG. */
+interface FakeRunner extends InstallerRunner {
   /** The variable naming the Program Files folder the installer puts GnuPG\bin\gpgconf.exe in, or none. */
   installsIn: 'ProgramFiles' | 'ProgramFiles(x86)' | '';
 }
@@ -58,14 +61,12 @@ const GPGCONF_STAND_IN = [
 
 /** Runs the step over the stand-ins, on `runner`, with its Program Files folders in the run's folder. */
 function runStep(runner: FakeRunner): InstallEnd {
-  return runInstallStep(STEP_NAME, GPGCONF_STAND_IN, folder => {
+  return runInstallStep(STEP_NAME, GPGCONF_STAND_IN, runner, folder => {
     const programFolders = programFoldersOf(folder);
     return {
       GPG4WIN_URL: DOWNLOAD,
       GPG4WIN_SHA256: PINNED_SHA256,
       ...programFolders,
-      PROBE_HASH: runner.hash,
-      PROBE_EXIT: String(runner.exitCode),
       PROBE_INSTALLED_FILE: runner.installsIn
         ? path.join(
             programFolders[runner.installsIn] ?? '',
@@ -81,24 +82,20 @@ function runStep(runner: FakeRunner): InstallEnd {
 
 /** A runner whose download has its pin and whose installer puts the 64-bit GnuPG in Program Files. */
 const GOOD_RUNNER: FakeRunner = {
-  hash: PINNED_SHA256.toUpperCase(),
-  exitCode: 0,
+  ...goodInstaller(PINNED_SHA256),
   installsIn: 'ProgramFiles',
 };
 
-/** The calls before the installer runs, in order. */
-const DOWNLOAD_CALLS = [`download ${DOWNLOAD}`, 'hash SHA256'];
-
 /** The calls of a run that reaches its end. */
 const ALL_CALLS = [
-  ...DOWNLOAD_CALLS,
-  'install /S',
+  ...installCallsOf(RELEASE),
   'gpgconf --version',
   'gpgconf --list-dirs agent-extra-socket',
 ];
 
 /** The lines a run that reaches its end prints. */
 const GOOD_LINES = [
+  startedLineOf(RELEASE),
   'gpgconf (GnuPG) 2.5.14',
   `the agent's extra socket: ${EXTRA_SOCKET}`,
 ];
@@ -144,19 +141,17 @@ describe("platform.yml's Windows step that installs Gpg4win for the containers-a
     });
   });
 
-  installerFaultRows(
-    {product: 'Gpg4win', download: DOWNLOAD, issue: '#5789'},
-    fault => runStep({...GOOD_RUNNER, ...fault}),
-  );
+  installerFaultRows(RELEASE, fault => runStep({...GOOD_RUNNER, ...fault}));
 
   it("an installer that leaves no gpgconf.exe fails the step naming both folders, as the runner's limitation", () => {
     const ended = runStep({...GOOD_RUNNER, installsIn: ''});
     deepStrictEqual(ended, {
       status: 1,
       lines: [
+        startedLineOf(RELEASE),
         `::error::Gpg4win's installer left no gpgconf.exe in ${gnupgBinsOf(ended.folder).join(' or ')} on this runner: a limitation of the hosted runner, for its issue (#5789)`,
       ],
-      calls: [...DOWNLOAD_CALLS, 'install /S'],
+      calls: installCallsOf(RELEASE),
       paths: [],
       environment: [],
       folder: ended.folder,

@@ -387,9 +387,12 @@ jobs:
           Get-Service ssh-agent | Format-Table -AutoSize Name, Status, StartType
       # Gpg4win for the containers-agent launch's gpg relay on a Windows host (#5789): the release's installer, pinned by
       # version and the sha256 its package-integrity page gives, run silently, and its GnuPG bin folder put on PATH for
-      # the later steps. The step prints gpgconf's version and the agent's extra socket, the file the relay reads. An
-      # installer that fails or leaves no gpgconf.exe fails the step by name: that is a limitation of the hosted runner,
-      # for its issue, never a skip. tools/gpg4win-step.test.ts runs this step's script with stand-ins.
+      # the later steps. The step prints gpgconf's version and the agent's extra socket, the file the relay reads. It
+      # waits for the installer's own process, at most 10 minutes: Start-Process -Wait also waits for every process the
+      # installer started, and a process it leaves running held the step to its time limit with nothing printed. Its
+      # handle is read at the start, as the process's exit code is only kept for a handle opened while it ran. An
+      # installer that fails, never ends or leaves no gpgconf.exe fails the step by name: that is a limitation of the
+      # hosted runner, for its issue, never a skip. tools/gpg4win-step.test.ts runs this step's script with stand-ins.
       - name: Gpg4win, for the containers-agent launch
         if: contains(env.LAUNCHES, 'containers-agent')
         timeout-minutes: 15
@@ -401,7 +404,14 @@ jobs:
           Invoke-WebRequest $env:GPG4WIN_URL -OutFile $installer
           $hash = (Get-FileHash $installer -Algorithm SHA256).Hash.ToLower()
           if ($hash -ne $env:GPG4WIN_SHA256) { "::error::the Gpg4win installer from $env:GPG4WIN_URL has sha256 $hash, not its pin (#5789)"; exit 1 }
-          $install = Start-Process -FilePath $installer -ArgumentList '/S' -Wait -PassThru
+          $install = Start-Process -FilePath $installer -ArgumentList '/S' -PassThru
+          $null = $install.Handle
+          "the Gpg4win installer from $env:GPG4WIN_URL has its pin, and runs as process $($install.Id)"
+          if (-not $install.WaitForExit(600000)) {
+            $children = @(Get-CimInstance Win32_Process -Filter "ParentProcessId = $($install.Id)" | ForEach-Object Name)
+            "::error::Gpg4win's installer, process $($install.Id), had not ended after 10 minutes on this runner, with the child processes [$($children -join ', ')]: a limitation of the hosted runner, for its issue (#5789)"
+            exit 1
+          }
           if ($install.ExitCode -ne 0) {
             "::error::Gpg4win's installer ended with exit code $($install.ExitCode) on this runner: a limitation of the hosted runner, for its issue (#5789)"
             exit 1
@@ -418,13 +428,14 @@ jobs:
           "the agent's extra socket: $(gpgconf --list-dirs agent-extra-socket)"
       # VcXsrv for the ssh-core launch's X11 rows on a Windows client (#5797): a client with an X server of its own and
       # DISPLAY set. The release's installer, pinned by version and by the sha256 of the file the release serves (it
-      # publishes none), runs silently. The server is started through WMI, outside the step's process tree, so it is still
-      # running in the launches step. The step waits for its port, 127.0.0.1:6000, then sets DISPLAY for the later steps.
+      # publishes none), runs silently, and the step waits for the installer's own process as the Gpg4win step does, at
+      # most 10 minutes. The server is started through WMI, outside the step's process tree, so it is still running in
+      # the launches step. The step waits for its port, 127.0.0.1:6000, then sets DISPLAY for the later steps.
       # A server that can't be installed or started fails the step by name: that is a limitation of the hosted runner,
       # for its issue, never a skip. tools/vcxsrv-step.test.ts runs this step's script with stand-ins.
       - name: VcXsrv, for the ssh-core launch's X11 rows
         if: contains(env.LAUNCHES, 'ssh-core')
-        timeout-minutes: 10
+        timeout-minutes: 15
         env:
           VCXSRV_URL: https://github.com/marchaesen/vcxsrv/releases/download/21.1.16.1/vcxsrv-64.21.1.16.1.installer.exe
           VCXSRV_SHA256: df7fed8f49665d0592528ab6be9d07111ea73c6848283d128b77690e05b8f90b
@@ -433,7 +444,14 @@ jobs:
           Invoke-WebRequest $env:VCXSRV_URL -OutFile $installer
           $hash = (Get-FileHash $installer -Algorithm SHA256).Hash.ToLower()
           if ($hash -ne $env:VCXSRV_SHA256) { "::error::the VcXsrv installer from $env:VCXSRV_URL has sha256 $hash, not its pin (#5797)"; exit 1 }
-          $install = Start-Process -FilePath $installer -ArgumentList '/S' -Wait -PassThru
+          $install = Start-Process -FilePath $installer -ArgumentList '/S' -PassThru
+          $null = $install.Handle
+          "the VcXsrv installer from $env:VCXSRV_URL has its pin, and runs as process $($install.Id)"
+          if (-not $install.WaitForExit(600000)) {
+            $children = @(Get-CimInstance Win32_Process -Filter "ParentProcessId = $($install.Id)" | ForEach-Object Name)
+            "::error::VcXsrv's installer, process $($install.Id), had not ended after 10 minutes on this runner, with the child processes [$($children -join ', ')]: a limitation of the hosted runner, for its issue (#5797)"
+            exit 1
+          }
           if ($install.ExitCode -ne 0) {
             "::error::VcXsrv's installer ended with exit code $($install.ExitCode) on this runner: a limitation of the hosted runner, for its issue (#5797)"
             exit 1

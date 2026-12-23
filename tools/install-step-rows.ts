@@ -18,9 +18,12 @@ import {
 
 /**
  * Each stand-in records its call through Write-Call, which a row's own stand-ins may use too. Invoke-WebRequest
- * writes the file and Get-FileHash gives $env:PROBE_HASH. Start-Process acts as it does: without -Wait it returns
- * before the installer has made anything or ended, and only -PassThru returns the process; waited for, the
- * installer makes the file $env:PROBE_INSTALLED_FILE when it names one, and ends with $env:PROBE_EXIT.
+ * writes the file, Get-FileHash gives $env:PROBE_HASH, and Get-CimInstance lists the processes the installer left.
+ * Start-Process acts as it does: with -Wait it also waits for the processes the installer leaves running, which never
+ * end, and only -PassThru returns the process. The process's WaitForExit lets the installer make the file
+ * $env:PROBE_INSTALLED_FILE, when it names one, and end, unless the runner's installer never ends; its ExitCode is
+ * $env:PROBE_EXIT only once it has ended and its Handle was read, as a process's exit code is only kept for a handle
+ * opened while it ran.
  */
 const INSTALLER_STAND_INS = [
   'function Write-Call([string]$Text) { Add-Content -LiteralPath $env:PROBE_CALLS -Value $Text }',
@@ -37,17 +40,58 @@ const INSTALLER_STAND_INS = [
   'function Start-Process {',
   '  [CmdletBinding()] param([string]$FilePath, [string[]]$ArgumentList, [switch]$Wait, [switch]$PassThru)',
   '  Write-Call "install $($ArgumentList -join \' \')"',
-  '  $exitCode = $null',
-  '  if ($Wait) {',
+  '  $process = [pscustomobject]@{Id = [int]$env:PROBE_INSTALLER; Opened = $false; Ended = $false}',
+  '  $process | Add-Member ScriptProperty Handle { $this.Opened = $true; 1 }',
+  '  $process | Add-Member ScriptProperty ExitCode { if ($this.Ended -and $this.Opened) { [int]$env:PROBE_EXIT } }',
+  '  $process | Add-Member ScriptMethod WaitForExit {',
+  '    param([int]$Milliseconds)',
+  '    Write-Call "wait $Milliseconds"',
+  "    if ($env:PROBE_ENDS -ne 'yes') { return $false }",
   '    if ($env:PROBE_INSTALLED_FILE) {',
   '      New-Item -ItemType Directory -Force (Split-Path -Parent $env:PROBE_INSTALLED_FILE) | Out-Null',
   "      Set-Content -LiteralPath $env:PROBE_INSTALLED_FILE -Value ''",
   '    }',
-  '    $exitCode = [int]$env:PROBE_EXIT',
+  '    $this.Ended = $true',
+  '    $true',
   '  }',
-  '  if ($PassThru) { [pscustomobject]@{ExitCode = $exitCode} }',
+  '  if ($Wait) {',
+  '    if ($env:PROBE_LEAVES) { throw "Start-Process -Wait waits for $env:PROBE_LEAVES, which the installer left running" }',
+  '    $process.WaitForExit(-1) | Out-Null',
+  '    $process.Opened = $true',
+  '  }',
+  '  if ($PassThru) { $process }',
+  '}',
+  'function Get-CimInstance {',
+  '  [CmdletBinding()] param([Parameter(Position = 0)][string]$ClassName, [string]$Filter)',
+  '  Write-Call "processes $ClassName $Filter"',
+  "  $env:PROBE_LEAVES -split ',' | Where-Object { $_ } | ForEach-Object { [pscustomobject]@{Name = $_} }",
   '}',
 ].join('\n');
+
+/** The process id the Start-Process stand-in gives the installer. */
+const INSTALLER_PROCESS = '4321';
+
+/** What the installer's stand-ins do on a runner. */
+export interface InstallerRunner {
+  /** The SHA256 Get-FileHash gives, upper-case as it prints it. */
+  hash: string;
+  /** The installer's exit code. */
+  exitCode: number;
+  /** The processes the installer starts and leaves running, by name. */
+  leaves: string[];
+  /** Whether the installer's own process ends. */
+  ends: boolean;
+}
+
+/** A runner whose download has the pin `pinnedSha256` and whose installer ends with 0, leaving nothing running. */
+export function goodInstaller(pinnedSha256: string): InstallerRunner {
+  return {
+    hash: pinnedSha256.toUpperCase(),
+    exitCode: 0,
+    leaves: [],
+    ends: true,
+  };
+}
 
 /** platform.yml's text. */
 const PLATFORM_WORKFLOW = workflowText('platform.yml');
@@ -65,13 +109,15 @@ export function platformStep(stepName: string): WorkflowStep {
 }
 
 /**
- * Runs the script of platform.yml's step `stepName` over the installer's stand-ins and the row's own `standIns`, in a
- * new folder that is RUNNER_TEMP and holds the GITHUB_PATH and GITHUB_ENV files. `environmentOf` gives the rest of
- * the step's environment for that folder; the folder is removed once the files are read.
+ * Runs the script of platform.yml's step `stepName` over the installer's stand-ins, acting as `installer` says, and
+ * the row's own `standIns`, in a new folder that is RUNNER_TEMP and holds the GITHUB_PATH and GITHUB_ENV files.
+ * `environmentOf` gives the rest of the step's environment for that folder; the folder is removed once the files are
+ * read.
  */
 export function runInstallStep(
   stepName: string,
   standIns: string,
+  installer: InstallerRunner,
   environmentOf: (folder: string) => Record<string, string>,
 ): InstallEnd {
   const folder = mkdtempSync(path.join(tmpdir(), 'install-step-'));
@@ -85,6 +131,11 @@ export function runInstallStep(
       platformStep(stepName).run ?? '',
       {
         ...environmentOf(folder),
+        PROBE_HASH: installer.hash,
+        PROBE_EXIT: String(installer.exitCode),
+        PROBE_LEAVES: installer.leaves.join(','),
+        PROBE_ENDS: installer.ends ? 'yes' : 'no',
+        PROBE_INSTALLER: INSTALLER_PROCESS,
         RUNNER_TEMP: folder,
         GITHUB_PATH: pathFile,
         GITHUB_ENV: environmentFile,
@@ -103,32 +154,50 @@ export function runInstallStep(
   }
 }
 
-/** What a row changes in a runner whose download has its pin and whose installer ends with 0. */
-export interface InstallerFault {
-  /** The SHA256 Get-FileHash gives instead of the pin. */
-  hash?: string;
-  /** The installer's exit code. */
-  exitCode?: number;
-}
-
-/** The step's names in its error lines: the release's, the download's address in the rows, and the step's issue. */
+/** The step's names in its lines: the release's, the download's address in the rows, and the step's issue. */
 export interface InstalledRelease {
   product: string;
   download: string;
   issue: string;
 }
 
+/** The calls of a run of `release`'s step up to its installer's end: the download, its hash, its start and the wait for its own process, at most 10 minutes. */
+export function installCallsOf(release: InstalledRelease): string[] {
+  return [
+    `download ${release.download}`,
+    'hash SHA256',
+    'install /S',
+    'wait 600000',
+  ];
+}
+
+/** The line a run of `release`'s step prints once the installer has its pin and has started. */
+export function startedLineOf(release: InstalledRelease): string {
+  return `the ${release.product} installer from ${release.download} has its pin, and runs as process ${INSTALLER_PROCESS}`;
+}
+
+/** `ended` with its folder's path, wherever it appears, as `<folder>`, so that two runs' ends compare. */
+function withoutFolder(ended: InstallEnd): InstallEnd {
+  const folder = JSON.stringify(ended.folder).slice(1, -1);
+  return JSON.parse(
+    JSON.stringify(ended).replaceAll(folder, '<folder>'),
+  ) as InstallEnd;
+}
+
 /**
- * The two rows every install step has, for `release`: a download without its pin fails before the installer runs,
- * naming the hash it has, and an installer that fails ends the step with its exit code as the runner's limitation.
- * `runWith` runs the step on a runner with the fault.
+ * The rows every install step has, for `release`: a download without its pin fails before the installer runs, naming
+ * the hash it has; an installer that leaves a process running ends the step as one that leaves none; an installer
+ * that has not ended after 10 minutes fails the step naming its process and the processes it started; and an
+ * installer that fails ends the step with its exit code. The last two are the runner's limitation. `runWith` runs the
+ * step on a runner whose installer acts as the row says, and as a good runner's otherwise.
  */
 export function installerFaultRows(
   release: InstalledRelease,
-  runWith: (fault: InstallerFault) => InstallEnd,
+  runWith: (fault: Partial<InstallerRunner>) => InstallEnd,
 ): void {
   const {product, download, issue} = release;
-  const downloadCalls = [`download ${download}`, 'hash SHA256'];
+  const installCalls = installCallsOf(release);
+  const limitation = `on this runner: a limitation of the hosted runner, for its issue (${issue})`;
   it('a download without its pin fails before the installer runs, naming the hash it has', () => {
     const ended = runWith({hash: 'D'.repeat(64)});
     deepStrictEqual(ended, {
@@ -136,7 +205,33 @@ export function installerFaultRows(
       lines: [
         `::error::the ${product} installer from ${download} has sha256 ${'d'.repeat(64)}, not its pin (${issue})`,
       ],
-      calls: downloadCalls,
+      calls: installCalls.slice(0, 2),
+      paths: [],
+      environment: [],
+      folder: ended.folder,
+    });
+  });
+
+  it('an installer that leaves a process running ends the step as one that leaves none, once its own process has ended', () => {
+    const left = runWith({leaves: ['agent.exe']});
+    deepStrictEqual(
+      [left.status, withoutFolder(left)],
+      [0, withoutFolder(runWith({}))],
+    );
+  });
+
+  it("an installer that has not ended after 10 minutes fails the step naming its process and the processes it started, as the runner's limitation", () => {
+    const ended = runWith({leaves: ['setup.exe', 'agent.exe'], ends: false});
+    deepStrictEqual(ended, {
+      status: 1,
+      lines: [
+        startedLineOf(release),
+        `::error::${product}'s installer, process ${INSTALLER_PROCESS}, had not ended after 10 minutes ${limitation.replace('on this runner:', 'on this runner, with the child processes [setup.exe, agent.exe]:')}`,
+      ],
+      calls: [
+        ...installCalls,
+        `processes Win32_Process ParentProcessId = ${INSTALLER_PROCESS}`,
+      ],
       paths: [],
       environment: [],
       folder: ended.folder,
@@ -148,9 +243,10 @@ export function installerFaultRows(
     deepStrictEqual(ended, {
       status: 1,
       lines: [
-        `::error::${product}'s installer ended with exit code 2 on this runner: a limitation of the hosted runner, for its issue (${issue})`,
+        startedLineOf(release),
+        `::error::${product}'s installer ended with exit code 2 ${limitation}`,
       ],
-      calls: [...downloadCalls, 'install /S'],
+      calls: installCalls,
       paths: [],
       environment: [],
       folder: ended.folder,
