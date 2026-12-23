@@ -602,3 +602,16 @@ export function displayStepFor(
 ): DisplayStep {
   return platform === 'linux' ? x11Step() : INERT_DISPLAY_STEP;
 }
+
+/**
+ * The display's visible windows on `platform`: the harness display's on Linux, and none on Windows and macOS, which
+ * have no X display (displayStepFor; athena's ruling on #5197, Q8).
+ */
+export function displayWindows(
+  platform: NodeJS.Platform = process.platform,
+): Promise<TopLevelWindow[]> {
+  return displayStepFor(platform, () => ({
+    ...INERT_DISPLAY_STEP,
+    windows: () => topLevelWindows(),
+  })).windows();
+}

@@ -1,6 +1,10 @@
 import {deepStrictEqual} from 'node:assert';
 import {
   chainIn,
+  clientProcessCommand,
+  clientProcessesOf,
+  commandArgumentsOf,
+  commandOutput,
   describedIn,
   editorMainIdsIn,
   helperIdsIn,
@@ -8,6 +12,7 @@ import {
   lineOf,
   parseProcessTable,
   pgrepFoundNone,
+  runsProgram,
   type HostProcess,
 } from '../tests/acceptance/windows/process-table.ts';
 
@@ -166,6 +171,155 @@ describe('the host process table the shutdown rows read on Windows (card #5436)'
         pgrepFoundNone(null),
       ],
       [true, false, false],
+    );
+  });
+});
+
+describe("the client's processes, the one list of every platform (athena's ruling on #5197, Q5)", () => {
+  it('lists them from the process table on Windows, and elsewhere from ps over every process or the selection a row names', () => {
+    deepStrictEqual(
+      [
+        clientProcessCommand('win32'),
+        clientProcessCommand('linux'),
+        clientProcessCommand('darwin', ['-u', '1000']),
+      ],
+      [
+        COMMAND,
+        {program: 'ps', programArguments: ['-e', '-o', 'pid=,ppid=,args=']},
+        {
+          program: 'ps',
+          programArguments: ['-u', '1000', '-o', 'pid=,ppid=,args='],
+        },
+      ],
+    );
+  });
+
+  it("reads ps's padded lines with a command line of spaces, and no line that is not a process", () => {
+    const psCommand = clientProcessCommand('linux');
+    deepStrictEqual(
+      clientProcessesOf(
+        '    1     0 /sbin/init splash\n 4242  4200 ssh -F /run/ssh_config -T harness\n\nwarning: no line\n',
+        psCommand,
+        'linux',
+      ),
+      [
+        {
+          processId: '1',
+          parentId: '0',
+          commandLine: '/sbin/init splash',
+          created: '',
+        },
+        {
+          processId: '4242',
+          parentId: '4200',
+          commandLine: 'ssh -F /run/ssh_config -T harness',
+          created: '',
+        },
+      ],
+    );
+  });
+
+  it('reads the JSON table on Windows, and fails on one that is not a table as the shutdown rows do', () => {
+    const output = JSON.stringify([
+      {
+        ProcessId: 7,
+        ParentProcessId: 4,
+        CommandLine: 'ssh.exe -T harness',
+        CreationDate: EARLY,
+      },
+    ]);
+    let failure = '';
+    try {
+      clientProcessesOf('', COMMAND, 'win32');
+    } catch (caught) {
+      failure = (caught as Error).message;
+    }
+    deepStrictEqual(
+      [
+        clientProcessesOf(output, COMMAND, 'win32'),
+        failure.includes('not JSON'),
+      ],
+      [
+        [
+          {
+            processId: '7',
+            parentId: '4',
+            commandLine: 'ssh.exe -T harness',
+            created: EARLY,
+          },
+        ],
+        true,
+      ],
+    );
+  });
+
+  it('splits a command line at spaces and tabs outside quotes, keeping a quoted space, an empty quoted argument and the backslashes of a path', () => {
+    deepStrictEqual(
+      commandArgumentsOf(
+        '"C:\\Program Files\\OpenSSH\\ssh.exe"  -F C:\\run\\ssh_config\t-T "" harness ',
+      ),
+      [
+        'C:\\Program Files\\OpenSSH\\ssh.exe',
+        '-F',
+        'C:\\run\\ssh_config',
+        '-T',
+        '',
+        'harness',
+      ],
+    );
+  });
+
+  it('reads two backslashes before a quote as one and the quote as a bound, three as one and a quote of the argument, and keeps trailing ones', () => {
+    deepStrictEqual(
+      [
+        commandArgumentsOf('a\\\\"b c" d'),
+        commandArgumentsOf('a\\\\\\"b c'),
+        commandArgumentsOf('dir\\'),
+        commandArgumentsOf('   '),
+      ],
+      [['a\\b c', 'd'], ['a\\"b', 'c'], ['dir\\'], []],
+    );
+  });
+
+  it('tells a program by the last part of its path, in either slash form, with or without .exe, in any case', () => {
+    deepStrictEqual(
+      [
+        'ssh',
+        '/usr/bin/ssh',
+        'C:\\Windows\\System32\\OpenSSH\\SSH.EXE',
+        'ssh-agent',
+        '/usr/bin/sshd',
+        '',
+      ].map(argument => runsProgram(argument, 'ssh')),
+      [true, true, true, false, false, false],
+    );
+  });
+});
+
+describe('the output of a command the readers run', () => {
+  it('is what the command printed, and a command that fails or cannot start throws naming its line', () => {
+    function failureOf(program: string, programArguments: string[]): string {
+      try {
+        commandOutput({program, programArguments});
+        return '';
+      } catch (caught) {
+        return (caught as Error).message.split(':')[0] ?? '';
+      }
+    }
+    deepStrictEqual(
+      [
+        commandOutput({
+          program: process.execPath,
+          programArguments: ['-e', 'process.stdout.write("listed")'],
+        }),
+        failureOf(process.execPath, ['-e', 'process.exit(3)']),
+        failureOf('no-such-program-of-the-run', ['-x']),
+      ],
+      [
+        'listed',
+        `\`${process.execPath} -e process.exit(3)\` failed`,
+        '`no-such-program-of-the-run -x` failed',
+      ],
     );
   });
 });
