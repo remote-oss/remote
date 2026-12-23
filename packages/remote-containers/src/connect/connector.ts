@@ -1154,6 +1154,9 @@ export function containerConnectorOf(
   let attemptIdentity: WindowIdentity | undefined;
   /** The SSH host the latest connect's engine runs on; nothing for a connect with no outer hop. */
   let routeAlias: string | undefined;
+  /** Reads the Docker configuration of the SSH host the window's latest connect went through; nothing without one. */
+  let routeDockerConfiguration:
+    ((cancellation: AbortSignal) => Promise<string | undefined>) | undefined;
   /** The id the shutdown helper knows this window's connection by; nothing before the connect passed the trust gate. */
   let shutdownConnection: string | undefined;
   /** Whether this window's latest connect failed, so that the next one, a Retry, ends that connection first. */
@@ -2744,6 +2747,24 @@ export function containerConnectorOf(
     }
   }
 
+  /** Whether this machine's Docker configuration, or the SSH host's when the window went through one, has a usable source. */
+  async function hostHasDockerSource(
+    cancellation: AbortSignal,
+  ): Promise<boolean> {
+    const sources = [
+      () => dependencies.hostDockerConfiguration(),
+      ...(routeDockerConfiguration === undefined
+        ? []
+        : [() => routeDockerConfiguration?.(cancellation)]),
+    ];
+    for (const read of sources) {
+      if (hasCredentialSource(dockerConfigurationOf(await read()))) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   /**
    * Whether this connection registers a Docker credential helper: the setting is not `false`, the host's
    * Docker configuration has a usable credential source, and the remote user's `PATH` holds a `docker`. A check that
@@ -2756,9 +2777,7 @@ export function containerConnectorOf(
   ): Promise<boolean> {
     if (
       !personalization.dockerCredentialHelper ||
-      !hasCredentialSource(
-        dockerConfigurationOf(await dependencies.hostDockerConfiguration()),
-      )
+      !(await hostHasDockerSource(cancellation))
     ) {
       return false;
     }
@@ -4151,6 +4170,9 @@ export function containerConnectorOf(
           ({route} = outcome);
         }
         routeAlias = route?.alias;
+        routeDockerConfiguration = route
+          ? cancellation => route.dockerConfiguration(cancellation)
+          : undefined;
         const stored = devContainerTargetOf(target.payload);
         const volume = volumeTargetOf(target.payload);
         const attachedTarget =

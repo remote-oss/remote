@@ -481,6 +481,7 @@ export function portsOf(state: Setup): {ports: ReopenPorts; sink: MemorySink} {
             throw new Error('the rows of the reopen do not run git');
           },
           pathExists: () => Promise.resolve(true),
+          dockerConfiguration: () => Promise.resolve(undefined),
           cliFor: () => {
             throw new Error('the rows of the reopen do not run the CLI');
           },
