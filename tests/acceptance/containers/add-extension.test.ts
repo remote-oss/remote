@@ -431,7 +431,11 @@ describe('Add to devcontainer.json on a single folder (card #5831, F-0809 part 1
       for (let round = 0; round < 2; round += 1) {
         runCommand(window).catch(() => undefined);
         await waitForQuickPick(window);
-        shown.push((await quickPickRows(window)).map(entry => entry.label));
+        shown.push(
+          (await quickPickRows(window)).map(
+            entry => `${entry.label} | ${entry.description}`,
+          ),
+        );
         await acceptQuickPick(window);
         await notificationsSettled(window);
       }
