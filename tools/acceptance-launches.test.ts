@@ -195,6 +195,7 @@ function labelsFromExplorer(): string[] {
     'containers-wsl',
     'containers-distro-only',
     'containers-desktop',
+    'containers-desktop-tr',
     'wsl-linux-standdown',
     'explorer',
     'explorer-alone',
@@ -845,6 +846,12 @@ describe('the launches of the VSCodium run', () => {
           true,
           undefined,
         ],
+        [
+          'containers-desktop-tr',
+          ['remote-oss.remote-containers'],
+          true,
+          undefined,
+        ],
         ['wsl-linux-standdown', ['remote-oss.remote-wsl'], true, undefined],
         ['explorer', ['remote-oss.remote-explorer'], true, undefined],
         [
@@ -1163,6 +1170,13 @@ describe('the launches of the VSCodium run', () => {
           'containers-desktop',
           'containers-desktop',
           {...shared, 'dev.containers.logLevel': 'debug'},
+          undefined,
+          undefined,
+        ],
+        [
+          'containers-desktop-tr',
+          'containers-desktop-trust',
+          {...shared, 'security.workspace.trust.startupPrompt': 'never'},
           undefined,
           undefined,
         ],
@@ -1516,6 +1530,7 @@ describe('the launches of the VSCodium run', () => {
         'containers-wsl',
         'containers-distro-only',
         'containers-desktop',
+        'containers-desktop-tr',
         ...CONTAINERS_LAUNCHES,
         'extensionpack',
         'extensionpack-german',
@@ -1561,6 +1576,18 @@ describe('the launches of the VSCodium run', () => {
           {
             'window.title': '[${rootName}]',
             'window.dialogStyle': 'custom',
+            'security.workspace.trust.startupPrompt': 'never',
+          },
+        ],
+        [
+          'containers-desktop-tr',
+          true,
+          {
+            'window.title': '[${rootName}]',
+            'window.dialogStyle': 'custom',
+            'files.simpleDialog.enable': true,
+            'remote.serverDownloadBaseUrl': '${HARNESS_DOWNLOADS_LOCAL}/ok',
+            'workbench.startupEditor': 'none',
             'security.workspace.trust.startupPrompt': 'never',
           },
         ],
@@ -1960,6 +1987,7 @@ describe('the launches of the VSCodium run', () => {
         'containers-wsl',
         'containers-distro-only',
         'containers-desktop',
+        'containers-desktop-tr',
         'containers-podman',
         'ports-reuse-prime',
         'install-install-present-prime',
@@ -3594,6 +3622,12 @@ describe('the platform cases (card coverage-12)', () => {
         ['containers-distro-only', {PATH: '<path-without-docker>'}],
         [
           'containers-desktop',
+          {
+            PATH: 'C:\\Program Files\\Docker\\Docker\\resources\\bin<pathsep><path>',
+          },
+        ],
+        [
+          'containers-desktop-tr',
           {
             PATH: 'C:\\Program Files\\Docker\\Docker\\resources\\bin<pathsep><path>',
           },

@@ -216,6 +216,8 @@ export interface Scene {
   stopped: number;
   /** The lifecycle's runs after `prepare`, in order: `blocking`, then `background`. */
   lifecycleRuns: string[];
+  /** The dotfiles each background start was given. */
+  backgroundDotfiles: unknown[];
   /** How many engine calls had been made when each blocking lifecycle command run began. */
   callsBeforeBlocking: number[];
   /** The `postStartStage` flags `adopt` was called with, in order. */
@@ -248,6 +250,22 @@ export interface Scene {
   hostAgentPath: string | undefined;
   /** The bytes of the machine's `known_hosts`, or none. */
   hostKnownHosts: Buffer | undefined;
+  /** The text of the host's Docker configuration file, none when it is absent. */
+  hostDockerConfiguration: string | undefined;
+  /** The UUID the connection's Docker credential helper takes its value from. */
+  uuid: string;
+  /** How many times the remote user's `PATH` was asked for a `docker`, and what the answer's exit status is (none: the process is cut by a signal). */
+  dockerChecks: number;
+  dockerStatus: number | undefined;
+  /** The remote user's home folder, the text of the Docker configuration file there (none when absent) and the exit status of its reading. */
+  dockerHome: string;
+  dockerConfigFile: string | undefined;
+  dockerReadStatus: number;
+  /** The exit statuses of the scripts that make the Docker helper and write the Docker configuration file. */
+  dockerHelperStatus: number;
+  dockerFileStatus: number;
+  /** Those two scripts, in order, each with its docker exec command line and environment. */
+  dockerScripts: string[];
   /** The `containerEnv` of each ask for the relay kinds, in order. */
   relayKindsAsked: ContainerEnvironment[];
   /** The display mounts a container the connector creates gets; none by default. */
@@ -592,6 +610,7 @@ export function sceneOf(
     relays: [],
     stopped: 0,
     lifecycleRuns: [],
+    backgroundDotfiles: [],
     callsBeforeBlocking: [],
     adoptedStages: [],
     attachConfig: undefined,
@@ -608,6 +627,16 @@ export function sceneOf(
     relayKinds: [],
     hostAgentPath: undefined,
     hostKnownHosts: undefined,
+    hostDockerConfiguration: undefined,
+    uuid: '3526aaa4-84e7-483c-9907-b150715f1e47',
+    dockerChecks: 0,
+    dockerStatus: 0,
+    dockerHome: '/home/node',
+    dockerConfigFile: undefined,
+    dockerReadStatus: 0,
+    dockerHelperStatus: 0,
+    dockerFileStatus: 0,
+    dockerScripts: [],
     relayKindsAsked: [],
     displayMounts: [],
     displayMountsAsked: [],
@@ -659,6 +688,9 @@ export function sceneOf(
       dockerCredentialHelper: undefined,
       gitCredentialHelperConfigLocation: undefined,
       deprecatedGitCredentialHelperConfigLocation: undefined,
+      dotfilesRepository: undefined,
+      dotfilesInstallCommand: undefined,
+      dotfilesTargetPath: undefined,
     },
     machineSettingsFile: '',
     machineReads: [],
@@ -731,7 +763,7 @@ export function sceneOf(
     ...overrides,
   };
   const kills = fakeEngine(
-    ...Array.from({length: 14}, (): SpawnPlan => async process => {
+    ...Array.from({length: 24}, (): SpawnPlan => async process => {
       await process.stdinEnded;
       const script = process.stdin().toString('utf8');
       if (script.includes('remote-oss-env-probe-begin')) {
@@ -790,6 +822,42 @@ export function sceneOf(
       if (script.includes('git config --system')) {
         scene.helperScripts.push(script);
         process.exit(scene.systemHelperStatus);
+        return;
+      }
+      if (script.trim() === 'command -v docker >/dev/null 2>&1') {
+        scene.dockerChecks += 1;
+        process.exit(scene.dockerStatus);
+        return;
+      }
+      if (script.trim() === 'printf "%s\\n" "$HOME"') {
+        process.print(`${scene.dockerHome}\n`);
+        process.exit(0);
+        return;
+      }
+      if (
+        script.includes('echo file:present') &&
+        script.includes('.docker/config.json')
+      ) {
+        if (scene.dockerConfigFile !== undefined) {
+          process.print(
+            `file:present\n${Buffer.from(scene.dockerConfigFile, 'utf8').toString('base64')}\n`,
+          );
+        }
+        process.exit(scene.dockerReadStatus);
+        return;
+      }
+      if (
+        script.includes('cat > "$REMOTE_OSS_HELPER.part"') ||
+        script.includes('cat > "$REMOTE_OSS_FILE"')
+      ) {
+        scene.dockerScripts.push(
+          `${process.argv.join(' ')} ${JSON.stringify(process.environment)}\n${script}`,
+        );
+        process.exit(
+          script.includes('REMOTE_OSS_HELPER')
+            ? scene.dockerHelperStatus
+            : scene.dockerFileStatus,
+        );
         return;
       }
       if (script.includes('relay-ipc-')) {
@@ -998,10 +1066,11 @@ export function sceneOf(
       scene.lifecycleRuns.push(`blocking ${JSON.stringify(remoteEnvironment)}`);
       return Promise.resolve(scene.blockingResult);
     },
-    startBackground: (remoteEnvironment, personalize) => {
+    startBackground: (remoteEnvironment, personalize, dotfiles) => {
       scene.lifecycleRuns.push(
         `background ${JSON.stringify(remoteEnvironment)}`,
       );
+      scene.backgroundDotfiles.push(dotfiles);
       scene.personalize = personalize;
     },
     stopBackground: () => {
@@ -1247,6 +1316,9 @@ export function sceneOf(
     hostKnownHosts: () => Promise.resolve(scene.hostKnownHosts),
     agentRelay: () => ({kind: AGENT_KIND, hostAgentPath: scene.hostAgentPath}),
     randomName: () => `n${String((scene.names += 1))}`,
+    randomUuid: () => scene.uuid,
+    hostDockerConfiguration: () =>
+      Promise.resolve(scene.hostDockerConfiguration),
     hostGitConfig: () => {
       scene.hostConfigAsked += 1;
       return {
@@ -1399,4 +1471,13 @@ export async function preparedAroundRegister(
   answer.give();
   await connecting;
   return [before, scene.prepared.length];
+}
+
+/** Connects the scene's connector with the standard input and returns the connection that came. */
+export async function connected(scene: Scene) {
+  const result = await scene.connector.connect(inputOf(PAYLOAD));
+  if (!('connectionToken' in result)) {
+    throw new Error(`the connect failed: ${JSON.stringify(result)}`);
+  }
+  return result;
 }
