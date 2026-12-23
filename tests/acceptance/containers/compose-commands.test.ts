@@ -87,6 +87,13 @@ describe('what a Compose service keeps of its own (card #5869)', function () {
             '{{.Config.Image}}',
             containerId,
           ),
+          imageUser: await dockerRun(
+            'image',
+            'inspect',
+            '-f',
+            '{{.Config.User}}',
+            POSTGRES,
+          ),
           derivedImages: await derivedImagesOf(folderName),
         },
         {
@@ -94,6 +101,7 @@ describe('what a Compose service keeps of its own (card #5869)', function () {
           exitZero: true,
           postgresProcess: true,
           image: POSTGRES,
+          imageUser: '',
           derivedImages: [],
         },
       );
