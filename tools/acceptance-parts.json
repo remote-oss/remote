@@ -118,10 +118,12 @@
       "rebuild-config.test.ts": 2.4,
       "rebuild-images.test.ts": 0.8,
       "rebuild-virtual.test.ts": 1.6,
+      "docker-answers.test.ts": 2,
       "docker-availability.test.ts": 1.5,
       "docker-down-surfaces.test.ts": 3,
       "host-gpu.test.ts": 1.7,
       "host-image-labels.test.ts": 0.7,
+      "host-registry.test.ts": 1,
       "host-requirements.test.ts": 7.7,
       "apple-command.test.ts": 0.2,
       "engine-dialogs.test.ts": 6.2,
@@ -313,6 +315,7 @@
       "dotless-trust.test.ts": 0.8,
       "engine-folder-settings.test.ts": 5.5,
       "gate.test.ts": 3,
+      "host-requirements-trust.test.ts": 3,
       "install-docker.test.ts": 0.2,
       "log-terminal.test.ts": 0.1,
       "open-workspace-untitled.test.ts": 0.4,
@@ -767,6 +770,9 @@
     "x11-noxauth": 0.3
   },
   "bounds": {
+    "containers-trust": {
+      "host-requirements-trust.test.ts": "not measured: three rows of F-0206 AC-42, AC-43 and AC-53 (card #5549), the three of them together took one minute on a local Linux run, with no hosted measurement yet"
+    },
     "containers-user-cli": {
       "install-windows.test.ts": "the three Windows rows of card #5180 (F-1201 AC-12, AC-25, AC-26), skipped on Linux, with no hosted measurement yet"
     },
