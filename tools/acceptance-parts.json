@@ -152,6 +152,7 @@
       "server-rows.test.ts": 0.2,
       "setup-failure-actions.test.ts": 11.3,
       "setup-failure-state.test.ts": 0.2,
+      "startup-surface.test.ts": 2,
       "switch-container.test.ts": 1.4,
       "targets-menus.test.ts": 0.2,
       "template-catalogue.test.ts": 0.1,
@@ -176,6 +177,7 @@
     },
     "containers-context": {
       "attach-apply.test.ts": 16,
+      "attach-labels.test.ts": 7.8,
       "attach-connect.test.ts": 0.9,
       "attach-files.test.ts": 5.4,
       "attach-lifetime.test.ts": 4,
