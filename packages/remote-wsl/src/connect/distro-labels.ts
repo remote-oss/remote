@@ -10,11 +10,8 @@ import {
   DISTRO_TOOLTIP,
   DISTRO_TOOLTIP_NO_VERSION,
 } from '../strings.ts';
-import {withoutControls} from '../text/neutral-text.ts';
+import {ICON_START, withoutControls} from '../text/neutral-text.ts';
 import type {Translate} from './resolver-front.ts';
-
-/** A `$` that starts icon syntax as the status bar reads it: `$(`, an icon name, an optional `~` and letters, `)`. */
-const ICON_START = /\$(?=\([A-Za-z0-9-]+(?:~[A-Za-z]+)?\))/u;
 
 /** Every character Markdown reads as syntax, and the `$` that starts icon syntax. */
 const HOVER_SYNTAX = new RegExp(
@@ -24,7 +21,7 @@ const HOVER_SYNTAX = new RegExp(
 
 /** `name` as the suffix carries it: a backslash before each `$(` that starts icon syntax, nothing else changed. */
 export function suffixNameOf(name: string): string {
-  return name.replace(new RegExp(ICON_START.source, 'gu'), '\\$&');
+  return name.replace(ICON_START, '\\$&');
 }
 
 /** `name` as the hover's Markdown carries it: every syntax character escaped and the control characters dropped. */

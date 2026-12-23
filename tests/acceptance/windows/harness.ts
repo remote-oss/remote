@@ -475,6 +475,16 @@ export function wslTerminalText(): string {
   return existsSync(file) ? readFileSync(file, 'utf8') : '';
 }
 
+/**
+ * What Add a Distro did outside the editor in this launch, a line each: `create NAME` for a terminal it made, `show`,
+ * `send TEXT` for the install line it would have typed (nothing is typed or installed) and `open LINK` for the link it
+ * would have opened (nothing opens). The file is the launch's: a row takes its length before the step it reads.
+ */
+export function wslInstallText(): string {
+  const file = variable('REMOTE_OSS_ACCEPTANCE_WSL_INSTALL');
+  return existsSync(file) ? readFileSync(file, 'utf8') : '';
+}
+
 /** The lines of the Dev Containers log after the first `mark` of them, `mark` being a count taken earlier. */
 export function containersLogSince(mark: number): string[] {
   return containersLog().slice(mark);

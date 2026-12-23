@@ -1791,6 +1791,7 @@ export function launchesOf(root: string): Launch[] {
         'activation.test.ts',
         'connect-linux.test.ts',
         'show-log-local.test.ts',
+        'add-distro-local.test.ts',
       ],
       withExtensions: ['remote-oss.remote-wsl'],
       settings: {...RENDERER_LAUNCH.settings, ...PALETTE_HISTORY_OFF},
@@ -1811,6 +1812,7 @@ export function launchesOf(root: string): Launch[] {
       label: 'wsl',
       suite: 'wsl',
       files: [
+        'add-distro.test.ts',
         'channel-contract.test.ts',
         'connect.test.ts',
         'detached-readout.test.ts',

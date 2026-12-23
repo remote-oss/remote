@@ -66,12 +66,16 @@ import {
   wslServerSettingsOf,
 } from './server/server-policy.ts';
 import {RUNTIME_COMMAND_IDS} from './commands/runtime-commands.ts';
+import {addDistro, type InstallPickItem} from './commands/add-distro.ts';
+import {acceptanceInstallEffectsFor} from './commands/install-effects.ts';
 import {pendingHandler, pendingHandlers} from './commands/pending-handlers.ts';
 import {withPresenceGate} from './commands/presence-gate.ts';
 import {presenceBoundMilliseconds} from './defaults.ts';
 import {commands, standDown} from './identifiers.generated.ts';
 import {wslLogOf} from './log/wsl-log.ts';
 import {
+  ADD_DISTRO_PLACEHOLDER,
+  BROWSE_STORE_TEMPLATE,
   DOCUMENTATION_BUTTON,
   INSTALL_NOW_BUTTON,
   INSTALL_WSL_PAGE,
@@ -141,6 +145,53 @@ function editorLogPortOf(): EditorLogPort {
   };
 }
 
+/**
+ * The install picker in the editor: open at once and busy, single select, with an empty filter and the first item
+ * focused once `items` has arrived; the picked item, or nothing when the picker is dismissed.
+ */
+function pickInstallItem(
+  placeholder: string,
+  items: Promise<readonly InstallPickItem[]>,
+): Promise<InstallPickItem | undefined> {
+  return new Promise(settle => {
+    const picker = vscode.window.createQuickPick<
+      vscode.QuickPickItem & {entry: InstallPickItem}
+    >();
+    picker.placeholder = placeholder;
+    picker.busy = true;
+    let settled = false;
+    function finish(entry: InstallPickItem | undefined): void {
+      if (!settled) {
+        settled = true;
+        picker.dispose();
+        settle(entry);
+      }
+    }
+    picker.onDidAccept(() => {
+      const entry = picker.selectedItems[0]?.entry;
+      if (entry !== undefined) {
+        finish(entry);
+      }
+    });
+    picker.onDidHide(() => {
+      finish(undefined);
+    });
+    picker.show();
+    items.then(
+      list => {
+        if (!settled) {
+          picker.items = list.map(entry => ({label: entry.label, entry}));
+          picker.activeItems = picker.items.slice(0, 1);
+          picker.busy = false;
+        }
+      },
+      () => {
+        finish(undefined);
+      },
+    );
+  });
+}
+
 /** Called by the editor when the extension activates. */
 export async function activate(
   context: vscode.ExtensionContext,
@@ -174,6 +225,25 @@ export async function activate(
     runner,
     windowsBuild: windowsBuildFromRelease(release()),
   });
+  const installEffects = acceptanceInstallEffectsFor(
+    process.env,
+    'REMOTE_OSS_ACCEPTANCE_WSL_INSTALL',
+    {
+      createTerminal: name => {
+        const terminal = vscode.window.createTerminal({name});
+        return {
+          show: () => {
+            terminal.show(false);
+          },
+          sendText: text => {
+            terminal.sendText(text);
+          },
+        };
+      },
+      openExternal: link => vscode.env.openExternal(vscode.Uri.parse(link)),
+    },
+    appendFileSync,
+  );
   const closing = new AbortController();
   context.subscriptions.push({
     dispose: () => {
@@ -224,6 +294,25 @@ export async function activate(
         cancellation: closing.signal,
         logger,
       }),
+      // Add a Distro: the install picker; it installs nothing without a pick, even with WSL absent (AC-14, AC-17).
+      addDistro: {
+        isAvailable: available,
+        execute: async () => {
+          const outcome = await addDistro({
+            catalogue: cancellation => inventory.onlineCatalogue(cancellation),
+            pick: pickInstallItem,
+            ...installEffects,
+            cancellation: closing.signal,
+            logger,
+            texts: {
+              placeholder: vscode.l10n.t(ADD_DISTRO_PLACEHOLDER),
+              browseStore: vscode.l10n.t(BROWSE_STORE_TEMPLATE, '$(globe)'),
+              terminalName: vscode.l10n.t(WSL_TERMINAL_NAME),
+            },
+          });
+          logger.debug(`add a distro: ${outcome.kind}`);
+        },
+      },
       // Shows the log in every window and on every platform: it starts, stops and writes nothing.
       showLog: {
         isAvailable: () => true,

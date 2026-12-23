@@ -254,7 +254,8 @@ export function debuggingPortFile(runFolder: string, launch: Launch): string {
 /**
  * The script, record and log files of a launch: the run's own, or a failing connect's. `containersLogFile` is the log
  * of Dev Containers, for the launches that install it; `wslTerminalFile` holds what the WSL extension wrote to its
- * terminal, as written.
+ * terminal, as written; `wslInstallFile` holds what Add a Distro did outside the editor: the terminal it made, the
+ * install line it would have typed and the link it would have opened.
  */
 export function launchFiles(
   runFolder: string,
@@ -265,6 +266,7 @@ export function launchFiles(
   logFile: string;
   containersLogFile: string;
   wslTerminalFile: string;
+  wslInstallFile: string;
 } {
   return {
     script: path.join(runFolder, `${label}-script.json`),
@@ -272,6 +274,7 @@ export function launchFiles(
     logFile: path.join(runFolder, `${label}-log.txt`),
     containersLogFile: path.join(runFolder, `${label}-containers-log.txt`),
     wslTerminalFile: path.join(runFolder, `${label}-wsl-terminal.txt`),
+    wslInstallFile: path.join(runFolder, `${label}-wsl-install.txt`),
   };
 }
 
@@ -1248,6 +1251,7 @@ export async function runPlainLaunch(
     REMOTE_OSS_ACCEPTANCE_RECORD: files.record,
     REMOTE_OSS_ACCEPTANCE_LOG: files.logFile,
     REMOTE_OSS_ACCEPTANCE_WSL_TERMINAL: files.wslTerminalFile,
+    REMOTE_OSS_ACCEPTANCE_WSL_INSTALL: files.wslInstallFile,
     ...(needsDevContainerImage(launch)
       ? {REMOTE_OSS_ACCEPTANCE_CONTAINERS_LOG: files.containersLogFile}
       : {}),
