@@ -58,6 +58,7 @@
     "../tests/acceptance/windows/docker-exe-stand-in.ts",
     "../tests/acceptance/windows/script-program.ts",
     "../tests/acceptance/windows/platform-forms.ts",
+    "../tests/acceptance/windows/client-skips.ts",
     "../tests/acceptance/windows/indicator.ts",
     "../tests/acceptance/windows/row-windows.ts",
     "../tests/acceptance/windows/stale-windows.ts",
