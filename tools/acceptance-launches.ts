@@ -1927,10 +1927,11 @@ export function launchesOf(root: string): Launch[] {
       },
     },
     // The same Docker Desktop launch with workspace trust on and core's startup prompt off (#5551): a folder opens
-    // untrusted and silent, so the trust dialog a reopen asks for is the one a row reads before the requirements dialog.
+    // untrusted and silent, so the trust dialog a reopen asks for is the one a row reads before the requirements
+    // dialog. Its label is short because the editor's socket path in the run folder counts it (tooling-66).
     {
       ...CONTAINERS_LAUNCH,
-      label: 'containers-desktop-trust',
+      label: 'containers-desktop-tr',
       suite: 'containers-desktop-trust',
       namedOnly: true,
       windowsClient: true,
