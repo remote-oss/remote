@@ -234,6 +234,9 @@ export async function connectWsl(
   }
   const commit = checked.commit;
   const held = ports.sessions.get(typed);
+  if (held !== undefined) {
+    ports.unknownDistro(typed);
+  }
   let droppedSession = false;
   if (held !== undefined) {
     if (
