@@ -1,0 +1,58 @@
+/**
+ * @fileoverview The stand-in `docker` of the rows that steer how the daemon answers the Dev Containers extension's
+ * checks: a program for `dev.containers.dockerPath` whose version queries answer as the files of its state folder say.
+ */
+
+import {mkdirSync, rmSync, writeFileSync} from 'node:fs';
+import path from 'node:path';
+import {variable} from './harness.ts';
+import {scriptProgram, shellPath} from './script-program.ts';
+
+/** What a stand-in docker gives the row that made it. */
+export interface DockerStandIn {
+  program: string;
+  steer(files: Readonly<Record<string, string | undefined>>): void;
+  remove(): void;
+}
+
+/**
+ * A `docker` for `dev.containers.dockerPath` whose version queries answer as the files of its state folder, `<run
+ * folder>/<stateName>`, say: after the seconds `delay` holds, and with the daemon's error when `down` exists (every
+ * version query) or `down-resolve` exists (the plain `docker version` of the resolve-time check alone). Every other
+ * call goes to the real docker.
+ */
+export function standInDocker(stateName: string): DockerStandIn {
+  const state = path.join(variable('HARNESS_RUN_FOLDER'), stateName);
+  mkdirSync(state, {recursive: true});
+  const error =
+    'failed to connect to the docker API at unix:///var/run/remote-oss-none.sock';
+  const program = scriptProgram(
+    state,
+    'docker',
+    `state=${shellPath(state)}
+if [ "$1" = version ]; then
+  if [ -f "$state/delay" ]; then sleep "$(cat "$state/delay")"; fi
+  if [ -f "$state/down" ] || { [ -f "$state/down-resolve" ] && [ $# -eq 1 ]; }; then
+    echo '${error}' >&2
+    exit 1
+  fi
+fi
+exec docker "$@"`,
+  );
+  return {
+    program,
+    steer: files => {
+      for (const file of ['delay', 'down', 'down-resolve']) {
+        const text = files[file];
+        if (text === undefined) {
+          rmSync(path.join(state, file), {force: true});
+        } else {
+          writeFileSync(path.join(state, file), text);
+        }
+      }
+    },
+    remove: () => {
+      rmSync(state, {recursive: true, force: true});
+    },
+  };
+}

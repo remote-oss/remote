@@ -1,6 +1,4 @@
 import {deepStrictEqual} from 'node:assert';
-import {mkdirSync, rmSync, writeFileSync} from 'node:fs';
-import path from 'node:path';
 import {
   closeWindow,
   devContainerFolder,
@@ -9,7 +7,6 @@ import {
   reopenInContainer,
   settingDefaultIn,
   settingIn,
-  variable,
   waitFor,
   windowState,
 } from '../windows/harness.ts';
@@ -31,58 +28,11 @@ import {
 } from '../windows/folder-windows.ts';
 import {sampling} from '../windows/sampling.ts';
 import {skipUntilEngineFakes} from '../windows/platform-forms.ts';
-import {scriptProgram, shellPath} from '../windows/script-program.ts';
+import {type DockerStandIn, standInDocker} from '../windows/docker-stand-in.ts';
 
 const STARTING = 'Starting Docker (show log)';
 const READING = 'Reading Dev Container Configuration (show log)';
 const ENGINE_ERROR = 'Docker returned an error.';
-
-/** The folder of the stand-in docker and the files that steer it. */
-const STATE = path.join(variable('HARNESS_RUN_FOLDER'), 'availability');
-
-/**
- * A `docker` for `dev.containers.dockerPath` whose version queries answer as the files of {@link STATE} say: after the
- * seconds `delay` holds, and with the daemon's error when `down` exists (every version query) or `down-resolve` exists
- * (the plain `docker version` of the resolve-time check alone). Every other call goes to the real docker.
- */
-function standInDocker(): {
-  program: string;
-  steer(files: Readonly<Record<string, string | undefined>>): void;
-  remove(): void;
-} {
-  mkdirSync(STATE, {recursive: true});
-  const error =
-    'failed to connect to the docker API at unix:///var/run/remote-oss-none.sock';
-  const program = scriptProgram(
-    STATE,
-    'docker',
-    `state=${shellPath(STATE)}
-if [ "$1" = version ]; then
-  if [ -f "$state/delay" ]; then sleep "$(cat "$state/delay")"; fi
-  if [ -f "$state/down" ] || { [ -f "$state/down-resolve" ] && [ $# -eq 1 ]; }; then
-    echo '${error}' >&2
-    exit 1
-  fi
-fi
-exec docker "$@"`,
-  );
-  return {
-    program,
-    steer: files => {
-      for (const file of ['delay', 'down', 'down-resolve']) {
-        const text = files[file];
-        if (text === undefined) {
-          rmSync(path.join(STATE, file), {force: true});
-        } else {
-          writeFileSync(path.join(STATE, file), text);
-        }
-      }
-    },
-    remove: () => {
-      rmSync(STATE, {recursive: true, force: true});
-    },
-  };
-}
 
 /** Waits for the notification that starts with `message` to show in window `name`. */
 async function toastShown(name: string, message: string): Promise<void> {
@@ -102,10 +52,10 @@ async function toastShown(name: string, message: string): Promise<void> {
 describe('Docker availability rows (card containers-200, part B)', function () {
   this.timeout(600_000);
 
-  let docker: ReturnType<typeof standInDocker>;
+  let docker: DockerStandIn;
 
   beforeEach(async () => {
-    docker = standInDocker();
+    docker = standInDocker('availability');
     docker.steer({});
     await setUserSetting('dev.containers.dockerPath', docker.program);
   });
