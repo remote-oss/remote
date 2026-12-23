@@ -1948,6 +1948,7 @@ describe('acceptance', () => {
           containersOnly('containers-wsl'),
           containersOnly('containers-distro-only'),
           containersOnly('containers-desktop'),
+          containersOnly('containers-desktop-trust'),
           wslOnly('wsl-linux-standdown'),
           ...[
             'explorer',

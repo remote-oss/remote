@@ -79,20 +79,23 @@ function readingOf(
 
 /**
  * Starts Reopen in Container in window `name` and gives the requirements dialog it raises, read; a trust dialog that
- * shows first is accepted. The command is still pending, for the row to settle with Continue or Cancel.
+ * shows first is accepted, and the button that accepted it is in `trusted`. The command is still pending, for the row to settle with Continue or Cancel.
  */
 export async function requirementsDialogOf(name: string): Promise<{
   reading: RequirementsReading;
   running: Promise<unknown>;
+  trusted: string[];
 }> {
   const running = inWindow(name, 'remote-containers.reopenInContainer');
   running.catch(() => undefined);
+  const trusted: string[] = [];
   for (let attempt = 0; attempt < 3; attempt += 1) {
     const dialog = await waitForDialog(name, 300_000);
     if (dialog.message === REQUIREMENTS_MESSAGE) {
       return {
         reading: readingOf(dialog, await primaryButtonOf(name)),
         running,
+        trusted,
       };
     }
     const trust = dialog.buttons.find(button => button.startsWith('Trust'));
@@ -102,6 +105,7 @@ export async function requirementsDialogOf(name: string): Promise<{
       );
     }
     await answerDialog(name, trust);
+    trusted.push(trust);
     await waitFor(
       'the trust dialog to close',
       async () => (await dialogOf(name))?.message !== dialog.message,

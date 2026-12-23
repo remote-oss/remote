@@ -42,7 +42,7 @@ async function nvidiaListed(): Promise<boolean> {
 describe('Host requirements with Docker Desktop (card #5551, F-0206)', function () {
   this.timeout(900_000);
 
-  it('F-0206 AC-39 (c5551-desktop-figures): with Docker Desktop’s default settings the dialog shows the `docker info` figures of the engine, not the host’s memory, Continue is primary and listed first, and Continue connects with no CPU or memory limit', async () => {
+  it('F-0206 AC-39 (c5551-desktop-figures): with Docker Desktop’s default settings, a reopen first asks core’s trust dialog and then the dialog shows the `docker info` figures of the engine, not the host’s memory, Continue is primary and listed first, and Continue connects with no CPU or memory limit', async () => {
     const folder = devContainerFolder('c5551-desktop-figures', {
       name: 'c5551-desktop-figures',
       hostRequirements: {cpus: 64, memory: '512gb'},
@@ -54,19 +54,21 @@ describe('Host requirements with Docker Desktop (card #5551, F-0206)', function 
     try {
       const name = await openFolderWindow(folder);
       window = name;
-      const {reading, running} = await requirementsDialogOf(name);
+      const {reading, running, trusted} = await requirementsDialogOf(name);
       await answerDialog(name, 'Continue');
       await running.catch(() => undefined);
       const containerId = await waitForContainer(name, folder);
       const shownRam = /RAM (\S+?)(?:,|$)/.exec(reading.daemon)?.[1];
       deepStrictEqual(
         {
+          trusted,
           reading,
           notTheHosts:
             hostRam === gigabytes(figures.memoryBytes) || shownRam !== hostRam,
           limits: await limitsOf(containerId),
         },
         {
+          trusted: ['Trust Folder & Continue'],
           reading: {
             message: REQUIREMENTS_MESSAGE,
             daemon: daemonLine(figures, nvidia),

@@ -1926,6 +1926,23 @@ export function launchesOf(root: string): Launch[] {
         PATH: 'C:\\Program Files\\Docker\\Docker\\resources\\bin<pathsep><path>',
       },
     },
+    // The same Docker Desktop launch with workspace trust on and core's startup prompt off (#5551): a folder opens
+    // untrusted and silent, so the trust dialog a reopen asks for is the one a row reads before the requirements dialog.
+    {
+      ...CONTAINERS_LAUNCH,
+      label: 'containers-desktop-trust',
+      suite: 'containers-desktop-trust',
+      namedOnly: true,
+      windowsClient: true,
+      workspaceTrust: true,
+      environment: {
+        PATH: 'C:\\Program Files\\Docker\\Docker\\resources\\bin<pathsep><path>',
+      },
+      settings: {
+        ...CONTAINERS_LAUNCH.settings,
+        'security.workspace.trust.startupPrompt': 'never',
+      },
+    },
     {
       ...RENDERER_LAUNCH,
       label: 'wsl-linux-standdown',
