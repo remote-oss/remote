@@ -74,6 +74,14 @@ function restoredAt(): number | undefined {
   return line === undefined ? undefined : Date.parse(line.slice(0, 24));
 }
 
+/** When the last connect logged that it had resolved the remote, which is when its window is connected. */
+function connectedAt(): number | undefined {
+  const line = containersLogStampedSince(0)
+    .filter(each => /\] Resolving Remote: \d+ ms$/.test(each))
+    .at(-1);
+  return line === undefined ? undefined : Date.parse(line.slice(0, 24));
+}
+
 /** When window `window` first reads `requireLocalPort` for the other ports, with what it read last: no time when it never did in 30 s. */
 async function otherPortsValueIn(
   window: string,
@@ -205,6 +213,7 @@ describe('the port attributes of an attach file act as the configuration’s (ca
           // made in the first seconds of the window gets the fallback port and no dialog.
           const began = windowStartOf(window);
           const restored = restoredAt();
+          const connected = connectedAt();
           const own = await otherPortsValueIn(window);
           await new Promise(resolve =>
             setTimeout(
@@ -257,6 +266,8 @@ describe('the port attributes of an attach file act as the configuration’s (ca
             throw new Error(
               `${String(error)}; counted from the window's start: ${JSON.stringify(
                 {
+                  connected:
+                    connected === undefined ? undefined : connected - began,
                   restored:
                     restored === undefined ? undefined : restored - began,
                   windowValue:
