@@ -32,7 +32,10 @@ export async function readHostDockerConfiguration(
   home: string,
 ): Promise<string | undefined> {
   try {
-    return await readFile(path.join(home, '.docker', 'config.json'), 'utf8');
+    return await readFile(
+      path.join(process.env.DOCKER_CONFIG ?? path.join(home, '.docker'), 'config.json'),
+      'utf8',
+    );
   } catch {
     return undefined;
   }
