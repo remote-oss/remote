@@ -12,6 +12,7 @@ import {
   userSettings,
   waitFor,
 } from '../windows/harness.ts';
+import {skipWhereNoLocalServer} from '../windows/client-skips.ts';
 import {closeAllButLocal} from '../windows/maintenance.ts';
 import {unbindablePort} from '../windows/unbindable-port.ts';
 import {runSshArguments} from '../windows/pty-support.ts';
@@ -426,7 +427,9 @@ describe('the local port range of a window (card coverage-79)', function () {
     );
   });
 
-  it('F-2104 AC-19 (c79-range-unbindable): a range whose only port nobody listens on but the user cannot bind leaves the window at Setting up SSH tunnel, not connected', async () => {
+  it('F-2104 AC-19 (c79-range-unbindable): a range whose only port nobody listens on but the user cannot bind leaves the window at Setting up SSH tunnel, not connected', async function () {
+    // AC-19's Given is the SOCKS path, which needs the local server a Windows client has none of (#3943).
+    skipWhereNoLocalServer(this);
     const {port, release} = await unbindablePort();
     try {
       await keepingSettings(async () => {
