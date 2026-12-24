@@ -19,6 +19,7 @@ function windowOf(
   onVolume = false,
   onSSHVolume = false,
   attached = false,
+  onWSLVolume = false,
 ): {ports: ReopenOriginPorts; calls: unknown[][]; texts: string[]} {
   const calls: unknown[][] = [];
   const texts: string[] = [];
@@ -35,6 +36,7 @@ function windowOf(
     attached: () => attached,
     onVolume: () => onVolume,
     onSSHVolume: () => onSSHVolume,
+    onWSLVolume: () => onWSLVolume,
     opener: host,
     inform: text => {
       texts.push(text);
@@ -152,6 +154,30 @@ describe('the four Reopen Folder commands over the window origin (card container
       "'Reopen in WSL' not possible in current context.",
       "'Reopen in Tunnel' not possible in current context.",
     ]);
+  });
+
+  it('F-0410 AC-26 (c6025-wsl-volume): in a window on a volume reached through WSL, Reopen Folder in WSL says S012 and Reopen Locally says S009, and neither opens anything', async () => {
+    const {ports, calls, texts} = windowOf(
+      undefined,
+      true,
+      true,
+      false,
+      false,
+      true,
+    );
+    const handlers = reopenOriginHandlersOf(ports);
+    handlers.reopenInWSL();
+    await handlers.reopenLocally();
+    deepStrictEqual(
+      [calls, texts],
+      [
+        [],
+        [
+          "'Reopen in WSL' not possible in current context.",
+          "'Reopen Locally' not possible in current context.",
+        ],
+      ],
+    );
   });
 
   it('F-0406 AC-33: the in-remote commands do nothing in a window with no origin', async () => {

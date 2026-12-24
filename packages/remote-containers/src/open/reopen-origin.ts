@@ -22,6 +22,8 @@ export interface ReopenOriginPorts {
   onVolume(): boolean;
   /** Whether the window's container works on a volume that lives on a Remote - SSH host; read at each invocation. */
   onSSHVolume(): boolean;
+  /** Whether the window's container works on a volume reached through a Remote - WSL window; read at each invocation. */
+  onWSLVolume(): boolean;
   opener: OpenerHost;
   /** Shows a plain information message, without waiting for it. */
   inform(text: string): void;
@@ -85,7 +87,13 @@ export function reopenOriginHandlersOf(ports: ReopenOriginPorts): {
         target: 'current',
       });
     },
-    reopenInWSL: refuse('S012'),
+    reopenInWSL: () => {
+      if (ports.onWSLVolume()) {
+        ports.inform(ports.translate(REOPEN_TEMPLATES.S012));
+        return;
+      }
+      refuse('S012')();
+    },
     reopenInTunnel: refuse('S011'),
   };
 }

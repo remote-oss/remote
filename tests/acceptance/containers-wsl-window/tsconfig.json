@@ -13,6 +13,9 @@
       "path": "../wsl"
     },
     {
+      "path": "../containers-volume"
+    },
+    {
       "path": "../../../tools"
     },
     {

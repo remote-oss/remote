@@ -51,11 +51,8 @@ export function configurationOf(folder: string): string {
   return `${folder}/.devcontainer/devcontainer.json`;
 }
 
-/**
- * Opens `folder` of the distro in a Remote - WSL window named by its last part, waits until the indicator names the
- * distro, starts Reopen in Container, and waits for the failure dialog; gives the window's name.
- */
-export async function failedBuildWindow(folder: string): Promise<string> {
+/** Opens `folder` of the distro in a Remote - WSL window named by its last part and waits until its indicator names the distro; gives the window's name. */
+export async function wslWindow(folder: string): Promise<string> {
   const name = path.posix.basename(folder);
   await openAddress(`vscode-remote://wsl+${DISTRO}${folder}`, name);
   await waitFor(
@@ -63,9 +60,23 @@ export async function failedBuildWindow(folder: string): Promise<string> {
     async () => (await indicatorOf(name)).includes(indicatorFor(DISTRO)),
     CONNECT_MILLISECONDS,
   );
+  return name;
+}
+
+/** Opens `folder` in a Remote - WSL window, starts Reopen in Container, and waits for the failure dialog; gives the window's name. */
+export async function failedBuildWindow(folder: string): Promise<string> {
+  const name = await wslWindow(folder);
   await reopenStarted(name);
   await waitForDialog(name, DIALOG_MILLISECONDS);
   return name;
+}
+
+/** A folder `name` of the distro with nothing in it. */
+export function plainFolder(name: string): string {
+  const folder = `/tmp/${name}`;
+  inDistro(DISTRO, 'rm', '-rf', folder);
+  inDistro(DISTRO, 'mkdir', '-p', folder);
+  return folder;
 }
 
 /** Closes window `name` and removes the folder and the containers the build left in the distro. */

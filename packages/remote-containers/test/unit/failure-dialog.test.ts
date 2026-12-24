@@ -461,6 +461,25 @@ describe('the failure dialog of a window reached through WSL (card #6024)', () =
     );
   });
 
+  it('F-0410 AC-26 (c6025-wsl-clone): a clone in a volume reached through WSL has the dialog of the local clone, with the four buttons, Edit in Recovery Container among them, and never Edit in WSL', () => {
+    const local = failureDialogOf(failure, undefined, identity, 'clone');
+    deepStrictEqual(
+      [
+        failureDialogOf(failure, undefined, identity, 'clone', WSL_OUTER),
+        local.buttons.map(button => button.label),
+      ],
+      [
+        local,
+        [
+          'Retry',
+          'Edit devcontainer.json in Recovery Container',
+          'Close Remote',
+          'More Actions...',
+        ],
+      ],
+    );
+  });
+
   it('F-0410 AC-23 (c6024-wsl-outer): a wsl+Ubuntu authority gives the WSL outer, an SSH one the SSH outer, and none or another family none', () => {
     function outerOf(authority: string): EditOuter | undefined {
       const decoded = decodeAuthority(authority);

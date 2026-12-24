@@ -4,7 +4,11 @@ import {
   devContainerPayloadOf,
   type DevContainerFolder,
 } from '../../src/authority/payload.ts';
-import {canReopenInWSLOf} from '../../src/authority/reopen-in-wsl.ts';
+import {
+  canReopenInWSLOf,
+  volumeOnWSLOf,
+} from '../../src/authority/reopen-in-wsl.ts';
+import {volumePayloadOf} from '../../src/volumes/volume-payload.ts';
 
 const CONFIG = {
   $mid: 1 as const,
@@ -67,6 +71,31 @@ describe('Reopen Folder in WSL is offered (card containers-203, F-0207 AC-53, F-
         canReopenInWSLOf(undefined),
       ],
       [false, false, false, false, false],
+    );
+  });
+});
+
+describe('Reopen Folder in WSL is offered in a volume window reached through WSL (card #6025, F-0410 AC-26)', () => {
+  const VOLUME = volumePayloadOf({
+    kind: 'volume',
+    repositoryPath: 'https://example.test/repo.git',
+    volumeName: 'data',
+    folder: 'repo',
+    inspectVolume: false,
+  });
+  const FOLDER_PAYLOAD = devContainerPayloadOf(FOLDER);
+
+  it('F-0410 AC-26 (c6025-key-wsl): a volume window with a wsl+ outer offers it, and a volume window with no outer or an SSH outer, a folder window with a distro, and no authority do not', () => {
+    deepStrictEqual(
+      [
+        volumeOnWSLOf(`dev-container+${VOLUME}@wsl+Ubuntu`),
+        volumeOnWSLOf(`dev-container+${VOLUME}`),
+        volumeOnWSLOf(`dev-container+${VOLUME}@ssh-remote+devbox`),
+        volumeOnWSLOf(authorityOf({...FOLDER, wslDistro: 'Ubuntu'})),
+        volumeOnWSLOf(`dev-container+${FOLDER_PAYLOAD}@wsl+Ubuntu`),
+        volumeOnWSLOf(undefined),
+      ],
+      [true, false, false, false, false, false],
     );
   });
 });

@@ -63,6 +63,16 @@ describe('the rule of canReopenLocally (card #5452, F-0406, F-0901 AC-27)', () =
     );
   });
 
+  it('F-0410 AC-26 (c6025-key-locally): a volume window reached through a Remote - WSL window is offered it', () => {
+    deepStrictEqual(
+      canReopenLocallyOf(
+        containerAuthority(volumePayload(), 'wsl+Ubuntu'),
+        'linux',
+      ),
+      true,
+    );
+  });
+
   it('F-0406: no authority, a malformed one and a window of another family are not offered it', () => {
     deepStrictEqual(
       [
