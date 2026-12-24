@@ -628,14 +628,22 @@ describe('Host requirements rows (card containers-202, F-0206)', function () {
         '--filter',
         `container=${containerId}`,
         '--format',
-        '{{.TimeNano}} {{.Action}} signal={{index .Actor.Attributes "signal"}}',
+        '{{json .}}',
       ]);
       watcher.stdout.on('data', (chunk: Buffer) => {
         for (const line of chunk.toString().split('\n').filter(Boolean)) {
-          const [nano = '0', ...rest] = line.split(' ');
-          events.push(
-            `${new Date(Number(BigInt(nano) / 1_000_000n)).toISOString()} ${rest.join(' ')}`,
-          );
+          try {
+            const event = JSON.parse(line) as {
+              Action?: string;
+              timeNano?: number;
+              Actor?: {Attributes?: Record<string, string>};
+            };
+            events.push(
+              `${new Date((event.timeNano ?? 0) / 1_000_000).toISOString()} ${String(event.Action)} signal=${String(event.Actor?.Attributes?.signal)}`,
+            );
+          } catch {
+            events.push(`unparsed ${line.slice(0, 80)}`);
+          }
         }
       });
       process.stderr.write(
