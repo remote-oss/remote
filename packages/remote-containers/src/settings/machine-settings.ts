@@ -185,7 +185,10 @@ export async function writeFileOver(
     cancellation,
   );
   return written.kind === 'refused'
-    ? {kind: 'failed', detail: `${refusal} (exit ${String(written.status)})`}
+    ? {
+        kind: 'failed',
+        detail: `${refusal} (exit ${String(written.status)}) ${written.diagnostic ?? ''}`,
+      }
     : written;
 }
 

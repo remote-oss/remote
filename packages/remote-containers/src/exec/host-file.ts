@@ -9,7 +9,7 @@ import {type HostChannel, posixQuote} from 'lib-host';
 export type HostFileWrite =
   | {kind: 'written'}
   | {kind: 'failed'; detail: string}
-  | {kind: 'refused'; status: number | undefined};
+  | {kind: 'refused'; status: number | undefined; diagnostic?: string};
 
 /**
  * Writes `text` to `file` as the channel's user, creating its folder. With a `mode`, the file is created under umask
@@ -23,10 +23,15 @@ export async function writeHostFile(
   cancellation: AbortSignal,
 ): Promise<HostFileWrite> {
   const part = posixQuote(`${file}.part`);
+  const folder = posixQuote(file.slice(0, file.lastIndexOf('/')));
+  const started = new Date().toISOString();
+  const lines: string[] = [];
   const outcome = await channel.runScript(
     {
       script: [
-        'set -e',
+        'set -ex',
+        `diag() { code=$?; if [ $code -ne 0 ]; then echo "diag exit=$code"; id; df -k ${folder}; ls -ld ${folder}; ls -l ${folder}; fi; }`,
+        'trap diag EXIT',
         ...(mode === undefined ? [] : ['umask 022']),
         `mkdir -p ${posixQuote(file.slice(0, file.lastIndexOf('/')))}`,
         `if [ -e ${posixQuote(file)} ] && [ ! -f ${posixQuote(file)} ]; then exit 3; fi`,
@@ -39,12 +44,19 @@ export async function writeHostFile(
       input: {kind: 'text', text},
       cancellation,
     },
-    () => undefined,
+    line => {
+      lines.push(line);
+    },
   );
+  const ended = new Date().toISOString();
   if (outcome.kind === 'failed') {
     return {kind: 'failed', detail: outcome.failure.detail};
   }
   return outcome.status === 0
     ? {kind: 'written'}
-    : {kind: 'refused', status: outcome.status};
+    : {
+        kind: 'refused',
+        status: outcome.status,
+        diagnostic: JSON.stringify({started, ended, lines}),
+      };
 }
