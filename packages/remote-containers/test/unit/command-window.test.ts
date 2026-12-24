@@ -126,10 +126,73 @@ describe('which windows a command is offered in', () => {
   });
 });
 
+describe('the context keys a palette clause reads, and a command with several entries', () => {
+  /** A manifest whose command `command` has one palette entry for each clause of `clauses`. */
+  function manifestWith(clauses: readonly string[]): WindowManifest {
+    return {
+      contributes: {
+        menus: {
+          commandPalette: clauses.map(when => ({command: 'command', when})),
+        },
+      },
+    };
+  }
+
+  it('F-0401 BR-2: a key given is read for its value, negated too, and a key not given counts as true', () => {
+    deepStrictEqual(
+      [
+        admitsWindow(manifestOf('key'), 'command', undefined, {key: true}),
+        admitsWindow(manifestOf('key'), 'command', undefined, {key: false}),
+        admitsWindow(manifestOf('!key'), 'command', undefined, {key: false}),
+        admitsWindow(manifestOf('!key'), 'command', undefined, {key: true}),
+        admitsWindow(manifestOf('other'), 'command', undefined, {key: false}),
+      ],
+      [true, false, true, false, true],
+    );
+  });
+
+  it('F-0401 BR-2: a command is offered when one of its entries holds, and not when none does', () => {
+    const manifest = manifestWith([
+      'remoteName =~ /^(wsl)?$/',
+      'remoteName == dev-container && key',
+    ]);
+    deepStrictEqual(
+      [
+        admitsWindow(manifest, 'command', undefined, {key: false}),
+        admitsWindow(manifest, 'command', 'dev-container', {key: true}),
+        admitsWindow(manifest, 'command', 'dev-container', {key: false}),
+        admitsWindow(manifest, 'command', 'ssh-remote', {key: true}),
+      ],
+      [true, true, false, false],
+    );
+  });
+
+  it('F-0401 AC-14, AC-6 (c5965-recovery-admits): the shipped Reopen in Container is offered in a Recovery Container window and not in another dev container window', () => {
+    deepStrictEqual(
+      [true, false].map(isRecoveryContainer =>
+        admitsWindow(
+          SHIPPED_MANIFEST,
+          'remote-containers.reopenInContainer',
+          'dev-container',
+          {isRecoveryContainer},
+        ),
+      ),
+      [true, false],
+    );
+  });
+});
+
 describe('the windows the shipped manifest offers each command in', () => {
-  /** Where each command is offered, by the windows tried: local, SSH, tunnel, WSL, dev container, attached container. */
+  /**
+   * Where each command is offered, by the windows tried: local, SSH, tunnel, WSL, dev container, attached container;
+   * none of them a Recovery Container window.
+   */
   function offeredIn(commandId: string): boolean[] {
-    return WINDOWS.map(name => admitsWindow(SHIPPED_MANIFEST, commandId, name));
+    return WINDOWS.map(name =>
+      admitsWindow(SHIPPED_MANIFEST, commandId, name, {
+        isRecoveryContainer: false,
+      }),
+    );
   }
 
   it('F-0107 (reopen-family-windows): offers the commands that start a dev container in a local, an SSH, a tunnel and a WSL window, and no other of the windows tried', () => {

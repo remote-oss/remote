@@ -42,7 +42,10 @@ The Explorer has a second `ClientPlatform` of its own (`'windows' | 'other'`).
    - **process start:** the argument vector, the environment, the askpass launcher, `windowsHide`, and no shell. On
      Windows no askpass is a `.cmd` or `.bat` file, since cmd.exe would parse a prompt the server chooses; Remote - SSH
      runs no askpass on a Windows client (`useLocalServer` reads as false there, #3943), and any other Windows form is
-     a ruling of its own;
+     a ruling of its own. The launcher's POSIX modes (0700, reset when loosened) are POSIX-only. On Windows its folder,
+     `%TEMP%\rh-askpass`, takes `%TEMP%`'s inherited access list, and the product sets none: SYSTEM, Administrators and
+     the user, each with full control (card #5989, run 51505087381). The mode rows don't run there. Dev Containers'
+     `SSH_ASKPASS` on Windows waits on the user's decision in #6014;
    - **endpoint names:** a Unix socket path, or a `\\.\pipe\…` name;
    - **the agent's address:** `SSH_AUTH_SOCK`, or the named pipe `\\.\pipe\openssh-ssh-agent`;
    - **the login terminal's invocation and quoting.**
