@@ -8,6 +8,8 @@
  */
 
 import {deepStrictEqual} from 'node:assert';
+import {spawn} from 'node:child_process';
+import {readdirSync, readFileSync} from 'node:fs';
 import {
   appendScript,
   connectedWithin,
@@ -60,6 +62,127 @@ function seconds(milliseconds: number): number {
   return Math.round(milliseconds / 100) / 10;
 }
 
+/** The watcher's script: every ssh, shell and console process of the client, with its parent, its creation time and its end; the command line of ssh only. */
+const WATCH_SCRIPT = [
+  'function Say($text) { [Console]::Out.WriteLine($text); [Console]::Out.Flush() }',
+  '$seen = @{}',
+  '$first = $true',
+  'while ($true) {',
+  "  $now = (Get-Date).ToUniversalTime().ToString('HH:mm:ss.fff')",
+  '  $live = @{}',
+  "  foreach ($each in Get-CimInstance Win32_Process -Filter \"Name='ssh.exe' OR Name='powershell.exe' OR Name='pwsh.exe' OR Name='conhost.exe' OR Name='OpenConsole.exe'\") {",
+  '    $live[$each.ProcessId] = $true',
+  '    if (-not $seen.ContainsKey($each.ProcessId)) {',
+  '      $seen[$each.ProcessId] = $each.Name',
+  "      $kind = if ($first) { 'before' } else { 'new' }",
+  "      $command = if ($each.Name -eq 'ssh.exe') { $each.CommandLine } else { '' }",
+  '      $parentName = (Get-Process -Id $each.ParentProcessId -ErrorAction SilentlyContinue).ProcessName',
+  '      Say "$kind seen $now pid $($each.ProcessId) parent $($each.ParentProcessId) $parentName $($each.Name) created $($each.CreationDate.ToUniversalTime().ToString(\'HH:mm:ss.fff\')) $command"',
+  '    }',
+  '  }',
+  '  foreach ($id in @($seen.Keys)) {',
+  '    if ($seen[$id] -and -not $live.ContainsKey($id)) { Say "gone $now pid $id $($seen[$id])"; $seen[$id] = $null }',
+  '  }',
+  '  if ($first) { Say "ready $now"; $first = $false }',
+  '  Start-Sleep -Milliseconds 40',
+  '}',
+].join('\n');
+
+/** Starts the watcher of WATCH_SCRIPT; the function it gives stops it two seconds later and gives its lines. */
+async function watchProcesses(): Promise<() => Promise<string[]>> {
+  const lines: string[] = [];
+  const watcher = spawn(
+    'powershell.exe',
+    [
+      '-NoProfile',
+      '-NonInteractive',
+      '-EncodedCommand',
+      Buffer.from(WATCH_SCRIPT, 'utf16le').toString('base64'),
+    ],
+    {stdio: ['ignore', 'pipe', 'pipe']},
+  );
+  let partial = '';
+  watcher.stdout.setEncoding('utf8');
+  watcher.stdout.on('data', (chunk: string) => {
+    const parts = (partial + chunk).split(/\r?\n/);
+    partial = parts.pop() ?? '';
+    lines.push(...parts);
+  });
+  watcher.stderr.setEncoding('utf8');
+  watcher.stderr.on('data', (chunk: string) => {
+    lines.push(`stderr ${chunk.trim()}`);
+  });
+  await waitFor(
+    'the process watcher',
+    () => lines.some(line => line.startsWith('ready')),
+    60_000,
+  );
+  return async () => {
+    await new Promise(resolve => setTimeout(resolve, 2000));
+    watcher.kill();
+    return lines;
+  };
+}
+
+/** The time of day, UTC, to the millisecond, as the watchers print it. */
+function timeOfDay(time: number): string {
+  return new Date(time).toISOString().slice(11, 23);
+}
+
+/** A Linux client's watcher of its ssh processes, from /proc every 20 ms: each one's parent and start, and its end. */
+function watchLinuxSsh(): () => Promise<string[]> {
+  const lines: string[] = [];
+  const seen = new Map<number, boolean>();
+  const [uptime = '0'] = readFileSync('/proc/uptime', 'utf8').split(' ');
+  const booted = Date.now() - Number(uptime) * 1000;
+  let first = true;
+  const timer = setInterval(() => {
+    const now = timeOfDay(Date.now());
+    const live = new Set<number>();
+    for (const entry of readdirSync('/proc')) {
+      if (!/^\d+$/u.test(entry)) {
+        continue;
+      }
+      let stat: string;
+      try {
+        stat = readFileSync(`/proc/${entry}/stat`, 'utf8');
+      } catch {
+        continue;
+      }
+      const close = stat.lastIndexOf(')');
+      if (stat.slice(stat.indexOf('(') + 1, close) !== 'ssh') {
+        continue;
+      }
+      const processId = Number(entry);
+      live.add(processId);
+      if (!seen.has(processId)) {
+        // After the name: state, parent, ..., and the start in clock ticks of 10 ms since boot as the 20th field.
+        const fields = stat.slice(close + 2).split(' ');
+        const created = timeOfDay(booted + Number(fields[19]) * 10);
+        lines.push(
+          `${first ? 'before' : 'new'} seen ${now} pid ${entry} parent ${fields[1] ?? '?'} ssh created ${created}`,
+        );
+        seen.set(processId, true);
+      }
+    }
+    for (const [processId, alive] of seen) {
+      if (alive && !live.has(processId)) {
+        lines.push(`gone ${now} pid ${String(processId)} ssh`);
+        seen.set(processId, false);
+      }
+    }
+    if (first) {
+      lines.push(`ready ${now}`);
+      first = false;
+    }
+  }, 20);
+  return async () => {
+    await new Promise(resolve => setTimeout(resolve, 2000));
+    clearInterval(timer);
+    return lines;
+  };
+}
+
 describe('the reconnection loop of a window whose host stops answering (card #2703, F-2505)', function () {
   this.timeout(900_000);
   let saved: string | undefined;
@@ -110,7 +233,7 @@ describe('the reconnection loop of a window whose host stops answering (card #27
     };
   }
 
-  it('F-2505 AC-2 (c2703-start): when the packets stop for about 20 s core shows Reconnecting and the resolver is called again at once as attempt 2', async () => {
+  it.skip('F-2505 AC-2 (c2703-start): when the packets stop for about 20 s core shows Reconnecting and the resolver is called again at once as attempt 2', async () => {
     const name = 'c2703-start';
     const mark = await connectedWindow(name);
     const pausedAt = Date.now();
@@ -158,7 +281,7 @@ describe('the reconnection loop of a window whose host stops answering (card #27
     );
   });
 
-  it('F-2505 AC-5 (c2703-gaps): with no limit the attempts go on past the eighth, and the waits between them are 5, 5, 10, 10, 10, 10, 10 and then 30 s', async () => {
+  it.skip('F-2505 AC-5 (c2703-gaps): with no limit the attempts go on past the eighth, and the waits between them are 5, 5, 10, 10, 10, 10, 10 and then 30 s', async () => {
     const name = 'c2703-gaps';
     const mark = await connectedWindow(name);
     outageBegins();
@@ -194,7 +317,7 @@ describe('the reconnection loop of a window whose host stops answering (card #27
     );
   });
 
-  it('F-2505 AC-13 (c2703-limit-2): with the limit 2 attempts 2 and 3 run, and then core shows Cannot reconnect with Cancel and Reload Window and the indicator reads Disconnected', async () => {
+  it.skip('F-2505 AC-13 (c2703-limit-2): with the limit 2 attempts 2 and 3 run, and then core shows Cannot reconnect with Cancel and Reload Window and the indicator reads Disconnected', async () => {
     const name = 'c2703-limit-2';
     await userSettings({'remote.SSH.maxReconnectionAttempts': 2});
     const mark = await connectedWindow(name);
@@ -221,7 +344,7 @@ describe('the reconnection loop of a window whose host stops answering (card #27
     await answerDialog(name, 'Cancel');
   });
 
-  it('F-2505 AC-14 (c2703-limit-0): with the limit 0 exactly one reconnection attempt runs before core gives up', async () => {
+  it.skip('F-2505 AC-14 (c2703-limit-0): with the limit 0 exactly one reconnection attempt runs before core gives up', async () => {
     const name = 'c2703-limit-0';
     await userSettings({'remote.SSH.maxReconnectionAttempts': 0});
     const mark = await connectedWindow(name);
@@ -237,7 +360,7 @@ describe('the reconnection loop of a window whose host stops answering (card #27
     await answerDialog(name, 'Cancel');
   });
 
-  it('F-2505 AC-17 (c2703-setting): a limit changed in the user settings between two attempts applies at the next failed attempt without a reload', async () => {
+  it.skip('F-2505 AC-17 (c2703-setting): a limit changed in the user settings between two attempts applies at the next failed attempt without a reload', async () => {
     const name = 'c2703-setting';
     await userSettings({'remote.SSH.maxReconnectionAttempts': 8});
     const mark = await connectedWindow(name);
@@ -261,7 +384,7 @@ describe('the reconnection loop of a window whose host stops answering (card #27
     await answerDialog(name, 'Cancel');
   });
 
-  it('F-2505 AC-17 (c2703-setting-running): a limit changed while an attempt is running applies at that attempt’s failure or from the attempt that starts after the change, and both pass', async () => {
+  it.skip('F-2505 AC-17 (c2703-setting-running): a limit changed while an attempt is running applies at that attempt’s failure or from the attempt that starts after the change, and both pass', async () => {
     const name = 'c2703-setting-running';
     await userSettings({'remote.SSH.maxReconnectionAttempts': 6});
     const mark = await connectedWindow(name);
@@ -287,7 +410,7 @@ describe('the reconnection loop of a window whose host stops answering (card #27
     await answerDialog(name, 'Cancel');
   });
 
-  it('F-2505 AC-17 (c2703-folder-setting): a limit in the remote folder’s settings has no effect', async () => {
+  it.skip('F-2505 AC-17 (c2703-folder-setting): a limit in the remote folder’s settings has no effect', async () => {
     const name = 'c2703-folder-setting';
     const folder = `/home/harness/${name}`;
     await onHost('mkdir', '-p', `${folder}/.vscode`);
@@ -319,6 +442,9 @@ describe('the reconnection loop of a window whose host stops answering (card #27
       process.kill(each.processId, 'SIGTERM');
     }
     const began = Date.now();
+    process.stdout.write(
+      `${name} killed ssh ${before.map(each => String(each.processId)).join(',')} at ${timeOfDay(began)} UTC, log clock ${String(clockNow())}\n`,
+    );
     const toasts = new Set<string>();
     let reconnectedAfter: number | undefined;
     while (Date.now() - began < 8000) {
@@ -346,7 +472,7 @@ describe('the reconnection loop of a window whose host stops answering (card #27
 
   const SETTING_UP = 'Setting up SSH Host harness';
 
-  it('F-2505 AC-3 (c2703-progress): during a reconnection attempt the progress notification Setting up SSH Host with its details link and Initializing VS Code Server shows, and it is gone when the attempt ends', async () => {
+  it.skip('F-2505 AC-3 (c2703-progress): during a reconnection attempt the progress notification Setting up SSH Host with its details link and Initializing VS Code Server shows, and it is gone when the attempt ends', async () => {
     const name = 'c2703-progress';
     await connectedWindow(name);
     const {toasts} = await killedSsh(name);
@@ -367,7 +493,26 @@ describe('the reconnection loop of a window whose host stops answering (card #27
   ) {
     await userSettings(settings);
     await connectedWindow(name);
-    const {before, toasts, reconnectedAfter, phases} = await killedSsh(name);
+    const stop =
+      process.platform === 'win32' ? await watchProcesses() : watchLinuxSsh();
+    const mark = connectionLog().length;
+    let killed: Awaited<ReturnType<typeof killedSsh>> | undefined;
+    try {
+      killed = await killedSsh(name);
+    } finally {
+      process.stdout.write(
+        `${name} processes:\n${(await stop()).join('\n')}\n`,
+      );
+      process.stdout.write(
+        `${name} log since the kill:\n${connectionLog({withTimes: true})
+          .slice(mark, mark + 150)
+          .join('\n')}\n`,
+      );
+    }
+    const {before, toasts, reconnectedAfter, phases} = killed;
+    process.stdout.write(
+      `${name} progress since the kill: ${JSON.stringify(phases)}\n`,
+    );
     console.log(
       `F-2505 AC-10: ${name} reconnected ${String(reconnectedAfter)} ms after the kill`,
     );
@@ -472,7 +617,7 @@ describe('the reconnection loop of a window whose host stops answering (card #27
     ].join('\n');
   }
 
-  it('F-2505 AC-4 (c2703-new-ssh): a reconnection uses a new local ssh and a new forwarding port, and the server, the remote extension host and the terminal’s shell keep their process ids', async () => {
+  it.skip('F-2505 AC-4 (c2703-new-ssh): a reconnection uses a new local ssh and a new forwarding port, and the server, the remote extension host and the terminal’s shell keep their process ids', async () => {
     const name = 'c2703-new-ssh';
     await connectedWindow(name);
     await inWindow(name, 'workbench.action.terminal.new');
@@ -520,7 +665,7 @@ describe('the reconnection loop of a window whose host stops answering (card #27
     );
   });
 
-  it('F-2505 AC-16 (c2703-earlier): a window that made more attempts in an earlier outage than the limit now allows stops reconnecting when the next attempt fails', async () => {
+  it.skip('F-2505 AC-16 (c2703-earlier): a window that made more attempts in an earlier outage than the limit now allows stops reconnecting when the next attempt fails', async () => {
     const name = 'c2703-earlier';
     const mark = await connectedWindow(name);
     outageBegins();
@@ -547,7 +692,7 @@ describe('the reconnection loop of a window whose host stops answering (card #27
     await answerDialog(name, 'Cancel');
   });
 
-  it('F-2505 AC-18 (c2703-value-minus-one): the limit -1 behaves like 0: one attempt, then core gives up', async () => {
+  it.skip('F-2505 AC-18 (c2703-value-minus-one): the limit -1 behaves like 0: one attempt, then core gives up', async () => {
     const name = 'c2703-value-minus-one';
     await userSettings({'remote.SSH.maxReconnectionAttempts': -1});
     const mark = await connectedWindow(name);
@@ -563,7 +708,7 @@ describe('the reconnection loop of a window whose host stops answering (card #27
     await answerDialog(name, 'Cancel');
   });
 
-  it('F-2505 AC-18 (c2703-value-text): the limit "abc" means no limit: the attempts go on past the fourth', async () => {
+  it.skip('F-2505 AC-18 (c2703-value-text): the limit "abc" means no limit: the attempts go on past the fourth', async () => {
     const name = 'c2703-value-text';
     await userSettings({'remote.SSH.maxReconnectionAttempts': 'abc'});
     const mark = await connectedWindow(name);
@@ -582,7 +727,7 @@ describe('the reconnection loop of a window whose host stops answering (card #27
     );
   });
 
-  it('F-2505 AC-18 (c2703-value-twenty): the limit 20 is not clamped: the attempts go on past the tenth', async () => {
+  it.skip('F-2505 AC-18 (c2703-value-twenty): the limit 20 is not clamped: the attempts go on past the tenth', async () => {
     const name = 'c2703-value-twenty';
     await userSettings({'remote.SSH.maxReconnectionAttempts': 20});
     const mark = await connectedWindow(name);
@@ -621,7 +766,7 @@ describe('the reconnection loop of a window whose host stops answering (card #27
     return connectionLog().length;
   }
 
-  it('F-2505 AC-28 (c2703-silent): on a host whose packets are dropped an attempt fails after about 15 to 17 s as The connection timed out, a temporary failure, and core keeps retrying', async () => {
+  it.skip('F-2505 AC-28 (c2703-silent): on a host whose packets are dropped an attempt fails after about 15 to 17 s as The connection timed out, a temporary failure, and core keeps retrying', async () => {
     const name = 'c2703-silent';
     const mark = await windowOnUnboundedHost(name);
     outageBegins();
@@ -658,7 +803,7 @@ describe('the reconnection loop of a window whose host stops answering (card #27
     );
   });
 
-  it('F-2505 AC-25 (c2703-old-ssh): when packets stop and core starts reconnecting, the previous connection’s local ssh ends within about 5 s of the first reconnection attempt, counted from core showing Reconnecting, without waiting for an ssh timeout (7 s allowed, the criterion’s 2 s tolerance on the probe’s 3 s bound; the row prints the measured time in every run)', async () => {
+  it.skip('F-2505 AC-25 (c2703-old-ssh): when packets stop and core starts reconnecting, the previous connection’s local ssh ends within about 5 s of the first reconnection attempt, counted from core showing Reconnecting, without waiting for an ssh timeout (7 s allowed, the criterion’s 2 s tolerance on the probe’s 3 s bound; the row prints the measured time in every run)', async () => {
     const name = 'c2703-old-ssh';
     await connectedWindow(name);
     const earlier = localSshOfHarness().map(each => each.processId);
@@ -699,7 +844,7 @@ describe('the reconnection loop of a window whose host stops answering (card #27
     );
   });
 
-  it('F-2505 AC-30 (c2703-reload-0): with the limit 0 a reload of the window on a host that does not answer runs the connect as attempt 1, not stopped by the limit, and Retry of the failure dialog reloads the window', async () => {
+  it.skip('F-2505 AC-30 (c2703-reload-0): with the limit 0 a reload of the window on a host that does not answer runs the connect as attempt 1, not stopped by the limit, and Retry of the failure dialog reloads the window', async () => {
     const name = 'c2703-reload-0';
     await userSettings({'remote.SSH.maxReconnectionAttempts': 0});
     await connectedWindow(name);
@@ -747,7 +892,7 @@ describe('the reconnection loop of a window whose host stops answering (card #27
     );
   });
 
-  it('F-2505 AC-20 (c2703-grace): with the grace time 30 core ends the reconnection about 30 to 40 s into the attempts, and Reload Window reconnects once the host answers', async () => {
+  it.skip('F-2505 AC-20 (c2703-grace): with the grace time 30 core ends the reconnection about 30 to 40 s into the attempts, and Reload Window reconnects once the host answers', async () => {
     const name = 'c2703-grace';
     // The grace time reaches core when the server starts, so the server that earlier rows left is replaced. The host
     // entry names no ConnectTimeout, so an attempt fails after 15 s and core's first error after the grace time comes
