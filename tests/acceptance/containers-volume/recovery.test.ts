@@ -546,6 +546,16 @@ describe('The recovery container (card containers-160, part A)', function () {
     await startClone(repository.url);
     const failed = await waitForDialog(FIRST, 900_000);
     await recover(FIRST);
+    // The window opens the failed attempt's log at a time of its own, and an editor that takes the focus closes a palette
+    // that is open, so the keys come after the log has opened.
+    await waitFor(
+      'the failed attempt’s log to open beside the configuration',
+      async () =>
+        (await editorTabNames(FIRST))
+          .flat()
+          .some(label => label.startsWith('dev-containers-attempt-')),
+      60_000,
+    );
     const palette = (
       await paletteRows(FIRST, 'Dev Containers: Reopen in Container')
     ).includes('Dev Containers: Reopen in Container');
