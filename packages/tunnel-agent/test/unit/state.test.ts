@@ -93,32 +93,20 @@ describe("the agent's state folder", () => {
     removeStateFile(folder, 'credential');
     deepStrictEqual(readStateFile(folder, 'credential'), undefined);
   });
-});
 
-// The agent runs on Linux x64 and arm64 only (docs/adr/0016-host-agent-build.md §1), and Node reports a mode of 0666 for every
-// file of a Windows client, so the modes of its state files are read on the Linux and macOS jobs.
-describePosixClientPaths("the agent's state folder: its modes", () => {
-  let home = '';
-  let folder = '';
-
-  beforeEach(() => {
-    home = mkdtempSync(path.join(tmpdir(), 'agent-state-'));
-    folder = stateFolderOf(home);
-  });
-
-  afterEach(() => {
-    rmSync(home, {recursive: true, force: true});
-  });
-
-  it('is made at mode 0700, and an existing folder is given that mode, with each file written at 0600', () => {
-    writeStateFile(folder, 'credential', 'secret');
-    const made = modeOf(folder);
-    rmSync(folder, {recursive: true});
-    mkdirSync(folder, {mode: 0o755});
-    writeStateFile(folder, 'host-key', 'key');
-    deepStrictEqual(
-      [made, modeOf(folder), modeOf(path.join(folder, 'host-key'))],
-      [0o700, 0o700, 0o600],
-    );
+  // The agent runs on Linux x64 and arm64 only (docs/adr/0016-host-agent-build.md §1), and Node reports a mode of 0666 for
+  // every file of a Windows client, so the modes of its state files are read on the Linux and macOS jobs.
+  describePosixClientPaths("the agent's state folder: its modes", () => {
+    it('is made at mode 0700, and an existing folder is given that mode, with each file written at 0600', () => {
+      writeStateFile(folder, 'credential', 'secret');
+      const made = modeOf(folder);
+      rmSync(folder, {recursive: true});
+      mkdirSync(folder, {mode: 0o755});
+      writeStateFile(folder, 'host-key', 'key');
+      deepStrictEqual(
+        [made, modeOf(folder), modeOf(path.join(folder, 'host-key'))],
+        [0o700, 0o700, 0o600],
+      );
+    });
   });
 });
