@@ -186,6 +186,12 @@
       "no-name-errors.test.ts": 3.5,
       "relay-host.test.ts": 0.2
     },
+    "containers-a-badname-spaces": {
+      "compose-invalid-process.test.ts": 1
+    },
+    "containers-a-badname-caps": {
+      "compose-invalid-process.test.ts": 1
+    },
     "containers-a-composename": {
       "compose-name-process.test.ts": 2
     },

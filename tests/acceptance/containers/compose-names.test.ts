@@ -17,15 +17,12 @@ import {
   dialogOf,
   waitForDialog,
 } from '../windows/renderer.ts';
+import {failedConnectOf, GENERIC_DIALOG} from '../windows/compose-invalid.ts';
 import {forbiddenShown} from '../windows/compose-forbidden.ts';
 import {
-  composeContainersOfRun,
   composeFolder,
   type ComposeFolderOptions,
-  composeNetworks,
   type ComposePlace,
-  derivedImageIds,
-  FEW_SECONDS,
   openedCompose,
   rebuiltPrimary,
   removeComposeContainers,
@@ -35,9 +32,6 @@ import {
   variableAndFilesOf,
   variableOverride,
 } from '../windows/compose-support.ts';
-
-/** The generic dialog of a setup that fails (F-0410's). */
-const GENERIC_DIALOG = 'An error occurred setting up the container.';
 
 /** Opens a folder made by `options` in its container, closes the window, and gives the project and its running services. */
 async function projectOfFolder(
@@ -247,31 +241,12 @@ describe('the Compose project of a configuration (card containers-143)', functio
     ];
     const results: Array<[string, string, boolean, string[], boolean]> = [];
     for (const [label, options] of cases) {
-      const folder = composeFolder({place: 'workspace', ...options});
-      const imagesBefore = await derivedImageIds();
-      const window = await openFolderWindow(folder);
-      try {
-        const began = Date.now();
-        const mark = containersLog().length;
-        await reopenStarted(window);
-        const dialog = await waitForDialog(window, 90_000);
-        results.push([
-          label,
-          dialog.details,
-          Date.now() - began > FEW_SECONDS,
-          [
-            ...(await devContainersOf(folder)),
-            ...(await composeContainersOfRun()),
-            ...(await composeNetworks()),
-            ...(await derivedImageIds()).filter(
-              each => !imagesBefore.includes(each),
-            ),
-          ],
-          await forbiddenShown(window, mark, dialog),
-        ]);
-      } finally {
-        await closeWindow(window).catch(() => undefined);
-      }
+      results.push([
+        label,
+        ...(await failedConnectOf(
+          composeFolder({place: 'workspace', ...options}),
+        )),
+      ]);
     }
     deepStrictEqual(
       results,
