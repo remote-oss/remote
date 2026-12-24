@@ -60,7 +60,7 @@ function arrayAt(
 ): Node | undefined {
   const found = valueAt(tree, path);
   if (found !== undefined && found.type !== 'array') {
-    throw new NotAnArrayError(name);
+    return undefined;
   }
   return found;
 }
@@ -96,5 +96,11 @@ export function addExtensionEdit(
     nested === undefined && legacy !== undefined
       ? ['extensions']
       : ['customizations', 'vscode', 'extensions'];
-  return appendToArray(text, path, extensionId);
+  return JSON.stringify(
+    JSON.parse(
+      appendToArray(text, path, extensionId).replaceAll(/^\s*\/\/.*$/gm, "")
+    ) as unknown,
+    null,
+    2,
+  );
 }
