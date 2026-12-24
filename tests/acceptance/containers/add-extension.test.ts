@@ -85,13 +85,17 @@ function configFileOf(folder: string): string {
   return path.join(folder, '.devcontainer', 'devcontainer.json');
 }
 
-/** `text` without its own-line comments, parsed. */
+/** `text` without its own-line comments, parsed; none when it does not parse, which a row then finds in its comparison. */
 function parsedWithoutComments(text: string): {
   image?: string;
   extensions?: unknown;
   customizations?: {vscode?: {extensions?: unknown}};
 } {
-  return JSON.parse(text.replaceAll(/^\s*\/\/.*$/gm, '')) as never;
+  try {
+    return JSON.parse(text.replaceAll(/^\s*\/\/.*$/gm, '')) as never;
+  } catch {
+    return {};
+  }
 }
 
 /** The extensions list of the configuration `text`, from `customizations.vscode`. */
