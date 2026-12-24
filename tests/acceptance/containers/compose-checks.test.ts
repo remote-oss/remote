@@ -43,6 +43,7 @@ import {
   composeNetworks,
   containerNamesOf,
   derivedImagesOf,
+  FEW_SECONDS,
   docker,
   type ComposeFolderOptions,
   printedIn,
@@ -56,9 +57,6 @@ import {recoveryButtons} from '../windows/dialog-reading.ts';
 
 /** The generic dialog of a setup that fails (F-0410's). */
 const GENERIC_DIALOG = 'An error occurred setting up the container.';
-
-/** How long the generic dialog may take to come after Reopen, in milliseconds: a few seconds. */
-const FEW_SECONDS = 30_000;
 
 /** The detail of the dialog of a start that fails because a host port is taken (S019). */
 const PORT_IN_USE =
