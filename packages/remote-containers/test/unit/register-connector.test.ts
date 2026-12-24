@@ -868,7 +868,7 @@ describe('the registration of the container connector (card containers-08)', () 
     ]);
   });
 
-  it('F-0202 AC-27: a failed connect of a folder reached through an SSH host shows Edit in SSH in Edit Locally’s place, and one reached through another outer hop does not', async () => {
+  it('F-0410 AC-20, AC-23: a failed connect of a folder reached through an SSH host shows Edit in SSH in Edit Locally’s place, one reached through a WSL distro shows Edit in WSL, and one reached through another outer hop does not', async () => {
     function nested(outer: DecodedTarget): string {
       return encodeAuthority({
         family: 'dev-container',
@@ -888,6 +888,11 @@ describe('the registration of the container connector (card containers-08)', () 
         target: {distro: 'Ubuntu'},
         rawHostString: 'Ubuntu',
       },
+      {
+        family: 'tunnel',
+        target: {tunnelName: 'box'},
+        rawHostString: 'box',
+      },
     ] as const satisfies readonly DecodedTarget[]) {
       const seen = await registered({failure: containerSetupFailed()});
       await seen.recording
@@ -898,6 +903,7 @@ describe('the registration of the container connector (card containers-08)', () 
     }
     deepStrictEqual(shown, [
       ['Retry', 'Edit devcontainer.json in SSH', 'More Actions...'],
+      ['Retry', 'Edit devcontainer.json in WSL', 'More Actions...'],
       ['Retry', 'Edit devcontainer.json Locally', 'More Actions...'],
     ]);
   });
