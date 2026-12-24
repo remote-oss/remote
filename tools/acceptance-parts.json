@@ -68,6 +68,7 @@
       "authoring.test.ts": 3.9,
       "cache-volume.test.ts": 7,
       "compose-checks.test.ts": 3.3,
+      "compose-commands.test.ts": 3,
       "compose-dialog-actions.test.ts": 3,
       "compose-empty-lists.test.ts": 1,
       "compose-engine.test.ts": 1.4,
@@ -216,6 +217,7 @@
     "containers-env-ctx": {"engine-env.test.ts": 0.1},
     "containers-env-host": {"engine-env.test.ts": 1.6},
     "containers-display": {"display.test.ts": 7},
+    "containers-creds": {"docker-credentials.test.ts": 7},
     "containers-env-socket": {"own-socket.test.ts": 1.5},
     "containers-git": {
       "clone-credential.test.ts": 6.6,
