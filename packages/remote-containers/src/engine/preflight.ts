@@ -439,6 +439,9 @@ export async function firstCheck(
   base: string | undefined,
   cancellation: AbortSignal,
 ): Promise<FirstCheckResult> {
+  if (!cancellation.aborted) {
+    return 'proceed';
+  }
   const end = await firstCheckEnd(dependencies, base, cancellation);
   return end === 'stopped' ? 'stopped' : 'proceed';
 }
