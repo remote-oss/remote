@@ -45,7 +45,6 @@
   },
   "activationEvents": [
     "onStartupFinished",
-    "onResolveRemoteAuthority:wsl",
     "onCommand:remote-wsl.newWindow",
     "onCommand:remote-wsl.newWindowForDistro"
   ],
