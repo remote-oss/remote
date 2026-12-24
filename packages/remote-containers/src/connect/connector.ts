@@ -3825,7 +3825,7 @@ export function containerConnectorOf(
       },
       cancellation,
     );
-    if (resolution.bootstrap !== undefined) {
+    if (resolution.bootstrap !== undefined && 'connectionToken' in connected) {
       void engine.run(
         bootstrapRemoveArguments(resolution.bootstrap),
         {kind: 'none'},
