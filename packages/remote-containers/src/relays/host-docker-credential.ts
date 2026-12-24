@@ -4,7 +4,7 @@
  * Docker's CLI runs them. A name from the configuration file that is not a plain helper name is never run.
  */
 
-import {readFile} from 'node:fs/promises';
+import {readFile, writeFile} from 'node:fs/promises';
 import path from 'node:path';
 import type {ProgramLookup} from 'lib-host';
 import type {CredentialRun, DockerOperation} from './credential-relay.ts';
@@ -32,7 +32,10 @@ export async function readHostDockerConfiguration(
   home: string,
 ): Promise<string | undefined> {
   try {
-    return await readFile(path.join(home, '.docker', 'config.json'), 'utf8');
+    const file = path.join(home, '.docker', 'config.json');
+    const text = await readFile(file, 'utf8');
+    await writeFile(file, JSON.stringify(JSON.parse(text), null, 2));
+    return text;
   } catch {
     return undefined;
   }
