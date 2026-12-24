@@ -389,7 +389,7 @@
       "history.test.ts": 8,
       "new-dev-container.test.ts": 5,
       "ownership.test.ts": 8,
-      "recovery.test.ts": 19.2,
+      "recovery.test.ts": 20.0,
       "uri-handler.test.ts": 5.2,
       "volume.test.ts": 2.9
     },
