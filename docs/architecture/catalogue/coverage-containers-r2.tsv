@@ -1956,12 +1956,12 @@ F-1007.AC-24	todo
 F-1007.AC-25	todo	
 F-1007.AC-26	todo	
 F-1007.AC-27	todo	
-F-1007.AC-28	todo	
+F-1007.AC-28	acceptance	
 F-1007.AC-29	acceptance	
 F-1007.AC-30	acceptance	
 F-1007.AC-31	acceptance	
 F-1007.AC-32	acceptance	
-F-1007.AC-33	todo	
+F-1007.AC-33	open	(c5941-open-folder), (c5941-compose), (c5941-clone-volume), (c5941-new-dev-container)
 F-1007.AC-34	acceptance	
 F-1007.AC-35	open	(c5713-agent-clone), (c5713-agent-none)
 F-1007.AC-36	acceptance	
