@@ -27,6 +27,7 @@ import {
 } from '../windows/client-sockets.ts';
 import {clientProcesses} from '../windows/host-processes.ts';
 import {commandArgumentsOf, runsProgram} from '../windows/process-table.ts';
+import {skipWhereNoLocalServer} from '../windows/client-skips.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -114,7 +115,8 @@ describe('the session check of a window that lost its transport (card #2751)', f
 
   beforeEach(closeAllButLocal);
 
-  it('F-2505 AC-25 (c2751-one-window): when one window of a host loses its own connection while the host answers, its reconnection finds the shared session alive, ends nothing and the other window stays connected on the same ssh', async () => {
+  it('F-2505 AC-25 (c2751-one-window): when one window of a host loses its own connection while the host answers, its reconnection finds the shared session alive, ends nothing and the other window stays connected on the same ssh', async function () {
+    skipWhereNoLocalServer(this);
     await keepingSettings(async () => {
       await userSettings({...PLATFORMS});
       const first = 'c2751-a';

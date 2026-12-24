@@ -32,6 +32,7 @@ import {
   quickPickFacts,
   quickPickOf,
   rememberPage,
+  type ShownDialog,
   toggleQuickPickRow,
   waitForDialog,
   waitForQuickPick,
@@ -67,14 +68,20 @@ const NOTHING_LEFT =
   'There are no stopped dev containers or unused dev volumes to delete.';
 const NO_VOLUMES = 'There are no unused dev volumes to delete.';
 
-/** The docker program that lists only the containers and the volumes of this run. */
-function runOnlyDocker(): string {
+/**
+ * The docker program that lists only the containers and the volumes of this run; with `shared`, the volume named
+ * `vscode` too, which the extension makes with no label, so that the run's marks do not hide it.
+ */
+function runOnlyDocker(shared = false): string {
   const mark = `remote-oss.acceptance.run=${variable('HARNESS_RUN_ID')}`;
+  const volumes = shared
+    ? `{ docker volume ls --filter "label=${mark}" "$@"; docker volume ls --filter "name=^vscode$" "$@"; } | sort -u; exit 0`
+    : `exec docker volume ls --filter "label=${mark}" "$@"`;
   return dockerWrapper(
-    'clean-up-docker',
+    shared ? 'clean-up-docker-shared' : 'clean-up-docker',
     `case "$1" in
   ps) shift; exec docker ps --filter "label=${mark}" "$@" ;;
-  volume) if [ "$2" = ls ]; then shift 2; exec docker volume ls --filter "label=${mark}" "$@"; fi ;;
+  volume) if [ "$2" = ls ]; then shift 2; ${volumes}; fi ;;
 esac`,
   );
 }
@@ -357,6 +364,54 @@ describe('Clean Up Dev Containers and Dev Volumes (card containers-168)', functi
         await stateOf(drop),
       ],
       [NOTHING_LEFT, ['OK'], 'exited', 'gone'],
+    );
+  });
+
+  it('F-0419 AC-13 (c6090-shared-kept): Clean Up Dev Volumes with the shared vscode volume unattached from any container says there are no unused dev volumes and keeps the volume', async () => {
+    const attached = (await docker('ps', '-aq', '--filter', 'volume=vscode'))
+      .split('\n')
+      .filter(each => each !== '');
+    if (!(await volumeExists('vscode'))) {
+      await docker('volume', 'create', 'vscode');
+    }
+    const created = await docker(
+      'volume',
+      'inspect',
+      '-f',
+      '{{.CreatedAt}}',
+      'vscode',
+    );
+    await setUserSetting('dev.containers.dockerPath', runOnlyDocker(true));
+    let shown: ShownDialog | undefined;
+    try {
+      await startInWindow(LOCAL, CLEAN_VOLUMES);
+      shown = await waitForDialog(LOCAL, 30_000).catch(() => undefined);
+      await answerDialog(LOCAL, 'OK').catch(() => undefined);
+    } finally {
+      await setUserSetting('dev.containers.dockerPath', runOnlyDocker());
+    }
+    deepStrictEqual(
+      {
+        attached,
+        details: shown?.details,
+        buttons: shown?.buttons,
+        kept: await volumeExists('vscode'),
+        sameVolume:
+          (await docker(
+            'volume',
+            'inspect',
+            '-f',
+            '{{.CreatedAt}}',
+            'vscode',
+          )) === created,
+      },
+      {
+        attached: [],
+        details: NO_VOLUMES,
+        buttons: ['OK'],
+        kept: true,
+        sameVolume: true,
+      },
     );
   });
 

@@ -7,6 +7,7 @@ import {
   connectionLog,
   inWindow,
   openWindow,
+  terminalBuffer,
   terminalNames,
   waitFor,
   windowState,
@@ -86,28 +87,40 @@ export async function settledShell(window: string): Promise<void> {
   );
 }
 
-/** The prefix of the line a terminal prints for the label `label`, and the text after it. */
+/**
+ * What follows `label:` on each line the active terminal of window `window` has printed for the label, the line that
+ * typed the command left out. The lines are read from the terminal's buffer, which joins the rows a long line wraps
+ * onto, so a line is whole however narrow the terminal is: the Windows runner's wraps at about 50 columns.
+ */
+async function printedLinesOf(
+  window: string,
+  label: string,
+): Promise<string[]> {
+  return (await terminalBuffer(window))
+    .split(/\r?\n/u)
+    .filter(line => line.startsWith(`${label}:`) && !line.includes('$'))
+    .map(line => line.slice(label.length + 1));
+}
+
+/** The text after the prefix `label:` of the line the terminal of window `window` prints for `expression`. */
 export async function printedAfter(
   window: string,
   label: string,
   expression: string,
 ): Promise<string> {
   await settledShell(window);
+  const before = (await printedLinesOf(window, label)).length;
   await typeInTerminal(window, `echo "${label}:${expression}"\n`);
-  let found = '';
+  let printed: string[] = [];
   await waitForTerminal(
     window,
     `the line ${label}: in window ${window}`,
     async () => {
-      const lines = (await terminalText(window)).split('\n');
-      const printed = lines.find(
-        line => line.startsWith(`${label}:`) && !line.includes('$'),
-      );
-      found = printed?.slice(label.length + 1) ?? '';
-      return printed !== undefined;
+      printed = await printedLinesOf(window, label);
+      return printed.length > before;
     },
   );
-  return found;
+  return printed.at(-1) ?? '';
 }
 
 /**

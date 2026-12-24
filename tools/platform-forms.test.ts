@@ -8,7 +8,7 @@ import {
   engineMountSourceOf,
   sharedBindOf,
   engineSuffix,
-  configFileUriOf,
+  editorUriOf,
   folderUriOf,
   ioPerformanceRows,
   isPreReloadNotice,
@@ -25,6 +25,9 @@ import {
   skipUntilEngineFakes,
   userIdSyncs,
   isUriAddress,
+  connectTerminals,
+  markersCommand,
+  aliasLineCommand,
   proxyCommandOf,
   clientHasNc,
   PROXY_RELAY_SOURCE,
@@ -69,15 +72,15 @@ describe('the forms of a value on the platform of the run (card #2828)', () => {
     );
   });
 
-  it('#4945: a configuration file URI has a lower-case drive letter with its colon written %3A and forward slashes on Windows, and the path as it is elsewhere', () => {
+  it('#4945, #5197: a local path’s URI as the editor writes it, for a configuration file’s label and a window’s folder, has a lower-case drive letter with its colon written %3A and forward slashes on Windows, and the path as it is elsewhere', () => {
     deepStrictEqual(
       [
-        configFileUriOf(
+        editorUriOf(
           'C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\run\\.devcontainer\\devcontainer.json',
           'win32',
         ),
-        configFileUriOf('/tmp/run/.devcontainer/devcontainer.json', 'linux'),
-        configFileUriOf('/tmp/run/.devcontainer/devcontainer.json', 'darwin'),
+        editorUriOf('/tmp/run/.devcontainer/devcontainer.json', 'linux'),
+        editorUriOf('/tmp/run/.devcontainer/devcontainer.json', 'darwin'),
       ],
       [
         'file:///c%3A/Users/RUNNER~1/AppData/Local/Temp/run/.devcontainer/devcontainer.json',
@@ -512,6 +515,30 @@ describe('userIdSyncs (#2828)', () => {
         'second',
       ].map(address => isUriAddress(address)),
       [true, true, false, false, false, false],
+    );
+  });
+
+  it('#5197: a LocalCommand is written for cmd on Windows, each echo in parentheses, and for sh elsewhere', () => {
+    deepStrictEqual(
+      ['linux', 'darwin', 'win32'].map(platform => [
+        markersCommand('out-x', 'err-x', platform),
+        aliasLineCommand('the.out', platform),
+      ]),
+      [
+        ['echo out-x; echo err-x >&2; exit 3', 'echo "%n" >> the.out; exit 3'],
+        ['echo out-x; echo err-x >&2; exit 3', 'echo "%n" >> the.out; exit 3'],
+        [
+          '(echo out-x) & (echo err-x) 1>&2 & exit /b 3',
+          '(echo %n)>> "the.out" & exit /b 3',
+        ],
+      ],
+    );
+  });
+
+  it('#3943: a connected window lists the login terminal of the terminal mode on a Windows client alone', () => {
+    deepStrictEqual(
+      ['linux', 'darwin', 'win32'].map(platform => connectTerminals(platform)),
+      [[], [], ['install']],
     );
   });
 });

@@ -1,6 +1,7 @@
 import {deepStrictEqual} from 'node:assert';
 import {
   activeEditorOf,
+  activeHostFileOf,
   closeWindow,
   editorProduct,
   inWindow,
@@ -57,7 +58,8 @@ describe('the code command opens host files in the window (card coverage-80)', f
       await waitFor(
         'the file to be the active editor',
         async () =>
-          (await activeEditorOf('c80-open')) === '/home/harness/c80-open/a.txt',
+          (await activeHostFileOf('c80-open')) ===
+          '/home/harness/c80-open/a.txt',
         30_000,
       );
       deepStrictEqual(await editorHasFocus('c80-open'), true);
@@ -76,7 +78,7 @@ describe('the code command opens host files in the window (card coverage-80)', f
       );
       await waitFor(
         'the new file to be the active editor',
-        async () => (await activeEditorOf('c80-wait')) === file,
+        async () => (await activeHostFileOf('c80-wait')) === file,
         30_000,
       );
       await new Promise(resolve => setTimeout(resolve, 2000));

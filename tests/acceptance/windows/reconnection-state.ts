@@ -1,5 +1,5 @@
 /**
- * @fileoverview What a window showed and the launch logged since its shared connection ended, as the explanation of a
+ * @fileoverview What a window showed and the launch logged since its connection ended, as the explanation of a
  * wait for core's dialog that timed out. Each read is its own section, so one that fails is told in its place.
  */
 
@@ -208,7 +208,7 @@ export async function reconnectionGlance(
 }
 
 /**
- * What window `name` recorded since its shared connection ended at `endedAt` (a time in milliseconds), with the
+ * What window `name` recorded since its connection ended at `endedAt` (a time in milliseconds), with the
  * times after the end, what it shows now, and the connection log's last lines after its first `mark`.
  */
 export async function reconnectionState(
@@ -219,7 +219,7 @@ export async function reconnectionState(
   probeMilliseconds = PROBE_MILLISECONDS,
 ): Promise<string> {
   return [
-    section(`what ${name} recorded since the shared connection ended`, () =>
+    section(`what ${name} recorded since its connection ended`, () =>
       reads
         .recorded()
         .filter(line => line.time >= endedAt)
