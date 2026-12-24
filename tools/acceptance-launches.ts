@@ -2429,6 +2429,7 @@ export function launchesOf(root: string): Launch[] {
         'clone-pull-request-head.test.ts',
         'clone-requirements.test.ts',
         'clone.test.ts',
+        'compose-env.test.ts',
         'compose-missing.test.ts',
         'gpg-volume.test.ts',
         'history.test.ts',

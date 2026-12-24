@@ -8,16 +8,29 @@
 /**
  * The names in `open` of the windows an attach opened: those whose name is not among `before`, the names seen before
  * the attach, and those that were not open when the attach began (`openAtStart`), whose name an earlier, closed window
- * held. A window that was open at the start and only reloaded keeps its name and is not new.
+ * held, and those that `activatedSince` says an agent took back, the name of a window whose page is gone and whose agent
+ * never deactivated (#5587). A window that was open at the start and only reloaded keeps its name and is not new.
  */
 export function newlyOpenWindows(
   open: readonly string[],
   before: readonly string[],
   openAtStart: readonly string[],
+  activatedSince: (name: string) => boolean = () => false,
 ): string[] {
   return open.filter(
-    name => !before.includes(name) || !openAtStart.includes(name),
+    name =>
+      !before.includes(name) ||
+      !openAtStart.includes(name) ||
+      activatedSince(name),
   );
+}
+
+/**
+ * How many times a window name's agent activated, by its `events`. A deactivation never lowers it, as a stale agent's
+ * late one would lower a count of live incarnations (#5587).
+ */
+export function activationsIn(events: ReadonlyArray<{event: string}>): number {
+  return events.filter(each => each.event === 'activated').length;
 }
 
 /**

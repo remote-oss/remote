@@ -9,7 +9,11 @@ import path from 'node:path';
 import {promisify} from 'node:util';
 import {dockerWrapper} from './dev-containers-view.ts';
 import {setUserSetting} from './folder-windows.ts';
-import {activationLines, newlyOpenWindows} from './new-windows.ts';
+import {
+  activationLines,
+  activationsIn,
+  newlyOpenWindows,
+} from './new-windows.ts';
 import {chosenUntilClosed, pageOpenedSince} from './pick-retry.ts';
 import {
   activeEditorOf,
@@ -387,14 +391,32 @@ export async function attachedAfter(
   const recorded = recordLines().length;
   const pagesBefore = await pageAddresses();
   const openAtStart = openWindowNames();
+  const activationsAtStart = new Map(
+    windowNames().map(name => [name, activationsIn(windowEvents(name))]),
+  );
+  // A window that takes the name of one open at the start has the name's agent activate again, and the attach has
+  // opened a page that was not there before; a reload activates the agent too, and opens no page.
+  let pageOpened = false;
   function newWindows(): string[] {
-    return newlyOpenWindows(openWindowNames(), before, openAtStart);
+    return newlyOpenWindows(
+      openWindowNames(),
+      before,
+      openAtStart,
+      name =>
+        pageOpened &&
+        activationsIn(windowEvents(name)) > (activationsAtStart.get(name) ?? 0),
+    );
   }
   await attach();
   try {
     await waitFor(
       'a new window',
-      () => Promise.resolve(newWindows().length > 0),
+      async () => {
+        pageOpened = (await pageAddresses()).some(
+          address => !pagesBefore.includes(address),
+        );
+        return newWindows().length > 0;
+      },
       120_000,
     );
   } catch (caught) {
