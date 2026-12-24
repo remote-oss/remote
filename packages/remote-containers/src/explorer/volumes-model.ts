@@ -166,7 +166,7 @@ function rowOf(
     lines.push({
       icon: 'history',
       text: agoPhraseOf(
-        input.now - volume.createdAt,
+        input.now - (mounting[0]?.createdAt ?? volume.createdAt),
         input.translate,
         'counted',
       ),
