@@ -463,8 +463,18 @@ describe('Node.js process spawner', () => {
     handle.kill();
     const status = await exited;
     const elapsed = Date.now() - killedAt;
+    const released = await releasedStreams(notes);
+    const holderAlive = (() => {
+      try {
+        process.kill(holders[holders.length - 1] ?? 0, 0);
+        return true;
+      } catch {
+        return false;
+      }
+    })();
+    process.stderr.write(`c5985-holder-alive: ${holderAlive}\n`);
     deepStrictEqual(
-      [status, elapsed < 250, await releasedStreams(notes)],
+      [status, elapsed < 250, released],
       [undefined, true, ['stderr', 'stdin', 'stdout']],
     );
   });
