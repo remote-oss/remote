@@ -2832,6 +2832,9 @@ export function containerConnectorOf(
   async function hostHasDockerSource(
     cancellation: AbortSignal,
   ): Promise<boolean> {
+    if (process.platform === 'win32') {
+      return false;
+    }
     const sources = [
       () => dependencies.hostDockerConfiguration(),
       ...(routeDockerConfiguration === undefined
