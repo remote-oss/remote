@@ -1,6 +1,7 @@
 import {deepStrictEqual, strictEqual} from 'node:assert';
 import {readFileSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
+import {redact} from 'lib-log';
 import {
   answerDialog,
   chooseQuickPickRow,
@@ -65,9 +66,13 @@ function composeWith(...names: string[]): string {
 /** The log line of a Compose that failed its `config`: its own error follows, in the words of its version. */
 const COMPOSE_FAILED = 'compose: Compose config ended with status 1:';
 
-/** The end of the log line that names the compose file `file` as holding a service without a name. */
+/**
+ * The end of the log line that names the compose file `file` as holding a service without a name, as the log has it:
+ * the logger masks a run of 32 or more word characters, which a CI run's folder name is, so the path is logged with
+ * that folder as `[redacted]`.
+ */
 function namelessEnd(file: string): string {
-  return ` ${file} has a service without a name`;
+  return redact(` ${file} has a service without a name`, []);
 }
 
 /** Replaces `from` with `becomes` in `file`, which must hold `from` exactly once. */
