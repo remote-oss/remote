@@ -56,7 +56,7 @@ describe('the Windows login wrapper under Windows PowerShell (card #3820)', func
         const early = runWrapperOver(
           'powershell.exe',
           [
-            process.env['ComSpec'] ?? 'cmd.exe',
+            process.env.ComSpec ?? 'cmd.exe',
             '/d',
             '/c',
             `exit ${String(code)}`,
@@ -64,15 +64,15 @@ describe('the Windows login wrapper under Windows PowerShell (card #3820)', func
           constrained,
         );
         const probe = runWrapper('powershell.exe', ['x'], code, constrained);
-        for (const [label, got] of [
+        for (const [label, result] of [
           ['early exit', early],
           ['node probe', probe],
         ] as const) {
           results.push([
             `${label} ${String(code)}${constrained ? ' constrained' : ''}`,
-            got.status,
-            got.error,
-            got.exit,
+            result.status,
+            result.error,
+            result.exit,
           ]);
           wanted.push([
             `${label} ${String(code)}${constrained ? ' constrained' : ''}`,
