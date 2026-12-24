@@ -7,7 +7,7 @@
 
 import path from 'node:path';
 import type {Logger} from 'lib-log';
-import {parse} from 'yaml';
+import {isMap, isScalar, LineCounter, parse, parseDocument} from 'yaml';
 import type {EngineOptions, EngineRunOutcome} from '../engine/engine-host.ts';
 
 /** What the model needs from outside: Compose through C2, and the client's files. */
@@ -115,6 +115,44 @@ async function declaredNameOf(
   return declared;
 }
 
+/**
+ * The log line for the first of `files` that cannot be a Compose file: one the YAML parser rejects, with the position
+ * of its first error, or one with a service that has no name. A file that cannot be read is skipped, and there is none
+ * when each file reads fine. The parser's message quotes the text it failed on, so only the position is logged.
+ */
+async function failingFileLineOf(
+  ports: ComposeModelPorts,
+  files: readonly string[],
+): Promise<string | undefined> {
+  for (const file of files) {
+    let text: string;
+    try {
+      text = await ports.readText(file);
+    } catch {
+      continue;
+    }
+    const lines = new LineCounter();
+    const document = parseDocument(text, {lineCounter: lines});
+    const [error] = document.errors;
+    if (error !== undefined) {
+      const position = lines.linePos(error.pos[0]);
+      return `compose: ${file} could not be parsed at line ${String(position.line)}, column ${String(position.col)}`;
+    }
+    const services = document.get('services', true);
+    if (
+      isMap(services) &&
+      services.items.some(
+        ({key}) =>
+          key === null ||
+          (isScalar(key) && (key.value === null || key.value === '')),
+      )
+    ) {
+      return `compose: ${file} has a service without a name`;
+    }
+  }
+  return undefined;
+}
+
 /** Reads the model of the configuration's Compose project. */
 export async function composeModelOf(
   ports: ComposeModelPorts,
@@ -133,6 +171,10 @@ export async function composeModelOf(
     logger.warn(
       `Compose config ended with status ${String(outcome.status)}: ${outcome.stderr.trim()}`,
     );
+    const failing = await failingFileLineOf(ports, request.files);
+    if (failing !== undefined) {
+      logger.warn(failing);
+    }
     return {
       kind: 'rejected',
       detail: firstLineOf(
