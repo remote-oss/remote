@@ -54,9 +54,7 @@ export function pickChainOf(): PickChain {
             }
             if (key === 'hide') {
               return () => {
-                if (over) {
-                  target.hide();
-                }
+                target.hide();
               };
             }
             const value: unknown = Reflect.get(target, key, target);
