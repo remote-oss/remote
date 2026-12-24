@@ -1,4 +1,5 @@
 import {deepStrictEqual} from 'node:assert';
+import {randomBytes} from 'node:crypto';
 import {once} from 'node:events';
 import {mkdtemp, rm, stat} from 'node:fs/promises';
 import {connect} from 'node:net';
@@ -22,6 +23,16 @@ function promised(): {
   };
 }
 
+/**
+ * Where a data socket named `name` listens: a socket file in `folder`, or on Windows a named pipe of its own, as the
+ * proxy's client names one (a socket file path on Windows is refused with EACCES).
+ */
+function addressOf(folder: string, name: string): string {
+  return process.platform === 'win32'
+    ? `\\\\.\\pipe\\${name}-${randomBytes(4).toString('hex')}`
+    : path.join(folder, `${name}.sock`);
+}
+
 describe("the proxy's data socket", () => {
   let folder: string;
   let socket: DataSocket;
@@ -29,7 +40,7 @@ describe("the proxy's data socket", () => {
   beforeEach(async () => {
     folder = await mkdtemp(path.join(tmpdir(), 'rtd-'));
     socket = await DataSocket.listen(
-      path.join(folder, 'rtd-test.sock'),
+      addressOf(folder, 'rtd-test'),
       process.platform,
     );
   });
@@ -39,7 +50,11 @@ describe("the proxy's data socket", () => {
     await rm(folder, {recursive: true, force: true});
   });
 
-  it('is a socket only its owner may use', async () => {
+  it('is a socket only its owner may use', async function () {
+    if (process.platform === 'win32') {
+      // A named pipe has no file mode: the endpoint of a helper is a pipe restricted to the current user there (ADR draft detached-helper, point 6).
+      this.skip();
+    }
     deepStrictEqual((await stat(socket.address)).mode & 0o777, 0o600);
   });
 
@@ -78,7 +93,7 @@ describe("the proxy's data socket", () => {
 
   it('destroys a stream whose ticket lapses unused, and its ticket then serves nobody', async () => {
     const quick = await DataSocket.listen(
-      path.join(folder, 'rtd-quick.sock'),
+      addressOf(folder, 'rtd-quick'),
       process.platform,
       50,
     );
@@ -94,7 +109,7 @@ describe("the proxy's data socket", () => {
 
   it('keeps a stream joined in time past its ticket’s lifetime', async () => {
     const quick = await DataSocket.listen(
-      path.join(folder, 'rtd-kept.sock'),
+      addressOf(folder, 'rtd-kept'),
       process.platform,
       50,
     );
@@ -130,7 +145,7 @@ describe("the proxy's data socket", () => {
     socket.issue(stream);
     await socket.close();
     socket = await DataSocket.listen(
-      path.join(folder, 'rtd-again.sock'),
+      addressOf(folder, 'rtd-again'),
       process.platform,
     );
     deepStrictEqual(stream.destroyed, true);
