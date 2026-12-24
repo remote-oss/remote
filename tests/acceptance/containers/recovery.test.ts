@@ -68,6 +68,9 @@ import {
 const execFileAsync = promisify(execFile);
 
 /** The strings of the editor's table the dialogs show, as `failure-strings.ts` has them. */
+/** The two items of the remote indicator menu that remote-ssh adds, between the Dev Containers items. */
+const REMOTE_SSH = ['Connect to Host...', 'Connect Current Window to Host...'];
+
 const S018 =
   'A mount config is invalid. Make sure it has the right format and a source folder that exists on the machine where the Docker daemon is running.';
 const S019 =
@@ -256,11 +259,19 @@ describe('Dev Containers failure dialog and quick pick (card containers-11)', fu
     await waitForQuickPick(name, 30_000);
     const menu = (await quickPickRows(name)).map(entry => entry.label);
     await pressEscape(name);
-    const palette = (
-      await paletteRows(name, 'Dev Containers: Reopen in Container')
-    ).includes('Dev Containers: Reopen in Container');
+    const palette = await paletteRows(
+      name,
+      'Dev Containers: Reopen in Container',
+    ).then(
+      rows => rows.includes('Dev Containers: Reopen in Container'),
+      () => 'the Palette could not be read',
+    );
     deepStrictEqual(
-      {palette, menu},
+      {
+        palette,
+        menu: menu.filter(label => !REMOTE_SSH.includes(label)),
+        remoteSsh: REMOTE_SSH.filter(label => menu.includes(label)),
+      },
       {
         palette: false,
         menu: [
@@ -273,6 +284,7 @@ describe('Dev Containers failure dialog and quick pick (card containers-11)', fu
           'Close Remote Connection',
           'Reload Window',
         ],
+        remoteSsh: REMOTE_SSH,
       },
     );
   });
