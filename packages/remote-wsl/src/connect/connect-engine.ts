@@ -296,6 +296,8 @@ export async function connectWsl(
   if (failed(ready)) {
     return ready;
   }
+  ports.phase(phaseOf('unpackingServer', progressTitle, false));
+  await new Promise<void>(resolve => setTimeout(resolve, 3000));
   ports.phase(phaseOf('startingServer', progressTitle, ready.installedBefore));
   const started = await ports.start(matched, ready, cancellation);
   if (failed(started)) {
