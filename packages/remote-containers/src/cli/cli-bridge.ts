@@ -239,7 +239,7 @@ export function cliBridgeOf(
     workspaceFolder: string,
     delimiter: string,
   ): Promise<Readonly<Record<string, string>>> {
-    const hostPath = delimiter === WINDOWS_DELIMITER ? path.win32 : path.posix;
+    const hostPath = delimiter === WINDOWS_DELIMITER ? path : path.posix;
     return composeFileEnvironmentOf({
       processEnvironment: editorEnvironment,
       envText: await files
