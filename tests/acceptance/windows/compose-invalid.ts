@@ -22,7 +22,7 @@ import {
 /** The generic dialog of a setup that fails (F-0410's). */
 export const GENERIC_DIALOG = 'An error occurred setting up the container.';
 
-/** Opens `folder` and runs Reopen in Container: the details of the failure dialog, whether it took more than a few seconds, the containers, networks and derived images the attempt made, and whether a forbidden text showed. */
+/** Opens `folder` and runs Reopen in Container: the details of the failure dialog (empty when none shows), whether it took more than a few seconds, the containers, networks and derived images the attempt made, and whether a forbidden text showed. */
 export async function failedConnectOf(
   folder: string,
 ): Promise<[string, boolean, string[], boolean]> {
@@ -32,9 +32,10 @@ export async function failedConnectOf(
     const began = Date.now();
     const mark = containersLog().length;
     await reopenStarted(window);
-    const dialog = await waitForDialog(window, 90_000);
+    // A connect that goes on instead shows no dialog, which reads as empty details for the comparison to decide.
+    const dialog = await waitForDialog(window, 90_000).catch(() => undefined);
     return [
-      dialog.details,
+      dialog?.details ?? '',
       Date.now() - began > FEW_SECONDS,
       [
         ...(await devContainersOf(folder)),
