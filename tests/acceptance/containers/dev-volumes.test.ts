@@ -3,14 +3,19 @@ import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {
   activeEditorTextOf,
+  closeWindow,
   containersLogStampedSince,
+  devContainerFolder,
   inWindow,
+  reopenInContainer,
   runLabelArguments,
   runScopedName,
   variable,
   waitFor,
 } from '../windows/harness.ts';
+import {openFolderWindow, removeContainers} from '../windows/folder-windows.ts';
 import {
+  activeSideBar,
   answerDialog,
   hoverCleared,
   notificationCentre,
@@ -31,6 +36,9 @@ const execFileAsync = promisify(execFile);
 
 /** The name of the view. */
 const VOLUMES = 'Dev Volumes';
+
+/** The folder of the connected window the focus row opens, which is its group's label in the Dev Containers view. */
+const FOLDER = 'c6101-focus';
 
 /** The label that makes a volume the extension's own unique one, and the one that names its repository. */
 const UNIQUE = 'vsch.local.repository.unique';
@@ -732,5 +740,42 @@ describe('the Dev Volumes view (card containers-167)', function () {
     await listing(volume);
     const lines = await tooltipOf(volume);
     deepStrictEqual(lines.at(-1), [running, stopped, created].join(', '));
+  });
+
+  it('F-0904 AC-16 (c6101-focus): in a window connected to a dev container, Remote Explorer: Focus on Dev Volumes View shows Dev Containers, the connected folder’s group and Dev Volumes', async () => {
+    const folder = devContainerFolder(FOLDER, {name: 'Focus'});
+    const window = await openFolderWindow(folder);
+    try {
+      await reopenInContainer(window);
+      await inWindow(window, 'devVolumes.focus');
+      /** Whether the Dev Containers view lists the connected folder's group. */
+      async function groupShown(): Promise<boolean> {
+        return ((await rowDetails(window, 'Dev Containers')) ?? []).some(
+          each => each.label === FOLDER,
+        );
+      }
+      await waitFor(
+        'the Dev Volumes view and the folder’s group',
+        async () =>
+          (await remoteExplorerSections(window)).includes(VOLUMES) &&
+          (await groupShown()),
+        30_000,
+      ).catch(() => undefined);
+      deepStrictEqual(
+        {
+          sideBar: await activeSideBar(window),
+          sections: await remoteExplorerSections(window),
+          group: await groupShown(),
+        },
+        {
+          sideBar: 'Remote Explorer',
+          sections: ['Dev Containers', FOLDER, VOLUMES, 'Help and feedback'],
+          group: true,
+        },
+      );
+    } finally {
+      await closeWindow(window);
+      await removeContainers(folder);
+    }
   });
 });
