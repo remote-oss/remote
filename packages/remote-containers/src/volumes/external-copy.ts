@@ -38,7 +38,7 @@ export async function copiedExternal(
   try {
     for (const file of await ports.filesUnder(folder)) {
       await ports.place(
-        posix.join(EXTERNAL_COPY_ROOT, file.relative),
+        posix.join('/tmp', file.relative),
         file.localFile,
         file.executable,
       );
