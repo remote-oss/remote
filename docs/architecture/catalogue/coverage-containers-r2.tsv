@@ -751,7 +751,7 @@ F-0413.AC-49	todo
 F-0413.AC-50	acceptance	
 F-0413.AC-51	acceptance	
 F-0413.AC-52	acceptance	
-F-0413.AC-53	open	(c6033-static)
+F-0413.AC-53	open	(c6033-static), (c5957-dialog), (c5957-recovery), (c5957-buttons), (c5872-more-actions), (c5872-escape), (c5872-second-attempt), (c5894-wizard-yaml), (c5841-pull), (c5841-external-network), (c5841-port), (c5841-exits), (c143-plugin-bad-setting), (c5841-unknown-service), (c5920-unnamed-service), (c5896-image-and-compose), (c5896-build-and-compose), (c143-invalid), (c5898-invalid-sources), (c5867-name-held), (c5897-inactive-profile), (c143-failures)
 F-0413.AC-54	acceptance	
 F-0413.AC-55	acceptance	
 F-0413.AC-56	acceptance	
