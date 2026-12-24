@@ -564,6 +564,7 @@ const CONTAINERS_A_FILES: readonly string[] = [
   'authoring.test.ts',
   'cache-volume.test.ts',
   'compose-checks.test.ts',
+  'compose-commands.test.ts',
   'compose-dialog-actions.test.ts',
   'compose-empty-lists.test.ts',
   'compose-engine.test.ts',
@@ -1744,6 +1745,7 @@ export function launchesOf(root: string): Launch[] {
         'attach.test.ts',
         'clean-up.test.ts',
         'clone.test.ts',
+        'dotfiles-ssh.test.ts',
         'explore-volume.test.ts',
         'gpg-ssh.test.ts',
         'host-requirements-ssh.test.ts',
@@ -2352,6 +2354,7 @@ export function launchesOf(root: string): Launch[] {
       files: [
         'agent-reachable.test.ts',
         'agent-reconnect.test.ts',
+        'dotfiles-agent.test.ts',
         'gpg-agent.test.ts',
       ],
       environment: {GNUPGHOME: `${RUN_FOLDER_TOKEN}/gnupg`},

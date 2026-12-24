@@ -296,19 +296,23 @@ describe('the wizard on an existing Compose file (card containers-145)', functio
     }
   });
 
-  it('F-0413 AC-13 (c5894-wizard-yaml-part): a compose file with a YAML error picked in the wizard gives core’s command-error dialog with the YAML diagnostic and one OK, and nothing is written', async () => {
+  it('F-0413 AC-13 (c5894-wizard-yaml): a compose file with a YAML error picked in the wizard gives core’s command-error dialog with the YAML diagnostic and one OK, leaving the wizard’s quick input open, and nothing is written', async () => {
     await withWindow(
-      'c5894-wizard-yaml-part',
+      'c5894-wizard-yaml',
       {'docker-compose.yml': 'services: [unclosed\n'},
       async (window, folder) => {
         await fromEntry(window, 'docker-compose.yml', picked =>
           paletteRun(picked, WIZARD_COMMAND),
         );
         const dialog = await waitForDialog(window, 60_000);
+        const underDialog = (await quickPickOf(window))?.placeholder;
         await answerDialog(window, 'OK');
+        await new Promise(resolve => setTimeout(resolve, 3000));
+        const afterOk = (await quickPickOf(window))?.placeholder;
         deepStrictEqual(
           {
             message: dialog.message,
+            quickInput: {underDialog, afterOk},
             buttons: dialog.buttons,
             detail: {
               given: dialog.details !== '',
@@ -318,6 +322,10 @@ describe('the wizard on an existing Compose file (card containers-145)', functio
           },
           {
             message: `Command '${WIZARD_COMMAND}' resulted in an error`,
+            quickInput: {
+              underDialog: CHOOSER_PLACEHOLDER,
+              afterOk: CHOOSER_PLACEHOLDER,
+            },
             buttons: ['OK'],
             detail: {given: true, composeString: false},
             files: ['docker-compose.yml'],
