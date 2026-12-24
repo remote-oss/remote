@@ -939,8 +939,7 @@ export function containerLifecycleOf(dependencies: {
       mounts: [
         ...(request.cacheVolume
           ? [
-              composeResolution.kind === 'ready' ||
-              request.composeWorkspaceMount !== undefined
+              composeResolution.kind === 'ready'
                 ? EXTERNAL_VOLUME_MOUNT
                 : VOLUME_MOUNT,
             ]
