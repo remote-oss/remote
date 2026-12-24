@@ -260,13 +260,13 @@
       "path": "tests/acceptance/containers-wsl-distro-only"
     },
     {
+      "path": "tests/acceptance/containers-wsl-window"
+    },
+    {
       "path": "tests/acceptance/containers-desktop"
     },
     {
       "path": "tests/acceptance/containers-desktop-trust"
-    },
-    {
-      "path": "tests/acceptance/containers-wsl-window"
     },
     {
       "path": "tests/acceptance/explorer-alone"
