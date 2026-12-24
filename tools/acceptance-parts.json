@@ -211,7 +211,7 @@
       "context.test.ts": 0.5,
       "engine-checks.test.ts": 0.5,
       "engine-settings.test.ts": 1.1,
-      "engine-windows.test.ts": 6.2,
+      "engine-windows.test.ts": 8.2,
       "multi-root-row.test.ts": 1,
       "open-config-details.test.ts": 0.2,
       "open-config-file.test.ts": 0.1,
@@ -654,7 +654,7 @@
       "host-shutdown.test.ts": 8,
       "missing-docker.test.ts": 0.6,
       "recovery.test.ts": 5,
-      "reopen-in-ssh.test.ts": 5,
+      "reopen-in-ssh.test.ts": 6.5,
       "reopen-workspace.test.ts": 1,
       "tag-hash.test.ts": 4,
       "volume-clone.test.ts": 3
@@ -844,7 +844,7 @@
       "dotfiles-ssh.test.ts": "the one row of cards #5942 and #5954 (F-1007 AC-23): a container start, a rebuild that makes a new container, and the clone from the served repository each time, like tag-hash.test.ts; 2 minutes for the file in a local run on card #5954's fix, with no hosted measurement of a rebuild that makes a new container yet",
       "host-shutdown.test.ts": "the four shutdown rows of cards #5665 and #5736 (F-0417 AC-29, AC-31, AC-32), four container starts like tag-hash.test.ts, two of them waiting forty seconds after the close, and the pinned sshd built or restored for the two runner rows, with no hosted measurement yet",
       "recovery.test.ts": "the daemon-down row of card #5633 (F-0202 AC-63) adds one container start and two reloads to the failed build's 0.8, like tag-hash.test.ts, with no hosted measurement yet",
-      "reopen-in-ssh.test.ts": "the four Reopen Folder in SSH rows of cards #5613 and #5614 (F-0406 AC-4, AC-15, AC-19, AC-37), four container starts and a reload like tag-hash.test.ts, measured on a hosted run at 4febb018f: 4 passing in 2 minutes (job 158383839703), and the three rows of card #5812 (F-0504 AC-19, AC-20), one container start each with no reload, with no hosted measurement yet",
+      "reopen-in-ssh.test.ts": "the four Reopen Folder in SSH rows of cards #5613 and #5614 (F-0406 AC-4, AC-15, AC-19, AC-37), four container starts and a reload like tag-hash.test.ts, measured on a hosted run at 4febb018f: 4 passing in 2 minutes (job 158383839703), and the three rows of card #5812 (F-0504 AC-19, AC-20), one container start each with no reload, with no hosted measurement yet; The row of F-0419 AC-38 (card #6113) adds one container start on the host's engine and four volume reads, a minute and a half, with no hosted measurement yet",
       "reopen-workspace.test.ts": "the two Reopen in Container and Reopen Folder in SSH rows of a saved workspace over SSH (card #5690, F-0401 AC-16, F-0406 AC-31 part), each opening a workspace window and starting a container, measured on a hosted run at 121206e1f: 2 passing in 1 minute (job 158404018702)",
       "volume-clone.test.ts": "the SSH volume clone row of card #5514 (F-0406 AC-35), one clone and a build like first-clone.test.ts, with no hosted measurement yet"
     },
@@ -883,6 +883,7 @@
     "containers-context": {
       "attached-refusals.test.ts": "not measured: an estimate for the three rows of F-0109 AC-38 (card #5718) in one window attached to a container the rows start, with no hosted measurement yet",
       "attach-merge.test.ts": "Not measured: an estimate of 12 for the four rows of F-0602 AC-48 to AC-51, each starting a container and attaching in a window, one of them stopping and starting it again; the first run of the proof names the minutes.",
+      "engine-windows.test.ts": "not measured: the F-0419 AC-38 row of card #6112 adds a second daemon (the dind image's start) and one container start on it to the file's earlier rows, two minutes, with no hosted measurement yet",
       "multi-root-row.test.ts": "one row of F-0901 AC-18 that opens a workspace window and connects it to a dev container, measured locally at 27 seconds, with no hosted measurement yet",
       "subfolders.test.ts": "Not measured: two rows, each opening a window and attaching; the first run of the proof names the minutes."
     },

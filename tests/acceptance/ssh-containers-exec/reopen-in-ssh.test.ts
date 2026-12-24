@@ -12,6 +12,7 @@ import {deepStrictEqual} from 'node:assert';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {
+  ownEngineDocker,
   putRunEnvironmentBack,
   type SshEngineHost,
   sshEngineHost,
@@ -41,6 +42,12 @@ import {
   withoutAdministratorMark,
 } from '../windows/renderer.ts';
 import {VIEW, rowsWhen} from '../windows/dev-containers-view.ts';
+import {
+  freeVscodeVolume,
+  localVolumeCreation,
+  vscodeMountOf,
+  vscodeVolumeOn,
+} from '../windows/vscode-volume.ts';
 import {hostLines, reopenEntries, wholeIndicatorMenu} from './host-clone.ts';
 
 const execFileAsync = promisify(execFile);
@@ -57,6 +64,7 @@ const KEEP_RUNNING = 'c5614-ssh-keep-running';
 const SSH_TAIL = 'c5812-ssh-tail';
 const SSH_TAIL_NONAME = 'c5812-ssh-noname';
 const SSH_MENU = 'c5812-ssh-menu';
+const OTHER_DAEMON = 'c6091-remote-ssh-daemon';
 const CONTAINER_NAME = 'Reopen In Ssh';
 
 /** A configuration name short enough that core's 40-character cut of the indicator leaves the tail whole. */
@@ -447,6 +455,50 @@ describe('Reopen Folder in SSH from a container opened from a window on an SSH h
       }
     } finally {
       await clearAway(SSH_MENU);
+    }
+  });
+
+  it('F-0419 AC-38 (c6091-remote-ssh-daemon): a dev container made from a window on the SSH host with the cache volume at its default, and the volume it mounts at /vscode, are on the host’s engine, and this machine’s engine gets no container and no new vscode volume', async () => {
+    function hostDocker(...argv: string[]): Promise<string> {
+      return engineHost().inHost('docker', ...argv);
+    }
+    // The run's own containers that mount a vscode volume, and the volume, go first on both engines, so that what the row reads
+    // afterwards was created by it; the comparison holds that this succeeded.
+    await freeVscodeVolume(
+      ownEngineDocker,
+      `label=remote-oss.acceptance.run=${variable('HARNESS_RUN_ID')}`,
+    );
+    await freeVscodeVolume(hostDocker);
+    const localBefore = await localVolumeCreation();
+    const hostBefore = (await vscodeVolumeOn(hostDocker))
+      ? 'present'
+      : 'absent';
+    await containerWindow(OTHER_DAEMON, {});
+    try {
+      deepStrictEqual(
+        {
+          before: {local: localBefore, host: hostBefore},
+          hostMount: await vscodeMountOf(hostDocker, folderOf(OTHER_DAEMON)),
+          hostVolume: await vscodeVolumeOn(hostDocker),
+          localSame: (await localVolumeCreation()) === localBefore,
+          localContainer:
+            (await ownEngineDocker(
+              'ps',
+              '-aq',
+              '--filter',
+              `label=devcontainer.local_folder=${folderOf(OTHER_DAEMON)}`,
+            )) !== '',
+        },
+        {
+          before: {local: 'absent', host: 'absent'},
+          hostMount: 'vscode',
+          hostVolume: true,
+          localSame: true,
+          localContainer: false,
+        },
+      );
+    } finally {
+      await clearAway(OTHER_DAEMON);
     }
   });
 });
