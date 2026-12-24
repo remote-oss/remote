@@ -12,7 +12,7 @@ import {
   onHost,
   openWindow,
   runShellTask,
-  terminalNames,
+  shownTerminalNames,
   variable,
   waitFor,
 } from '../windows/harness.ts';
@@ -206,7 +206,7 @@ describe('the extension in the core flows of an SSH window (card connect-125)', 
       await inWindow(folder, 'workbench.action.terminal.new');
       await waitFor(
         'the first terminal',
-        async () => (await terminalNames(folder)).length === 1,
+        async () => (await shownTerminalNames(folder)).length === 1,
         30_000,
       );
       await new Promise(resolve => setTimeout(resolve, 5000));
@@ -216,7 +216,7 @@ describe('the extension in the core flows of an SSH window (card connect-125)', 
       await inWindow(folder, 'workbench.action.terminal.new');
       await waitFor(
         'two terminals',
-        async () => (await terminalNames(folder)).length === 2,
+        async () => (await shownTerminalNames(folder)).length === 2,
         30_000,
       );
       // 5.2: the code command opens a host file in the window.

@@ -10,9 +10,9 @@ import {
   appendScript,
   closeWindow,
   connectedWithin,
+  endHostSsh,
   fingerprintOf,
   hostAnswer,
-  hostConnections,
   inWindow,
   kill,
   noHelperWithin,
@@ -38,6 +38,7 @@ import {
   hostLinks,
   LINK_PATTERN,
 } from '../windows/agent-links.ts';
+import {skipWhereNoLocalServer} from '../windows/client-skips.ts';
 
 /** The alias that forwards the run's agent, and the one that does not. */
 const FORWARDING = 'agentfwd';
@@ -134,13 +135,7 @@ describe('F-2311, agent forwarding into a server that is already running (card c
     try {
       await connectedWithin('c99-back', INSTALL_MILLISECONDS);
       const before = await linkTargets();
-      let ended = 0;
-      for (const connection of await hostConnections()) {
-        if (connection.program === 'ssh') {
-          process.kill(connection.processId);
-          ended += 1;
-        }
-      }
+      const ended = await endHostSsh();
       await waitFor(
         'the window to be connected again',
         async () => {
@@ -248,7 +243,8 @@ describe('F-2311, agent forwarding into a server that is already running (card c
     return /^\/tmp\/vscode-ssh-auth-sock-\d+$/.test(socket);
   }
 
-  it('F-2311 AC-18 (c99-setting-to-true): with the setting false at connect and then true, nothing is shown and new terminals keep the session socket, also after a reload with the local server running; after Kill Local Connection Server and the reconnect they get a link and list the keys', async () => {
+  it('F-2311 AC-18 (c99-setting-to-true): with the setting false at connect and then true, nothing is shown and new terminals keep the session socket, also after a reload with the local server running; after Kill Local Connection Server and the reconnect they get a link and list the keys', async function () {
+    skipWhereNoLocalServer(this);
     await keepingSettings(async () => {
       const result = await afterChange('c99-to-true', false);
       const [connect, changed, reload, killed] = result.steps;
