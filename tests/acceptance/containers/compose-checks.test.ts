@@ -9,12 +9,18 @@ import {
   containersLogSince,
   devContainersOf,
   inWindow,
+  nextEmptyWindow,
+  openWindowNames,
   reopenStarted,
+  startInWindow,
   variable,
   waitFor,
   windowState,
 } from '../windows/harness.ts';
-import {openFolderWindow} from '../windows/folder-windows.ts';
+import {
+  openedByQuickOpen,
+  openFolderWindow,
+} from '../windows/folder-windows.ts';
 import {
   answerDialog,
   answerDialogAt,
@@ -24,6 +30,7 @@ import {
   pressEscape,
   notifications,
   primaryButtonOf,
+  problemsOf,
   statusBarText,
   titledPagesAt,
   waitForDialog,
@@ -37,21 +44,22 @@ import {
   composeNetworks,
   containerNamesOf,
   derivedImagesOf,
+  FEW_SECONDS,
   docker,
   type ComposeFolderOptions,
+  printedIn,
   removeComposeContainers,
+  serviceContainerOf,
   serviceLines,
   volumeNamesOf,
   withComposeString,
 } from '../windows/compose-support.ts';
+import {indicatorMenu} from '../windows/authoring-support.ts';
 import {coreButtons} from '../windows/platform-forms.ts';
 import {recoveryButtons} from '../windows/dialog-reading.ts';
 
 /** The generic dialog of a setup that fails (F-0410's). */
 const GENERIC_DIALOG = 'An error occurred setting up the container.';
-
-/** How long the generic dialog may take to come after Reopen, in milliseconds: a few seconds. */
-const FEW_SECONDS = 30_000;
 
 /** The detail of the dialog of a start that fails because a host port is taken (S019). */
 const PORT_IN_USE =
@@ -73,6 +81,68 @@ async function placeOf(name: string): Promise<{
     editor: state?.activeTab?.uri,
     preview: state?.activeTab?.preview,
     indicator: await statusBarText(name, 'status.host').catch(() => ''),
+  };
+}
+
+/** The `[severity, message]` of the problems the editor lists for the configuration file of window `name`, once two reads 2 s apart agree, sorted. */
+async function configurationProblemsOf(name: string): Promise<string[][]> {
+  async function read(): Promise<string[][]> {
+    return (await problemsOf(name))
+      .filter(problem => problem.file === '.devcontainer/devcontainer.json')
+      .map(problem => [problem.severity, problem.message])
+      .sort((left, right) => left.join().localeCompare(right.join()));
+  }
+  let last = JSON.stringify(await read());
+  await waitFor(
+    'the problems of the configuration file to stop changing',
+    async () => {
+      await new Promise(resolve => setTimeout(resolve, 2_000));
+      const now = JSON.stringify(await read());
+      const settled = now === last && now !== '[]';
+      last = now;
+      return settled;
+    },
+    60_000,
+  );
+  return JSON.parse(last) as string[][];
+}
+
+/** What a container made by F-0412's own paths shows of a Compose configuration beside `image` or `build`. */
+async function nonComposeReadOf(
+  containerId: string,
+  folderName: string,
+  logLines: readonly string[],
+): Promise<{
+  imageIsFromTheImagePath: boolean;
+  composeStep: string[];
+  composeLabels: string[];
+  workspaceMounts: string[];
+}> {
+  function inspected(format: string): Promise<string> {
+    return docker('inspect', '-f', format, containerId);
+  }
+  const labels = JSON.parse(
+    await inspected('{{json .Config.Labels}}'),
+  ) as Record<string, string>;
+  const mounts = JSON.parse(await inspected('{{json .Mounts}}')) as Array<{
+    Destination: string;
+  }>;
+  const configuredImage = await inspected('{{.Config.Image}}');
+  const imageId = await inspected('{{.Image}}');
+  const derived = await derivedImagesOf(folderName);
+  return {
+    imageIsFromTheImagePath:
+      configuredImage === variable('HARNESS_DEVCONTAINER_IMAGE') ||
+      derived.some(derivedId => imageId.includes(derivedId)),
+    composeStep: logLines.filter(line =>
+      /\bdocker(?:-compose| compose)\s/u.test(line),
+    ),
+    composeLabels: Object.keys(labels).filter(key =>
+      key.startsWith('com.docker.compose.'),
+    ),
+    workspaceMounts: mounts
+      .map(mount => mount.Destination)
+      .filter(destination => destination.startsWith('/workspace')),
   };
 }
 
@@ -417,6 +487,31 @@ describe('the checks of a Compose configuration before and while it connects (ca
   });
 });
 
+/** The ids of every container, running or not. */
+async function containerIdsOf(): Promise<string[]> {
+  return (await docker('ps', '--all', '--quiet', '--no-trunc'))
+    .split('\n')
+    .filter(line => line !== '');
+}
+
+/** The services of the containers of Compose project `project`, each with its id, in the order of the services. */
+async function projectServicesOf(project: string): Promise<string[]> {
+  return (
+    await docker(
+      'ps',
+      '--all',
+      '--no-trunc',
+      '--filter',
+      `label=com.docker.compose.project=${project}`,
+      '--format',
+      '{{.Label "com.docker.compose.service"}}',
+    )
+  )
+    .split('\n')
+    .filter(line => line !== '')
+    .sort();
+}
+
 describe('a Compose start that fails (F-0413 7.E5–7.E9)', function () {
   this.timeout(600_000);
 
@@ -638,5 +733,213 @@ describe('a Compose start that fails (F-0413 7.E5–7.E9)', function () {
       volumes: [],
       images: [],
     });
+  });
+
+  it('F-0413 AC-37 (c5896-image-and-compose): image beside dockerComposeFile warns twice and builds by F-0412’s image path, with no Compose step, label or workspace mount', async () => {
+    const folderName = 'c5896-image-and-compose';
+    const folder = composeFolder({
+      name: folderName,
+      place: 'devcontainer',
+      configuration: {image: variable('HARNESS_DEVCONTAINER_IMAGE')},
+    });
+    const name = await openFolderWindow(folder);
+    try {
+      await openedByQuickOpen(name, 'devcontainer.json');
+      const problems = await configurationProblemsOf(name);
+      const mark = containersLog().length;
+      await reopenStarted(name);
+      // With no workspace mount the folder the configuration names is not in the container: core says so once connected.
+      await waitForDialog(name, 300_000);
+      await answerDialog(name, 'Cancel');
+      const [containerId = ''] = await devContainersOf(folder);
+      deepStrictEqual(
+        {
+          problems,
+          ...(await nonComposeReadOf(
+            containerId,
+            folderName,
+            containersLogSince(mark),
+          )),
+        },
+        {
+          problems: [
+            [
+              'warning',
+              'Matches multiple schemas when only one must validate.',
+            ],
+            ['warning', 'Property image is not allowed.'],
+          ],
+          imageIsFromTheImagePath: true,
+          composeStep: [],
+          composeLabels: [],
+          workspaceMounts: [],
+        },
+      );
+    } finally {
+      await closeWindow(name).catch(() => undefined);
+    }
+  });
+
+  it('F-0413 AC-38 (c5896-build-and-compose): a build beside dockerComposeFile warns three times and builds the Dockerfile by F-0412’s path, with no Compose step, label or workspace mount, and core’s Workspace does not exist dialog', async () => {
+    const folderName = 'c5896-build-and-compose';
+    const folder = composeFolder({
+      name: folderName,
+      place: 'devcontainer',
+      configuration: {
+        build: {dockerfile: 'Dockerfile'},
+        service: 'app',
+        workspaceFolder: '/workspace',
+      },
+    });
+    writeFileSync(
+      path.join(folder, '.devcontainer', 'Dockerfile'),
+      `FROM ${variable('HARNESS_DEVCONTAINER_IMAGE')}\nRUN echo c5896 > /built-marker\n`,
+    );
+    const name = await openFolderWindow(folder);
+    let opened = name;
+    try {
+      await openedByQuickOpen(name, 'devcontainer.json');
+      const problems = await configurationProblemsOf(name);
+      const mark = containersLog().length;
+      await startInWindow(name, 'remote-containers.reopenInContainer');
+      // The window opens /workspace in the container, and takes that folder's name.
+      opened = 'workspace';
+      await waitFor(
+        'the reopened window',
+        () => Promise.resolve(openWindowNames().includes(opened)),
+        300_000,
+      );
+      await waitFor(
+        'the container of the window',
+        async () => (await devContainersOf(folder)).length > 0,
+        300_000,
+      );
+      const [containerId = ''] = await devContainersOf(folder);
+      const read = {
+        problems,
+        marker: await printedIn(containerId, 'cat /built-marker'),
+        ...(await nonComposeReadOf(
+          containerId,
+          folderName,
+          containersLogSince(mark),
+        )),
+      };
+      // Where the folder exists in the container, core shows no dialog: the wait is short, and the read says `none`.
+      const dialog = await waitForDialog(opened, 120_000).catch(
+        () => undefined,
+      );
+      await answerDialog(opened, 'Cancel').catch(() => undefined);
+      deepStrictEqual(
+        {
+          ...read,
+          dialog:
+            dialog === undefined
+              ? 'none'
+              : {
+                  message: dialog.message,
+                  details: dialog.details,
+                  buttons: [...dialog.buttons].sort(),
+                },
+        },
+        {
+          problems: [
+            [
+              'warning',
+              'Matches multiple schemas when only one must validate.',
+            ],
+            ['warning', 'Property dockerComposeFile is not allowed.'],
+            ['warning', 'Property service is not allowed.'],
+          ],
+          marker: 'c5896',
+          imageIsFromTheImagePath: true,
+          composeStep: [],
+          composeLabels: [],
+          workspaceMounts: [],
+          dialog: {
+            message: 'Workspace does not exist',
+            details: 'Please select another workspace to open.',
+            buttons: ['Cancel', 'Open Workspace...'],
+          },
+        },
+      );
+    } finally {
+      await closeWindow(opened).catch(() => undefined);
+    }
+  });
+
+  it('F-0413 AC-69 (c5897-inactive-profile): a primary service under an inactive profile reaches no connection, creates no app or tools container and removes none, and the connect notification stays with Close Remote Connection as its exit', async () => {
+    const name = 'c5897-inactive-profile';
+    const project = `${name}_devcontainer`;
+    const folder = composeFolder({
+      name,
+      place: 'devcontainer',
+      composeText: [
+        'services:',
+        ...serviceLines('app', ['    profiles: ["dev"]']),
+        ...serviceLines('db'),
+        ...serviceLines('tools', ['    profiles: ["extra"]']),
+        '',
+      ].join('\n'),
+    });
+    const kept = await containerIdsOf();
+    const window = await openFolderWindow(folder);
+    let empty: string | undefined;
+    try {
+      await reopenStarted(window);
+      const reads: unknown[] = [];
+      const databases: string[] = [];
+      for (let round = 0; round < 2; round += 1) {
+        await new Promise(resolve => setTimeout(resolve, 30_000));
+        const now = await containerIdsOf();
+        databases.push(await serviceContainerOf(project, 'db'));
+        reads.push({
+          connecting: (await notifications(window)).some(each =>
+            each.includes('Connecting to Dev Container'),
+          ),
+          dialog: await dialogOf(window).catch(() => undefined),
+          connected: (await statusBarText(window, 'status.host')).startsWith(
+            'Dev Container',
+          ),
+          services: await projectServicesOf(project),
+          removed: kept.filter(each => !now.includes(each)),
+        });
+      }
+      const menu = await indicatorMenu(window);
+      empty = await nextEmptyWindow(() =>
+        inWindow(window, 'workbench.action.remote.close'),
+      );
+      const state = await windowState(empty);
+      const once = {
+        connecting: true,
+        dialog: undefined,
+        connected: false,
+        services: ['db'],
+        removed: [],
+      };
+      deepStrictEqual(
+        {
+          reads,
+          sameDatabase: [databases[0] === databases[1], databases[0] !== ''],
+          close: menu.includes('Close Remote Connection'),
+          emptied: [state.remoteName, state.folders],
+          appContainer: await serviceContainerOf(project, 'app'),
+          toolsContainer: await serviceContainerOf(project, 'tools'),
+        },
+        {
+          reads: [once, once],
+          sameDatabase: [true, true],
+          close: true,
+          emptied: [null, []],
+          appContainer: '',
+          toolsContainer: '',
+        },
+      );
+    } finally {
+      await closeWindow(window).catch(() => undefined);
+      if (empty !== undefined) {
+        await closeWindow(empty).catch(() => undefined);
+      }
+      await removeComposeContainers();
+    }
   });
 });

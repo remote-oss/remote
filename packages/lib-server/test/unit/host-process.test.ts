@@ -71,6 +71,23 @@ describe('a process on the exec server’s host', () => {
     );
   });
 
+  it('starts the process in the folder of the host the request names, and in none when it names none', async () => {
+    const named = sceneOf();
+    const none = sceneOf();
+    await spawnOnHost(named.server, {
+      ...requestOf(),
+      workingDirectory: '/home/u/w',
+    });
+    await spawnOnHost(none.server, requestOf());
+    deepStrictEqual(
+      [named.asked[0]?.options, none.asked[0]?.options],
+      [
+        {env: {DOCKER_HOST: 'tcp://host:2375'}, cwd: '/home/u/w'},
+        {env: {DOCKER_HOST: 'tcp://host:2375'}},
+      ],
+    );
+  });
+
   it('reads a process id that arrives in pieces whole, and what follows it on the same message is output', async () => {
     const scene = sceneOf({firstLines: ['42', '42\nfirst ']});
     const spawned = await spawnOnHost(scene.server, requestOf());
