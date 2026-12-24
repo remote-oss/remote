@@ -199,12 +199,14 @@ function sshTimeoutLines(): string[] {
     .map(line => line.slice('[ssh] '.length));
 }
 
-/** The pids of the processes whose command line holds `fragment`, other than the search itself: by `pgrep -f`, and on Windows, which has none, from the client's process list. */
+/** The processes whose command line holds `fragment`, other than the search itself: pids by `pgrep -f`, and on Windows, which has none, each pid with its command line from the client's process list. */
 async function processesWith(fragment: string): Promise<string[]> {
   if (process.platform === 'win32') {
-    return idsHoldingInOrder(clientProcesses(), [fragment], process.pid).map(
-      String,
-    );
+    const table = clientProcesses();
+    const held = new Set(idsHoldingInOrder(table, [fragment], process.pid));
+    return table
+      .filter(each => held.has(Number(each.processId)))
+      .map(each => `${each.processId} ${each.commandLine}`);
   }
   try {
     const {stdout} = await execFileAsync('pgrep', ['-f', '--', fragment]);
@@ -1415,7 +1417,7 @@ describe('jump hosts and proxy commands (card #2601)', function () {
         alias,
         [],
         'fails',
-        outcome => {
+        async outcome => {
           const picks = recordLines('pick', alias);
           const first = picks[0];
           const answered = picks.find(line => line.answer !== 'held');
@@ -1426,10 +1428,12 @@ describe('jump hosts and proxy commands (card #2601)', function () {
               first?.held === true &&
               first.time < dialogTime &&
               (answered === undefined || answered.time >= dialogTime),
+            left: await processesWith(file),
           };
         },
         {
           file,
+          dialogMayBeMissing: true,
           script: [
             {
               surface: 'pick',
@@ -1449,6 +1453,7 @@ describe('jump hosts and proxy commands (card #2601)', function () {
             ? reasonless(alias)
             : `Could not establish connection to "${alias}": The connection timed out.`,
         stillOpen: true,
+        left: [],
       });
     } catch (caught) {
       const sshd = (await sshdLog(since)).join('\n');
