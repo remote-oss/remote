@@ -26,7 +26,7 @@ function createdNow(path: string): 'created' | 'exists' {
     closeSync(openSync(path, 'wx'));
     return 'created';
   } catch (caught) {
-    if (codeOf(caught) === 'EEXIST') {
+    if (codeOf(caught) === 'EEXIST' || codeOf(caught) === 'ENOENT') {
       return 'exists';
     }
     throw caught;
