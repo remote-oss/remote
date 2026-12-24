@@ -1,5 +1,6 @@
 import {deepStrictEqual} from 'node:assert';
-import {execFile} from 'node:child_process';
+import {execFile, spawn} from 'node:child_process';
+import {readFileSync} from 'node:fs';
 import {mkdtemp, rm, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
@@ -621,13 +622,39 @@ describe('Host requirements rows (card containers-202, F-0206)', function () {
     try {
       const first = await connectedAnyway(folder);
       const [containerId = ''] = await devContainersOf(folder);
+      const events: string[] = [];
+      const watcher = spawn('docker', [
+        'events',
+        '--filter',
+        `container=${containerId}`,
+        '--format',
+        '{{.TimeNano}} {{.Action}} signal={{index .Actor.Attributes "signal"}}',
+      ]);
+      watcher.stdout.on('data', (chunk: Buffer) => {
+        for (const line of chunk.toString().split('\n').filter(Boolean)) {
+          const [nano = '0', ...rest] = line.split(' ');
+          events.push(
+            `${new Date(Number(BigInt(nano) / 1_000_000n)).toISOString()} ${rest.join(' ')}`,
+          );
+        }
+      });
+      process.stderr.write(
+        `c6051-closing-first: ${new Date().toISOString()}\n`,
+      );
       await closeWindow(first);
+      process.stderr.write(`c6051-closed-first: ${new Date().toISOString()}\n`);
       const results: unknown[] = [];
       for (const action of [
         ...Array.from({length: 3}, () => 'Open in Container in Current Window'),
         'Open in Container in New Window',
       ]) {
+        process.stderr.write(
+          `c6051-rowstop-begin: ${new Date().toISOString()}\n`,
+        );
         await docker('stop', containerId);
+        process.stderr.write(
+          `c6051-rowstop-end: ${new Date().toISOString()}\n`,
+        );
         const starter = await openFolderWindow(
           devContainerFolder(`${label}-start-${String(results.length)}`),
         );
@@ -648,11 +675,24 @@ describe('Host requirements rows (card containers-202, F-0206)', function () {
             containerId,
           ]);
           process.stderr.write(
-            `c6051-after: inspect=${stdout.trim()} results=${JSON.stringify(results)} log=${JSON.stringify(containersLog().slice(logMark))}\n`,
+            `c6051-after: ${new Date().toISOString()} inspect=${stdout.trim()} results=${JSON.stringify(results)} log=${JSON.stringify(containersLog().slice(logMark))}\n`,
           );
+          process.stderr.write(
+            `c6051-events: ${JSON.stringify(events.splice(0))}\n`,
+          );
+          const helperLog = containersLog()
+            .map(line => /the helper logs to (.*)$/.exec(line)?.[1])
+            .filter((each): each is string => each !== undefined)
+            .pop();
+          if (helperLog !== undefined) {
+            process.stderr.write(
+              `c6051-helper: ${JSON.stringify(readFileSync(helperLog, 'utf8').split('\n').slice(-80))}\n`,
+            );
+          }
         }
         await closeWindow(label).catch(() => undefined);
       }
+      watcher.kill();
       deepStrictEqual(results, [
         ...Array.from({length: 3}, () => [[], [], 'running']),
         [[], [], 'running'],
