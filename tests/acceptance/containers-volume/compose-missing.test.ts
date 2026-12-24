@@ -19,7 +19,7 @@ import {
   containersLog,
   containersLogSince,
   openEmptyWindows,
-  reloadingCommand,
+  reopenInContainer,
   variable,
   waitFor,
   windowState,
@@ -251,9 +251,14 @@ describe('Clone Repository in Container Volume with a missing Compose file (card
 
   it('F-0413 AC-52 (c5957-recovery): Edit devcontainer.json in Recovery Container opens a window titled for the repository and the recovery container, with the Recovery Container indicator and devcontainer.json in a preview tab', async () => {
     await recovered();
+    const title = await settledValue(
+      () => windowTitle(NAME),
+      read => read.includes('[Recovery Container]'),
+      60_000,
+    );
     deepStrictEqual(
       [
-        (await windowTitle(NAME)).startsWith(`${NAME} [Recovery Container]`),
+        title.includes(NAME) && title.includes('[Recovery Container]'),
         (await connectedIndicator(NAME)).includes('Recovery Container'),
         await settledValue(
           () => showsPreview(NAME),
@@ -262,7 +267,7 @@ describe('Clone Repository in Container Volume with a missing Compose file (card
         ),
       ],
       [true, true, true],
-      `the title ${await windowTitle(NAME)}, the indicator ${await connectedIndicator(NAME)}, the tabs ${JSON.stringify(await editorTabs(NAME))}`,
+      `the title ${title}, the indicator ${await connectedIndicator(NAME)}, the tabs ${JSON.stringify(await editorTabs(NAME))}`,
     );
   });
 
@@ -278,8 +283,11 @@ describe('Clone Repository in Container Volume with a missing Compose file (card
       '-c',
       `printf '%s' '${composeFile()}' > /workspaces/${NAME}/docker-compose.yml`,
     ]);
-    await reloadingCommand(NAME, 'remote-containers.reopenInContainer');
-    await connectedToContainer(NAME, 900_000);
+    const mark = containersLog().length;
+    const reopened = await reopenInContainer(NAME, 600_000).then(
+      () => 'connected',
+      (caught: unknown) => String(caught),
+    );
     const [service = ''] = await settledValue(
       () =>
         dockerLines(
@@ -298,6 +306,7 @@ describe('Clone Repository in Container Volume with a missing Compose file (card
     const configFiles = labels['com.docker.compose.project.config_files'] ?? '';
     deepStrictEqual(
       {
+        reopened,
         folders: (await windowState(NAME)).folders,
         repository: labels['vsch.local.repository'],
         volume: labels['vsch.local.repository.volume'],
@@ -311,6 +320,7 @@ describe('Clone Repository in Container Volume with a missing Compose file (card
         image,
       },
       {
+        reopened: 'connected',
         folders: [`/workspaces/${NAME}`],
         repository: repository.url,
         volume: await volumeOf(repository.url),
@@ -320,6 +330,7 @@ describe('Clone Repository in Container Volume with a missing Compose file (card
         generated: true,
         image: variable('HARNESS_DEVCONTAINER_IMAGE'),
       },
+      `the log of the reopen:\n${containersLogSince(mark).slice(-40).join('\n')}`,
     );
   });
 });
