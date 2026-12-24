@@ -1,4 +1,5 @@
 import {deepStrictEqual} from 'node:assert';
+import path from 'node:path';
 import type * as vscode from 'vscode';
 import {gateEditorOf} from '../../src/index.ts';
 
@@ -60,15 +61,17 @@ function fakeEditor(events: string[], registered = false): typeof vscode {
   } as unknown as typeof vscode;
 }
 
+/** The manifest file of the extension in `folder`, as the setup joins it. */
+function manifestOf(folder: string): string {
+  return path.join(folder, 'package.json');
+}
+
 /** The manifest files of the family's extensions in the fake editor, by path. */
 const MANIFESTS = new Map<string, string>([
-  [
-    '/ext/ssh/package.json',
-    '{"enabledApiProposals": ["resolvers", "tunnels"]}',
-  ],
-  ['/ext/explorer/package.json', '{"name": "explorer"}'],
-  ['/ext/broken/package.json', '{not json'],
-  ['/ext/odd/package.json', '{"enabledApiProposals": ["resolvers", 3]}'],
+  [manifestOf('/ext/ssh'), '{"enabledApiProposals": ["resolvers", "tunnels"]}'],
+  [manifestOf('/ext/explorer'), '{"name": "explorer"}'],
+  [manifestOf('/ext/broken'), '{not json'],
+  [manifestOf('/ext/odd'), '{"enabledApiProposals": ["resolvers", 3]}'],
 ]);
 
 /** The setup's editor over the fake one, reading the family's manifests, and what its notices and log were told. */
@@ -159,7 +162,7 @@ describe('the editor behind the setup', () => {
     });
     await edit.installed();
     deepStrictEqual(failures.slice(0, 1), [
-      'the manifest of remote-oss.remote-ssh cannot be read: /ext/ssh/package.json',
+      `the manifest of remote-oss.remote-ssh cannot be read: ${manifestOf('/ext/ssh')}`,
     ]);
   });
 
@@ -187,7 +190,7 @@ describe('the editor behind the setup', () => {
     const {edit, read} = setupEditor([]);
     await edit.installed();
     deepStrictEqual(
-      read.filter(file => file.startsWith('/ext/one')),
+      read.filter(file => file.startsWith(path.join('/ext/one'))),
       [],
     );
   });

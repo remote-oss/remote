@@ -1,4 +1,5 @@
 import {deepStrictEqual} from 'node:assert';
+import path from 'node:path';
 import {
   argvPath,
   enabledProposedApiIds,
@@ -25,7 +26,7 @@ describe('the runtime-arguments file', () => {
         homeFolder: '/home/user',
         dataFolderName: '.vscode-oss',
       }),
-      '/home/user/.vscode-oss/argv.json',
+      path.join('/home/user', '.vscode-oss', 'argv.json'),
     );
   });
 
@@ -36,7 +37,7 @@ describe('the runtime-arguments file', () => {
         homeFolder: '/home/user',
         dataFolderName: '.vscode-oss',
       }),
-      '/opt/data/argv.json',
+      path.join('/opt/data', 'argv.json'),
     );
   });
 
@@ -47,7 +48,7 @@ describe('the runtime-arguments file', () => {
         homeFolder: '/home/user',
         dataFolderName: '.vscode',
       }),
-      '/home/user/.vscode/argv.json',
+      path.join('/home/user', '.vscode', 'argv.json'),
     );
   });
 

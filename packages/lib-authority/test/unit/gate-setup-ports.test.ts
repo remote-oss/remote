@@ -1,4 +1,5 @@
 import {deepStrictEqual} from 'node:assert';
+import path from 'node:path';
 import type {ProbeApi} from 'lib-authority';
 import {
   type GateEditor,
@@ -163,7 +164,10 @@ describe('the ports of the proposed-API setup', () => {
     const enabled = await setupPortsOf(editor, identity).argvEnabled();
     deepStrictEqual(
       [enabled, seen.files],
-      [['remote-oss.remote-ssh'], ['/home/user/.vscode-oss/argv.json']],
+      [
+        ['remote-oss.remote-ssh'],
+        [path.join('/home/user', '.vscode-oss', 'argv.json')],
+      ],
     );
   });
 
