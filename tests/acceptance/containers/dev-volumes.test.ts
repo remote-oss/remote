@@ -12,6 +12,7 @@ import {
 } from '../windows/harness.ts';
 import {
   answerDialog,
+  hoverCleared,
   notificationCentre,
   paneBodyHeight,
   paneExpanded,
@@ -174,6 +175,12 @@ async function notified(start: string): Promise<boolean> {
   );
 }
 
+/** The lines of the tooltip of the row `label`, read with no hover of an earlier look still shown. */
+async function tooltipOf(label: string): Promise<string[]> {
+  await hoverCleared('local', VOLUMES);
+  return rowTooltipLines('local', VOLUMES, label);
+}
+
 describe('the Dev Volumes view (card containers-167)', function () {
   this.timeout(600_000);
   const volumes: string[] = [];
@@ -312,7 +319,7 @@ describe('the Dev Volumes view (card containers-167)', function () {
     });
     const rows = await listing('Octocat/Linguist');
     const own = rows.find(each => each.label === 'Octocat/Linguist');
-    const lines = await rowTooltipLines('local', VOLUMES, 'Octocat/Linguist');
+    const lines = await tooltipOf('Octocat/Linguist');
     deepStrictEqual(
       {
         label: own?.label,
@@ -356,7 +363,7 @@ describe('the Dev Volumes view (card containers-167)', function () {
     );
     const branchLines: boolean[] = [];
     for (const label of labels) {
-      const lines = await rowTooltipLines('local', VOLUMES, label);
+      const lines = await tooltipOf(label);
       branchLines.push(lines[1] === 'feature/x');
     }
     deepStrictEqual(
@@ -383,7 +390,7 @@ describe('the Dev Volumes view (card containers-167)', function () {
     function secondsOf(line: string): number {
       return Number(/^(\d+) seconds ago$/u.exec(line)?.[1] ?? Number.NaN);
     }
-    const first = ageLine(await rowTooltipLines('local', VOLUMES, volume));
+    const first = ageLine(await tooltipOf(volume));
     const container = (
       await docker(
         'run',
@@ -399,7 +406,7 @@ describe('the Dev Volumes view (card containers-167)', function () {
     ).split('\n')[0];
     containers.push(String(container));
     await new Promise(resolve => setTimeout(resolve, 2000));
-    const second = ageLine(await rowTooltipLines('local', VOLUMES, volume));
+    const second = ageLine(await tooltipOf(volume));
     deepStrictEqual(
       {
         phrases: [
