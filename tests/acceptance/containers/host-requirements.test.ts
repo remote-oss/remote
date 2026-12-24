@@ -624,7 +624,7 @@ describe('Host requirements rows (card containers-202, F-0206)', function () {
       await closeWindow(first);
       const results: unknown[] = [];
       for (const action of [
-        'Open in Container in Current Window',
+        ...Array.from({length: 3}, () => 'Open in Container in Current Window'),
         'Open in Container in New Window',
       ]) {
         await docker('stop', containerId);
@@ -634,7 +634,7 @@ describe('Host requirements rows (card containers-202, F-0206)', function () {
         starters.push(starter);
         await viewed(label, starter);
         const logMark = containersLog().length;
-        PROBE.on = results.length === 0;
+        PROBE.on = action.endsWith('Current Window');
         await rowMenuAction(starter, VIEW, label, action);
         results.push(
           await connectedWindowOf([starter, label], label, containerId),
@@ -654,7 +654,7 @@ describe('Host requirements rows (card containers-202, F-0206)', function () {
         await closeWindow(label).catch(() => undefined);
       }
       deepStrictEqual(results, [
-        [[], [], 'running'],
+        ...Array.from({length: 3}, () => [[], [], 'running']),
         [[], [], 'running'],
       ]);
     } finally {
