@@ -50,12 +50,16 @@ try {
   Stamp 'in-try'
   $text = Get-Content -LiteralPath $argvFile -Raw -Encoding UTF8
   Stamp 'after-get-content'
-  $parsed = ConvertFrom-Json -InputObject $text
-  Stamp 'after-convertfrom-json'
-  $items = [string[]]@($parsed | ForEach-Object { $_ })
-  Stamp 'after-foreach-object'
-  $rest = $items | Select-Object -Skip 1
-  Stamp 'after-select-object'
+  $parts = $text -split '\\x00'
+  Stamp 'after-split'
+  $items = [string[]]@($parts[0..($parts.Count - 2)])
+  Stamp 'after-items'
+  if ($items.Count -gt 1) {
+    $rest = [string[]]@($items[1..($items.Count - 1)])
+  } else {
+    $rest = [string[]]@()
+  }
+  Stamp 'after-rest'
   $line = ToCommandLine $rest
   Stamp 'after-tocommandline'
   Stamp 'before-start-process'

@@ -209,7 +209,9 @@ export function nodeStatusFiles(
         const argvFile = join(dirname(file), 'argv.json');
         writeFileSync(
           argvFile,
-          JSON.stringify([invocation.program, ...invocation.arguments]),
+          [invocation.program, ...invocation.arguments]
+            .map(item => `${item}\0`)
+            .join(''),
           'utf8',
         );
         return {

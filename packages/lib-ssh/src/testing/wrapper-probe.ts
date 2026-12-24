@@ -92,7 +92,7 @@ export function runWrapper(
     const statusFile = path.join(folder, 'status');
     writeFileSync(
       argvFile,
-      JSON.stringify([process.execPath, probe, ...programArguments]),
+      [process.execPath, probe, ...programArguments].map(item => `${item}\0`).join(''),
       'utf8',
     );
     const command = windowsWrapperCommand(argvFile, statusFile);
@@ -133,7 +133,7 @@ export function runWrapperOver(
   try {
     const argvFile = path.join(folder, 'argv.json');
     const statusFile = path.join(folder, 'status');
-    writeFileSync(argvFile, JSON.stringify(command), 'utf8');
+    writeFileSync(argvFile, command.map(item => `${item}\0`).join(''), 'utf8');
     const wrapped = windowsWrapperCommand(argvFile, statusFile);
     const finished = spawnSync(
       shell,
