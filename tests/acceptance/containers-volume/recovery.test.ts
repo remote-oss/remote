@@ -635,6 +635,10 @@ describe('The recovery container (card containers-160, part A)', function () {
             image,
             `/workspaces/${FIRST}/c5965-edit.txt`,
           ]).catch(() => ({stdout: ''}));
+    // A clone into a new volume is seen here; one into the same volume can't be, since its folder holds files.
+    const volumes = (await clonedVolumes(repository.url)).map(
+      entry => entry.split(' ')[0],
+    );
     await closeWindow(FIRST);
     deepStrictEqual(
       {
@@ -645,7 +649,7 @@ describe('The recovery container (card containers-160, part A)', function () {
             `the folder /workspaces/${FIRST} holds files already and is opened as it is`,
           ),
         ),
-        cloned: lines.some(line => /\bclone\b.*--/.test(line)),
+        volumes,
         mounted,
         edit: edit.stdout.trim(),
         buttons: again.buttons,
@@ -655,7 +659,7 @@ describe('The recovery container (card containers-160, part A)', function () {
         palette: true,
         indicator: false,
         openedAsItIs: true,
-        cloned: false,
+        volumes: [volume],
         mounted: [volume],
         edit: 'c5965',
         buttons: cloneFailureButtons(),
