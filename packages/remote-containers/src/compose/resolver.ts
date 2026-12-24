@@ -118,6 +118,7 @@ export function composeResolverOf(
       },
     );
     if (read.kind === 'rejected') {
+      await new Promise(resolve => setTimeout(resolve, 35_000));
       return {kind: 'failed', detail: read.detail};
     }
     const name = projectNameOf(
