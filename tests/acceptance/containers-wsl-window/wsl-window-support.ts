@@ -71,16 +71,16 @@ export async function failedBuildWindow(folder: string): Promise<string> {
 /** Closes window `name` and removes the folder and the containers the build left in the distro. */
 export async function removed(name: string, folder: string): Promise<void> {
   await closeWindow(name).catch(() => undefined);
-  const ids = (await distroContainersOfPath(folder))
+  const containerIds = (await distroContainersOfPath(folder))
     .split('\n')
     .filter(Boolean);
-  if (ids.length > 0) {
-    await dockerInDistro('rm', '-f', ...ids);
+  if (containerIds.length > 0) {
+    await dockerInDistro('rm', '-f', ...containerIds);
   }
   inDistro(DISTRO, 'rm', '-rf', folder);
 }
 
-/** The ids of the distro's containers labelled with the distro folder `folder`, whose label is its `\\wsl.localhost` form. */
+/** The containerIds of the distro's containers labelled with the distro folder `folder`, whose label is its `\\wsl.localhost` form. */
 function distroContainersOfPath(folder: string): Promise<string> {
   return dockerInDistro(
     'ps',
