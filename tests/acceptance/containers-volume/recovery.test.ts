@@ -72,9 +72,9 @@ import {
   recoveryContainers,
   REPOSITORY,
   removeClone,
-  sampledWindow,
   startClone,
 } from './volume-clones.ts';
+import {sampledWindow} from '../windows/sampled-window.ts';
 
 const execFileAsync = promisify(execFile);
 

@@ -40,8 +40,8 @@ import {
   dockerLines,
   lifecycleOf,
   removeClone,
-  sampledWindow,
 } from './volume-clones.ts';
+import {sampledWindow} from '../windows/sampled-window.ts';
 import {
   clonedFrom,
   commitFiles,

@@ -9,13 +9,8 @@ import {mkdirSync} from 'node:fs';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
 import {openFolderWindow} from '../windows/folder-windows.ts';
-import {
-  clonedVolumes,
-  containersWith,
-  removeClone,
-  sampledWindow,
-  type Sampled,
-} from './volume-clones.ts';
+import {clonedVolumes, containersWith, removeClone} from './volume-clones.ts';
+import {type Sampled, sampledWindow} from '../windows/sampled-window.ts';
 import {docker, stateOf} from '../windows/dev-containers-view.ts';
 import {
   closeWindow,
