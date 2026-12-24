@@ -446,7 +446,7 @@
         },
         {
           "command": "remote-containers.reopenInContainer",
-          "when": "!hideConnectCommands && workspaceFolderCount != 0 && remoteName == dev-container && isRecoveryContainer && !remote-containers:standingDown"
+          "when": "!hideConnectCommands && workspaceFolderCount != 0 && remoteName == none-container && isRecoveryContainer && !remote-containers:standingDown"
         },
         {
           "command": "remote-containers.openFolder",
