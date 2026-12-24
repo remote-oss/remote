@@ -624,6 +624,7 @@ describe('the WSL connect (card #5226)', function () {
       const {starting} = await connectWatched(ubuntu2, ubuntu2, folder, label);
       await inWindow(label, 'workbench.action.terminal.new');
       const plain = await terminalFacts(label);
+      const asked = Date.now();
       await inWindow(label, 'remote-wsl.showLog');
       let shown = await terminalFacts(label);
       await waitFor(
@@ -656,7 +657,7 @@ describe('the WSL connect (card #5226)', function () {
           active: shown.active,
           ofThisConnect:
             stamps.length > 0 &&
-            stamps.every(time => time >= started - 2000 && time <= Date.now()),
+            stamps.every(time => time >= started - 2000 && time <= asked),
         },
         {link: true, plainFirst: true, active: 'WSL', ofThisConnect: true},
         JSON.stringify({starting, plain, shown}),
