@@ -28,12 +28,13 @@ import {
 import {
   clearSettings,
   endedSince,
+  fileIn,
   imageWith,
   installsIn,
   logMark,
+  MARKER,
   mentions,
   REPOSITORIES,
-  runIn,
   setting,
 } from '../containers/dotfiles-support.ts';
 import {
@@ -47,34 +48,27 @@ import {clonedVolumes, removeClone, startClone} from './volume-clones.ts';
 /** The volume the New Dev Container row makes. */
 const NEW_VOLUME = 'c5941-new';
 
-/** The marker files under the homes of the container `containerId`, as the paths the block wrote them at. */
-async function markersIn(containerId: string): Promise<string[]> {
-  const found = await runIn(
-    containerId,
-    'ls -d /root/.devcontainer/.dotfilesMarker /home/*/.devcontainer/.dotfilesMarker 2>/dev/null; true',
-  );
-  return found.split('\n').filter(line => line !== '');
-}
-
-/** What the block did in the container `containerId`: where it cloned, the markers it wrote and the installs it ran. */
+/** What the block did in the container `containerId`, in the home `home` of its remote user: where it cloned, the marker it wrote and the installs it ran. */
 async function blockIn(
   containerId: string,
+  home: string,
   log: readonly string[],
-): Promise<{cloned: boolean; markers: number; installs: number}> {
+): Promise<{cloned: boolean; marker: boolean; installs: number}> {
+  const markerFile = `${home}/${MARKER}`;
   await waitFor(
     'the dotfiles marker',
-    async () => (await markersIn(containerId)).length > 0,
+    async () => (await fileIn(containerId, markerFile)) !== undefined,
     120_000,
   ).catch(() => undefined);
   return {
-    cloned: mentions(log, "dotfiles'..."),
-    markers: (await markersIn(containerId)).length,
+    cloned: mentions(log, `Cloning into '${home}/dotfiles'`),
+    marker: (await fileIn(containerId, markerFile)) !== undefined,
     installs: await installsIn(containerId),
   };
 }
 
-/** The block in full: cloned, one marker written, the install script run once. */
-const FULL = {cloned: true, markers: 1, installs: 1};
+/** The block in full: cloned, the marker written, the install script run once. */
+const FULL = {cloned: true, marker: true, installs: 1};
 
 describe('the dotfiles block on the volume entry points (card #5941, F-1007 AC-33)', function () {
   this.timeout(1_800_000);
@@ -120,7 +114,7 @@ describe('the dotfiles block on the volume entry points (card #5941, F-1007 AC-3
         `vsch.local.repository.volume=${volume}`,
       );
       const log = await endedSince(mark);
-      const seen = await blockIn(containerId, log);
+      const seen = await blockIn(containerId, '/root', log);
       await closeWindow(name);
       deepStrictEqual(seen, FULL);
     } finally {
@@ -129,7 +123,7 @@ describe('the dotfiles block on the volume entry points (card #5941, F-1007 AC-3
     }
   });
 
-  it('F-1007 AC-33 (c5941-new-dev-container): New Dev Container runs the whole block, with the clone and the marker in the remote user’s home', async () => {
+  it('F-1007 AC-33 (c5941-new-dev-container): New Dev Container runs the whole block, with the clone and the marker in the remote user’s home, vscode’s and not root’s', async () => {
     await setting('dotfiles.repository', served.urlOf('basic'));
     const window = await emptyLocalWindow();
     await startInWindow(window, 'remote-containers.createDevContainer');
@@ -152,7 +146,7 @@ describe('the dotfiles block on the volume entry points (card #5941, F-1007 AC-3
       `vsch.local.repository.volume=${NEW_VOLUME}`,
     );
     const log = await endedSince(mark);
-    const seen = await blockIn(containerId, log);
+    const seen = await blockIn(containerId, '/home/vscode', log);
     await closeWindow(connected);
     deepStrictEqual(seen, FULL);
   });

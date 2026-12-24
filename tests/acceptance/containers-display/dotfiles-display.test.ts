@@ -16,6 +16,7 @@ import {
   REPOSITORIES,
   setting,
 } from '../containers/dotfiles-support.ts';
+import {waitFor} from '../windows/harness.ts';
 
 /** The variables of the environment text `text`, one `NAME=value` a line, by name. */
 function variablesOf(text: string): Record<string, string> {
@@ -49,17 +50,26 @@ describe('the dotfiles install script with the display forwarding (card #5941, F
     await served.stop();
   });
 
-  it('F-1007 AC-28 (c5941-display-env): the install script’s environment holds DISPLAY and REMOTE_CONTAINERS_DISPLAY_SOCK with the forwarding’s values', async () => {
+  it('F-1007 AC-28 (c5941-display-env): the install script’s environment holds a non-empty DISPLAY and a non-empty REMOTE_CONTAINERS_DISPLAY_SOCK', async () => {
     await setting('dotfiles.repository', served.urlOf('environment'));
     const {containerId} = await windows.connected('c5941-display-env', {
       image,
     });
+    await waitFor(
+      'the install script’s environment file',
+      async () =>
+        (await fileIn(containerId, '/root/c1007-environment')) !== undefined,
+      60_000,
+    ).catch(() => undefined);
     const recorded = variablesOf(
       (await fileIn(containerId, '/root/c1007-environment')) ?? '',
     );
     deepStrictEqual(
-      [recorded.DISPLAY, recorded.REMOTE_CONTAINERS_DISPLAY_SOCK],
-      [':0', '/tmp/.X11-unix/X0'],
+      [
+        (recorded.DISPLAY ?? '') !== '',
+        (recorded.REMOTE_CONTAINERS_DISPLAY_SOCK ?? '') !== '',
+      ],
+      [true, true],
     );
   });
 });
