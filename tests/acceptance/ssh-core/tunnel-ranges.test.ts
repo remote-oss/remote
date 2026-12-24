@@ -13,6 +13,7 @@ import {
   waitFor,
 } from '../windows/harness.ts';
 import {closeAllButLocal} from '../windows/maintenance.ts';
+import {retryProgressOf} from '../windows/platform-forms.ts';
 import {runSshArguments} from '../windows/pty-support.ts';
 import {notifications, statusBarText, statusItem} from '../windows/renderer.ts';
 import {
@@ -83,6 +84,16 @@ async function dialogsOf(name: string, count: number): Promise<string[]> {
     300_000,
   );
   return recordLines('failureDialog', name).map(line => line.question);
+}
+
+/**
+ * Skips the row on a Windows client: AC-19's Given is the SOCKS path, which needs the local connection server, and
+ * Windows has none (#3943); what a Windows window shows is the terminal mode's form of F-2104 7.E1.
+ */
+function skipWhereNoLocalServer(context: Mocha.Context): void {
+  if (process.platform === 'win32') {
+    context.skip();
+  }
 }
 
 /** The log lines that say the range was ignored for `reason`. */
@@ -255,7 +266,7 @@ describe('the local port range of a window (card coverage-79)', function () {
             indicator: (await statusItem(name, 'status.host')).text,
           },
           {
-            retryProgress: [['Setting up SSH Host harness', undefined]],
+            retryProgress: retryProgressOf(),
             dialogs: [
               [busyDialog('21070-21071'), BUTTONS],
               [busyDialog('21070-21071'), BUTTONS],
@@ -397,7 +408,7 @@ describe('the local port range of a window (card coverage-79)', function () {
           recordLines('failureDialog', name).length,
           recordLines('notice', name).map(line => line.question),
           await notifications(name),
-          lines.filter(line => /range/i.test(line)),
+          lines.filter(line => line.startsWith(`${SETTING} is ignored: `)),
         ]);
         ports.push(localPortOf(lines));
         await closeWindow(name);
@@ -425,7 +436,8 @@ describe('the local port range of a window (card coverage-79)', function () {
     );
   });
 
-  it('F-2104 AC-19 (c79-range-unbindable): a range whose only port nobody listens on but the user cannot bind leaves the window at Setting up SSH tunnel, not connected', async () => {
+  it('F-2104 AC-19 (c79-range-unbindable): a range whose only port nobody listens on but the user cannot bind leaves the window at Setting up SSH tunnel, not connected', async function () {
+    skipWhereNoLocalServer(this);
     await keepingSettings(async () => {
       const refusal = await new Promise<string | undefined>(resolve => {
         const probe = createServer();
@@ -441,7 +453,7 @@ describe('the local port range of a window (card coverage-79)', function () {
       const name = 'c79-unbindable';
       appendScript(dismissing(name, 'More Actions...'));
       await openWindow('harness', name);
-      await dialogsOf(name, 1);
+      const dialogs = await dialogsOf(name, 1);
       const phases = recordLines('progress', name).map(line => line.question);
       // The spec has the dialog and the indicator at the same moment and orders neither (F-2601 5.0 step 3, F-2003 6.4
       // step 2), and the log reveal of a failed connect (#2537) lets core's indicator follow the dialog by about a
@@ -456,7 +468,11 @@ describe('the local port range of a window (card coverage-79)', function () {
       const indicator = (await statusItem(name, 'status.host')).text;
       await closeWindow(name);
       deepStrictEqual(
-        [refusal, phases.includes('Setting up SSH tunnel'), indicator],
+        [
+          refusal,
+          phases.includes('Setting up SSH tunnel') || {phases, dialogs},
+          indicator,
+        ],
         ['EACCES', true, 'Disconnected from SSH: harness'],
       );
     });

@@ -6,6 +6,7 @@
 
 import {mkdirSync, readdirSync, readFileSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
+import {pathToFileURL} from 'node:url';
 import {REMEMBERED_PAGES} from './page-list.ts';
 import {dismissClosing, pageOf} from './renderer.ts';
 import {type AppendedEntry, rewriteScript} from '../../../tools/script-file.ts';
@@ -337,7 +338,11 @@ export async function openLocalWindow(
 ): Promise<void> {
   const folder = path.join(variable('HARNESS_RUN_FOLDER'), folders, name);
   mkdirSync(folder, {recursive: true});
-  await inWindow('local', 'acceptance.agent.openWindow', `file://${folder}`);
+  await inWindow(
+    'local',
+    'acceptance.agent.openWindow',
+    pathToFileURL(folder).href,
+  );
   await waitFor(`${name} to activate its agent`, () => isOpen(name), 60_000);
 }
 
