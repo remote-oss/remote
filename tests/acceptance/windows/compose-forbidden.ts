@@ -13,16 +13,16 @@ const FORBIDDEN_TEXTS = [
 
 /**
  * Whether any of the forbidden texts is in the message or details of `dialog`, in a notification of window `name`'s
- * centre, or in a line of the Dev Containers log after the first `mark` of them.
+ * centre (none when the window has left, `undefined`), or in a line of the Dev Containers log after the first `mark` of them.
  */
 export async function forbiddenShown(
-  name: string,
+  name: string | undefined,
   mark: number,
   dialog?: {message: string; details: string},
 ): Promise<boolean> {
   const surfaces = [
     ...(dialog === undefined ? [] : [dialog.message, dialog.details]),
-    ...(await notificationCentre(name)),
+    ...(name === undefined ? [] : await notificationCentre(name)),
     ...containersLogSince(mark),
   ];
   return surfaces.some(surface =>

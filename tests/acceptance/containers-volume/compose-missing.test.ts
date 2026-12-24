@@ -207,7 +207,11 @@ describe('Clone Repository in Container Volume with a missing Compose file (card
         after.bootstrap,
         after.remoteName,
         button === 'Close Remote' ? (await windowState(window)).folders : null,
-        await forbiddenShown(window, mark, dialog),
+        await forbiddenShown(
+          button === 'Close Remote' ? undefined : window,
+          mark,
+          dialog,
+        ),
       ]);
       await closeWindowsBut(kept, pressEscape);
       await removeClone(repository.url);

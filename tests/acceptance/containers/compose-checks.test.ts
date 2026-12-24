@@ -922,6 +922,7 @@ describe('a Compose start that fails (F-0413 7.E5–7.E9)', function () {
           removed: kept.filter(each => !now.includes(each)),
         });
       }
+      const forbidden = await forbiddenShown(window, mark);
       const menu = await indicatorMenu(window);
       empty = await nextEmptyWindow(() =>
         inWindow(window, 'workbench.action.remote.close'),
@@ -942,7 +943,7 @@ describe('a Compose start that fails (F-0413 7.E5–7.E9)', function () {
           emptied: [state.remoteName, state.folders],
           appContainer: await serviceContainerOf(project, 'app'),
           toolsContainer: await serviceContainerOf(project, 'tools'),
-          forbidden: await forbiddenShown(window, mark),
+          forbidden,
         },
         {
           reads: [once, once],
