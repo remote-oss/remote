@@ -38,11 +38,18 @@ import {
   DEAD,
   dockerWith,
   engineSettingsAre,
+  ownEngineDocker,
   secondEngine,
   type SocketProxy,
   socketProxy,
 } from '../windows/engine-fixture.ts';
 import {recoveryButtons} from '../windows/dialog-reading.ts';
+import {
+  freeVscodeVolume,
+  localVolumeCreation,
+  vscodeMountOf,
+  vscodeVolumeOn,
+} from '../windows/vscode-volume.ts';
 
 /** The containers on the engine at `address` that were made for `folder`. */
 async function containersOn(
@@ -321,5 +328,75 @@ describe('the windows of a dev container opened through the engine settings (car
       ],
       [true, false, [undefined, undefined]],
     );
+  });
+
+  it('F-0419 AC-38 (c6091-tcp-daemon): with docker.host set to a tcp:// daemon, a dev container made with the cache volume at its default and the volume it mounts at /vscode are on that daemon, and this machine’s engine gets no container and no new vscode volume', async () => {
+    const shared = path.join(
+      homedir(),
+      '.cache',
+      'remote-oss-acceptance',
+      runScopedName('c6091'),
+    );
+    const folder = path.join(shared, 'c6091-tcp-daemon');
+    mkdirSync(path.join(folder, '.devcontainer'), {recursive: true});
+    writeFileSync(
+      path.join(folder, '.devcontainer', 'devcontainer.json'),
+      JSON.stringify({
+        name: 'Tcp Daemon',
+        image: variable('HARNESS_DEVCONTAINER_IMAGE'),
+        runArgs: runLabelArguments(),
+      }),
+    );
+    const second = await secondEngine({shared});
+    function secondDocker(...argv: string[]): Promise<string> {
+      return dockerWith({DOCKER_HOST: second.address}, ...argv);
+    }
+    try {
+      // The run's own containers that mount a vscode volume, and the volume, go first, so that what the row reads afterwards
+      // was created by it; the comparison holds that this succeeded.
+      await freeVscodeVolume(
+        ownEngineDocker,
+        `label=remote-oss.acceptance.run=${variable('HARNESS_RUN_ID')}`,
+      );
+      const localBefore = await localVolumeCreation();
+      const secondBefore = (await vscodeVolumeOn(secondDocker))
+        ? 'present'
+        : 'absent';
+      await engineSettingsAre(saved, {'docker.host': second.address});
+      const window = await openFolderWindow(folder);
+      await reopenInContainer(window);
+      await closeWindow(window);
+      deepStrictEqual(
+        {
+          before: {local: localBefore, second: secondBefore},
+          secondMount: await vscodeMountOf(
+            {DOCKER_HOST: second.address},
+            folder,
+          ),
+          secondVolume: await vscodeVolumeOn(secondDocker),
+          localSame: (await localVolumeCreation()) === localBefore,
+          localContainer:
+            (await ownEngineDocker(
+              'ps',
+              '-aq',
+              '--filter',
+              `label=devcontainer.local_folder=${folder}`,
+            )) !== '',
+        },
+        {
+          before: {local: 'absent', second: 'absent'},
+          secondMount: 'vscode',
+          secondVolume: true,
+          localSame: true,
+          localContainer: false,
+        },
+      );
+    } finally {
+      await closeWindow(path.basename(folder)).catch(() => undefined);
+      await removeContainers(folder).catch(() => undefined);
+      await engineSettingsAre(saved, {}).catch(() => undefined);
+      await second.stop();
+      rmSync(shared, {recursive: true, force: true});
+    }
   });
 });
