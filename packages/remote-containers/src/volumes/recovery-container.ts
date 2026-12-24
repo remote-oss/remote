@@ -70,7 +70,6 @@ export function retryTargetOf(
   recovery: DevContainerVolume,
 ): DevContainerVolume {
   const target: DevContainerVolume = {...recovery, inspectVolume: false};
-  delete target.recovery;
   return target;
 }
 
