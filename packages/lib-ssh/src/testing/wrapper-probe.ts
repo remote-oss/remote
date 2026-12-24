@@ -68,6 +68,31 @@ function contentOf(file: string): string | null {
   }
 }
 
+/** Runs the wrapper over the files, as is or in Constrained Language mode, and gives its own exit status. */
+function spawnWrapper(
+  shell: string,
+  argvFile: string,
+  statusFile: string,
+  constrained: boolean,
+): number | null {
+  const command = windowsWrapperCommand(argvFile, statusFile);
+  return spawnSync(
+    shell,
+    constrained
+      ? [
+          '-NoProfile',
+          '-NonInteractive',
+          '-EncodedCommand',
+          Buffer.from(
+            `${CONSTRAINED}\n${windowsWrapperScript(argvFile, statusFile)}`,
+            'utf16le',
+          ).toString('base64'),
+        ]
+      : command.shellArgs,
+    {encoding: 'utf8'},
+  ).status;
+}
+
 /** Runs the wrapper under `pwsh` over a probe in place of ssh, and gives the arguments the probe got and its status. */
 export function runWrapper(
   shell: string,
@@ -95,28 +120,35 @@ export function runWrapper(
       JSON.stringify([process.execPath, probe, ...programArguments]),
       'utf8',
     );
-    const command = windowsWrapperCommand(argvFile, statusFile);
-    const finished = spawnSync(
-      shell,
-      constrained
-        ? [
-            '-NoProfile',
-            '-NonInteractive',
-            '-EncodedCommand',
-            Buffer.from(
-              `${CONSTRAINED}\n${windowsWrapperScript(argvFile, statusFile)}`,
-              'utf16le',
-            ).toString('base64'),
-          ]
-        : command.shellArgs,
-      {encoding: 'utf8'},
-    );
+    const exit = spawnWrapper(shell, argvFile, statusFile, constrained);
     const received = contentOf(seen);
     return {
       received: received === null ? null : (JSON.parse(received) as string[]),
       status: contentOf(statusFile),
       error: contentOf(`${statusFile}.error`),
-      exit: finished.status,
+      exit,
+    };
+  } finally {
+    rmSync(folder, {recursive: true, force: true});
+  }
+}
+
+/** The status and the error the wrapper wrote, and its own exit, over `command` as the program with its arguments. */
+export function runWrapperOver(
+  shell: string,
+  command: string[],
+  constrained = false,
+): {status: string | null; error: string | null; exit: number | null} {
+  const folder = mkdtempSync(path.join(tmpdir(), 'wrapper-'));
+  try {
+    const argvFile = path.join(folder, 'argv.json');
+    const statusFile = path.join(folder, 'status');
+    writeFileSync(argvFile, JSON.stringify(command), 'utf8');
+    const exit = spawnWrapper(shell, argvFile, statusFile, constrained);
+    return {
+      status: contentOf(statusFile),
+      error: contentOf(`${statusFile}.error`),
+      exit,
     };
   } finally {
     rmSync(folder, {recursive: true, force: true});

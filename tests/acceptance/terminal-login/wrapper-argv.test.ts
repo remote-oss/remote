@@ -5,7 +5,11 @@
  */
 
 import {deepStrictEqual} from 'node:assert';
-import {runWrapper, WRAPPER_SHAPES} from 'lib-ssh/testing/wrapper-probe';
+import {
+  runWrapper,
+  runWrapperOver,
+  WRAPPER_SHAPES,
+} from 'lib-ssh/testing/wrapper-probe';
 
 describe('the Windows login wrapper under Windows PowerShell (card #3820)', function () {
   this.timeout(120_000);
@@ -37,6 +41,53 @@ describe('the Windows login wrapper under Windows PowerShell (card #3820)', func
 
   it('F-2308 AC-25 (c82-wrapper-constrained): the same in Constrained Language mode, which a locked-down client sets: no .NET call of the script is refused', () => {
     const {results, wanted} = roundTrips(true);
+    deepStrictEqual(results, wanted);
+  });
+
+  /** The wrapper's status for each of 0, 7 and 255, over a program that exits at once (cmd.exe, gone before the wait starts) and over a node probe, in each mode. */
+  function statuses() {
+    const results: Array<
+      [string, string | null, string | null, number | null]
+    > = [];
+    const wanted: Array<[string, string | null, string | null, number | null]> =
+      [];
+    for (const constrained of [false, true]) {
+      for (const code of [0, 7, 255]) {
+        const early = runWrapperOver(
+          'powershell.exe',
+          [
+            process.env.ComSpec ?? 'cmd.exe',
+            '/d',
+            '/c',
+            `exit ${String(code)}`,
+          ],
+          constrained,
+        );
+        const probe = runWrapper('powershell.exe', ['x'], code, constrained);
+        for (const [label, result] of [
+          ['early exit', early],
+          ['node probe', probe],
+        ] as const) {
+          results.push([
+            `${label} ${String(code)}${constrained ? ' constrained' : ''}`,
+            result.status,
+            result.error,
+            result.exit,
+          ]);
+          wanted.push([
+            `${label} ${String(code)}${constrained ? ' constrained' : ''}`,
+            String(code),
+            null,
+            0,
+          ]);
+        }
+      }
+    }
+    return {results, wanted};
+  }
+
+  it('F-2308 AC-25 (c5971-wrapper-statuses): the status 0, 7 or 255 of a program that exits before the wrapper waits, and of a slower one, is written and the wrapper exits 0, in both modes', () => {
+    const {results, wanted} = statuses();
     deepStrictEqual(results, wanted);
   });
 });

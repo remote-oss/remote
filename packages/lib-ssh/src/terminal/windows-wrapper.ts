@@ -3,7 +3,9 @@
  * arguments it reads from a file, writes the exit status of `ssh` to another and exits 0, so that the editor shows no
  * exit alert for the terminal process. The arguments never pass through a parser of ours or of PowerShell's: they are
  * written as JSON, read back as strings and joined with the quoting that Windows programs split their command line by,
- * and `Start-Process` hands that line over as it is. The script runs from `-EncodedCommand`, which the execution policy
+ * and `Start-Process` hands that line over as it is. It waits for `ssh` alone, on the process object: `Start-Process -Wait`
+ * returns only about a second after the process is gone, and a process id could be gone or reused by the time of the wait.
+ * The handle is read first, without which the exit status is empty. The script runs from `-EncodedCommand`, which the execution policy
  * does not apply to, and uses only cmdlets and members that Constrained Language mode allows (no .NET static call, no `New-Object`).
  */
 
@@ -45,10 +47,12 @@ try {
   $items = [string[]]@(ConvertFrom-Json -InputObject $text | ForEach-Object { $_ })
   $line = ToCommandLine ($items | Select-Object -Skip 1)
   if ($line.Length -eq 0) {
-    $process = Start-Process -FilePath $items[0] -NoNewWindow -Wait -PassThru
+    $process = Start-Process -FilePath $items[0] -NoNewWindow -PassThru
   } else {
-    $process = Start-Process -FilePath $items[0] -ArgumentList $line -NoNewWindow -Wait -PassThru
+    $process = Start-Process -FilePath $items[0] -ArgumentList $line -NoNewWindow -PassThru
   }
+  $null = $process.Handle
+  Wait-Process -InputObject $process
   $status = $process.ExitCode
 } catch {
   $status = 127

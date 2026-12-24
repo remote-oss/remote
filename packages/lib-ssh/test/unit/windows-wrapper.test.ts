@@ -48,4 +48,24 @@ describe('the Windows login wrapper script (card #3820)', () => {
       ],
     );
   });
+
+  it('waits for the program on its process object, not with Start-Process -Wait, after reading its handle (c5971-wrapper-wait)', () => {
+    const lines = windowsWrapperScript('C:\\a', 'C:\\s')
+      .split('\n')
+      .map(line => line.trim())
+      .filter(
+        line =>
+          line.startsWith('$process = ') ||
+          line === '$null = $process.Handle' ||
+          line.startsWith('Wait-Process') ||
+          line === '$status = $process.ExitCode',
+      );
+    deepStrictEqual(lines, [
+      '$process = Start-Process -FilePath $items[0] -NoNewWindow -PassThru',
+      '$process = Start-Process -FilePath $items[0] -ArgumentList $line -NoNewWindow -PassThru',
+      '$null = $process.Handle',
+      'Wait-Process -InputObject $process',
+      '$status = $process.ExitCode',
+    ]);
+  });
 });
