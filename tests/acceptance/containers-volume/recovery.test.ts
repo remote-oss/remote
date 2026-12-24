@@ -237,17 +237,20 @@ async function ranIn(container: string, ...command: string[]): Promise<string> {
   );
 }
 
-/** Whether container `container` is running, read until it has stopped or a minute has passed; `removed` when it is gone. */
-async function waitForStopped(container: string): Promise<string> {
-  const until = Date.now() + 60_000;
-  let state = await inspected(container, '{{.State.Running}}').catch(
+/** The status and exit code of container `container`, as `exited 0`; `removed` when it is gone. */
+function stateOf(container: string): Promise<string> {
+  return inspected(container, '{{.State.Status}} {{.State.ExitCode}}').catch(
     () => 'removed',
   );
-  while (state === 'true' && Date.now() < until) {
+}
+
+/** The state of container `container` once it has stopped, read for up to 30 s. */
+async function stoppedState(container: string): Promise<string> {
+  const until = Date.now() + 30_000;
+  let state = await stateOf(container);
+  while (state.startsWith('running') && Date.now() < until) {
     await new Promise(resolve => setTimeout(resolve, 1000));
-    state = await inspected(container, '{{.State.Running}}').catch(
-      () => 'removed',
-    );
+    state = await stateOf(container);
   }
   return state;
 }
@@ -777,7 +780,10 @@ describe('The recovery container (card containers-160, part A)', function () {
     const title = (await windowTitle(FIRST)).includes(
       `${FIRST} [Dev Container`,
     );
-    const state = await waitForStopped(recovery);
+    const state = await stoppedState(recovery);
+    const listed = (
+      await execFileAsync('docker', ['ps', '-a', '-q'])
+    ).stdout.includes(recovery);
     const reading = {
       title,
       openedAsItIs: lines.some(line =>
@@ -791,8 +797,10 @@ describe('The recovery container (card containers-160, part A)', function () {
       built: await ranIn(built, 'sh', '-c', 'test -e /c6021-built && echo yes'),
       edit: await ranIn(built, 'cat', `/workspaces/${FIRST}/c6021-edit.txt`),
       recovery: state,
+      listed,
     };
-    await closeWindow(FIRST);
+    // A window that does not close, as when the retry went wrong, is read by the comparison below.
+    await closeWindow(FIRST).catch(() => undefined);
     deepStrictEqual(
       reading,
       {
@@ -801,7 +809,8 @@ describe('The recovery container (card containers-160, part A)', function () {
         volumes: [volume],
         built: 'yes',
         edit: 'c6021',
-        recovery: 'false',
+        recovery: 'exited 0',
+        listed: true,
       },
       `the log of the retry: ${JSON.stringify(lines.slice(-40))}`,
     );
