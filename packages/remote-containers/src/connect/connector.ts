@@ -2922,7 +2922,7 @@ export function containerConnectorOf(
         rootChannel: tail.rootChannel,
         nodePath: files.nodePath,
         clientPath: relayIpcScriptPath(files.dataFolder),
-        value: `${OWN_PREFIX}${dependencies.randomUuid()}`,
+        value: `${OWN_PREFIX}fixed`,
       },
       cancellation,
     );
