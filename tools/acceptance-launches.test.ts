@@ -196,6 +196,7 @@ function labelsFromExplorer(): string[] {
     'mac-host',
     'containers-wsl',
     'containers-distro-only',
+    'containers-wsl-window',
     'containers-desktop',
     'containers-desktop-tr',
     'wsl-linux-standdown',
@@ -863,6 +864,12 @@ describe('the launches of the VSCodium run', () => {
           undefined,
         ],
         [
+          'containers-wsl-window',
+          ['remote-oss.remote-containers', 'remote-oss.remote-wsl'],
+          true,
+          undefined,
+        ],
+        [
           'containers-desktop',
           ['remote-oss.remote-containers'],
           true,
@@ -1203,6 +1210,13 @@ describe('the launches of the VSCodium run', () => {
         [
           'containers-distro-only',
           'containers-wsl-distro-only',
+          shared,
+          undefined,
+          undefined,
+        ],
+        [
+          'containers-wsl-window',
+          'containers-wsl-window',
           shared,
           undefined,
           undefined,
@@ -1598,6 +1612,7 @@ describe('the launches of the VSCodium run', () => {
         'ssh-first-clone',
         'containers-wsl',
         'containers-distro-only',
+        'containers-wsl-window',
         'containers-desktop',
         'containers-desktop-tr',
         ...CONTAINERS_LAUNCHES,
@@ -2067,6 +2082,7 @@ describe('the launches of the VSCodium run', () => {
         'mac-host',
         'containers-wsl',
         'containers-distro-only',
+        'containers-wsl-window',
         'containers-desktop',
         'containers-desktop-tr',
         'containers-podman',
@@ -2228,6 +2244,7 @@ describe('the launches of the VSCodium run', () => {
         .map(launch => [launch.label, launch.withoutVariables]),
       [
         ['containers-distro-only', ['DOCKER_HOST']],
+        ['containers-wsl-window', ['DOCKER_HOST']],
         ['containers-agent-none', ['SSH_AUTH_SOCK']],
         ['containers-ports-ctx', ['DOCKER_HOST']],
       ],
@@ -3705,6 +3722,7 @@ describe('the platform cases (card coverage-12)', () => {
         .filter(([, environment]) => environment !== undefined),
       [
         ['containers-distro-only', {PATH: '<path-without-docker>'}],
+        ['containers-wsl-window', {PATH: '<path-without-docker>'}],
         [
           'containers-desktop',
           {

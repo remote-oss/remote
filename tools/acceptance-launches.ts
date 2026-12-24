@@ -1977,6 +1977,18 @@ export function launchesOf(root: string): Launch[] {
       withoutVariables: ['DOCKER_HOST'],
       environment: {PATH: PATH_WITHOUT_DOCKER_TOKEN},
     },
+    // Dev Containers in a Remote - WSL window of the distro that holds the engine, on a Windows client with nothing of
+    // Docker on its side (#6024): the platform workflow's Windows job, in the group of `containers-wsl`.
+    {
+      ...CONTAINERS_LAUNCH,
+      label: 'containers-wsl-window',
+      suite: 'containers-wsl-window',
+      namedOnly: true,
+      windowsClient: true,
+      withExtensions: ['remote-oss.remote-containers', 'remote-oss.remote-wsl'],
+      withoutVariables: ['DOCKER_HOST'],
+      environment: {PATH: PATH_WITHOUT_DOCKER_TOKEN},
+    },
     // Dev Containers on a Windows client with Docker Desktop's WSL 2 engine; the platform workflow's Windows job only,
     // by name.
     {

@@ -529,6 +529,7 @@ describe('acceptance-parts (card tooling-159)', () => {
       '!mac-host',
       '!containers-wsl',
       '!containers-distro-only',
+      '!containers-wsl-window',
       '!containers-desktop',
       '!containers-desktop-tr',
     ]);

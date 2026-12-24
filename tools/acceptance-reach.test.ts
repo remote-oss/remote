@@ -618,7 +618,7 @@ describe('acceptance-reach: what a change to a package reaches (card tooling-169
         packageReach(graph, `packages/${name}`, launches)?.sort(),
       ),
       [
-        [...containers, ...wslLaunches].sort(),
+        [...new Set([...containers, ...wslLaunches])].sort(),
         [...containers].sort(),
         undefined,
       ],

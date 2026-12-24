@@ -266,6 +266,9 @@
       "path": "tests/acceptance/containers-desktop-trust"
     },
     {
+      "path": "tests/acceptance/containers-wsl-window"
+    },
+    {
       "path": "tests/acceptance/explorer-alone"
     },
     {
