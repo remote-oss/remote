@@ -48,7 +48,7 @@ function english(text: string, ...values: string[]): string {
 }
 
 describe('wsl.window-surfaces the distro label formatters (brief-wsl-commands §4)', () => {
-  it('F-6205 AC-13, BR-7, BR-10: every listed distro, Docker Desktop’s included, gets a formatter with its suffix and its tooltip by version', () => {
+  it('F-6205 AC-13, AC-19, BR-7, BR-10: every listed distro, Docker Desktop’s included, gets a formatter with its suffix and its tooltip by version', () => {
     const editor = editorOf();
     distroLabelsOf(
       editor.host,
@@ -136,6 +136,22 @@ describe('wsl.window-surfaces the distro label formatters (brief-wsl-commands §
         editor.formatters[0]?.formatting.workspaceTooltip,
       ],
       ['«WSL: Ubuntu-22.04»', '«Running in Ubuntu-22.04 (WSL 2)»'],
+    );
+  });
+
+  it('F-6205 AC-21, BR-11: a name with underscores registers a tooltip whose underscores carry a backslash each, and with the backslashes removed it reads as the reference’s', () => {
+    const editor = editorOf();
+    distroLabelsOf(
+      editor.host,
+      english,
+    )([listedRow('ubuntu_test_with_a_long_name_123')]);
+    const tooltip = editor.formatters[0]?.formatting.workspaceTooltip;
+    deepStrictEqual(
+      [tooltip, tooltip?.replaceAll('\\', '')],
+      [
+        'Running in ubuntu\\_test\\_with\\_a\\_long\\_name\\_123 (WSL 2)',
+        'Running in ubuntu_test_with_a_long_name_123 (WSL 2)',
+      ],
     );
   });
 

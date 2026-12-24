@@ -56,6 +56,18 @@
   ],
   "l10n": "./l10n",
   "contributes": {
+    "resourceLabelFormatters": [
+      {
+        "scheme": "vscode-remote",
+        "authority": "wsl+*",
+        "formatting": {
+          "label": "${path}",
+          "separator": "/",
+          "tildify": true,
+          "workspaceSuffix": "%indicator.workspaceSuffix%"
+        }
+      }
+    ],
     "commands": [
       {
         "command": "remote-wsl.connect",

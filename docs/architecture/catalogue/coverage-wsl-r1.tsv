@@ -331,13 +331,13 @@ F-6205.AC-11	core	core: the Extensions view's remote section title
 F-6205.AC-12	core	core: the window.title substitution variables
 F-6205.AC-13	todo	
 F-6205.AC-14	core	core: the distro suffix in the title while the window is resolving
-F-6205.AC-15	todo	
+F-6205.AC-15	unit	
 F-6205.AC-16	core	core: the registered per-distro remote authority formatters
 F-6205.AC-17	core	core: the recent entries keeping their distro labels in a local window
 F-6205.AC-18	todo	
-F-6205.AC-19	todo	
+F-6205.AC-19	unit	
 F-6205.AC-20	todo	
-F-6205.AC-21	todo	
+F-6205.AC-21	unit	
 F-6206.AC-1	todo	
 F-6206.AC-2	todo	
 F-6206.AC-3	todo	
