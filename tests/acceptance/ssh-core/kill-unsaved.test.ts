@@ -27,6 +27,7 @@ import {
   statusItem,
   waitForDialog,
 } from '../windows/renderer.ts';
+import {skipWhereNoLocalServer} from '../windows/client-skips.ts';
 
 /** The text the untitled editor of each window holds. */
 const UNSAVED = 'unsaved text of c100';
@@ -76,18 +77,8 @@ async function discard(name: string): Promise<void> {
   await closing;
 }
 
-/**
- * Skips the row on a Windows client, which never uses the shared local connection server: the extension reads
- * `remote.SSH.useLocalServer` as false there, so a row about the default mode would meet the terminal mode instead,
- * where the kill reaches the window's connection before core's save question. That is Windows limitation #3943: the
- * skip goes when it lifts.
- */
-function skipWhereNoLocalServer(context: Mocha.Context): void {
-  if (process.platform === 'win32') {
-    context.skip();
-  }
-}
-
+// The rows skip where there is no local connection server (#3943): in the terminal mode the kill reaches the window's
+// connection before core's save question.
 describe('Kill Current VS Code Server with unsaved work (card coverage-100)', function () {
   this.timeout(600_000);
 

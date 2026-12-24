@@ -34,6 +34,7 @@ import {
   windowState,
 } from '../windows/harness.ts';
 import {closeAllButLocal, password} from '../windows/maintenance.ts';
+import {coreButtons, editorUriOf} from '../windows/platform-forms.ts';
 import {
   answerDialog,
   answerFileDialog,
@@ -57,6 +58,7 @@ import {
   typeInQuickPick,
   waitForQuickPick,
   windowTitle,
+  withoutAdministratorMark,
 } from '../windows/renderer.ts';
 
 /** The home folder of the harness account on the host. */
@@ -148,11 +150,11 @@ async function connectedWindow(folder: string): Promise<string> {
   return folder;
 }
 
-/** The title, the indicator, the folders and the workspace file of window `name`. */
+/** The title, without the mark core adds to it when the editor runs elevated, the indicator, the folders and the workspace file of window `name`. */
 async function whatShows(name: string) {
   const state = await windowState(name);
   return {
-    title: await windowTitle(name),
+    title: withoutAdministratorMark(await windowTitle(name)),
     indicator: await statusBarText(name, 'status.host'),
     folders: state.folders,
     workspaceFile: state.workspaceFile,
@@ -357,7 +359,11 @@ describe('opening folders, workspaces and links on an SSH host (card #2623, F-25
       {
         scheme: true,
         before: false,
-        asked: {message: CONSENT, details: '', buttons: ['Cancel', 'Open']},
+        asked: {
+          message: CONSENT,
+          details: '',
+          buttons: coreButtons(['Cancel', 'Open']),
+        },
         dialog: undefined,
         notices: [],
         windows: [window],
@@ -888,7 +894,7 @@ describe('opening folders, workspaces and links on an SSH host (card #2623, F-25
         shown: {
           title: '[c2623-local-folder]',
           indicator: '',
-          folders: [`file://${local}`],
+          folders: [editorUriOf(local)],
           workspaceFile: null,
         },
       },
@@ -1329,17 +1335,29 @@ describe('opening folders, workspaces and links on an SSH host (card #2623, F-25
           {
             message: 'Do you trust the authors of the files in this folder?',
             details: '',
-            buttons: ['Manage', 'Cancel', 'Trust Folder & Continue'],
+            buttons: coreButtons([
+              'Manage',
+              'Cancel',
+              'Trust Folder & Continue',
+            ]),
           },
           {
             message: 'Do you trust the authors of the files in this workspace?',
             details: '',
-            buttons: ['Manage', 'Cancel', 'Trust Workspace & Continue'],
+            buttons: coreButtons([
+              'Manage',
+              'Cancel',
+              'Trust Workspace & Continue',
+            ]),
           },
           {
             message: 'Do you trust the authors of the files in this workspace?',
             details: '',
-            buttons: ['Manage', 'Cancel', 'Trust Workspace & Continue'],
+            buttons: coreButtons([
+              'Manage',
+              'Cancel',
+              'Trust Workspace & Continue',
+            ]),
           },
         ],
         own: 0,

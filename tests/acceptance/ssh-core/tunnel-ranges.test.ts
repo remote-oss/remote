@@ -12,7 +12,9 @@ import {
   userSettings,
   waitFor,
 } from '../windows/harness.ts';
+import {skipWhereNoLocalServer} from '../windows/client-skips.ts';
 import {closeAllButLocal} from '../windows/maintenance.ts';
+import {unbindablePort} from '../windows/unbindable-port.ts';
 import {runSshArguments} from '../windows/pty-support.ts';
 import {notifications, statusBarText, statusItem} from '../windows/renderer.ts';
 import {
@@ -425,40 +427,52 @@ describe('the local port range of a window (card coverage-79)', function () {
     );
   });
 
-  it('F-2104 AC-19 (c79-range-unbindable): a range whose only port nobody listens on but the user cannot bind leaves the window at Setting up SSH tunnel, not connected', async () => {
-    await keepingSettings(async () => {
-      const refusal = await new Promise<string | undefined>(resolve => {
-        const probe = createServer();
-        probe.once('error', error => {
-          resolve((error as NodeJS.ErrnoException).code);
+  it('F-2104 AC-19 (c79-range-unbindable): a range whose only port nobody listens on but the user cannot bind leaves the window at Setting up SSH tunnel, not connected', async function () {
+    // AC-19's Given is the SOCKS path, which needs the local server a Windows client has none of (#3943).
+    skipWhereNoLocalServer(this);
+    const {port, release} = await unbindablePort();
+    try {
+      await keepingSettings(async () => {
+        const refusal = await new Promise<string | undefined>(resolve => {
+          const probe = createServer();
+          probe.once('error', error => {
+            resolve((error as NodeJS.ErrnoException).code);
+          });
+          probe.listen(port, '127.0.0.1', () => {
+            probe.close();
+            resolve(undefined);
+          });
         });
-        probe.listen(80, '127.0.0.1', () => {
-          probe.close();
-          resolve(undefined);
+        await userSettings({
+          [SETTING]: `${String(port)}-${String(port)}`,
+          ...PLATFORM,
         });
+        const name = 'c79-unbindable';
+        appendScript(dismissing(name, 'More Actions...'));
+        await openWindow('harness', name);
+        await dialogsOf(name, 1);
+        const phases = recordLines('progress', name).map(line => line.question);
+        // The spec has the dialog and the indicator at the same moment and orders neither (F-2601 5.0 step 3, F-2003 6.4
+        // step 2), and the log reveal of a failed connect (#2537) lets core's indicator follow the dialog by about a
+        // quarter of a second (measured: 5 of 12 windows read "Opening Remote..." 50 to 80 ms after it, all read
+        // "Disconnected" by 320 ms), so the row waits up to a second for it (athena's ruling on #2537).
+        await waitFor(
+          'the remote indicator to read Disconnected',
+          async () =>
+            (await statusBarText(name, 'status.host')).startsWith(
+              'Disconnected',
+            ),
+          1000,
+        ).catch(() => undefined);
+        const indicator = (await statusItem(name, 'status.host')).text;
+        await closeWindow(name);
+        deepStrictEqual(
+          [refusal, phases.includes('Setting up SSH tunnel'), indicator],
+          ['EACCES', true, 'Disconnected from SSH: harness'],
+        );
       });
-      await userSettings({[SETTING]: '80-80', ...PLATFORM});
-      const name = 'c79-unbindable';
-      appendScript(dismissing(name, 'More Actions...'));
-      await openWindow('harness', name);
-      await dialogsOf(name, 1);
-      const phases = recordLines('progress', name).map(line => line.question);
-      // The spec has the dialog and the indicator at the same moment and orders neither (F-2601 5.0 step 3, F-2003 6.4
-      // step 2), and the log reveal of a failed connect (#2537) lets core's indicator follow the dialog by about a
-      // quarter of a second (measured: 5 of 12 windows read "Opening Remote..." 50 to 80 ms after it, all read
-      // "Disconnected" by 320 ms), so the row waits up to a second for it (athena's ruling on #2537).
-      await waitFor(
-        'the remote indicator to read Disconnected',
-        async () =>
-          (await statusBarText(name, 'status.host')).startsWith('Disconnected'),
-        1000,
-      ).catch(() => undefined);
-      const indicator = (await statusItem(name, 'status.host')).text;
-      await closeWindow(name);
-      deepStrictEqual(
-        [refusal, phases.includes('Setting up SSH tunnel'), indicator],
-        ['EACCES', true, 'Disconnected from SSH: harness'],
-      );
-    });
+    } finally {
+      await release();
+    }
   });
 });
