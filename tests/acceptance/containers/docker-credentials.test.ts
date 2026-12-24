@@ -346,7 +346,7 @@ describe('the shapes of the container’s Docker configuration (F-1005, card #59
       {
         startsWithBrace: text.startsWith('{'),
         endsWithRestAndLineFeed: text.endsWith(`${original.slice(1)}\n`),
-        insertedLine: /^\s*"credsStore": "[^"]*",?\s*$/u.test(inserted),
+        insertedLine: /^\n\t"credsStore": "[^"]*"$/u.test(inserted),
         fresh: FRESH_VALUE.test(value),
         helpers: held.helpers,
       },
