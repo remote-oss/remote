@@ -536,11 +536,16 @@ describe('check and start (card containers-200, §2)', () => {
     );
   });
 
-  it('F-0202 AC-47: Rancher Desktop’s re-checks begin from the first check’s start too', async () => {
+  /** The start of each check of a provider that is down on every check, each of 3 ms, with `data` as its schedule. */
+  async function startsWhileDown(
+    data: ReturnType<typeof dataOf>,
+    provider: 'rancher' | 'podman',
+    providerPorts: {rancher: {mode: 'moby'}} | {podman: {state: 'stopped'}},
+  ) {
     const {ports, checkStarts, signal} = portsOf({
-      data: dataOf({kind: 'count', limit: 2}, {kind: 'count', limit: 3}),
-      provider: 'rancher',
-      rancher: {mode: 'moby'},
+      data,
+      provider,
+      ...providerPorts,
       checkMillis: 3,
       results: Array.from({length: 3}, () => ({
         passed: false as const,
@@ -548,21 +553,28 @@ describe('check and start (card containers-200, §2)', () => {
       })),
     });
     await checkAndStart(ports, signal);
-    deepStrictEqual(checkStarts, [0, 10, 20]);
+    return checkStarts;
+  }
+
+  it('F-0202 AC-47: Rancher Desktop’s re-checks begin from the first check’s start too', async () => {
+    deepStrictEqual(
+      await startsWhileDown(
+        dataOf({kind: 'count', limit: 2}, {kind: 'count', limit: 3}),
+        'rancher',
+        {rancher: {mode: 'moby'}},
+      ),
+      [0, 10, 20],
+    );
   });
 
   it('F-0202 AC-47, AC-72: the Podman machine’s re-checks begin from the first check’s start too', async () => {
-    const {ports, checkStarts, signal} = portsOf({
-      data: dataOf({kind: 'count', limit: 1}, {kind: 'count', limit: 3}),
-      provider: 'podman',
-      podman: {state: 'stopped'},
-      checkMillis: 3,
-      results: Array.from({length: 3}, () => ({
-        passed: false as const,
-        errorText: DOWN,
-      })),
-    });
-    await checkAndStart(ports, signal);
-    deepStrictEqual(checkStarts, [0, 10, 20]);
+    deepStrictEqual(
+      await startsWhileDown(
+        dataOf({kind: 'count', limit: 1}, {kind: 'count', limit: 3}),
+        'podman',
+        {podman: {state: 'stopped'}},
+      ),
+      [0, 10, 20],
+    );
   });
 });
