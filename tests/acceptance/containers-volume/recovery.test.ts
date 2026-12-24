@@ -60,6 +60,7 @@ import {
 import {runFromPalette} from '../windows/palette.ts';
 import {installBrowser, openedUrls} from '../windows/web-ui-support.ts';
 import {
+  bootstrapContainers,
   clonedVolumes,
   dockerLines,
   FOLDER as REPOSITORY_FOLDER,
@@ -534,6 +535,138 @@ describe('The recovery container (card containers-160, part A)', function () {
         },
         restarted: {containers: [container], running: 'true'},
       },
+    );
+  });
+
+  /**
+   * Samples, every 200 ms until the returned function is called, the volume each bootstrap container but `skipped`
+   * mounts at `/workspaces`: the volumes an attempt the window starts in the meantime works in, each named once, in
+   * order.
+   */
+  function sampledBootstrapVolumes(
+    skipped: readonly string[],
+  ): () => Promise<string[]> {
+    const seen: string[] = [];
+    const state = {sampling: true};
+    const sampler = (async () => {
+      while (state.sampling) {
+        const containers = await bootstrapContainers().catch(() => []);
+        for (const container of containers.filter(
+          each => !skipped.includes(each),
+        )) {
+          const name = await inspected(
+            container,
+            '{{range .Mounts}}{{if eq .Destination "/workspaces"}}{{.Name}}{{end}}{{end}}',
+          ).catch(() => '');
+          if (name !== '' && !seen.includes(name)) {
+            seen.push(name);
+          }
+        }
+        await new Promise(resolve => setTimeout(resolve, 200));
+      }
+    })();
+    return async () => {
+      state.sampling = false;
+      await sampler;
+      return seen;
+    };
+  }
+
+  it('F-0410 AC-19, F-0401 AC-14 (c5965-recovery-reopen): in the recovery window Reopen in Container is in the Palette and not in the remote indicator, and it builds the volume’s tree again with an edit made there and no new clone, failing with the same dialog', async () => {
+    await startClone(repository.url);
+    const failed = await waitForDialog(FIRST, 900_000);
+    await recover(FIRST);
+    // The window opens the failed attempt's log at a time of its own, and an editor that takes the focus closes a palette
+    // that is open, so the keys come after the log has opened.
+    await waitFor(
+      'the failed attempt’s log to open beside the configuration',
+      async () =>
+        (await editorTabNames(FIRST))
+          .flat()
+          .some(label => label.startsWith('dev-containers-attempt-')),
+      60_000,
+    );
+    const palette = (
+      await paletteRows(FIRST, 'Dev Containers: Reopen in Container')
+    ).includes('Dev Containers: Reopen in Container');
+    void inWindow(FIRST, 'workbench.action.remote.showMenu').catch(
+      () => undefined,
+    );
+    await waitForQuickPick(FIRST, 30_000);
+    const indicator = (await quickPickRows(FIRST)).some(
+      entry => entry.label === 'Reopen in Container',
+    );
+    await pressEscape(FIRST);
+    const volume = await volumeOf(repository.url);
+    const [recovery = ''] = await recoveryContainers(volume);
+    const image = await inspected(recovery, '{{.Config.Image}}');
+    // An edit of the working tree, never committed, which the build that follows must find in the volume.
+    await execFileAsync('docker', [
+      'exec',
+      recovery,
+      'sh',
+      '-c',
+      `echo c5965 > /workspaces/${FIRST}/c5965-edit.txt`,
+    ]);
+    const mark = containersLog().length;
+    // The recovery container runs on the bootstrap image too, and always mounts the volume it recovers.
+    const mountedVolumes = sampledBootstrapVolumes([recovery]);
+    // With the entries already wrong the command is not run, so the comparison gives the verdict without a wait.
+    const entriesHold = palette && !indicator;
+    if (entriesHold) {
+      await startInWindow(FIRST, 'remote-containers.reopenInContainer');
+    }
+    const again = entriesHold
+      ? await waitForDialog(FIRST, 900_000)
+      : {buttons: [], details: ''};
+    const lines = containersLogSince(mark);
+    // The volumes the retried attempt worked in, read from its own container's mount; the edit is read from the last.
+    const mounted = await mountedVolumes();
+    const attempted = mounted.at(-1);
+    const edit =
+      attempted === undefined
+        ? {stdout: ''}
+        : await execFileAsync('docker', [
+            'run',
+            '--rm',
+            '--entrypoint',
+            'cat',
+            '-v',
+            `${attempted}:/workspaces`,
+            image,
+            `/workspaces/${FIRST}/c5965-edit.txt`,
+          ]).catch(() => ({stdout: ''}));
+    // A clone into a new volume is seen here; one into the same volume can't be, since its folder holds files.
+    const volumes = (await clonedVolumes(repository.url)).map(
+      entry => entry.split(' ')[0],
+    );
+    await closeWindow(FIRST);
+    deepStrictEqual(
+      {
+        palette,
+        indicator,
+        openedAsItIs: lines.some(line =>
+          line.includes(
+            `the folder /workspaces/${FIRST} holds files already and is opened as it is`,
+          ),
+        ),
+        volumes,
+        mounted,
+        edit: edit.stdout.trim(),
+        buttons: again.buttons,
+        details: again.details,
+      },
+      {
+        palette: true,
+        indicator: false,
+        openedAsItIs: true,
+        volumes: [volume],
+        mounted: [volume],
+        edit: 'c5965',
+        buttons: cloneFailureButtons(),
+        details: failed.details,
+      },
+      `the log of the retry: ${JSON.stringify(lines.slice(-40))}`,
     );
   });
 
