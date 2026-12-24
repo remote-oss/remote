@@ -301,7 +301,8 @@ const EXIT_MARKER = '--exit:';
 /**
  * Runs `helper` with `subcommand` and `input` in the integrated terminal of window `window`, which is in a container,
  * and reads the exit status and the two outputs from what the terminal wrote there. The container is the one whose
- * hostname the terminal prints.
+ * hostname the terminal prints. The shell writes the whole text at once, after the helper has ended, so a read of the
+ * file never holds a part of it.
  */
 export async function helperRunInWindow(
   window: string,
@@ -318,7 +319,7 @@ export async function helperRunInWindow(
   const written = await terminalOutput(
     window,
     containerId,
-    `{ printf '%s' '${quoted}' | /usr/local/bin/${helper} ${subcommand} 2>/tmp/helper-err; printf '\\n${EXIT_MARKER}%s\\n' $?; cat /tmp/helper-err; }`,
+    `printf '%s\\n' "$({ printf '%s' '${quoted}' | /usr/local/bin/${helper} ${subcommand} 2>/tmp/helper-err; printf '\\n${EXIT_MARKER}%s\\n' $?; cat /tmp/helper-err; })"`,
   );
   const markerAt = written.lastIndexOf(`\n${EXIT_MARKER}`);
   const rest = written.slice(markerAt + 1 + EXIT_MARKER.length);
