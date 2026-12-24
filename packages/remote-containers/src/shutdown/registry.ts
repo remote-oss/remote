@@ -385,7 +385,7 @@ export function createShutdownRegistry(ports: RegistryPorts): ShutdownRegistry {
       .map(line => line.trim())
       .filter(line => line !== '');
     if (found !== undefined) {
-      await stopUnused(connection, found);
+      await run(connection, ['stop', found]);
       return;
     }
     if (attempt >= LOOKUP_ATTEMPTS) {
