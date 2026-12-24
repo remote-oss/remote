@@ -52,7 +52,7 @@ async function declaredIn(
   readFile: (filePath: string) => Promise<string | undefined>,
   logFailure: (message: string) => void,
 ): Promise<readonly string[]> {
-  const file = path.join(extension.extensionPath, 'package.json');
+  const file = `${extension.extensionPath}/package.json`;
   const text = await readFile(file);
   if (text === undefined) {
     logFailure(`the manifest of ${extension.id} cannot be read: ${file}`);
