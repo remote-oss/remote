@@ -40,17 +40,22 @@ describe("the agent's state folder", () => {
     deepStrictEqual(folder, path.join(home, '.remote-oss-tunnel-agent'));
   });
 
-  it('is made at mode 0700, and an existing folder is given that mode, with each file written at 0600', () => {
-    writeStateFile(folder, 'credential', 'secret');
-    const made = modeOf(folder);
-    rmSync(folder, {recursive: true});
-    mkdirSync(folder, {mode: 0o755});
-    writeStateFile(folder, 'host-key', 'key');
-    deepStrictEqual(
-      [made, modeOf(folder), modeOf(path.join(folder, 'host-key'))],
-      [0o700, 0o700, 0o600],
-    );
-  });
+  // The agent runs on Linux x64 and arm64 only (docs/adr/0016-host-agent-build.md §3, brief-agent.md: the folder is mode 0700), and Node
+  // reports a mode of 0666 for every file of a Windows client, so the row runs on the Linux and macOS jobs.
+  (process.platform === 'win32' ? it.skip : it)(
+    'is made at mode 0700, and an existing folder is given that mode, with each file written at 0600',
+    () => {
+      writeStateFile(folder, 'credential', 'secret');
+      const made = modeOf(folder);
+      rmSync(folder, {recursive: true});
+      mkdirSync(folder, {mode: 0o755});
+      writeStateFile(folder, 'host-key', 'key');
+      deepStrictEqual(
+        [made, modeOf(folder), modeOf(path.join(folder, 'host-key'))],
+        [0o700, 0o700, 0o600],
+      );
+    },
+  );
 
   it('replaces a file whole and leaves no temporary file behind', () => {
     writeStateFile(folder, 'credential', 'first');

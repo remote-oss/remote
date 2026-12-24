@@ -1,13 +1,7 @@
-import {deepStrictEqual, rejects, strictEqual, throws} from 'node:assert';
+import {deepStrictEqual, strictEqual, throws} from 'node:assert';
 import {spawn} from 'node:child_process';
 import {once} from 'node:events';
-import {
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-} from 'node:fs';
+import {mkdtempSync, readdirSync, readFileSync, rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {createInterface} from 'node:readline';
@@ -277,11 +271,16 @@ describe('the Node.js registry file port', () => {
     strictEqual(await nodeFilePort.read(file), undefined);
   });
 
-  it('passes on a create the folder refuses', async () => {
-    const locked = path.join(folder, 'locked');
-    mkdirSync(locked, {mode: 0o500});
-    await rejects(
-      nodeFilePort.createExclusive(path.join(locked, 'a.json'), 'x'),
+  it('passes on a create the file system refuses', async () => {
+    // A name over the length limit of a file name is refused by every file system the port runs on, as a mode of the folder is not.
+    deepStrictEqual(
+      await nodeFilePort
+        .createExclusive(path.join(folder, `${'n'.repeat(300)}.json`), 'x')
+        .then(
+          created => `resolved ${created}`,
+          () => 'rejected',
+        ),
+      'rejected',
     );
   });
 
