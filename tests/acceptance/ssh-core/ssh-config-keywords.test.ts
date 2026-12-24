@@ -7,6 +7,7 @@
 import {deepStrictEqual} from 'node:assert';
 import {execFileSync} from 'node:child_process';
 import {existsSync, readFileSync, writeFileSync} from 'node:fs';
+import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {
   appendScript,
@@ -185,6 +186,15 @@ describe('ssh_config keywords passed through to ssh (card #2593)', function () {
     );
     console.log(`c5971 failedAfter ${String(result.outcome.failedAfter)}`);
     console.log(`c5971 log: ${JSON.stringify(result.outcome.connectLog)}`);
+    console.log(
+      `c5971 times file: ${(() => {
+        try {
+          return readFileSync(path.join(tmpdir(), 'c5971-times.txt'), 'utf8');
+        } catch {
+          return 'none';
+        }
+      })()}`,
+    );
     deepStrictEqual(
       [
         result.plain,
