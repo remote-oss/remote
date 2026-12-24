@@ -243,9 +243,10 @@ export {
 } from './terminal/prompt-reader.ts';
 export {TerminalStream} from './terminal/terminal-stream.ts';
 export {
-  windowsWrapperCommand,
-  windowsWrapperScript,
-} from './terminal/windows-wrapper.ts';
+  argumentsFileText,
+  LOGIN_TERMINAL_SCRIPT,
+  windowsLoginTerminalCommand,
+} from './terminal/windows-login-script.ts';
 export {
   TerminalSessionRunner,
   type TerminalRunnerOptions,

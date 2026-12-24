@@ -2,9 +2,15 @@ import {deepStrictEqual} from 'node:assert';
 import {execFileSync} from 'node:child_process';
 import {existsSync, readFileSync, writeFileSync} from 'node:fs';
 import {dirname, join} from 'node:path';
+import type {Scheduler} from 'lib-helper';
+import {FakeClock} from 'lib-helper/testing/fake-clock';
 import {idleGroupLeader} from 'lib-host/testing/idle-leader';
 import type * as vscode from 'vscode';
-import {type Invocation, type TerminalEnd, windowsWrapperScript} from 'lib-ssh';
+import {
+  type Invocation,
+  LOGIN_TERMINAL_SCRIPT,
+  type TerminalEnd,
+} from 'lib-ssh';
 import {describePosixClientPaths} from '../../../../tools/platform-scope.ts';
 import {
   LOGIN_WRAPPER,
@@ -106,13 +112,19 @@ function fakeEditor() {
   };
 }
 
-function opened(reveal = false, processes?: ProcessPort) {
+function opened(
+  reveal = false,
+  processes?: ProcessPort,
+  files?: StatusFiles,
+  scheduler?: Scheduler,
+) {
   const fake = fakeEditor();
   const session = loginTerminalsOf(
     fake.editor,
     '/home/a',
-    undefined,
+    files,
     processes,
+    scheduler,
   ).open(INVOCATION, 'install', reveal);
   const output: string[] = [];
   const ends: TerminalEnd[] = [];
@@ -306,6 +318,7 @@ describe('the status of a login terminal’s ssh (card #3820: no exit alert)', (
         taken.push(file);
         return written;
       },
+      watch: () => ({dispose: () => undefined}),
       wrap: (file, invocation) =>
         nodeStatusFiles('linux').wrap(file, invocation),
     };
@@ -357,27 +370,50 @@ describe('the status of a login terminal’s ssh (card #3820: no exit alert)', (
     );
   });
 
-  it('runs PowerShell on an encoded script on Windows, with the arguments of ssh in a JSON file beside the status file and the environment as it was', () => {
+  it('runs the editor’s own executable as Node on a constant script beside the status file on Windows, with the arguments of ssh in a file of NUL-ended text, the three paths one argument each, and the environment as it was plus the run-as-Node variable', () => {
     const fake = fakeEditor();
-    const files = nodeStatusFiles('win32', {SystemRoot: 'D:\\WinNT'});
+    const files = nodeStatusFiles('win32');
     const status = files.create() ?? '';
     const command = files.wrap(status, INVOCATION);
-    const argvFile = join(dirname(status), 'argv.json');
+    const argvFile = join(dirname(status), 'argv.nul');
+    const scriptFile = join(dirname(status), 'login-terminal.cjs');
     deepStrictEqual(
       [
-        command.shellPath,
-        command.shellArgs.slice(0, 3),
-        Buffer.from(command.shellArgs[3] ?? '', 'base64').toString('utf16le'),
-        JSON.parse(readFileSync(argvFile, 'utf8')) as unknown,
+        command.shellPath === process.execPath,
+        command.shellArgs,
+        readFileSync(scriptFile, 'utf8') === LOGIN_TERMINAL_SCRIPT,
+        readFileSync(argvFile, 'utf8'),
         command.environment,
         fake.created,
       ],
       [
-        'D:\\WinNT\\System32\\WindowsPowerShell\\v1.0\\powershell.exe',
-        ['-NoProfile', '-NonInteractive', '-EncodedCommand'],
-        windowsWrapperScript(argvFile, status),
-        ['ssh', '-T', 'host'],
-        {},
+        true,
+        [scriptFile, status, argvFile],
+        true,
+        'ssh\0-T\0host\0',
+        {ELECTRON_RUN_AS_NODE: '1'},
+        [],
+      ],
+    );
+    files.take(status);
+  });
+
+  it('refuses an argument that holds a NUL before it writes a file or starts a terminal, since no Windows command line carries one (c5971-nul-refused)', () => {
+    const fake = fakeEditor();
+    const files = nodeStatusFiles('win32');
+    const status = files.create() ?? '';
+    const argvFile = join(dirname(status), 'argv.nul');
+    let refusal = '';
+    try {
+      files.wrap(status, {...INVOCATION, arguments: ['-o', 'a\0b']});
+    } catch (error) {
+      refusal = error instanceof Error ? error.message : '';
+    }
+    deepStrictEqual(
+      [refusal, existsSync(argvFile), fake.created],
+      [
+        'an argument of ssh holds a NUL, which a Windows command line cannot carry',
+        false,
         [],
       ],
     );
@@ -438,6 +474,222 @@ describePosixClientPaths(
     });
   },
 );
+
+describe('the end of a login terminal on the status file (card #5971)', () => {
+  /** Status files whose watch hands its `onStatus` to the row, and that tell what was taken and what stopped. */
+  function watched(onTake: () => void = () => undefined) {
+    const taken: string[] = [];
+    const log: {onStatus: Array<(status: number) => void>; stopped: number} = {
+      onStatus: [],
+      stopped: 0,
+    };
+    const files: StatusFiles = {
+      create: () => '/run/s/status',
+      take: file => {
+        taken.push(file);
+        onTake();
+        return 255;
+      },
+      watch: (file, onStatus) => {
+        log.onStatus.push(onStatus);
+        return {
+          dispose: () => {
+            log.stopped++;
+          },
+        };
+      },
+      wrap: (file, invocation) =>
+        nodeStatusFiles('linux').wrap(file, invocation),
+    };
+    const clock = new FakeClock();
+    return {
+      ...opened(false, undefined, files, clock.scheduler()),
+      clock,
+      taken,
+      log,
+    };
+  }
+
+  it('F-2109 AC-5 (c5971-status-settles): a status written before the terminal’s close ends the step with it, reason process, once the output has been quiet for 100 ms; the close that follows changes nothing', () => {
+    const made = watched();
+    made.write('ssh: failed\n');
+    made.log.onStatus[0]?.(255);
+    made.clock.advance(99);
+    const early = made.ends.length;
+    made.clock.advance(1);
+    const settled = [...made.ends];
+    made.terminal.exitStatus = {code: 0, reason: REASONS.User};
+    made.close();
+    deepStrictEqual(
+      {
+        early,
+        settled,
+        ends: made.ends,
+        taken: made.taken,
+        stopped: made.log.stopped,
+      },
+      {
+        early: 0,
+        settled: [{code: 255, reason: 'process', hadOutput: true}],
+        ends: [{code: 255, reason: 'process', hadOutput: true}],
+        taken: ['/run/s/status'],
+        stopped: 1,
+      },
+    );
+  });
+
+  it('F-2109 AC-5 (c5971-quiet-window): a line that arrives 60 ms after the status is read before the end, and a line after the end is not', () => {
+    const made = watched();
+    made.log.onStatus[0]?.(255);
+    made.clock.advance(60);
+    made.write('last line\n');
+    made.clock.advance(99);
+    const waiting = made.ends.length;
+    made.clock.advance(1);
+    made.write('too late\n');
+    deepStrictEqual(
+      {waiting, output: made.output, ends: made.ends.map(end => end.code)},
+      {waiting: 0, output: ['last line\n'], ends: [255]},
+    );
+  });
+
+  it('F-2109 AC-5 (c5971-close-first): a close before any status ends as before, with the written status or the editor’s code, and a status read after it changes nothing', () => {
+    const made = watched();
+    made.terminal.exitStatus = {code: 7, reason: REASONS.User};
+    made.close();
+    made.log.onStatus[0]?.(0);
+    made.clock.advance(1000);
+    deepStrictEqual(
+      {ends: made.ends, taken: made.taken, stopped: made.log.stopped},
+      {
+        ends: [{code: 255, reason: 'user', hadOutput: false}],
+        taken: ['/run/s/status'],
+        stopped: 1,
+      },
+    );
+  });
+
+  it('F-2109 AC-5 (c5971-close-first): a close during the quiet window ends the step and the timer no longer ends it', () => {
+    const made = watched();
+    made.log.onStatus[0]?.(0);
+    made.terminal.exitStatus = {code: 0, reason: REASONS.Process};
+    made.close();
+    made.clock.advance(1000);
+    deepStrictEqual(
+      {ends: made.ends.map(end => end.code), taken: made.taken},
+      {ends: [255], taken: ['/run/s/status']},
+    );
+  });
+
+  it('F-2109 AC-5 (c5971-poll): the status written to the file reaches onStatus by the poll within 200 ms where the folder’s watch never fires; an empty file is none and a later 0 is one', async () => {
+    const files = nodeStatusFiles('win32', () => ({
+      close: () => undefined,
+    }));
+    const file = files.create() ?? '';
+    const seen: number[] = [];
+    const watching = files.watch(file, status => {
+      seen.push(status);
+    });
+    writeFileSync(file, '');
+    await new Promise(resolve => setTimeout(resolve, 200));
+    const empty = [...seen];
+    writeFileSync(file, '0');
+    await new Promise(resolve => setTimeout(resolve, 200));
+    const written = [...seen];
+    await new Promise(resolve => setTimeout(resolve, 200));
+    watching.dispose();
+    files.take(file);
+    deepStrictEqual(
+      {empty, written, later: seen},
+      {empty: [], written: [0], later: [0]},
+    );
+  });
+
+  it('F-2109 AC-5 (c5971-close-first): a take that throws at the end on the status leaves nothing subscribed, so the close that follows ends nothing again and takes nothing', () => {
+    const made = watched(() => {
+      throw new Error('the folder cannot be removed');
+    });
+    made.log.onStatus[0]?.(255);
+    let thrown: unknown;
+    try {
+      made.clock.advance(100);
+    } catch (error) {
+      thrown = error;
+    }
+    made.close();
+    deepStrictEqual(
+      {
+        thrown: (thrown as Error).message,
+        ends: made.ends.map(end => end.code),
+        taken: made.taken,
+        stopped: made.log.stopped,
+      },
+      {
+        thrown: 'the folder cannot be removed',
+        ends: [255],
+        taken: ['/run/s/status'],
+        stopped: 1,
+      },
+    );
+  });
+
+  it('F-2109 AC-5: disposing the session during the quiet window stops the watch and the timer, and nothing ends', () => {
+    const made = watched();
+    made.log.onStatus[0]?.(255);
+    made.session.dispose();
+    made.clock.advance(1000);
+    deepStrictEqual(
+      {ends: made.ends, stopped: made.log.stopped, taken: made.taken},
+      {ends: [], stopped: 1, taken: []},
+    );
+  });
+
+  it('F-2109 AC-5: the watch of a folder’s change reads the file at once, and stops with its disposer', () => {
+    let changed: (() => void) | undefined;
+    let closed = 0;
+    const files = nodeStatusFiles('win32', (folder, listener) => {
+      changed = listener;
+      return {
+        close: () => {
+          closed++;
+        },
+      };
+    });
+    const file = files.create() ?? '';
+    const seen: number[] = [];
+    files.watch(file, status => {
+      seen.push(status);
+    });
+    changed?.();
+    writeFileSync(file, '255');
+    changed?.();
+    changed?.();
+    files.take(file);
+    deepStrictEqual({seen, closed}, {seen: [255], closed: 1});
+  });
+
+  /** The statuses `files` hands to a watch of a new file in the 150 ms after 255 is written to it. */
+  async function seenAfterWrite(files: StatusFiles): Promise<number[]> {
+    const file = files.create() ?? '';
+    const seen: number[] = [];
+    const watching = files.watch(file, status => {
+      seen.push(status);
+    });
+    writeFileSync(file, '255');
+    await new Promise(resolve => setTimeout(resolve, 150));
+    watching.dispose();
+    files.take(file);
+    return seen;
+  }
+
+  it('F-2109 AC-5: the watch of the folder the editor’s file system gives reads the file when it is written', async () => {
+    deepStrictEqual(await seenAfterWrite(nodeStatusFiles('win32')), [255]);
+  });
+
+  it('F-2109 AC-5: on a client that is not Windows the watch never calls and its disposer does nothing', async () => {
+    deepStrictEqual(await seenAfterWrite(nodeStatusFiles('linux')), []);
+  });
+});
 
 describePosixClientPaths('the machine’s process port (card #5919)', () => {
   it('F-2310 AC-10: the port ends the process it is given', async () => {

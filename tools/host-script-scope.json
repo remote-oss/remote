@@ -61,6 +61,12 @@
     "packages/remote-containers/test/unit/host-lease.test.ts": 6
   },
   "posixClientPaths": {
+    "packages/lib-ssh/test/unit/windows-login-script.test.ts": {
+      "rows": 1,
+      "windowsBranch": [
+        "ignores SIGINT and SIGBREAK, which the console’s Ctrl+C and Ctrl+Break reach it as, so that it still waits for the program and writes its status (c5971-wrapper-handlers)"
+      ]
+    },
     "packages/remote-containers/test/unit/cli-launchers.test.ts": {
       "rows": 3,
       "windowsBranch": [
@@ -95,7 +101,7 @@
     "packages/remote-ssh/test/unit/login-terminal.test.ts": {
       "rows": 2,
       "windowsBranch": [
-        "runs PowerShell on an encoded script on Windows, with the arguments of ssh in a JSON file beside the status file and the environment as it was",
+        "runs the editor’s own executable as Node on a constant script beside the status file on Windows, with the arguments of ssh in a file of NUL-ended text, the three paths one argument each, and the environment as it was plus the run-as-Node variable",
         "runs ssh as the terminal’s own process where the editor gives no status files",
         "F-2310 AC-10 (card #5919): the machine has a port on Windows only"
       ]

@@ -5,18 +5,27 @@
  */
 
 import {execFile} from 'node:child_process';
-import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
+import {
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  watch as watchFolderOf,
+  writeFileSync,
+} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {dirname, join} from 'node:path';
 import {promisify} from 'node:util';
 import type * as vscode from 'vscode';
 import {reapProcessGroup} from 'lib-host';
+import {nodeTimer, type Scheduler} from 'lib-helper';
 import {
   type Invocation,
   type LoginTerminals,
   type TerminalEnd,
   TerminalStream,
-  windowsWrapperCommand,
+  argumentsFileText,
+  LOGIN_TERMINAL_SCRIPT,
+  windowsLoginTerminalCommand,
 } from 'lib-ssh';
 import {
   type ProcessPort,
@@ -55,12 +64,40 @@ interface TerminalCommand {
   environment: Readonly<Record<string, string>>;
 }
 
+/** How long the terminal's output must be quiet after the status is written before the step ends. */
+const OUTPUT_QUIET_MILLISECONDS = 100;
+
+/** How often a status file is read where the folder's change events may not be enough. */
+const STATUS_POLL_MILLISECONDS = 50;
+
+/** The timers of the host. */
+const HOST_SCHEDULER: Scheduler = {setTimer: nodeTimer};
+
+/** What a watch of a folder is: it calls the listener at each change in the folder, and stops at `close`. */
+export type FolderWatcher = (
+  folder: string,
+  listener: () => void,
+) => {close(): void};
+
+/** A watch that is never called and holds nothing. */
+const NO_WATCH = {dispose: () => undefined};
+
+/** The watch of status files that have none to watch. */
+function watchNothing(): {dispose(): void} {
+  return NO_WATCH;
+}
+
 /** The files that carry the status of a login terminal's ssh, and the wrapper that writes it. */
 export interface StatusFiles {
   /** A new file's path in a folder that only this user can reach. */
   create(): string | undefined;
   /** The status written to `file`, none when nothing was; the file is gone after. */
   take(file: string): number | undefined;
+  /**
+   * Calls `onStatus` once with the status written to `file`, as soon as one is there; a status not yet whole is not
+   * one. The file stays; `take` removes it.
+   */
+  watch(file: string, onStatus: (status: number) => void): {dispose(): void};
   /** The process that runs `invocation` and writes its exit status to `file`, then exits 0. */
   wrap(file: string, invocation: Invocation): TerminalCommand;
 }
@@ -69,6 +106,7 @@ export interface StatusFiles {
 const NO_STATUS_FILES: StatusFiles = {
   create: () => undefined,
   take: () => undefined,
+  watch: watchNothing,
   wrap: (file, invocation) => ({
     shellPath: invocation.program,
     shellArgs: invocation.arguments,
@@ -76,40 +114,72 @@ const NO_STATUS_FILES: StatusFiles = {
   }),
 };
 
+/** The status written to `file`, none when it holds no whole number or cannot be read. */
+function statusOf(file: string): number | undefined {
+  try {
+    const written = Number.parseInt(readFileSync(file, 'utf8'), 10);
+    return Number.isNaN(written) ? undefined : written;
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * Status files in private folders of the machine's temporary folder. The wrapper is a POSIX shell, and on Windows,
- * which has none that ssh's arguments could pass through unparsed, PowerShell on a script that reads them from a file.
+ * which has none that ssh's arguments could pass through unparsed, the editor's own executable as Node on a script that
+ * reads them from a file.
  */
 export function nodeStatusFiles(
   platform: string,
-  environment: Readonly<Record<string, string | undefined>> = process.env,
+  watchFolder: FolderWatcher = (folder, listener) =>
+    watchFolderOf(folder, () => {
+      listener();
+    }),
 ): StatusFiles {
   return {
     create: () =>
       join(mkdtempSync(join(tmpdir(), 'remote-oss-login-')), 'status'),
     take: file => {
-      let status: number | undefined;
-      try {
-        const written = Number.parseInt(readFileSync(file, 'utf8'), 10);
-        status = Number.isNaN(written) ? undefined : written;
-      } catch {
-        status = undefined;
-      }
+      const status = statusOf(file);
       rmSync(dirname(file), {recursive: true, force: true});
       return status;
     },
+    watch: (file, onStatus) => {
+      if (platform !== 'win32') {
+        return watchNothing();
+      }
+      let stopped = false;
+      const folder = watchFolder(dirname(file), () => {
+        read();
+      });
+      const poll = setInterval(() => {
+        read();
+      }, STATUS_POLL_MILLISECONDS);
+      function stop(): void {
+        stopped = true;
+        folder.close();
+        clearInterval(poll);
+      }
+      function read(): void {
+        const status = stopped ? undefined : statusOf(file);
+        if (status !== undefined) {
+          stop();
+          onStatus(status);
+        }
+      }
+      return {dispose: stop};
+    },
     wrap: (file, invocation) => {
       if (platform === 'win32') {
-        const argvFile = join(dirname(file), 'argv.json');
+        const argvFile = join(dirname(file), 'argv.nul');
         writeFileSync(
           argvFile,
-          JSON.stringify([invocation.program, ...invocation.arguments]),
+          argumentsFileText([invocation.program, ...invocation.arguments]),
           'utf8',
         );
-        return {
-          ...windowsWrapperCommand(argvFile, file, environment),
-          environment: {},
-        };
+        const scriptFile = join(dirname(file), 'login-terminal.cjs');
+        writeFileSync(scriptFile, LOGIN_TERMINAL_SCRIPT, 'utf8');
+        return windowsLoginTerminalCommand(scriptFile, file, argvFile);
       }
       return {
         shellPath: '/bin/sh',
@@ -155,6 +225,7 @@ export function loginTerminalsOf(
   homeFolder: string,
   statusFiles: StatusFiles = NO_STATUS_FILES,
   processes?: ProcessPort,
+  scheduler: Scheduler = HOST_SCHEDULER,
 ): LoginTerminals {
   return {
     open: (invocation, name, reveal) => {
@@ -163,9 +234,34 @@ export function loginTerminalsOf(
       const target: {terminal: vscode.Terminal | undefined} = {
         terminal: undefined,
       };
+      // The step ends once: at the close of the terminal, or earlier when the wrapper has written ssh's status and the
+      // output has been quiet since, which does not wait for PowerShell and its console to end.
+      const ending: {
+        settled: boolean;
+        written: number | undefined;
+        cancelQuiet: (() => void) | undefined;
+        watch: {dispose(): void};
+      } = {
+        settled: false,
+        written: undefined,
+        cancelQuiet: undefined,
+        watch: NO_WATCH,
+      };
+      function quietAgain(): void {
+        ending.cancelQuiet?.();
+        ending.cancelQuiet = scheduler.setTimer(
+          OUTPUT_QUIET_MILLISECONDS,
+          () => {
+            settle(ending.written, 'process', true);
+          },
+        );
+      }
       const dataSubscription = editor.window.onDidWriteTerminalData(event => {
         if (event.terminal === target.terminal) {
           stream.write(event.data);
+          if (ending.written !== undefined) {
+            quietAgain();
+          }
         }
       });
       const closeSubscription = editor.window.onDidCloseTerminal(closed => {
@@ -175,13 +271,28 @@ export function loginTerminalsOf(
         const status = closed.exitStatus;
         const written =
           statusFile === undefined ? undefined : statusFiles.take(statusFile);
-        stream.end(
+        settle(
           written ?? status?.code,
           status === undefined ? 'unknown' : reasonOf(editor, status.reason),
+          false,
         );
+      });
+      function settle(
+        code: number | undefined,
+        reason: TerminalEnd['reason'],
+        takeAfter: boolean,
+      ): void {
+        ending.settled = true;
+        ending.cancelQuiet?.();
+        stream.end(code, reason);
+        ending.watch.dispose();
         dataSubscription.dispose();
         closeSubscription.dispose();
-      });
+        // Last, so that a take that throws leaves nothing subscribed: the close that follows has nobody to tell.
+        if (takeAfter && statusFile !== undefined) {
+          statusFiles.take(statusFile);
+        }
+      }
       const command =
         statusFile === undefined
           ? NO_STATUS_FILES.wrap('', invocation)
@@ -196,6 +307,14 @@ export function loginTerminalsOf(
         hideFromUser: !reveal,
       });
       target.terminal = created;
+      if (statusFile !== undefined) {
+        ending.watch = statusFiles.watch(statusFile, status => {
+          if (!ending.settled) {
+            ending.written = status;
+            quietAgain();
+          }
+        });
+      }
       if (reveal) {
         created.show(false);
       }
@@ -221,6 +340,8 @@ export function loginTerminalsOf(
         dispose: () => {
           if (!disposed) {
             disposed = true;
+            ending.cancelQuiet?.();
+            ending.watch.dispose();
             // The terminal's process leads its own group on POSIX; the group ends with the terminal, so a ProxyJump's
             // recursion leaves no ssh process behind.
             const leader = Promise.resolve(created.processId);
