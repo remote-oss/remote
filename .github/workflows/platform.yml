@@ -224,7 +224,7 @@ jobs:
         timeout-minutes: 30
         run: |
           wsl --install Ubuntu-24.04 --no-launch --web-download
-          wsl -d Ubuntu-24.04 -u root -- sh -c 'apt-get update -qq; DEBIAN_FRONTEND=noninteractive apt-get install -y -qq docker.io docker-buildx 2>&1 | tail -2'
+          wsl -d Ubuntu-24.04 -u root -- sh -c 'apt-get update -qq; DEBIAN_FRONTEND=noninteractive apt-get install -y -qq docker.io docker-buildx docker-compose-v2 2>&1 | tail -2'
           # a wsl.exe that stays, so the distro, its address and its engine outlive this step
           Start-Process wsl.exe -WindowStyle Hidden -ArgumentList '-d', 'Ubuntu-24.04', '--', 'sleep', 'infinity'
           # the distro's own address on WSL's virtual switch, which only this runner reaches; anything but a private
@@ -246,6 +246,13 @@ jobs:
             $up = $LASTEXITCODE -eq 0
           }
           if (-not $up) { wsl -d Ubuntu-24.04 -u root -- sh -c 'systemctl status docker --no-pager | tail -15'; exit 1 }
+          # the distro's Compose is Ubuntu's docker-compose-v2, the CLI plugin alone (#6030): a docker-compose on the
+          # distro's PATH is a name the Linux runners don't have (#3516). The plugin's check is the last command, so the
+          # step ends on its exit status and not on the lookup's miss
+          $standalone = wsl -d Ubuntu-24.04 -- sh -c 'command -v docker-compose'
+          if ($LASTEXITCODE -eq 0) { "::error::a docker-compose is on the WSL distro's PATH ($standalone), and the Linux runners have none (#3516)"; exit 1 }
+          wsl -d Ubuntu-24.04 -- docker compose version
+          if ($LASTEXITCODE -ne 0) { "::error::the WSL distro's docker has no compose plugin (#6030)"; exit 1 }
           "DOCKER_HOST=tcp://${engine}:2375" >> $env:GITHUB_ENV
       # the image's Docker CLI has no buildx plugin, and the harness builds its images with `docker build --load`; Docker
       # Desktop brings its own, which a plugin in the user's folder would shadow
