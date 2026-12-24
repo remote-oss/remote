@@ -55,7 +55,7 @@ try {
   Set-Content -LiteralPath ($statusFile + '.error') -Value ([string]$_.Exception.Message) -NoNewline -Encoding UTF8
 }
 Set-Content -LiteralPath $statusFile -Value ([string]$status) -NoNewline -Encoding ASCII
-exit 0
+exit 1
 `;
 
 /** `text` as a PowerShell single-quoted literal. */
