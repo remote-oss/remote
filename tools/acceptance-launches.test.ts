@@ -270,6 +270,7 @@ const CONTAINERS_LAUNCHES = [
   'containers-killed-35',
   'containers-killed-43',
   'containers-podman',
+  'containers-podman-machine',
   'containers-context',
   'containers-env-host',
   'containers-env-ctx',
@@ -1102,6 +1103,12 @@ describe('the launches of the VSCodium run', () => {
           undefined,
         ],
         [
+          'containers-podman-machine',
+          ['remote-oss.remote-containers'],
+          true,
+          undefined,
+        ],
+        [
           'containers-context',
           ['remote-oss.remote-containers'],
           true,
@@ -1457,6 +1464,13 @@ describe('the launches of the VSCodium run', () => {
           'containers-podman',
           'containers-podman',
           shared,
+          undefined,
+          undefined,
+        ],
+        [
+          'containers-podman-machine',
+          'containers-podman-machine',
+          {...shared, 'dev.containers.dockerPath': 'podman'},
           undefined,
           undefined,
         ],
@@ -2023,7 +2037,7 @@ describe('the launches of the VSCodium run', () => {
     );
   });
 
-  it('containers-101: only the containers-podman launch names an engine, and its user settings gain dev.containers.dockerPath podman while no other launch gets it', () => {
+  it('containers-101, #5640: only the containers-podman launch names an engine, and its user settings gain dev.containers.dockerPath podman, as the containers-podman-machine launch’s do, while no other launch gets it', () => {
     const podman = launches.find(
       launch => launch.label === 'containers-podman',
     );
@@ -2033,7 +2047,11 @@ describe('the launches of the VSCodium run', () => {
           .filter(launch => launch.engine !== undefined)
           .map(launch => [launch.label, launch.engine]),
         launches
-          .filter(launch => launch.engine === undefined)
+          .filter(
+            launch =>
+              launch.engine === undefined &&
+              launch.label !== 'containers-podman-machine',
+          )
           .every(
             launch =>
               settingsOfLaunch(launch)['dev.containers.dockerPath'] ===
@@ -2045,8 +2063,10 @@ describe('the launches of the VSCodium run', () => {
         launches.find(launch => launch.label === 'containers-a')?.settings?.[
           'dev.containers.dockerPath'
         ],
+        launches.find(launch => launch.label === 'containers-podman-machine')
+          ?.settings?.['dev.containers.dockerPath'],
       ],
-      [[['containers-podman', 'podman']], true, 'podman', undefined],
+      [[['containers-podman', 'podman']], true, 'podman', undefined, 'podman'],
     );
   });
 
@@ -2086,6 +2106,7 @@ describe('the launches of the VSCodium run', () => {
         'containers-desktop-tr',
         'containers-dwsl',
         'containers-podman',
+        'containers-podman-machine',
         'ports-reuse-prime',
         'install-install-present-prime',
         'install-install-present-stopped-prime',

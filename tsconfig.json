@@ -431,6 +431,9 @@
       "path": "tests/acceptance/containers-podman"
     },
     {
+      "path": "tests/acceptance/containers-podman-machine"
+    },
+    {
       "path": "tests/acceptance/extensionpack"
     },
     {

@@ -4,10 +4,9 @@
  * `rancher.ts` alone, and the only commands run are `rdctl list-settings` and `rdctl start`.
  */
 
-import {execFile} from 'node:child_process';
 import {access, readFile} from 'node:fs/promises';
 import path from 'node:path';
-import {startDetached, SYSTEM_TIMING} from './desktop-host.ts';
+import {runCaptured, startDetached, SYSTEM_TIMING} from './desktop-host.ts';
 import {desktopDataOf} from './docker-desktop.ts';
 import {
   RDCTL_LIST_SETTINGS,
@@ -119,17 +118,7 @@ export function systemRancherHost(
         () => false,
       ),
     read: file => readFile(file, 'utf8').catch(() => undefined),
-    run: (file, parameters, cancellation) =>
-      new Promise(resolve => {
-        execFile(
-          file,
-          [...parameters],
-          {windowsHide: true, signal: cancellation, timeout: 15_000},
-          (error, stdout) => {
-            resolve(error === null ? stdout : undefined);
-          },
-        );
-      }),
+    run: runCaptured,
     startDetached,
   };
 }

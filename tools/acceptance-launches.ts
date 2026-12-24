@@ -2628,6 +2628,22 @@ export function launchesOf(root: string): Launch[] {
       engine: 'podman',
       namedOnly: true,
     },
+    // Dev Containers on a macOS or Windows client whose engine is Podman's machine, started stopped by the row (#5640): the
+    // user setting names Podman as the Docker program. Named only, by the platform workflow's macOS and Windows jobs; the
+    // Linux parts leave it out.
+    {
+      ...CONTAINERS_LAUNCH,
+      label: 'containers-podman-machine',
+      suite: 'containers-podman-machine',
+      // A shorter folder name than the label gives: the editor's socket path in it must stay under 107 characters.
+      userDataFolder: 'user-data-podman-vm',
+      namedOnly: true,
+      windowsClient: true,
+      settings: {
+        ...CONTAINERS_LAUNCH.settings,
+        'dev.containers.dockerPath': 'podman',
+      },
+    },
     {
       ...CONTAINERS_LAUNCH,
       label: 'containers-context',

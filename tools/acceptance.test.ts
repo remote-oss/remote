@@ -2097,6 +2097,15 @@ describe('acceptance', () => {
             ],
             client: 'vscodium',
           },
+          {
+            folder: path.join('/run', 'extensions-containers-podman-machine'),
+            files: [
+              '/dist/remote-ssh.vsix',
+              '/run/window-agent.vsix',
+              path.join(workspace.root, 'dist', 'remote-containers-0.1.0.vsix'),
+            ],
+            client: 'vscodium',
+          },
           ...[
             'containers-context',
             'containers-env-host',

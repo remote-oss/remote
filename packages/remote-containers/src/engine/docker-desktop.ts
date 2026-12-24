@@ -49,6 +49,15 @@ const INTERVAL = 5000;
 const SIX_CHECKS: RecheckBound = {kind: 'count', limit: 6};
 const FIVE_MINUTES: RecheckBound = {kind: 'time', limit: 5 * 60 * 1000};
 
+/**
+ * The bounds of a Podman machine: six re-checks when it already runs, five minutes when this check started it, since a
+ * machine's start boots a virtual machine on macOS and on Windows alike.
+ */
+export const PODMAN_MACHINE_RECHECKS: DesktopData['rechecks'] = {
+  running: SIX_CHECKS,
+  started: FIVE_MINUTES,
+};
+
 /** The program of Docker Desktop for Linux's start, found on the editor's PATH; it is only ever given `--user`. */
 const SYSTEMCTL = 'systemctl';
 
