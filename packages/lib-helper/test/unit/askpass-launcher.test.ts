@@ -17,6 +17,7 @@ import {
   type LauncherFiles,
   nodeLauncherFiles,
 } from '../../src/index.ts';
+import {launcherRunOf} from '../../../../tools/platform-scope.ts';
 
 const PROGRAM = path.join(
   import.meta.dirname,
@@ -115,8 +116,11 @@ describe('askpass launcher', () => {
       process.execPath,
       PROGRAM,
     );
+    const run = launcherRunOf(launcher);
     deepStrictEqual(
-      execFileSync(launcher, ["it's a question: "], {encoding: 'utf8'}),
+      execFileSync(run.program, [...run.words, "it's a question: "], {
+        encoding: 'utf8',
+      }),
       JSON.stringify(["it's a question: "]),
     );
   });

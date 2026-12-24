@@ -37,6 +37,20 @@ export const IS_LINUX_CLIENT: boolean = process.platform === 'linux';
 export const HAS_CLI_PTY: boolean =
   process.platform === 'linux' || process.platform === 'darwin';
 
+/**
+ * The program and arguments that run the `#!/bin/sh` launcher at `launcher` as the client's own tools run it: the file
+ * itself where the client executes a script by its first line, and Git for Windows' `sh` on Windows, which is how Git
+ * runs `GIT_ASKPASS` (#5989). `platform` is the client's.
+ */
+export function launcherRunOf(
+  launcher: string,
+  platform: string = process.platform,
+): {program: string; words: string[]} {
+  return platform === 'win32'
+    ? {program: 'sh', words: [launcher]}
+    : {program: launcher, words: []};
+}
+
 /** `value` on a client that keeps modes, and `undefined` on one that does not; `keepsModes` is the client's. */
 export function whereModesAreKept<Value>(
   value: Value,

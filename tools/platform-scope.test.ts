@@ -9,6 +9,7 @@ import {
   HOST_SCRIPT_SUFFIX,
   IS_LINUX_CLIENT,
   KEEPS_MODES,
+  launcherRunOf,
   PLAYED_WINDOWS_HOST_SUFFIX,
   POSIX_CLIENT_PATH_SUFFIX,
   WINDOWS_CLIENT_SUFFIX,
@@ -98,6 +99,16 @@ describe('the platform scope of the unit rows (card #4121)', () => {
         ' [POSIX client path, #4120]',
         ' [Windows host played on a POSIX client, #5763]',
         ' [Windows client only, #5763]',
+      ],
+    );
+  });
+
+  it('#5979: a launcher runs as itself where a script runs by its first line, and through sh on Windows', () => {
+    deepStrictEqual(
+      [launcherRunOf('/a b/l', 'linux'), launcherRunOf('C:\\a b\\l', 'win32')],
+      [
+        {program: '/a b/l', words: []},
+        {program: 'sh', words: ['C:\\a b\\l']},
       ],
     );
   });
