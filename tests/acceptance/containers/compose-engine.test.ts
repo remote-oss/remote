@@ -3,6 +3,7 @@ import {existsSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
 import {
   closeWindow,
+  containersLog,
   devContainersOf,
   inWindow,
   reopenInContainer,
@@ -15,6 +16,7 @@ import {
   dialogOf,
   waitForDialogReading,
 } from '../windows/renderer.ts';
+import {forbiddenShown} from '../windows/compose-forbidden.ts';
 import type {DialogReading} from '../windows/dialog-reading.ts';
 import {
   composeContainersOfRun,
@@ -244,10 +246,15 @@ describe('the Compose that a connect runs with (card containers-143, part B)', f
       name: 'c143-bad-setting',
       place: 'devcontainer',
     });
+    const mark = containersLog().length;
     const {name, containerId} = await openedCompose(folder);
-    const result = [containerId !== '', await dialogOf(name)];
+    const result = [
+      containerId !== '',
+      await dialogOf(name),
+      await forbiddenShown(name, mark),
+    ];
     await closeWindow(name);
-    deepStrictEqual(result, [true, undefined]);
+    deepStrictEqual(result, [true, undefined, false]);
   });
 
   it('F-0201 AC-30, AC-33 (c143-fixed): after the dialog for a missing program, the program appearing where the setting names it, or the setting changed to a working one, connects on the next Reopen with no restart', async function () {
