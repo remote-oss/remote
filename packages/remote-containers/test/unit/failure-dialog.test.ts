@@ -1,8 +1,11 @@
 import {deepStrictEqual} from 'node:assert';
+import {decodeAuthority} from 'lib-authority';
 import type {Failed, FailureReason} from 'lib-authority';
 import type {DevContainerFolder} from '../../src/authority/payload.ts';
 import {
   CONTAINERS_DEBIAN_EIGHT,
+  type EditOuter,
+  editOuterOf,
   failureDialogOf,
   quickPickOf,
 } from '../../src/surfaces/failure-dialog.ts';
@@ -375,6 +378,102 @@ describe('the text of a failure’s reason (card containers-11)', () => {
         reasonText({text: 'x'}, template => template),
       ],
       ['', 'x'],
+    );
+  });
+});
+
+describe('the failure dialog of a window reached through WSL (card #6024)', () => {
+  const WSL_OUTER: EditOuter = {
+    kind: 'wsl',
+    authority: 'wsl+Ubuntu',
+    distro: 'Ubuntu',
+  };
+  const SSH_OUTER: EditOuter = {kind: 'ssh', authority: 'ssh-remote+box'};
+  const failure = failed('containerSetupFailed', {id: 'S034'});
+
+  /** The labels of the buttons of the dialog for a window reached through `outer`. */
+  function buttonLabels(outer?: EditOuter): string[] {
+    return failureDialogOf(
+      failure,
+      TARGET,
+      identity,
+      'plain',
+      outer,
+    ).buttons.map(button => button.label);
+  }
+
+  /** The labels of the items of the quick pick for a window reached through `outer`. */
+  function itemLabels(outer?: EditOuter): string[] {
+    return quickPickOf(TARGET, false, identity, 'plain', outer).items.map(
+      item => item.label,
+    );
+  }
+
+  it('F-0410 AC-23 (c6024-wsl-dialog): the single edit button reads Edit devcontainer.json in WSL, and goes back through the distro', () => {
+    const dialog = failureDialogOf(
+      failure,
+      TARGET,
+      identity,
+      'plain',
+      WSL_OUTER,
+    );
+    deepStrictEqual(
+      [dialog.buttons.length, dialog.buttons[1]],
+      [
+        3,
+        {
+          label: 'Edit devcontainer.json in WSL',
+          action: 'editInWsl',
+          folder: TARGET,
+          authority: 'wsl+Ubuntu',
+        },
+      ],
+    );
+  });
+
+  it('F-0410 AC-23 (c6024-wsl-pick): More Actions offers Locally and in WSL together, in that order, in Edit’s place', () => {
+    deepStrictEqual(itemLabels(WSL_OUTER), [
+      'Reload Window',
+      'Edit devcontainer.json Locally',
+      'Edit devcontainer.json in WSL',
+      'Open Recent...',
+      'Open Documentation',
+    ]);
+  });
+
+  it('F-0202 AC-27 (c6024-ssh-unchanged): a window reached through SSH keeps its one edit button and item', () => {
+    deepStrictEqual(
+      [
+        buttonLabels(SSH_OUTER)[1],
+        itemLabels(SSH_OUTER).filter(label => label.startsWith('Edit')),
+      ],
+      ['Edit devcontainer.json in SSH', ['Edit devcontainer.json in SSH']],
+    );
+  });
+
+  it('F-0410 AC-1 (c6024-local-unchanged): a window reached through no remote keeps its one Locally button and item', () => {
+    deepStrictEqual(
+      [
+        buttonLabels()[1],
+        itemLabels().filter(label => label.startsWith('Edit')),
+      ],
+      ['Edit devcontainer.json Locally', ['Edit devcontainer.json Locally']],
+    );
+  });
+
+  it('F-0410 AC-23 (c6024-wsl-outer): a wsl+Ubuntu authority gives the WSL outer, an SSH one the SSH outer, and none or another family none', () => {
+    function outerOf(authority: string): EditOuter | undefined {
+      const decoded = decodeAuthority(authority);
+      return 'family' in decoded ? editOuterOf(decoded) : undefined;
+    }
+    deepStrictEqual(
+      [
+        outerOf('wsl+Ubuntu'),
+        outerOf('ssh-remote+box'),
+        outerOf('dev-container+7b7d'),
+        editOuterOf(undefined),
+      ],
+      [WSL_OUTER, SSH_OUTER, undefined, undefined],
     );
   });
 });

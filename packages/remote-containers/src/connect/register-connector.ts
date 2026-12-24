@@ -21,6 +21,7 @@ import {
   type ResolverEditor,
   type ResolverEditorOptions,
 } from 'lib-authority';
+import {editOuterOf} from '../surfaces/failure-dialog.ts';
 import type {CommandHost} from 'lib-identifiers';
 import type {Logger} from 'lib-log';
 import {
@@ -242,9 +243,7 @@ export async function registerContainerResolver(
         decoded !== undefined && 'payload' in decoded.target
           ? decoded.target.outer
           : undefined;
-      return outer?.family === 'ssh-remote'
-        ? encodeAuthority(outer)
-        : undefined;
+      return editOuterOf(outer);
     },
   );
   /** The connector for the `dev-container` authority, which decodes only its own payloads: one that reads as an attached container or a pod is malformed here. */

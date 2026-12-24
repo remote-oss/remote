@@ -18,6 +18,7 @@ import {
 import {inertRecoveryPorts} from './inert-recovery-ports.ts';
 import type {ErrorButton} from '../../src/surfaces/choose.ts';
 import {
+  type EditOuter,
   failureDialogOf,
   type WindowKind,
 } from '../../src/surfaces/failure-dialog.ts';
@@ -43,6 +44,13 @@ const EDIT = 'Edit devcontainer.json Locally';
 const RECOVERY = 'Edit devcontainer.json in Recovery Container';
 const EDIT_IN_SSH = 'Edit devcontainer.json in SSH';
 const SSH_AUTHORITY = 'ssh-remote+box';
+const WSL_OUTER: EditOuter = {
+  kind: 'wsl',
+  authority: 'wsl+Ubuntu',
+  distro: 'Ubuntu',
+};
+const EDIT_IN_WSL = 'Edit devcontainer.json in WSL';
+const SSH_OUTER: EditOuter = {kind: 'ssh', authority: SSH_AUTHORITY};
 
 /** What a row steers: the answers of the dialog and the quick pick, in order. */
 interface Script {
@@ -67,8 +75,8 @@ interface Script {
   /** Whether the window is a clone in a volume. */
   /** What kind of window it is; a plain one when absent. */
   windowKind?: WindowKind;
-  /** The outer SSH authority of the window; none for a window that was not reached through SSH. */
-  sshHost?: string;
+  /** The remote the window was reached through, an SSH host or a WSL distro; none for a window that was not reached through one. */
+  outer?: EditOuter;
 }
 
 /** A presenter over recording ports; `later` queues its tasks until `flush` runs them. */
@@ -135,8 +143,8 @@ function presenting(script: Script = {}) {
         calls.push(`openLocally ${folder}`);
         return Promise.resolve();
       },
-      openInSsh: (authority, folder) => {
-        calls.push(`openInSsh ${authority} ${folder}`);
+      openInOuter: (authority, folder) => {
+        calls.push(`openInOuter ${authority} ${folder}`);
         return Promise.resolve();
       },
       reloadWindow: () => {
@@ -190,7 +198,7 @@ function presenting(script: Script = {}) {
     () => script.failed,
     template => template,
     () => script.windowKind ?? 'plain',
-    () => script.sshHost,
+    () => script.outer,
   );
   /** Runs what `later` queued, and waits for the quick pick that follows. */
   async function flush(): Promise<void> {
@@ -402,7 +410,7 @@ describe('the failure presenter C8 (card containers-11)', () => {
 
   it('F-0202 AC-27: in a window reached through SSH the dialog offers Edit in SSH in Edit Locally’s place, in the same order', async () => {
     const {calls} = await present(containerSetupFailed(), {
-      sshHost: SSH_AUTHORITY,
+      outer: SSH_OUTER,
     });
     deepStrictEqual(
       calls[0],
@@ -413,7 +421,7 @@ describe('the failure presenter C8 (card containers-11)', () => {
   it('F-0202 AC-27: Edit in SSH keeps the configuration for the SSH folder, then opens the folder through the host', async () => {
     const {calls, outcome} = await present(containerSetupFailed(), {
       errors: [EDIT_IN_SSH],
-      sshHost: SSH_AUTHORITY,
+      outer: SSH_OUTER,
     });
     deepStrictEqual(
       [outcome, calls.slice(1)],
@@ -421,7 +429,7 @@ describe('the failure presenter C8 (card containers-11)', () => {
         'handled',
         [
           'keepEdit vscode-remote://ssh-remote+box/w /w/.devcontainer/devcontainer.json',
-          `openInSsh ${SSH_AUTHORITY} /w`,
+          `openInOuter ${SSH_AUTHORITY} /w`,
         ],
       ],
     );
@@ -430,13 +438,13 @@ describe('the failure presenter C8 (card containers-11)', () => {
   it("F-0202 AC-27: a pending edit that can't be stored is logged, and the SSH folder still opens", async () => {
     const {calls, sink} = await present(containerSetupFailed(), {
       errors: [EDIT_IN_SSH],
-      sshHost: SSH_AUTHORITY,
+      outer: SSH_OUTER,
       keepFails: true,
     });
     deepStrictEqual(
       [calls.at(-1), sink.lines.map(line => `${line.level}: ${line.message}`)],
       [
-        `openInSsh ${SSH_AUTHORITY} /w`,
+        `openInOuter ${SSH_AUTHORITY} /w`,
         [
           'warn: the configuration file could not be kept for the next window: disk full',
         ],
@@ -448,13 +456,38 @@ describe('the failure presenter C8 (card containers-11)', () => {
     const seen = await present(containerSetupFailed(), {
       errors: ['More Actions...'],
       picks: [EDIT_IN_SSH],
-      sshHost: SSH_AUTHORITY,
+      outer: SSH_OUTER,
     });
     await seen.flush();
     deepStrictEqual(seen.calls.slice(2), [
       `pick Pick an action to help resolve the problem.|Reload Window,${EDIT_IN_SSH},Open Recent...,Open Documentation`,
       'keepEdit vscode-remote://ssh-remote+box/w /w/.devcontainer/devcontainer.json',
-      `openInSsh ${SSH_AUTHORITY} /w`,
+      `openInOuter ${SSH_AUTHORITY} /w`,
+    ]);
+  });
+
+  it('F-0410 AC-23 (c6024-wsl-edit): Edit in WSL keeps the configuration for the distro’s folder, then opens the folder through the distro', async () => {
+    const {calls} = await present(containerSetupFailed(), {
+      errors: [EDIT_IN_WSL],
+      outer: WSL_OUTER,
+    });
+    deepStrictEqual(calls.slice(1), [
+      'keepEdit vscode-remote://wsl+Ubuntu/w /w/.devcontainer/devcontainer.json',
+      'openInOuter wsl+Ubuntu /w',
+    ]);
+  });
+
+  it('F-0410 AC-23 (c6024-wsl-locally): in a WSL window, the Locally item opens the folder through the distro’s share on this machine', async () => {
+    const seen = await present(containerSetupFailed(), {
+      errors: ['More Actions...'],
+      picks: [EDIT],
+      outer: WSL_OUTER,
+    });
+    await seen.flush();
+    deepStrictEqual(seen.calls.slice(2), [
+      `pick Pick an action to help resolve the problem.|Reload Window,${EDIT},${EDIT_IN_WSL},Open Recent...,Open Documentation`,
+      'keepEdit \\\\wsl.localhost\\Ubuntu\\w \\\\wsl.localhost\\Ubuntu\\w\\.devcontainer\\devcontainer.json',
+      'openLocally \\\\wsl.localhost\\Ubuntu\\w',
     ]);
   });
 

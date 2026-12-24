@@ -5199,9 +5199,13 @@ export async function activate(
         : canReopenInSSHOf(vscode.env.remoteAuthority, process.platform),
     );
     if (served.missing.length === 0) {
-      // The window that Edit devcontainer.json in SSH opened shows no notification.
+      // The window that Edit devcontainer.json in SSH or in WSL opened shows no notification.
       editTaken
-        .then(taken => (taken === 'ssh' ? undefined : offerReopenFor(logger)))
+        .then(taken =>
+          taken === 'ssh' || taken === 'wsl'
+            ? undefined
+            : offerReopenFor(logger),
+        )
         .catch((caught: unknown) => {
           logger.error(
             `the reopen notification failed: ${caught instanceof Error ? caught.message : String(caught)}`,

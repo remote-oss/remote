@@ -6,11 +6,13 @@
 
 import type {Failed, FailurePresenter} from 'lib-authority';
 import type {Logger} from 'lib-log';
+import {distroToShare, shareHostFor} from 'lib-wsl';
 import type {DevContainerFolder, SerializedUri} from '../authority/payload.ts';
 import type {FailedContainer} from '../connect/failures.ts';
 import type {Translate} from './engine-dialogs.ts';
 import {chosenButton, type ErrorButton, pickedItem} from './choose.ts';
 import {
+  type EditOuter,
   failureDialogOf,
   quickPickOf,
   type WindowKind,
@@ -72,8 +74,8 @@ export interface RecoveryPorts {
   ): PromiseLike<void>;
   /** Reopens the folder on this machine, in this window. */
   openLocally(folder: string): PromiseLike<unknown>;
-  /** Opens the folder `folder` of the SSH host reached through the outer authority `authority`, in this window. */
-  openInSsh(authority: string, folder: string): PromiseLike<unknown>;
+  /** Opens the folder `folder` of the SSH host or WSL distro reached through the outer authority `authority`, in this window. */
+  openInOuter(authority: string, folder: string): PromiseLike<unknown>;
   reloadWindow(): PromiseLike<unknown>;
   /** Reloads this window into the recovery container of the volume it is a clone in, which shows the failed attempt's log `logFile` when there is one. */
   openRecoveryContainer(logFile: string | undefined): PromiseLike<unknown>;
@@ -103,7 +105,7 @@ export function recoveryPresenterOf(
   failedContainer: () => FailedContainer | undefined,
   translate: Translate,
   windowKind: () => WindowKind,
-  sshOuter: () => string | undefined,
+  outer: () => EditOuter | undefined,
 ): FailurePresenter {
   /** The log file of the attempt whose dialog shows now. */
   let attemptFile: string | undefined;
@@ -119,17 +121,28 @@ export function recoveryPresenterOf(
     }
   }
 
-  /** Keeps the configuration file for the next window, then reopens the folder here. */
+  /**
+   * Keeps the configuration file for the next window, then reopens the folder here: for a window reached through a WSL
+   * distro, through the distro's share on this machine.
+   */
   async function editLocally(folder: DevContainerFolder): Promise<void> {
+    const reached = outer();
+    function share(linuxPath: string): string {
+      return reached?.kind === 'wsl'
+        ? distroToShare(reached.distro, linuxPath, shareHostFor(undefined))
+        : linuxPath;
+    }
     await keepEdit(
-      folder.hostPath,
-      folder.configFile.fsPath ?? folder.configFile.path,
+      share(folder.hostPath),
+      reached?.kind === 'wsl'
+        ? share(folder.configFile.path)
+        : (folder.configFile.fsPath ?? folder.configFile.path),
     );
-    await ports.openLocally(folder.hostPath);
+    await ports.openLocally(share(folder.hostPath));
   }
 
-  /** Keeps the configuration file for the SSH window of the folder, then reopens the folder there. */
-  async function editInSsh(
+  /** Keeps the configuration file for the window of the folder on the SSH host or WSL distro, then reopens the folder there. */
+  async function editInOuter(
     folder: DevContainerFolder,
     authority: string,
   ): Promise<void> {
@@ -137,7 +150,7 @@ export function recoveryPresenterOf(
       sshEditKey(authority, folder.hostPath),
       folder.configFile.path,
     );
-    await ports.openInSsh(authority, folder.hostPath);
+    await ports.openInOuter(authority, folder.hostPath);
   }
 
   /** Leaves the retry for a paused container before the reload; a failed store is only logged. */
@@ -164,7 +177,7 @@ export function recoveryPresenterOf(
         (folder === undefined || (await ports.fileExists(folder.configFile))),
       translate,
       windowKind(),
-      sshOuter(),
+      outer(),
     );
     const item = await pickedItem(ports, pick);
     if (item?.action === 'reload') {
@@ -173,8 +186,8 @@ export function recoveryPresenterOf(
       await ports.rebuildContainer();
     } else if (item?.action === 'editLocally') {
       await editLocally(item.folder);
-    } else if (item?.action === 'editInSsh') {
-      await editInSsh(item.folder, item.authority);
+    } else if (item?.action === 'editInSsh' || item?.action === 'editInWsl') {
+      await editInOuter(item.folder, item.authority);
     } else if (item?.action === 'openRecent') {
       await ports.openRecent();
     } else if (item?.action === 'recovery') {
@@ -226,7 +239,7 @@ export function recoveryPresenterOf(
         folder,
         translate,
         windowKind(),
-        sshOuter(),
+        outer(),
       );
       // Escape chooses the close affordance, More Actions..., which the editor gives back as the choice.
       const button = await chosenButton(
@@ -241,8 +254,11 @@ export function recoveryPresenterOf(
       }
       if (button?.action === 'editLocally') {
         await editLocally(button.folder);
-      } else if (button?.action === 'editInSsh') {
-        await editInSsh(button.folder, button.authority);
+      } else if (
+        button?.action === 'editInSsh' ||
+        button?.action === 'editInWsl'
+      ) {
+        await editInOuter(button.folder, button.authority);
       } else if (button?.action === 'closeRemote') {
         // The host closes the remote and leaves the resolve pending, so that no "Disconnected" state shows.
         return 'closeRemote';

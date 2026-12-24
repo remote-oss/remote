@@ -14,7 +14,7 @@ export function inertRecoveryPorts(
     writeAttemptLog: () => Promise.resolve(undefined),
     keepEdit: () => Promise.resolve(),
     openLocally: () => Promise.resolve(),
-    openInSsh: () => Promise.resolve(),
+    openInOuter: () => Promise.resolve(),
     reloadWindow: () => Promise.resolve(),
     closeRemote: () => Promise.resolve(),
     openRecent: () => Promise.resolve(),
