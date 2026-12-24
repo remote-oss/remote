@@ -67,7 +67,8 @@
       "authoring-where.test.ts": 3,
       "authoring.test.ts": 3.9,
       "cache-volume.test.ts": 7,
-      "compose-checks.test.ts": 2.5,
+      "compose-checks.test.ts": 3.3,
+      "compose-commands.test.ts": 3,
       "compose-dialog-actions.test.ts": 3,
       "compose-empty-lists.test.ts": 1,
       "compose-engine.test.ts": 1.4,
@@ -75,7 +76,7 @@
       "compose-foreign.test.ts": 0.7,
       "compose-images.test.ts": 2,
       "compose-lifecycle.test.ts": 8,
-      "compose-names.test.ts": 3.8,
+      "compose-names.test.ts": 4.9,
       "compose-start.test.ts": 4,
       "compose-view.test.ts": 0.7,
       "compose-volume.test.ts": 0.6,
@@ -216,6 +217,7 @@
     "containers-env-ctx": {"engine-env.test.ts": 0.1},
     "containers-env-host": {"engine-env.test.ts": 1.6},
     "containers-display": {"display.test.ts": 7},
+    "containers-creds": {"docker-credentials.test.ts": 7},
     "containers-env-socket": {"own-socket.test.ts": 1.5},
     "containers-git": {
       "clone-credential.test.ts": 6.6,
@@ -630,6 +632,7 @@
       "attach.test.ts": 6,
       "clean-up.test.ts": 1,
       "clone.test.ts": 0.5,
+      "dotfiles-ssh.test.ts": 3,
       "explore-volume.test.ts": 5,
       "gpg-ssh.test.ts": 4,
       "host-requirements-ssh.test.ts": 6,
@@ -813,6 +816,7 @@
       "host-requirements-trust.test.ts": "not measured: three rows of F-0206 AC-42, AC-43 and AC-53 (card #5549), the three of them together took one minute on a local Linux run, with no hosted measurement yet"
     },
     "ssh-containers-exec": {
+      "dotfiles-ssh.test.ts": "the one row of card #5942 (F-1007 AC-23, the reopen half): a container start and the clone from the served repository, like tag-hash.test.ts, measured on a hosted run at 7fb41dc03 with its rebuild: 46 seconds for the reopen and the rebuild together (job 159059302611)",
       "host-shutdown.test.ts": "the four shutdown rows of cards #5665 and #5736 (F-0417 AC-29, AC-31, AC-32), four container starts like tag-hash.test.ts, two of them waiting forty seconds after the close, and the pinned sshd built or restored for the two runner rows, with no hosted measurement yet",
       "recovery.test.ts": "the daemon-down row of card #5633 (F-0202 AC-63) adds one container start and two reloads to the failed build's 0.8, like tag-hash.test.ts, with no hosted measurement yet",
       "reopen-in-ssh.test.ts": "the four Reopen Folder in SSH rows of cards #5613 and #5614 (F-0406 AC-4, AC-15, AC-19, AC-37), four container starts and a reload like tag-hash.test.ts, measured on a hosted run at 4febb018f: 4 passing in 2 minutes (job 158383839703), and the three rows of card #5812 (F-0504 AC-19, AC-20), one container start each with no reload, with no hosted measurement yet",
