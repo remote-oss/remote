@@ -1,7 +1,7 @@
 import {deepStrictEqual} from 'node:assert';
 import {
-  activeEditorOf,
   activeEditorTextOf,
+  activeHostFileOf,
   closeWindow,
   editorProduct,
   connectedWithin,
@@ -68,7 +68,8 @@ describe('the remote settings and the Extensions view in an SSH window (card cov
       await runFromPalette('c80-file', JSON_COMMAND);
       await waitFor(
         'the settings file to be the active editor',
-        async () => (await activeEditorOf('c80-file')) === remoteSettingsFile(),
+        async () =>
+          (await activeHostFileOf('c80-file')) === remoteSettingsFile(),
         30_000,
       );
       deepStrictEqual(
@@ -108,7 +109,7 @@ describe('the remote settings and the Extensions view in an SSH window (card cov
       await waitFor(
         'the settings file to be open',
         async () =>
-          (await activeEditorOf('c80-save-a')) === remoteSettingsFile(),
+          (await activeHostFileOf('c80-save-a')) === remoteSettingsFile(),
         30_000,
       );
       await inWindow(

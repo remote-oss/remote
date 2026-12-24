@@ -45,13 +45,19 @@ export async function tableOf(name: string): Promise<string[]> {
 }
 
 /**
- * Waits for the troubleshooting terminal of window `name`, and gives the lines of its table once all of them are in
- * view: the first is the table's top border and the last its bottom one. The panel is maximised and the terminal's
- * font small, or a table of many mitigations is taller than the rows in view.
+ * What `read` gives once the troubleshooting terminal of window `name` has all of its table in view, the first line of
+ * which is the table's top border and the last its bottom one, read before the panel goes back to its size. The panel is
+ * maximised, or a table of many mitigations is taller than the rows in view; on Windows the terminal is also widened
+ * ({@link widenTerminal}), and the user settings, which the widening's font steps write to, are put back as they were.
  */
-export async function wholeTableOf(name: string): Promise<string[]> {
+export async function inWholeTable<Value>(
+  name: string,
+  read: () => Promise<Value>,
+): Promise<Value> {
+  const widened = process.platform === 'win32';
+  const saved = readUserSettings();
   await inWindow(name, 'workbench.action.toggleMaximizedPanel');
-  if (process.platform === 'win32') {
+  if (widened) {
     await widenTerminal(name);
   }
   try {
@@ -74,13 +80,18 @@ export async function wholeTableOf(name: string): Promise<string[]> {
         {cause: caught},
       );
     }
-    return await tableOf(name);
+    return await read();
   } finally {
-    if (process.platform === 'win32') {
-      await inWindow(name, 'workbench.action.terminal.fontZoomReset');
+    if (widened) {
+      restoreUserSettings(saved);
     }
     await inWindow(name, 'workbench.action.toggleMaximizedPanel');
   }
+}
+
+/** Waits for the troubleshooting terminal of window `name`, and gives the lines of its table once all of them are in view ({@link inWholeTable}). */
+export async function wholeTableOf(name: string): Promise<string[]> {
+  return inWholeTable(name, () => tableOf(name));
 }
 
 /**

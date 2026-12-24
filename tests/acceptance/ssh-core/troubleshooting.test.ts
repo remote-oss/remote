@@ -11,7 +11,7 @@ import {
   connectedWithin,
   connectionLog,
   cutHostNetwork,
-  hostConnections,
+  endHostSsh,
   inWindow,
   openWindow,
   readUserSettings,
@@ -41,10 +41,12 @@ import {
   cellsOf,
   failedOn,
   firstRowOf,
+  inWholeTable,
   tableOf,
   TERMINAL_MILLISECONDS,
   TROUBLESHOOTING_NAME,
   troubleshootingTabs,
+  wholeTableOf,
 } from '../windows/troubleshooting-support.ts';
 
 const CLEAR = 'opensshremotes.clearAllSessionHints';
@@ -82,7 +84,7 @@ describe('the session troubleshooting terminal (card connect-136)', function () 
         TERMINAL_MILLISECONDS,
       );
       const seconds = (Date.now() - started) / 1000;
-      const text = await terminalText('c136-a');
+      const text = await inWholeTable('c136-a', () => terminalText('c136-a'));
       const lines = text
         .replaceAll('\u00a0', ' ')
         .split('\n')
@@ -201,11 +203,7 @@ describe('the session troubleshooting terminal (card connect-136)', function () 
         // The second attempt cannot reach the host, so it fails with another recognised issue: the network is cut, and
         // the connection the local server holds is ended, so that the attempt opens a new one.
         cutHostNetwork();
-        for (const connection of await hostConnections()) {
-          if (connection.program === 'ssh') {
-            process.kill(connection.processId);
-          }
-        }
+        await endHostSsh();
         signal(release);
         await waitFor(
           'the second failure dialog, of another issue',
@@ -398,7 +396,7 @@ describe('the session troubleshooting terminal (card connect-136)', function () 
     ]);
     await failedOn('password-retry', 'c136-g');
     try {
-      const table = await tableOf('c136-g');
+      const table = await wholeTableOf('c136-g');
       deepStrictEqual(
         [cellsOf(table[1]), firstRowOf(table)],
         [

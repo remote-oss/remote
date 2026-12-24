@@ -7,7 +7,7 @@ import {
   connectedWithin,
   connectionLog,
   editorLogsFolder,
-  hostAnswer,
+  endHostSsh,
   hostPassword,
   inWindow,
   nextEmptyWindow,
@@ -47,6 +47,7 @@ import {
   openConnected,
 } from '../windows/maintenance.ts';
 import {paletteItems, runFromPalette} from '../windows/palette.ts';
+import {usesLocalServer} from '../windows/client-skips.ts';
 
 /** What names a WebSocket compression in a line of a log. */
 const COMPRESSION =
@@ -329,7 +330,7 @@ describe('the Remote - SSH log: the command surface (card coverage-121)', functi
           levelText.includes('Log level'),
           editorText.includes('Editor version'),
           extensionText.includes('remote-ssh'),
-          platformText.includes('linux') &&
+          platformText.includes(process.platform) &&
             (platformText.includes('x64') || platformText.includes('arm64')),
         ],
         [true, true, true, true],
@@ -579,8 +580,7 @@ describe('the Remote - SSH log: the command surface (card coverage-121)', functi
         await connectedWithin('c121-live', INSTALL_MILLISECONDS);
         const mark = connectionLog().length;
         await userSettings({'remote.SSH.logLevel': 'trace'});
-        appendScript([hostAnswer('c121-live', {label: 'harness'})]);
-        await inWindow('c121-live', 'opensshremotes.cleanLocalServer');
+        await endHostSsh();
         await waitFor(
           'the reconnection of c121-live',
           () => {
@@ -617,7 +617,7 @@ describe('the Remote - SSH log: the command surface (card coverage-121)', functi
             {
               reconnected: true,
               traceLines: true,
-              storedRecord: true,
+              storedRecord: usesLocalServer(),
               environments: true,
             },
           );
@@ -932,8 +932,7 @@ describe('the Remote - SSH log: the command surface (card coverage-121)', functi
         let mark = connectionLog().length;
         for (const value of ['trace', 'off'] as const) {
           await userSettings({'remote.SSH.logLevel': value});
-          appendScript([hostAnswer('c121-live26', {label: 'harness'})]);
-          await inWindow('c121-live26', 'opensshremotes.cleanLocalServer');
+          await endHostSsh();
           await waitFor(
             `the reconnection of c121-live26 at ${value}`,
             () =>

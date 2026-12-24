@@ -10,6 +10,7 @@ import path from 'node:path';
 
 import {distroPathOf, longPath} from '../../../tools/engine-paths.ts';
 import {editorFolderOf} from './editor-folder.ts';
+import {usesLocalServer} from './client-skips.ts';
 
 /**
  * `relative`, a path under a folder as the platform writes it, in the one form the rows write: segments joined by `/`,
@@ -294,11 +295,12 @@ export function folderUriOf(
 }
 
 /**
- * A file's URI as the label `devcontainer.config_file` of a container records it: on Windows the editor's `Uri.toString()`,
- * with a third slash, the drive letter in lower case and its colon written `%3A` (observed on the Windows job,
+ * A local path's `file:` URI as the editor's `Uri.toString()` writes it, which is the form the window agent reports a
+ * window's folders in and the label `devcontainer.config_file` of a container records its file in: on Windows a third
+ * slash, the drive letter in lower case and its colon written `%3A` (observed on the Windows job,
  * `file:///c%3A/Users/…`), and on Linux and macOS the path after `file://`.
  */
-export function configFileUriOf(
+export function editorUriOf(
   file: string,
   platform: string = process.platform,
 ): string {
@@ -399,6 +401,46 @@ export function cliReadsImageWithoutPull(
   platform: string = process.platform,
 ): boolean {
   return platform === 'linux';
+}
+
+/**
+ * The terminals a window connected in the default mode lists before it opens one: none where the extension uses the
+ * local connection server, and the login terminal of the terminal mode, `install` (connect-ports.ts), on a Windows
+ * client, which never uses that server (#3943).
+ */
+export function connectTerminals(
+  platform: string = process.platform,
+): string[] {
+  return usesLocalServer(platform) ? [] : ['install'];
+}
+
+/**
+ * The `LocalCommand` that prints `output` on its standard output and `error` on its standard error and exits with
+ * status 3, in the shell ssh runs it with on `platform`: cmd on Windows, whose `echo` keeps the blank before an `&` or a
+ * redirection, so each `echo` stands in parentheses there; sh elsewhere.
+ */
+export function markersCommand(
+  output: string,
+  error: string,
+  platform: string = process.platform,
+): string {
+  return platform === 'win32'
+    ? `(echo ${output}) & (echo ${error}) 1>&2 & exit /b 3`
+    : `echo ${output}; echo ${error} >&2; exit 3`;
+}
+
+/**
+ * The `LocalCommand` that appends the alias ssh expands `%n` to as a line of `file` and exits with status 3, in the
+ * shell ssh runs it with on `platform`: cmd on Windows, whose `echo` prints quotes and keeps the blank before a
+ * redirection, so the alias is bare and the `echo` stands in parentheses there; sh elsewhere.
+ */
+export function aliasLineCommand(
+  file: string,
+  platform: string = process.platform,
+): string {
+  return platform === 'win32'
+    ? `(echo %n)>> "${file}" & exit /b 3`
+    : `echo "%n" >> ${file}; exit 3`;
 }
 
 /**
