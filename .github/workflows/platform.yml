@@ -399,7 +399,7 @@ jobs:
             "::warning::the default distro's DISPLAY in a wsl.exe --exec session is not :0 ($($after -match '^DISPLAY=')), so the Windows-local X11 rows find no display there (#4816)"
           }
       # Docker Desktop's integration with the default distro, for the rows whose Given is a default distro whose `docker`
-      # reaches Desktop's engine (F-1005 AC-24, F-1007 AC-27; athena on #5927): Desktop turns it on for the default distro
+      # reaches Desktop's engine (#5927, #5943; athena on #5927): Desktop turns it on for the default distro
       # by its own default, and Ubuntu-24.04 became the default after Desktop started. The step prints what the distro's
       # `docker` answers before and after. When that is not Desktop's engine, it turns the integration on for the distro
       # as Desktop's WSL Integration settings do, in Desktop's settings file, restarts Desktop and waits for the distro's
