@@ -5,7 +5,7 @@
  */
 
 import {deepStrictEqual} from 'node:assert';
-import {execFileSync} from 'node:child_process';
+import {execFileSync, spawn} from 'node:child_process';
 import {existsSync, readFileSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
 import {
@@ -61,6 +61,66 @@ async function hostsListed(): Promise<string[]> {
     60_000,
   );
   return recordLines('hostPick', 'local').at(-1)?.items?.slice(0, -2) ?? [];
+}
+
+/** The watcher's script: every ssh, shell and console process of the client, with its creation time and its end. */
+const WATCH_SCRIPT = [
+  'function Say($text) { [Console]::Out.WriteLine($text); [Console]::Out.Flush() }',
+  '$seen = @{}',
+  '$first = $true',
+  'while ($true) {',
+  "  $now = (Get-Date).ToUniversalTime().ToString('HH:mm:ss.fff')",
+  '  $live = @{}',
+  "  foreach ($each in Get-CimInstance Win32_Process -Filter \"Name='ssh.exe' OR Name='powershell.exe' OR Name='pwsh.exe' OR Name='conhost.exe' OR Name='OpenConsole.exe'\") {",
+  '    $live[$each.ProcessId] = $true',
+  '    if (-not $seen.ContainsKey($each.ProcessId)) {',
+  '      $seen[$each.ProcessId] = $each.Name',
+  "      $kind = if ($first) { 'before' } else { 'new' }",
+  '      Say "$kind seen $now pid $($each.ProcessId) parent $($each.ParentProcessId) $($each.Name) created $($each.CreationDate.ToUniversalTime().ToString(\'HH:mm:ss.fff\')) $($each.CommandLine)"',
+  '    }',
+  '  }',
+  '  foreach ($id in @($seen.Keys)) {',
+  '    if ($seen[$id] -and -not $live.ContainsKey($id)) { Say "gone $now pid $id $($seen[$id])"; $seen[$id] = $null }',
+  '  }',
+  '  if ($first) { Say "ready $now"; $first = $false }',
+  '  Start-Sleep -Milliseconds 40',
+  '}',
+].join('\n');
+
+/** Starts the watcher of WATCH_SCRIPT; the function it gives stops it two seconds later and gives its lines. */
+async function watchProcesses(): Promise<() => Promise<string[]>> {
+  const lines: string[] = [];
+  const watcher = spawn(
+    'powershell.exe',
+    [
+      '-NoProfile',
+      '-NonInteractive',
+      '-EncodedCommand',
+      Buffer.from(WATCH_SCRIPT, 'utf16le').toString('base64'),
+    ],
+    {stdio: ['ignore', 'pipe', 'pipe']},
+  );
+  let partial = '';
+  watcher.stdout.setEncoding('utf8');
+  watcher.stdout.on('data', (chunk: string) => {
+    const parts = (partial + chunk).split(/\r?\n/);
+    partial = parts.pop() ?? '';
+    lines.push(...parts);
+  });
+  watcher.stderr.setEncoding('utf8');
+  watcher.stderr.on('data', (chunk: string) => {
+    lines.push(`stderr ${chunk.trim()}`);
+  });
+  await waitFor(
+    'the process watcher',
+    () => lines.some(line => line.startsWith('ready')),
+    60_000,
+  );
+  return async () => {
+    await new Promise(resolve => setTimeout(resolve, 2000));
+    watcher.kill();
+    return lines;
+  };
 }
 
 /** `text` with the alias of its row replaced by `c2593`, so that the texts of two rows can be compared. */
@@ -174,18 +234,36 @@ describe('ssh_config keywords passed through to ssh (card #2593)', function () {
       keys,
       revoked,
     ]);
-    const result = await connectWith(
-      'c2593-revoked',
-      [`RevokedHostKeys ${revoked}`],
-      'fails',
-      async (outcome, file) => ({
-        outcome,
-        plain: (await plainSsh(file, 'c2593-revoked')).status,
-      }),
-    );
-    process.stdout.write(
-      `c2593-revoked failedAfter ${String(result.outcome.failedAfter)} ms; its log since the connect: ${JSON.stringify(result.outcome.connectLog)}\n`,
-    );
+    const stop = await watchProcesses();
+    const results = [];
+    try {
+      for (const alias of ['c2593-revoked', 'c2593-revoked-again']) {
+        process.stdout.write(
+          `${alias} connect starts ${new Date().toISOString()}\n`,
+        );
+        const each = await connectWith(
+          alias,
+          [`RevokedHostKeys ${revoked}`],
+          'fails',
+          async (outcome, file) => ({
+            outcome,
+            plain: (await plainSsh(file, alias)).status,
+          }),
+        );
+        process.stdout.write(
+          `${alias} failedAfter ${String(each.outcome.failedAfter)} ms; dialog at ${each.outcome.dialogTime === undefined ? 'none' : new Date(each.outcome.dialogTime).toISOString()}; its log since the connect: ${JSON.stringify(each.outcome.connectLog)}\n`,
+        );
+        results.push(each);
+      }
+    } finally {
+      process.stdout.write(
+        `c2593-revoked processes:\n${(await stop()).join('\n')}\n`,
+      );
+    }
+    const [result] = results;
+    if (result === undefined) {
+      throw new Error('the first connect gave no result');
+    }
     deepStrictEqual(
       [
         result.plain,
