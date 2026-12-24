@@ -3291,6 +3291,7 @@ export function containerConnectorOf(
   function volumeRequestOf(
     request: VolumeContainerRequest,
     configText: string,
+    inBootstrap: boolean,
     settings: Tools['settings'],
     rebuild: {buildNoCache: boolean} | undefined,
     pinned: PinnedEngine,
@@ -3324,6 +3325,7 @@ export function containerConnectorOf(
       windowsClient: dependencies.clientPlatform === 'win32',
       workspaceMount: undefined,
       ...(composeWorkspaceMount === undefined ? {} : {composeWorkspaceMount}),
+      ...(inBootstrap ? {inBootstrap: true as const} : {}),
       pausedRetry: takenPausedRetry,
       // The CLI runs in the Linux bootstrap container, whose ids it would give the account, never the client's.
       updateRemoteUserUidDefault: 'never',
@@ -3700,7 +3702,14 @@ export function containerConnectorOf(
         },
       );
       const outcome = await lifecycle.prepare(
-        volumeRequestOf(request, configText, settings, rebuild, target),
+        volumeRequestOf(
+          request,
+          configText,
+          bootstrap !== undefined,
+          settings,
+          rebuild,
+          target,
+        ),
         logStep,
         logCliEvent,
         cancellation,

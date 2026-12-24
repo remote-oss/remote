@@ -2232,6 +2232,16 @@ describe('containerLifecycleOf', () => {
     );
   });
 
+  it('F-0413 AC-48: a CLI in a bootstrap container is given no data folder of this machine, so its Compose override stays in its own', async () => {
+    const bridge = fakeBridge();
+    const {lifecycle} = composeLifecycle({kind: 'none'}, bridge);
+    await prepareOf(lifecycle, undefined, {...REQUEST, inBootstrap: true});
+    deepStrictEqual(
+      bridge.ups[0] !== undefined && 'userDataFolder' in bridge.ups[0].target,
+      false,
+    );
+  });
+
   it('F-0413 AC-8: the CLI runs with the project name in its environment and the data folder, for up and for the background commands', async () => {
     const bridge = fakeBridge();
     const {lifecycle} = composeLifecycle(composeReady('proj'), bridge);
