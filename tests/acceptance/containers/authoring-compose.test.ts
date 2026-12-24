@@ -15,6 +15,7 @@ import {
   quickPickOf,
   waitForDialog,
 } from '../windows/renderer.ts';
+import {forbiddenShown} from '../windows/compose-forbidden.ts';
 import {
   CONFIGURATION,
   chooseWorkspace,
@@ -285,6 +286,10 @@ describe('the wizard on an existing Compose file (card containers-145)', functio
               afterNaming: secondLines.filter(line =>
                 line.includes('has a service without a name'),
               ),
+              forbidden:
+                (await forbiddenShown(window, firstMark, first)) ||
+                (second !== undefined &&
+                  (await forbiddenShown(window, secondMark, second))),
             },
             {
               text: GENERIC_DIALOG,
@@ -292,6 +297,7 @@ describe('the wizard on an existing Compose file (card containers-145)', functio
               composeFailures: 1,
               invalidFile: false,
               afterNaming: [],
+              forbidden: false,
             },
           );
         },
@@ -306,6 +312,7 @@ describe('the wizard on an existing Compose file (card containers-145)', functio
       'c5894-wizard-yaml',
       {'docker-compose.yml': 'services: [unclosed\n'},
       async (window, folder) => {
+        const mark = containersLog().length;
         await fromEntry(window, 'docker-compose.yml', picked =>
           paletteRun(picked, WIZARD_COMMAND),
         );
@@ -324,6 +331,7 @@ describe('the wizard on an existing Compose file (card containers-145)', functio
               composeString: withComposeString(dialog.details),
             },
             files: filesIn(folder),
+            forbidden: await forbiddenShown(window, mark, dialog),
           },
           {
             message: `Command '${WIZARD_COMMAND}' resulted in an error`,
@@ -334,6 +342,7 @@ describe('the wizard on an existing Compose file (card containers-145)', functio
             buttons: ['OK'],
             detail: {given: true, composeString: false},
             files: ['docker-compose.yml'],
+            forbidden: false,
           },
           JSON.stringify(dialog),
         );
