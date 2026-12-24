@@ -749,71 +749,84 @@ describe('The recovery container (card containers-160, part A)', function () {
   });
 
   it('F-0410 AC-30 (c6021-fixed-reopen): a Dockerfile fixed in the recovery container and not committed, then Reopen in Container, builds from the edit with no clone, connects as the repository’s dev container with the edit still in the workspace, and stops the recovery container without removing it', async () => {
-    await startClone(repository.url);
-    await waitForDialog(FIRST, 900_000);
-    await recover(FIRST);
-    const volume = await volumeOf(repository.url);
-    const [recovery = ''] = await recoveryContainers(volume);
-    // The fix and an edit of the working tree, neither committed, which the build that follows must find in the volume.
-    await execFileAsync('docker', [
-      'exec',
-      recovery,
-      'sh',
-      '-c',
-      `printf 'FROM mcr.microsoft.com/devcontainers/javascript-node:22\\nRUN touch /c6021-built\\n' > /workspaces/${FIRST}/.devcontainer/Dockerfile && echo c6021 > /workspaces/${FIRST}/c6021-edit.txt`,
-    ]);
-    const mark = containersLog().length;
-    await startInWindow(FIRST, 'remote-containers.reopenInContainer');
-    // A retry that does not connect is read below by the comparison, not waited for longer.
-    await connectedToContainer(FIRST, 300_000).catch(() => undefined);
-    const [built = ''] = (
+    try {
+      await startClone(repository.url);
+      await waitForDialog(FIRST, 900_000);
+      await recover(FIRST);
+      const volume = await volumeOf(repository.url);
+      const [recovery = ''] = await recoveryContainers(volume);
+      // The fix and an edit of the working tree, neither committed, which the build that follows must find in the volume.
       await execFileAsync('docker', [
-        'ps',
-        '-q',
-        '--filter',
-        `volume=${volume}`,
-      ])
-    ).stdout
-      .split('\n')
-      .filter(each => each !== '' && !recovery.startsWith(each));
-    const lines = containersLogSince(mark);
-    const title = (await windowTitle(FIRST)).includes(
-      `${FIRST} [Dev Container`,
-    );
-    const state = await stoppedState(recovery);
-    const listed = (
-      await execFileAsync('docker', ['ps', '-a', '-q'])
-    ).stdout.includes(recovery);
-    const reading = {
-      title,
-      openedAsItIs: lines.some(line =>
-        line.includes(
-          `the folder /workspaces/${FIRST} holds files already and is opened as it is`,
+        'exec',
+        recovery,
+        'sh',
+        '-c',
+        `printf 'FROM mcr.microsoft.com/devcontainers/javascript-node:22\\nRUN touch /c6021-built\\n' > /workspaces/${FIRST}/.devcontainer/Dockerfile && echo c6021 > /workspaces/${FIRST}/c6021-edit.txt`,
+      ]);
+      const mark = containersLog().length;
+      await startInWindow(FIRST, 'remote-containers.reopenInContainer');
+      // A retry that does not connect is read below by the comparison, not waited for longer.
+      await connectedToContainer(FIRST, 300_000).catch(() => undefined);
+      const [built = ''] = (
+        await execFileAsync('docker', [
+          'ps',
+          '-q',
+          '--filter',
+          `volume=${volume}`,
+        ])
+      ).stdout
+        .split('\n')
+        .filter(each => each !== '' && !recovery.startsWith(each));
+      const lines = containersLogSince(mark);
+      const title = (await windowTitle(FIRST)).includes(
+        `${FIRST} [Dev Container`,
+      );
+      const state = await stoppedState(recovery);
+      const listed = (
+        await execFileAsync('docker', ['ps', '-a', '-q'])
+      ).stdout.includes(recovery);
+      const reading = {
+        title,
+        openedAsItIs: lines.some(line =>
+          line.includes(
+            `the folder /workspaces/${FIRST} holds files already and is opened as it is`,
+          ),
         ),
-      ),
-      volumes: (await clonedVolumes(repository.url)).map(
-        entry => entry.split(' ')[0],
-      ),
-      built: await ranIn(built, 'sh', '-c', 'test -e /c6021-built && echo yes'),
-      edit: await ranIn(built, 'cat', `/workspaces/${FIRST}/c6021-edit.txt`),
-      recovery: state,
-      listed,
-    };
-    // A window that does not close, as when the retry went wrong, is read by the comparison below.
-    await closeWindow(FIRST).catch(() => undefined);
-    deepStrictEqual(
-      reading,
-      {
-        title: true,
-        openedAsItIs: true,
-        volumes: [volume],
-        built: 'yes',
-        edit: 'c6021',
-        recovery: 'exited 0',
-        listed: true,
-      },
-      `the log of the retry: ${JSON.stringify(lines.slice(-40))}`,
-    );
+        volumes: (await clonedVolumes(repository.url)).map(
+          entry => entry.split(' ')[0],
+        ),
+        built: await ranIn(
+          built,
+          'sh',
+          '-c',
+          'test -e /c6021-built && echo yes',
+        ),
+        edit: await ranIn(built, 'cat', `/workspaces/${FIRST}/c6021-edit.txt`),
+        recovery: state,
+        listed,
+      };
+      // A window that does not close, as when the retry went wrong, is read by the comparison below.
+      await closeWindow(FIRST).catch(() => undefined);
+      deepStrictEqual(
+        reading,
+        {
+          title: true,
+          openedAsItIs: true,
+          volumes: [volume],
+          built: 'yes',
+          edit: 'c6021',
+          recovery: 'exited 0',
+          listed: true,
+        },
+        `the log of the retry: ${JSON.stringify(lines.slice(-40))}`,
+      );
+    } finally {
+      // The rows after this one read this volume as the clone whose build fails; what this row fixed in it is cloned afresh.
+      await closeWindow(FIRST).catch(() => undefined);
+      await removeClone(repository.url);
+      await reachRecovery(repository.url, FIRST);
+      await closeWindow(FIRST);
+    }
   });
 
   it('F-0410 AC-29: a stopped recovery container is restarted on its own image after the bootstrap image setting changed', async () => {
