@@ -24,6 +24,8 @@ import {
   derivedImageIds,
   FEW_SECONDS,
   openedCompose,
+  printedIn,
+  rebuiltPrimary,
   removeComposeContainers,
   runningServicesOf,
   serviceContainerOf,
@@ -49,47 +51,68 @@ function listed(folder: string): string[] {
   return existsSync(folder) ? readdirSync(folder).sort() : [];
 }
 
-/** The entries of the `config_files` label of Compose's project on container `container`. */
-async function configFilesOf(container: string): Promise<string[]> {
+/** The last entry of the `config_files` label of Compose's project on container `container`. */
+async function lastConfigFile(container: string): Promise<string> {
   const files = await docker(
     'inspect',
     '-f',
     '{{index .Config.Labels "com.docker.compose.project.config_files"}}',
     container,
   );
-  return files.split(',');
+  return files.split(',').at(-1) ?? '';
 }
 
-/** The last entry of the `config_files` label of Compose's project on container `container`. */
-async function lastConfigFile(container: string): Promise<string> {
-  return (await configFilesOf(container)).at(-1) ?? '';
+/** The generated file's name, which Compose lists last among the files of a project the extension starts. */
+const GENERATED_FILE =
+  /^docker-compose\.devcontainer\.containerFeatures-\d+-[0-9a-f-]{36}\.yml$/u;
+
+/** The text of a compose file that sets `C5897_VAR` to `value` in `app`. */
+function variableOverride(value: string): string {
+  return `services:\n  app:\n    environment:\n      - C5897_VAR=${value}\n`;
+}
+
+/** What container `containerId` holds of `C5897_VAR`, and the base names of the files its project was started from. */
+async function variableAndFilesOf(
+  containerId: string,
+): Promise<{variable: string | undefined; files: string[]}> {
+  if (containerId === '') {
+    return {variable: undefined, files: []};
+  }
+  const labelled = await docker(
+    'inspect',
+    '-f',
+    '{{index .Config.Labels "com.docker.compose.project.config_files"}}',
+    containerId,
+  ).catch(() => '');
+  return {
+    variable: await printedIn(containerId, 'printenv C5897_VAR').catch(
+      () => undefined,
+    ),
+    files: labelled
+      .trim()
+      .split(',')
+      .filter(file => file !== '')
+      .map(file => path.basename(file))
+      .map(file => (GENERATED_FILE.test(file) ? '(generated)' : file)),
+  };
 }
 
 /**
  * Opens a folder whose configuration names no Compose file and whose `.env` is `envLines`, with `alt-override.yml` beside
- * its `docker-compose.yml` setting a variable in `app`, and gives the names of the project's files and that variable's
- * value in `app`.
+ * its `docker-compose.yml`, and gives what its container holds of `C5897_VAR` and the files its project was started from;
+ * with no container, nothing, so a failed connect is a value to compare.
  */
 async function projectOfListedFiles(
   name: string,
   envLines: readonly string[],
-): Promise<{files: string[]; variable: string}> {
+): Promise<{variable: string | undefined; files: string[]}> {
   const folder = composeFolder({
     name,
     place: 'workspace',
     workspaceEnv: `${envLines.join('\n')}\n`,
     configuration: {dockerComposeFile: []},
   });
-  writeFileSync(
-    path.join(folder, 'alt-override.yml'),
-    [
-      'services:',
-      '  app:',
-      '    environment:',
-      '      C5999_ALT: from-alt',
-      '',
-    ].join('\n'),
-  );
+  writeFileSync(path.join(folder, 'alt-override.yml'), variableOverride('alt'));
   const window = await openFolderWindow(folder);
   try {
     await reopenStarted(window);
@@ -100,22 +123,11 @@ async function projectOfListedFiles(
         (await dialogOf(window)) !== undefined,
       200_000,
     ).catch(() => undefined);
-    const [containerId] = await devContainersOf(folder);
-    if (containerId === undefined) {
-      return {files: [], variable: 'none'};
+    const [containerId = ''] = await devContainersOf(folder);
+    if (containerId !== '') {
+      await connectedIndicator(window).catch(() => undefined);
     }
-    await connectedIndicator(window).catch(() => undefined);
-    return {
-      files: (await configFilesOf(containerId)).map(file =>
-        path.basename(file),
-      ),
-      variable: await docker(
-        'exec',
-        containerId,
-        'printenv',
-        'C5999_ALT',
-      ).catch(() => 'none'),
-    };
+    return await variableAndFilesOf(containerId);
   } finally {
     await closeWindow(window);
     await removeComposeContainers();
@@ -331,25 +343,69 @@ describe('the Compose project of a configuration (card containers-143)', functio
     }
   });
 
+  it('F-0413 AC-67 (c5897-compose-file-part): with an empty dockerComposeFile, the workspace’s docker-compose.override.yml, then a .env COMPOSE_FILE, decide the files and the variable', async () => {
+    const folder = composeFolder({
+      name: 'c5897-compose-file',
+      place: 'workspace',
+      configuration: {dockerComposeFile: []},
+    });
+    writeFileSync(
+      path.join(folder, 'docker-compose.override.yml'),
+      variableOverride('override'),
+    );
+    writeFileSync(
+      path.join(folder, 'alt-override.yml'),
+      variableOverride('alt'),
+    );
+    const {name, containerId, project} = await openedCompose(folder);
+    try {
+      const first = await variableAndFilesOf(containerId);
+      writeFileSync(
+        path.join(folder, '.env'),
+        `COMPOSE_FILE=${['docker-compose.yml', 'alt-override.yml'].join(path.delimiter)}\n`,
+      );
+      await rebuiltPrimary(
+        name,
+        project,
+        'remote-containers.rebuildContainer',
+      ).catch(() => undefined);
+      const second = await variableAndFilesOf(
+        await serviceContainerOf(project, 'app'),
+      );
+      deepStrictEqual(
+        {first, second},
+        {
+          first: {
+            variable: 'override',
+            files: [
+              'docker-compose.yml',
+              'docker-compose.override.yml',
+              '(generated)',
+            ],
+          },
+          second: {
+            variable: 'alt',
+            files: ['docker-compose.yml', 'alt-override.yml', '(generated)'],
+          },
+        },
+      );
+    } finally {
+      await closeWindow(name).catch(() => undefined);
+      await removeComposeContainers();
+    }
+  });
+
   it('F-0413 AC-67 (c5999-separator): a .env with COMPOSE_PATH_SEPARATOR and a COMPOSE_FILE that uses it, in a configuration that names no compose file, gives the project docker-compose.yml, alt-override.yml and the generated file in that order, and alt-override.yml’s variable is in app', async () => {
     const separator = process.platform === 'win32' ? ':' : ',';
-    const {files, variable: value} = await projectOfListedFiles(
-      'c5999-separator',
-      [
+    deepStrictEqual(
+      await projectOfListedFiles('c5999-separator', [
         `COMPOSE_PATH_SEPARATOR=${separator}`,
         `COMPOSE_FILE=docker-compose.yml${separator}alt-override.yml`,
-      ],
-    );
-    deepStrictEqual(
-      [
-        files.slice(0, 2),
-        /^docker-compose\.devcontainer\.containerFeatures-\d+-[0-9a-f-]{36}\.yml$/u.test(
-          files.at(-1) ?? '',
-        ),
-        files.length,
-        value,
-      ],
-      [['docker-compose.yml', 'alt-override.yml'], true, 3, 'from-alt'],
+      ]),
+      {
+        variable: 'alt',
+        files: ['docker-compose.yml', 'alt-override.yml', '(generated)'],
+      },
     );
   });
 
@@ -357,13 +413,14 @@ describe('the Compose project of a configuration (card containers-143)', functio
     if (process.platform === 'win32') {
       this.skip();
     }
-    const {files, variable: value} = await projectOfListedFiles(
-      'c5999-quoted-file',
-      ['COMPOSE_FILE="docker-compose.yml:alt-override.yml"'],
-    );
     deepStrictEqual(
-      [files.slice(0, 2), files.length, value],
-      [['docker-compose.yml', 'alt-override.yml'], 3, 'from-alt'],
+      await projectOfListedFiles('c5999-quoted-file', [
+        'COMPOSE_FILE="docker-compose.yml:alt-override.yml"',
+      ]),
+      {
+        variable: 'alt',
+        files: ['docker-compose.yml', 'alt-override.yml', '(generated)'],
+      },
     );
   });
 });

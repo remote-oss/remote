@@ -89,6 +89,14 @@ export function clientRefusal(line: string): Classification | undefined {
     : undefined;
 }
 
+/** The line ssh prints when the connection to a host it reaches through a proxy timed out: its attempt ends there. */
+const PROXIED_TIMEOUT_LINE = /^Connection to \S+ port \d+ timed out$/u;
+
+/** Whether `line` is that line, on a line of its own. */
+export function isProxiedTimeoutLine(line: string): boolean {
+  return PROXIED_TIMEOUT_LINE.test(line.trim());
+}
+
 /** A failure that shows no library text: the library's words go to the log. */
 function logged(
   kind: FailedKind,
