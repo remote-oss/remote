@@ -85,7 +85,7 @@ const FILE_SCRIPT = [
   'umask 022',
   'folder="${REMOTE_OSS_FILE%/*}"',
   '[ -d "$folder" ] || mkdir "$folder" || exit 3',
-  'cat > "$REMOTE_OSS_FILE"',
+  'cat > "$REMOTE_OSS_FILE" || rm -f "$REMOTE_OSS_FILE"',
 ].join('\n');
 
 /** The failure a script that ended with `status` and printed `lines` is, with what it said last. */
