@@ -6,13 +6,15 @@
 
 import {execFile} from 'node:child_process';
 import {
+  appendFileSync,
   mkdtempSync,
+  statSync,
   readFileSync,
   rmSync,
   watch as watchFolderOf,
   writeFileSync,
 } from 'node:fs';
-import {tmpdir} from 'node:os';
+import {homedir, tmpdir} from 'node:os';
 import {dirname, join} from 'node:path';
 import {promisify} from 'node:util';
 import type * as vscode from 'vscode';
@@ -30,6 +32,29 @@ import {
   recordedProcessesOf,
   windowsProcessPort,
 } from './process-tree.ts';
+
+/** Throwaway diagnostic (never merged): one stamped line in the product's own file. */
+export function diagLine(text: string): void {
+  try {
+    appendFileSync(
+      join(homedir(), 'c5971-product.log'),
+      `${new Date().toISOString().slice(11, 23)} ${text}\n`,
+    );
+  } catch {
+    // a diagnostic never fails the product
+  }
+}
+
+/** Throwaway diagnostic: the wrapper's own stamps beside the status file, then the status file's change time. */
+function diagFile(file: string, label: string): void {
+  try {
+    diagLine(
+      `${label} times: ${readFileSync(`${file}.times`, 'utf8').replaceAll('\r\n', ' | ').replaceAll('\n', ' | ')}`,
+    );
+  } catch {
+    diagLine(`${label} times: none`);
+  }
+}
 
 /** The reason names the port tells, by the editor's exit reason. */
 function reasonOf(
@@ -158,9 +183,21 @@ export function nodeStatusFiles(
         folder.close();
         clearInterval(poll);
       }
+      let logged = false;
       function read(): void {
         const status = stopped ? undefined : statusOf(file);
+        if (!logged) {
+          logged = true;
+          diagLine('watch first read');
+        }
         if (status !== undefined) {
+          let mtime = 'none';
+          try {
+            mtime = statSync(file).mtime.toISOString().slice(11, 23);
+          } catch {
+            // none
+          }
+          diagLine(`watch read status ${String(status)}, file mtime ${mtime}`);
           stop();
           onStatus(status);
         }
@@ -251,6 +288,7 @@ export function loginTerminalsOf(
         ending.cancelQuiet = scheduler.setTimer(
           OUTPUT_QUIET_MILLISECONDS,
           () => {
+            diagLine('quiet timer fired');
             settle(ending.written, 'process', true);
           },
         );
@@ -268,6 +306,10 @@ export function loginTerminalsOf(
           return;
         }
         const status = closed.exitStatus;
+        diagLine('close event');
+        if (statusFile !== undefined) {
+          diagFile(statusFile, 'close');
+        }
         const written =
           statusFile === undefined ? undefined : statusFiles.take(statusFile);
         settle(
@@ -288,7 +330,9 @@ export function loginTerminalsOf(
         dataSubscription.dispose();
         closeSubscription.dispose();
         // Last, so that a take that throws leaves nothing subscribed: the close that follows has nobody to tell.
+        diagLine(`settled ${takeAfter ? 'early' : 'at close'}`);
         if (takeAfter && statusFile !== undefined) {
+          diagFile(statusFile, 'early');
           statusFiles.take(statusFile);
         }
       }
@@ -306,6 +350,7 @@ export function loginTerminalsOf(
         hideFromUser: !reveal,
       });
       target.terminal = created;
+      diagLine('terminal created');
       if (statusFile !== undefined) {
         ending.watch = statusFiles.watch(statusFile, status => {
           if (!ending.settled) {

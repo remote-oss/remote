@@ -13,6 +13,10 @@ import {type ProgramEnvironment, systemProgramPath} from 'lib-host';
 const SCRIPT = `$ErrorActionPreference = 'Stop'
 $argvFile = {ARGV}
 $statusFile = {STATUS}
+function Stamp([string]$text) {
+  try { Add-Content -LiteralPath ($statusFile + '.times') -Value ((Get-Date -Format 'HH:mm:ss.fff') + ' ' + $text) } catch { }
+}
+Stamp ('wrapper-start zone ' + (Get-Date -Format 'zzz'))
 function ToCommandLine([string[]]$items) {
   $parts = @()
   foreach ($item in $items) {
@@ -44,17 +48,20 @@ try {
   $text = Get-Content -LiteralPath $argvFile -Raw -Encoding UTF8
   $items = [string[]]@(ConvertFrom-Json -InputObject $text | ForEach-Object { $_ })
   $line = ToCommandLine ($items | Select-Object -Skip 1)
+  Stamp 'before-start-process'
   if ($line.Length -eq 0) {
     $process = Start-Process -FilePath $items[0] -NoNewWindow -Wait -PassThru
   } else {
     $process = Start-Process -FilePath $items[0] -ArgumentList $line -NoNewWindow -Wait -PassThru
   }
+  Stamp 'after-start-process'
   $status = $process.ExitCode
 } catch {
   $status = 127
   Set-Content -LiteralPath ($statusFile + '.error') -Value ([string]$_.Exception.Message) -NoNewline -Encoding UTF8
 }
 Set-Content -LiteralPath $statusFile -Value ([string]$status) -NoNewline -Encoding ASCII
+Stamp 'after-status-write'
 exit 0
 `;
 

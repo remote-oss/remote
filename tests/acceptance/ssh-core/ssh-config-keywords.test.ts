@@ -6,7 +6,8 @@
 
 import {deepStrictEqual} from 'node:assert';
 import {execFileSync, spawn} from 'node:child_process';
-import {existsSync, readFileSync, writeFileSync} from 'node:fs';
+import {existsSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
+import {homedir} from 'node:os';
 import path from 'node:path';
 import {
   appendScript,
@@ -236,6 +237,8 @@ describe('ssh_config keywords passed through to ssh (card #2593)', function () {
       keys,
       revoked,
     ]);
+    const productLog = path.join(homedir(), 'c5971-product.log');
+    rmSync(productLog, {force: true});
     const stop = await watchProcesses();
     const results = [];
     try {
@@ -267,6 +270,9 @@ describe('ssh_config keywords passed through to ssh (card #2593)', function () {
         `c2593-quiet-cipher failedAfter ${String(quiet.failedAfter)} ms; dialog at ${quiet.dialogTime === undefined ? 'none' : new Date(quiet.dialogTime).toISOString()}; its log since the connect: ${JSON.stringify(quiet.connectLog)}\n`,
       );
     } finally {
+      process.stdout.write(
+        `c5971 product log:\n${existsSync(productLog) ? readFileSync(productLog, 'utf8') : 'none'}\n`,
+      );
       process.stdout.write(
         `c2593-revoked processes:\n${(await stop()).join('\n')}\n`,
       );
