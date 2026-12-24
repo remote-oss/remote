@@ -13,7 +13,7 @@ const WINDOW_TEMPLATES = {
   /** The label of a window that explores a volume; it has no string id of its own. */
   explored: 'Inspect Volume',
   /** The label of a window that is the recovery container of a volume; it has no string id of its own. */
-  recovery: 'Recovery Container',
+  recovery: 'Recovery Window',
 } as const;
 
 /** What the connection knows of its identity. */
