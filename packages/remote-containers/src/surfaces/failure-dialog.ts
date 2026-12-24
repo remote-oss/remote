@@ -103,7 +103,13 @@ export function failureDialogOf(
   const closeRemote: FailureButton[] =
     windowKind === 'clone'
       ? [
-          {label: failureText('S159', [], translate), action: 'recovery'},
+          {
+            label:
+              sshOuter === undefined
+                ? failureText('S159', [], translate)
+                : failureText('S160', ['devcontainer.json'], translate),
+            action: 'recovery',
+          },
           closeButton,
         ]
       : windowKind === 'explore'
