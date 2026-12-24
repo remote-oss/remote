@@ -82,7 +82,7 @@ export const POWERSHELL_SESSION_LOOP = [
   '    try { [void]$Copy.Wait(1000) } catch {}',
   '  }',
   '  $Out.Flush()',
-  '  [Console]::Out.Write("$($Fields[0]):end $($Child.ExitCode)`n")',
+  '  [Console]::Out.Write("$($Fields[0]):stop $($Child.ExitCode)`n")',
   '  [Console]::Out.Flush()',
   '}',
 ].join('\n');
