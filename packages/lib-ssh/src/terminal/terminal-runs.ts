@@ -51,7 +51,7 @@ export class TerminalSessionRunner implements SessionRunner {
         terminal.dispose();
       },
     });
-    terminal.send(`stty -echo\n${options.prelude}`);
+    terminal.send(options.prelude);
     let ready = false;
     const output = new LineSplitter(line => {
       const event = ready ? undefined : bootstrapEventOf(line);
@@ -60,6 +60,9 @@ export class TerminalSessionRunner implements SessionRunner {
         return;
       }
       ready = event.kind === 'ready';
+      if (ready) {
+        terminal.send('stty -echo\n');
+      }
       options.onBootstrap(event);
     });
     terminal.onOutput(text => {
