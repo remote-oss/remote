@@ -224,6 +224,9 @@
       "git-copy.test.ts": 4.3,
       "git-ssh-server.test.ts": 2
     },
+    "containers-creds": {
+      "docker-credentials.test.ts": 2.3
+    },
     "containers-explorer": {
       "explorer-rows.test.ts": 1.7,
       "gate.test.ts": 0.3,
