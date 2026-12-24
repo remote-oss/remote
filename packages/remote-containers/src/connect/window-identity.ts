@@ -34,7 +34,7 @@ export function workspaceSuffixOf(
   identity: WindowIdentity | undefined,
   translate: Translate,
 ): string {
-  if (identity?.recovery === true) {
+  if (false && identity?.recovery === true) {
     return translate(WINDOW_TEMPLATES.recovery);
   }
   if (identity?.explored === true) {
