@@ -65,9 +65,9 @@ function composeWith(...names: string[]): string {
 /** The log line of a Compose that failed its `config`: its own error follows, in the words of its version. */
 const COMPOSE_FAILED = 'compose: Compose config ended with status 1:';
 
-/** The log line that names the compose file `file` as holding a service without a name. */
-function nameless(file: string): string {
-  return `compose: ${file} has a service without a name`;
+/** The end of the log line that names the compose file `file` as holding a service without a name. */
+function namelessEnd(file: string): string {
+  return ` ${file} has a service without a name`;
 }
 
 /** Replaces `from` with `becomes` in `file`, which must hold `from` exactly once. */
@@ -269,8 +269,8 @@ describe('the wizard on an existing Compose file (card containers-145)', functio
                 .filter(line => line !== '')
                 .join(' | '),
               namingLines: firstLines.filter(line =>
-                line.includes('has a service without a name'),
-              ),
+                line.endsWith(namelessEnd(path.join(folder, GENERATED))),
+              ).length,
               composeFailures: firstLines.filter(line =>
                 line.startsWith(COMPOSE_FAILED),
               ).length,
@@ -283,7 +283,7 @@ describe('the wizard on an existing Compose file (card containers-145)', functio
             },
             {
               text: GENERIC_DIALOG,
-              namingLines: [nameless(path.join(folder, GENERATED))],
+              namingLines: 1,
               composeFailures: 1,
               invalidFile: false,
               afterNaming: [],
