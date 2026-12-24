@@ -52,7 +52,7 @@ export function createShutdownHandler(
       action === DRAIN_ACTION
         ? registry.drain()
         : Promise.reject(new Error(`the helper has no action ${action}`)),
-    pending: () => registry.pending(),
+    pending: () => false,
     onLeasesChanged: leaseIds => {
       registry.leasesChanged(leaseIds);
     },
