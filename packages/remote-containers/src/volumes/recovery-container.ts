@@ -5,12 +5,17 @@
  */
 
 import path from 'node:path';
+import {windowPayloadOf} from '../authority/payload.ts';
 import {type ContainerFacts, type Decision} from '../lifecycle/labels.ts';
 import {decideByLabels} from '../lifecycle/labels.ts';
 import {type CloneOrigin, sourceOfTarget} from './clone-source.ts';
 import {VOLUME_ROOT} from './clone-steps.ts';
 import {mountFieldOf} from './bootstrap.ts';
-import {type DevContainerVolume, UNIQUE_VOLUME} from './volume-payload.ts';
+import {
+  type DevContainerVolume,
+  UNIQUE_VOLUME,
+  volumeTargetOf,
+} from './volume-payload.ts';
 import {uniqueVolumeName} from './volume-name.ts';
 
 /** The label that names the volume a recovery container is for. */
@@ -44,6 +49,28 @@ export function recoveryTargetOf(
     recovery: true,
   };
   delete target.cloneInfo;
+  return target;
+}
+
+/** The recovery target the window of `authority` is on; none for any other window. */
+export function recoveryWindowTargetOf(
+  authority: string | undefined,
+): DevContainerVolume | undefined {
+  const payload = windowPayloadOf(authority);
+  const target = payload === undefined ? undefined : volumeTargetOf(payload);
+  return target?.recovery === true ? target : undefined;
+}
+
+/**
+ * The target Reopen in Container opens from the recovery window of `recovery`: the volume's own clone, by the volume's
+ * real name. The clone finds the volume's folder holding files and opens it as it is, so the build is of the working
+ * tree the recovery window left, edits included, and nothing is cloned again.
+ */
+export function retryTargetOf(
+  recovery: DevContainerVolume,
+): DevContainerVolume {
+  const target: DevContainerVolume = {...recovery, inspectVolume: false};
+  delete target.recovery;
   return target;
 }
 

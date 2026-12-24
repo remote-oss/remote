@@ -11,16 +11,25 @@ export interface WindowManifest {
 const TOKEN =
   /\s*(&&|\|\||=~|==|!=|\(|\)|!|\/(?:\\.|[^/\\])*\/[a-z]*|[\w.:-]+|\S)/gy;
 
-/** Reads a `when` clause, taking only its terms about the remote name for what they say. */
+/** Reads a `when` clause, taking only its terms about the remote name and the given context keys for what they say. */
 class WhenReader {
   private readonly tokens: string[];
   private position = 0;
   private readonly remoteName: string;
+  private readonly contexts: Readonly<Record<string, boolean>>;
 
-  /** A reader of `clause` for a window whose remote name is `remoteName`, none when it is `undefined`. */
-  constructor(clause: string, remoteName: string | undefined) {
+  /**
+   * A reader of `clause` for a window whose remote name is `remoteName`, none when it is `undefined`, and whose context
+   * keys `contexts` have the values given.
+   */
+  constructor(
+    clause: string,
+    remoteName: string | undefined,
+    contexts: Readonly<Record<string, boolean>>,
+  ) {
     this.tokens = [...clause.matchAll(TOKEN)].map(found => found[1] ?? '');
     this.remoteName = remoteName ?? '';
+    this.contexts = contexts;
   }
 
   /** Whether the whole clause holds. */
@@ -54,6 +63,10 @@ class WhenReader {
     const key = this.next();
     const operator = ['=~', '==', '!='].find(each => this.accept(each));
     const operand = operator === undefined ? '' : this.next();
+    if (operator === undefined && Object.hasOwn(this.contexts, key)) {
+      const value = this.contexts[key] === true;
+      return negated ? !value : value;
+    }
     if (key !== 'remoteName') {
       return true;
     }
@@ -84,20 +97,28 @@ class WhenReader {
 }
 
 /**
- * Whether command `commandId` is offered in a window whose remote name is `remoteName` (none for a local window),
- * by the `when` clause of its Command Palette entry in `manifest`. Only the terms about the remote name are read: the
- * editor has already checked every other term before it runs a command, so each of them counts as true. A command with
- * no entry, or an entry with no clause, is offered everywhere.
+ * Whether command `commandId` is offered in a window whose remote name is `remoteName` (none for a local window) and
+ * whose context keys `contexts` have the values given, by the `when` clauses of its Command Palette entries in
+ * `manifest`: it is when one of them holds. Only the terms about the remote name and those keys are read. The editor
+ * has already checked every other term before it runs a command from the Palette, so each of them counts as true. A
+ * command with no entry, or an entry with no clause, is offered everywhere.
  */
 export function admitsWindow(
   manifest: WindowManifest,
   commandId: string,
   remoteName: string | undefined,
+  contexts: Readonly<Record<string, boolean>> = {},
 ): boolean {
-  const entry = manifest.contributes?.menus?.commandPalette?.find(
-    each => each.command === commandId,
-  );
+  const entries =
+    manifest.contributes?.menus?.commandPalette?.filter(
+      each => each.command === commandId,
+    ) ?? [];
   return (
-    entry?.when === undefined || new WhenReader(entry.when, remoteName).holds()
+    entries.length === 0 ||
+    entries.some(
+      entry =>
+        entry.when === undefined ||
+        new WhenReader(entry.when, remoteName, contexts).holds(),
+    )
   );
 }
