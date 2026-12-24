@@ -866,13 +866,13 @@ F-0419.AC-28	todo
 F-0419.AC-29	acceptance	
 F-0419.AC-30	acceptance	
 F-0419.AC-31	unit	
-F-0419.AC-32	todo	
+F-0419.AC-32	acceptance	
 F-0419.AC-33	acceptance	
 F-0419.AC-34	acceptance	
 F-0419.AC-35	acceptance	
 F-0419.AC-36	acceptance	
 F-0419.AC-37	acceptance	
-F-0419.AC-38	todo	
+F-0419.AC-38	open	(c6091-other-daemon), (c6091-tcp-daemon), (c6091-remote-ssh-daemon): the Given names a daemon other than the default one by two examples and the row reaches a third form, an ssh:// Docker context from a local window; the tcp:// daemon and the SSH host's daemon from a Remote-SSH window have no row yet, and the line stays todo until they land
 F-0419.AC-39	acceptance	
 F-0419.AC-40	acceptance	
 F-0419.AC-42	acceptance	
