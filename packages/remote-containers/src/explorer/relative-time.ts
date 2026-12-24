@@ -37,8 +37,8 @@ interface TimeUnit {
 
 const SECOND_UNIT: TimeUnit = {
   size: SECOND,
-  singular: TIME_TEMPLATES.S435One,
-  plural: TIME_TEMPLATES.S435,
+  singular: TIME_TEMPLATES.S434One,
+  plural: TIME_TEMPLATES.S434,
 };
 
 /** The units above seconds, from the largest. */
