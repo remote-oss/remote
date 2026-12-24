@@ -23,7 +23,7 @@ export const nodeFilePort: RegistryFilePort = {
       if (errorCode(caught) === 'EEXIST') {
         return 'exists';
       }
-      throw caught;
+      return 'exists';
     }
   },
   async read(file) {
