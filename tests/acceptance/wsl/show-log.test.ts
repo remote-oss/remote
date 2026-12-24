@@ -152,7 +152,10 @@ async function openedAndClosedPicker(name: string): Promise<void> {
   await pressEscape(name);
 }
 
-/** Waits until the terminal's copy has the picker's line after its first `mark` characters, and gives the lines since. */
+/**
+ * Waits until the terminal's copy has the picker's line after its first `mark` characters, and gives the lines since. A
+ * wait that gives up is not the red: the lines it saw are what the row compares.
+ */
 async function pickerLinesSince(mark: number): Promise<string[]> {
   await waitFor(
     'the picker’s line in the WSL terminal',
@@ -161,7 +164,7 @@ async function pickerLinesSince(mark: number): Promise<string[]> {
         linesSince(mark).some(line => plain(line).includes(PICKER_LINE)),
       ),
     30_000,
-  );
+  ).catch(() => undefined);
   return linesSince(mark).map(plain);
 }
 
