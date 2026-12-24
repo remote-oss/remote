@@ -91,4 +91,23 @@ describe('the Docker CLI on the exec server’s host (card containers-174)', () 
       },
     );
   });
+
+  it('F-0413 AC-67: a run that names a working directory starts in that folder of the host, and one that names none sets no folder', async () => {
+    const named = sceneOf();
+    const none = sceneOf();
+    await execServerEngineHost(named.server, 'docker').run(
+      ['compose', 'config'],
+      {kind: 'none'},
+      {workingDirectory: '/home/u/w', cancellation: NEVER},
+    );
+    await execServerEngineHost(none.server, 'docker').run(
+      ['compose', 'config'],
+      {kind: 'none'},
+      {cancellation: NEVER},
+    );
+    deepStrictEqual(
+      [named.asked[0]?.options, none.asked[0]?.options],
+      [{env: {}, cwd: '/home/u/w'}, {env: {}}],
+    );
+  });
 });

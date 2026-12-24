@@ -233,4 +233,24 @@ describe('the engine host through WSL (card containers-203, F-0207 BR-15)', () =
       ],
     );
   });
+
+  it('F-0413 AC-67: a run that names a working directory starts docker in that folder of the distro, not in its home folder', async () => {
+    const seen = hostOver({
+      kind: 'exits',
+      stdout: utf8Output(''),
+      stderr: utf8Output(''),
+      status: 0,
+    });
+    await seen.host.run(
+      ['compose', 'config'],
+      {kind: 'none'},
+      {workingDirectory: '/home/u/w', cancellation: NEVER},
+    );
+    deepStrictEqual(seen.fake.started[0]?.programArguments?.slice(0, 4), [
+      '-d',
+      'Ubuntu',
+      '--cd',
+      '/home/u/w',
+    ]);
+  });
 });

@@ -31,4 +31,45 @@ describe('the Docker CLI over child_process.spawn', () => {
       [{kind: 'failed', detail: 'spawn EINVAL'}, 'engineError'],
     );
   });
+
+  /** What `spawn` was given as its options for a run on `platform` that names `workingDirectory`. */
+  async function optionsOf(
+    workingDirectory: string | undefined,
+    platform: NodeJS.Platform,
+  ): Promise<Record<string, unknown>> {
+    let seen: Record<string, unknown> = {};
+    const capturing = ((
+      _program: string,
+      _arguments: string[],
+      given: object,
+    ) => {
+      seen = {...given};
+      throw new Error('stop');
+    }) as unknown as typeof spawn;
+    await nodeEngineHost('docker', capturing, platform, 'C:\\Temp').run(
+      ['version'],
+      {kind: 'none'},
+      {
+        cancellation: new AbortController().signal,
+        ...(workingDirectory === undefined ? {} : {workingDirectory}),
+      },
+    );
+    return seen;
+  }
+
+  it('F-0413 AC-67: a run that names a working directory starts in it, and one that names none starts where the editor is', async () => {
+    const named = await optionsOf('/w', 'linux');
+    const none = await optionsOf(undefined, 'linux');
+    deepStrictEqual([named.cwd, 'cwd' in none], ['/w', false]);
+  });
+
+  it('F-0413 AC-67: on Windows a folder the system cannot start a process in is replaced by the temporary folder, and one it can is kept', async () => {
+    const trimmed = await optionsOf('C:\\work\\dir.', 'win32');
+    const long = await optionsOf(`C:\\${'a'.repeat(300)}`, 'win32');
+    const fine = await optionsOf('C:\\work\\dir', 'win32');
+    deepStrictEqual(
+      [trimmed.cwd, long.cwd, fine.cwd],
+      ['C:\\Temp', 'C:\\Temp', 'C:\\work\\dir'],
+    );
+  });
 });
