@@ -3735,10 +3735,7 @@ export function containerConnectorOf(
       // check of the old connection finds the new one using it. The identity is the recovery container's own labels, so
       // the dev container a reopen connects to is never taken for it.
       registerConnection(
-        {
-          volumeName: target.volumeName,
-          configFile: volumes.recoveryConfigFile(target.volumeName),
-        },
+        {volumeName: target.volumeName, folder: target.folder},
         {dockerPath: dockerFile, environment},
       );
     }
