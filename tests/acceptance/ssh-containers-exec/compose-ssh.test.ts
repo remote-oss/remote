@@ -179,13 +179,11 @@ describe('VS-1’s Compose configuration reopened from a window on an SSH host (
         {
           connected,
           titleHost: title.includes(suffix),
-          indicatorHost: indicator.includes(suffix),
+          indicatorHost: [indicator, suffix],
           services: services.sort(),
           appFolder: (await labelOf('app', 'devcontainer.local_folder')).trim(),
           dbFolder: (await labelOf('db', 'devcontainer.local_folder')).trim(),
-          generated: configFiles
-            .at(-1)
-            ?.startsWith(`/tmp/devcontainercli-${LOGIN_USER}/docker-compose/`),
+          generated: configFiles,
         },
         {
           connected: true,
