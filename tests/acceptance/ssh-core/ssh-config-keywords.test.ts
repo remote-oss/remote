@@ -183,6 +183,9 @@ describe('ssh_config keywords passed through to ssh (card #2593)', function () {
         plain: (await plainSsh(file, 'c2593-revoked')).status,
       }),
     );
+    process.stdout.write(
+      `c2593-revoked failedAfter ${String(result.outcome.failedAfter)} ms; its log since the connect: ${JSON.stringify(result.outcome.connectLog)}\n`,
+    );
     deepStrictEqual(
       [
         result.plain,
