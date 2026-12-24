@@ -4,6 +4,7 @@ import {existsSync, mkdtempSync, readFileSync, rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
+import {HAS_PROCESS_GROUPS} from '../../../../tools/platform-scope.ts';
 import {FakeClientProcess} from './fake-client-process.ts';
 import {
   nodeProcessSpawner,
@@ -311,7 +312,8 @@ describe('Node.js process spawner', () => {
       ),
     );
     session.kill();
-    strictEqual(await session.exit(), undefined);
+    // Windows has no exit signal: the tree kill that ends the client gives it the status 1.
+    strictEqual(await session.exit(), HAS_PROCESS_GROUPS ? undefined : 1);
   });
 
   it('ends the processes the client started when it is killed', async () => {

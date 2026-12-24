@@ -210,8 +210,9 @@ describe('writeHostBlock (the file text with the block placed)', () => {
       const lookedUp = spawnSync('ssh', ['-G', '-F', config, 'h'], {
         encoding: 'utf8',
       });
+      // ssh prints its lines the way its platform does: with CR LF on Windows.
       const lines = lookedUp.stdout
-        .split('\n')
+        .split(/\r?\n/)
         .filter(
           line =>
             line.startsWith('hostname ') ||

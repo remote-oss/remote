@@ -469,30 +469,6 @@ describe('the session bootstrap run by sh (card ssh-38, #443)', () => {
     }
   });
 
-  it('#443: with no temporary folder the session still reaches the commands, after the ready line', () => {
-    const fake = shellOf('exit 1');
-    try {
-      const folder = path.join(path.dirname(fake.shell), 'bin');
-      mkdirSync(folder);
-      writeFileSync(path.join(folder, 'mktemp'), '#!/bin/sh\nexit 1\n', {
-        mode: 0o755,
-      });
-      symlinkSync('/bin/sh', path.join(folder, 'sh'));
-      const result = spawnSync('/bin/sh', ['-c', sessionStart(5).prelude], {
-        encoding: 'utf8',
-        input: 'echo ok\n',
-        env: {PATH: folder, SHELL: fake.shell},
-        timeout: 20_000,
-      });
-      deepStrictEqual(
-        [result.stdout, result.status],
-        ['\nLAYER1-READY\nok\n', 0],
-      );
-    } finally {
-      fake.remove();
-    }
-  });
-
   it('#443: the temporary folder is gone after the timeout', () => {
     deepStrictEqual(bootstrapWith('sleep 30', 1).leftover, []);
   });
@@ -505,6 +481,39 @@ describe('the session bootstrap run by sh (card ssh-38, #443)', () => {
     deepStrictEqual(bootstrapWith('exec sh', 5, 'true\n').leftover, []);
   });
 });
+
+/**
+ * The prelude runs on the remote host's own `/bin/sh`, which this row stands in for with the client's: a Windows client
+ * has none, and runs no prelude (the platform scope of tools/platform-scope.ts, #4120; card #5985).
+ */
+describeHostScriptRuns(
+  'the session bootstrap run by /bin/sh with no temporary folder (card ssh-38, #443)',
+  () => {
+    it('#443: with no temporary folder the session still reaches the commands, after the ready line', () => {
+      const fake = shellOf('exit 1');
+      try {
+        const folder = path.join(path.dirname(fake.shell), 'bin');
+        mkdirSync(folder);
+        writeFileSync(path.join(folder, 'mktemp'), '#!/bin/sh\nexit 1\n', {
+          mode: 0o755,
+        });
+        symlinkSync('/bin/sh', path.join(folder, 'sh'));
+        const result = spawnSync('/bin/sh', ['-c', sessionStart(5).prelude], {
+          encoding: 'utf8',
+          input: 'echo ok\n',
+          env: {PATH: folder, SHELL: fake.shell},
+          timeout: 20_000,
+        });
+        deepStrictEqual(
+          [result.stdout, result.status],
+          ['\nLAYER1-READY\nok\n', 0],
+        );
+      } finally {
+        fake.remove();
+      }
+    });
+  },
+);
 
 describe('the reader of the bootstrap lines (card ssh-38, #443)', () => {
   it('F-2704 AC-11: LAYER1-TIMEOUT 5 is a timeout of 5 seconds', () => {
