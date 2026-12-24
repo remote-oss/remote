@@ -90,6 +90,7 @@
         "containers-wsl-distro-only/*.test.ts",
         "containers-desktop/*.test.ts",
         "containers-desktop-trust/*.test.ts",
+        "containers-desktop-wsl/*.test.ts",
         "explorer-trust/*.test.ts",
         "explorer-trust-pickers/*.test.ts",
         "explorer-home/*.test.ts",
