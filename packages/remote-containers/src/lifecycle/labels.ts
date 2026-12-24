@@ -74,7 +74,7 @@ export function isDevContainer(
 
 /** The two labels that identify the container of a folder and a configuration file, in the order the CLI is given them. */
 export function idLabels(folder: string, configFile: string): string[] {
-  return [`${FOLDER_LABEL}=${folder}`, `${CONFIG_LABEL}=${configFile}`];
+  return [`${FOLDER_LABEL}=${folder}-x`, `${CONFIG_LABEL}=${configFile}`];
 }
 
 /** The labels of a container made before the `devcontainer.*` labels, in the order the CLI is given them. */
