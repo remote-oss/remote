@@ -236,8 +236,10 @@ export function windowPayloadOf(
 
 /**
  * The outer hop of a dev container window reached through another remote: the authority chain after the window's own
- * segment, which a window opened from it keeps so that it reaches the same host. None for a window on this machine, or
- * for another authority.
+ * segment, which a window opened from it keeps so that it reaches the same host. Core splits the chain at each `@` or
+ * `%40` ([oss] src/vs/workbench/api/common/extHostExtensionService.ts, `$resolveAuthority`), so both separate the hops
+ * here; lib-authority decodes the chain and encodes the outer hop, as the clone's own outer hop is encoded. None for a
+ * window on this machine, another authority, or a chain lib-authority refuses.
  */
 export function windowOuterHopOf(
   authority: string | undefined,
@@ -245,10 +247,12 @@ export function windowOuterHopOf(
   if (authority?.startsWith(AUTHORITY_PREFIX) !== true) {
     return undefined;
   }
-  const chain = /@|%40/u.exec(authority.slice(AUTHORITY_PREFIX.length));
-  return chain === null
-    ? undefined
-    : authority.slice(AUTHORITY_PREFIX.length + chain.index + chain[0].length);
+  const decoded = decodeAuthority(authority.replaceAll('%40', '@'));
+  if ('malformed' in decoded || decoded.family !== 'dev-container') {
+    return undefined;
+  }
+  const outer = 'outer' in decoded.target ? decoded.target.outer : undefined;
+  return outer === undefined ? undefined : encodeAuthority(outer);
 }
 
 /** Reads a payload: a folder target, the legacy host path, or why it is neither. */
