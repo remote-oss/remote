@@ -23,7 +23,7 @@ import {
   waitFor,
 } from '../windows/harness.ts';
 import {
-  statusItemText,
+  statusItem,
   windowTitle,
   withoutAdministratorMark,
 } from '../windows/renderer.ts';
@@ -96,6 +96,29 @@ describe('VS-1’s Compose configuration reopened from a window on an SSH host (
     );
   }
 
+  /**
+   * What the window's remote indicator says once it names the host, or what it says after a minute: its label, its
+   * accessible label and its hover, since core cuts a long label short with an ellipsis.
+   */
+  async function indicatorReading(suffix: string): Promise<string> {
+    const deadline = Date.now() + 60_000;
+    let reading: string;
+    do {
+      const item = await statusItem(FOLDER, 'status.host').catch(
+        () => undefined,
+      );
+      reading =
+        item === undefined
+          ? ''
+          : `${item.text} ${item.ariaLabel} ${item.hover}`;
+      if (reading.includes(suffix)) {
+        break;
+      }
+      await new Promise(resolve => setTimeout(resolve, 300));
+    } while (Date.now() < deadline);
+    return reading;
+  }
+
   /** The labels of one container of the project's service `service`, as the engine prints them. */
   async function labelOf(service: string, label: string): Promise<string> {
     const [container = ''] = await hostLines(
@@ -153,12 +176,7 @@ describe('VS-1’s Compose configuration reopened from a window on an SSH host (
         () => false,
       );
       const suffix = `@ ${engineHost().alias}`;
-      const indicator = await statusItemText(
-        FOLDER,
-        'status.host',
-        suffix,
-        60_000,
-      ).catch(() => '');
+      const indicator = await indicatorReading(suffix);
       const title = withoutAdministratorMark(
         await windowTitle(FOLDER).catch(() => ''),
       );
