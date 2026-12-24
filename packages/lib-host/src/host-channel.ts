@@ -60,6 +60,11 @@ export interface ScriptRequest {
   input: ScriptInput;
   /** The session-wide host lock of this run; absent for a run that takes none. */
   sessionLock?: SessionLock;
+  /**
+   * Whether a channel that has a shell session may send the script gzip-compressed and base64-encoded, to be decoded
+   * on the host into the same text: only for a host whose probe reported `gzip`. A channel that cannot ignores it.
+   */
+  compressed?: boolean;
   cancellation: AbortSignal;
 }
 
