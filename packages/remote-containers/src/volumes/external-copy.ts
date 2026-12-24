@@ -4,17 +4,17 @@
  * relative to the folder, and the place of the configuration file in the copy is given back.
  */
 
-import {readdir, readFile, stat} from 'node:fs/promises';
+import {readdir, stat} from 'node:fs/promises';
 import path, {posix} from 'node:path';
 import type {ExternalConfiguration} from './external-configuration.ts';
 
 /** The folder in the bootstrap container that holds the copy: outside `/workspaces`, so the clone's folder is untouched. */
 export const EXTERNAL_COPY_ROOT = '/tmp/external-configuration';
 
-/** A file of the folder: its path relative to the folder, with `/` for separators, its text, and whether it is executable. */
+/** A file of the folder: its path relative to the folder, with `/` for separators, where it is on the host, and whether it is executable. */
 export interface CopiedFile {
   relative: string;
-  text: string;
+  localFile: string;
   executable: boolean;
 }
 
@@ -22,8 +22,8 @@ export interface CopiedFile {
 export interface ExternalCopyPorts {
   /** Every regular file under the folder `folder` of the host, in a stable order. */
   filesUnder(folder: string): Promise<CopiedFile[]>;
-  /** Writes `text` to `file` in the bootstrap container, making its folder, executable when asked. */
-  place(file: string, text: string, executable: boolean): Promise<void>;
+  /** Writes the bytes of `localFile` to `file` in the bootstrap container, making its folder, executable when asked. */
+  place(file: string, localFile: string, executable: boolean): Promise<void>;
 }
 
 /**
@@ -39,7 +39,7 @@ export async function copiedExternal(
     for (const file of await ports.filesUnder(folder)) {
       await ports.place(
         posix.join(EXTERNAL_COPY_ROOT, file.relative),
-        file.text,
+        file.localFile,
         file.executable,
       );
     }
@@ -61,7 +61,7 @@ export async function hostFilesUnder(folder: string): Promise<CopiedFile[]> {
         const file = path.join(entry.parentPath, entry.name);
         return {
           relative: path.relative(folder, file).split(path.sep).join('/'),
-          text: await readFile(file, 'utf8'),
+          localFile: file,
           executable: ((await stat(file)).mode & 0o111) !== 0,
         };
       }),

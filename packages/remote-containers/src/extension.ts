@@ -4797,7 +4797,7 @@ export async function activate(
           copiedExternal(
             {
               filesUnder: hostFilesUnder,
-              place: (file, text, executable) =>
+              place: (file, localFile, executable) =>
                 bootstrapPlace(
                   {
                     engine: engine.host,
@@ -4805,7 +4805,7 @@ export async function activate(
                   },
                   bootstrap,
                   file,
-                  text,
+                  localFile,
                   executable,
                 ),
             },

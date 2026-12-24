@@ -99,11 +99,11 @@ describe('the bridge’s files in the bootstrap container (card containers-151)'
     );
   });
 
-  it('F-0413 6.4a (c6013-place): a file is written by root with its text on stdin, its folder made, and executable only when asked; a write that fails rejects', async () => {
+  it('F-0413 6.4a (c6013-place): a file is written with the bytes of a local file on stdin, its folder made, and executable only when asked; a write that fails rejects', async () => {
     const plain = recording(exited(0));
     const marked = recording(exited(0));
-    await bootstrapPlace(plain, 'c1', '/tmp/a/b.txt', 'text', false);
-    await bootstrapPlace(marked, 'c1', '/tmp/a/run.sh', '#!/bin/sh', true);
+    await bootstrapPlace(plain, 'c1', '/tmp/a/b.txt', '/host/b.txt', false);
+    await bootstrapPlace(marked, 'c1', '/tmp/a/run.sh', '/host/run.sh', true);
     const script =
       'mkdir -p "${0%/*}" && cat > "$0" && { [ "$1" != x ] || chmod +x "$0"; }';
     deepStrictEqual(
@@ -136,7 +136,7 @@ describe('the bridge’s files in the bootstrap container (card containers-151)'
               '/tmp/a/b.txt',
               '-',
             ],
-            input: {kind: 'text', text: 'text'},
+            input: {kind: 'file', localFile: '/host/b.txt'},
           },
         ],
         [
@@ -151,7 +151,7 @@ describe('the bridge’s files in the bootstrap container (card containers-151)'
               '/tmp/a/run.sh',
               'x',
             ],
-            input: {kind: 'text', text: '#!/bin/sh'},
+            input: {kind: 'file', localFile: '/host/run.sh'},
           },
         ],
         'rejected: /tmp/x could not be written in c1',
