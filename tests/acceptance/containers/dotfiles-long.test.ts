@@ -97,13 +97,15 @@ describe('an install script that runs long (card #5940, F-1007 AC-39)', function
     const reloadMark = logMark();
     await reloaded(window);
     await endedSince(reloadMark);
+    // A wait that gives up is not the red: what it waited for is read below and compared with what the criterion says.
     await waitFor(
       'the Configuring text to go after the reconnect',
       async () => !(await stateOf(window)).configuring,
       10_000,
-    );
+    ).catch(() => undefined);
     const during = {
       before,
+      configuring: (await stateOf(window)).configuring,
       after: await runIn(containerId, "ps -o args | grep -c '[i]nstall.sh'"),
       ended: (await stampsOf(containerId, 'install-end')).length,
       post: ((await fileIn(containerId, POST_FILE)) ?? '')
@@ -121,6 +123,7 @@ describe('an install script that runs long (card #5940, F-1007 AC-39)', function
       {
         during: {
           before: '1',
+          configuring: false,
           after: '1',
           ended: 0,
           post: ['postattach', 'poststart'],
