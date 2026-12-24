@@ -2014,6 +2014,24 @@ export function launchesOf(root: string): Launch[] {
         'security.workspace.trust.startupPrompt': 'never',
       },
     },
+    // Dev Containers in a Remote - WSL window on a Windows client with Docker Desktop, whose WSL integration is on for its
+    // default distro (#5944): the platform workflow's own Windows job, by exact label. The label is short because the
+    // editor's socket path in the run folder counts it (tooling-66).
+    {
+      ...CONTAINERS_LAUNCH,
+      label: 'containers-dwsl',
+      suite: 'containers-desktop-wsl',
+      namedOnly: true,
+      windowsClient: true,
+      withExtensions: ['remote-oss.remote-containers', 'remote-oss.remote-wsl'],
+      settings: {
+        ...CONTAINERS_LAUNCH.settings,
+        'dev.containers.logLevel': 'debug',
+      },
+      environment: {
+        PATH: 'C:\\Program Files\\Docker\\Docker\\resources\\bin<pathsep><path>',
+      },
+    },
     {
       ...RENDERER_LAUNCH,
       label: 'wsl-linux-standdown',

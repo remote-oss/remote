@@ -6,9 +6,10 @@
 
 import {deepStrictEqual} from 'node:assert';
 import path from 'node:path';
-import {closeWindow, reopenStarted} from '../windows/harness.ts';
+import {closeWindow, containersLog, reopenStarted} from '../windows/harness.ts';
 import {openFolderWindow} from '../windows/folder-windows.ts';
 import {waitForDialog} from '../windows/renderer.ts';
+import {forbiddenShown} from '../windows/compose-forbidden.ts';
 import {
   composeFolder,
   containerNamesOf,
@@ -50,18 +51,32 @@ describe('a Compose start that a foreign container blocks (F-0413 7.E13, 6.6)', 
     ].join('\n');
   }
 
-  /** Opens `folder` in its container, reads the text of the dialog the start ends in, and closes the window. */
-  async function failedText(folder: string): Promise<string> {
+  /**
+   * Opens `folder` in its container, reads the text of the dialog the start ends in and whether a forbidden text is
+   * shown, and closes the window.
+   */
+  async function failedStart(
+    folder: string,
+  ): Promise<{text: string; forbidden: boolean}> {
     const name = await openFolderWindow(folder);
     try {
+      const mark = containersLog().length;
       await reopenStarted(name);
       const dialog = await waitForDialog(name, 180_000);
-      return [dialog.message, dialog.details]
-        .filter(line => line !== '')
-        .join(' | ');
+      return {
+        text: [dialog.message, dialog.details]
+          .filter(line => line !== '')
+          .join(' | '),
+        forbidden: await forbiddenShown(name, mark, dialog),
+      };
     } finally {
       await closeWindow(name).catch(() => undefined);
     }
+  }
+
+  /** Opens `folder` in its container, reads the text of the dialog the start ends in, and closes the window. */
+  async function failedText(folder: string): Promise<string> {
+    return (await failedStart(folder)).text;
   }
 
   it('F-0413 AC-58 (c5867-name-held): a container_name that a container of another Compose project holds ends in the generic dialog, with no container of the project and the holder still running', async () => {
@@ -77,10 +92,11 @@ describe('a Compose start that a foreign container blocks (F-0413 7.E13, 6.6)', 
     const file = path.join(folder, '.devcontainer', 'docker-compose.yml');
     await docker('compose', '-p', other, '-f', file, 'up', '--detach');
     try {
-      const text = await failedText(folder);
+      const {text, forbidden} = await failedStart(folder);
       deepStrictEqual(
         {
           text,
+          forbidden,
           projectContainers: await containerNamesOf(project),
           holder: await docker('inspect', '-f', '{{.State.Status}}', holder),
           holderProject: await docker(
@@ -92,6 +108,7 @@ describe('a Compose start that a foreign container blocks (F-0413 7.E13, 6.6)', 
         },
         {
           text: GENERIC_DIALOG,
+          forbidden: false,
           projectContainers: [],
           holder: 'running',
           holderProject: other,

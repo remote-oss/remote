@@ -198,6 +198,7 @@ function labelsFromExplorer(): string[] {
     'containers-distro-only',
     'containers-desktop',
     'containers-desktop-tr',
+    'containers-dwsl',
     'wsl-linux-standdown',
     'explorer',
     'explorer-alone',
@@ -875,6 +876,12 @@ describe('the launches of the VSCodium run', () => {
           true,
           undefined,
         ],
+        [
+          'containers-dwsl',
+          ['remote-oss.remote-containers', 'remote-oss.remote-wsl'],
+          true,
+          undefined,
+        ],
         ['wsl-linux-standdown', ['remote-oss.remote-wsl'], true, undefined],
         ['explorer', ['remote-oss.remote-explorer'], true, undefined],
         [
@@ -1225,6 +1232,13 @@ describe('the launches of the VSCodium run', () => {
           'containers-desktop-tr',
           'containers-desktop-trust',
           {...shared, 'security.workspace.trust.startupPrompt': 'never'},
+          undefined,
+          undefined,
+        ],
+        [
+          'containers-dwsl',
+          'containers-desktop-wsl',
+          {...shared, 'dev.containers.logLevel': 'debug'},
           undefined,
           undefined,
         ],
@@ -1614,6 +1628,7 @@ describe('the launches of the VSCodium run', () => {
         'containers-distro-only',
         'containers-desktop',
         'containers-desktop-tr',
+        'containers-dwsl',
         ...CONTAINERS_LAUNCHES,
         'extensionpack',
         'extensionpack-german',
@@ -2089,6 +2104,7 @@ describe('the launches of the VSCodium run', () => {
         'containers-distro-only',
         'containers-desktop',
         'containers-desktop-tr',
+        'containers-dwsl',
         'containers-podman',
         'containers-podman-machine',
         'ports-reuse-prime',
@@ -3734,6 +3750,12 @@ describe('the platform cases (card coverage-12)', () => {
         ],
         [
           'containers-desktop-tr',
+          {
+            PATH: 'C:\\Program Files\\Docker\\Docker\\resources\\bin<pathsep><path>',
+          },
+        ],
+        [
+          'containers-dwsl',
           {
             PATH: 'C:\\Program Files\\Docker\\Docker\\resources\\bin<pathsep><path>',
           },
