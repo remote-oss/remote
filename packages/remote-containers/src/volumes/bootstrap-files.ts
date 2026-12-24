@@ -61,3 +61,34 @@ export function bootstrapOverrideStoreOf(
     },
   };
 }
+
+/** The script that writes its standard input, byte for byte, to `$0`, making its folder, and makes it executable when `$1` is `x`. */
+const PLACE_SCRIPT =
+  'mkdir -p "${0%/*}" && cat > "$0" && { [ "$1" != x ] || chmod +x "$0"; }';
+
+/** Writes the bytes of `localFile` to `file` in `container`, making its folder, executable when asked; it rejects when the write fails. */
+export async function bootstrapPlace(
+  ports: EngineStepPorts,
+  container: string,
+  file: string,
+  localFile: string,
+  executable: boolean,
+): Promise<void> {
+  const outcome = await ports.engine.run(
+    [
+      'exec',
+      '--interactive',
+      container,
+      '/bin/sh',
+      '-c',
+      PLACE_SCRIPT,
+      file,
+      executable ? 'x' : '-',
+    ],
+    {kind: 'file', localFile},
+    ports.options,
+  );
+  if (outcome.kind === 'failed' || outcome.status !== 0) {
+    throw new Error(`${file} could not be written in ${container}`);
+  }
+}

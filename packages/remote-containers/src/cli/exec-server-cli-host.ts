@@ -65,6 +65,7 @@ export function execServerCliHost(
 ): CliHost {
   const ports = execServerCliPorts(server);
   return {
+    onClient: false,
     run: async (cliArguments, onLine, cancellation, onStdin, environment) => {
       let hostEnvironment;
       try {

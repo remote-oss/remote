@@ -3,6 +3,7 @@ import {existsSync, readdirSync, rmSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
 import {
   closeWindow,
+  containersLog,
   devContainersOf,
   reopenStarted,
   containersStorage,
@@ -16,6 +17,7 @@ import {
   dialogOf,
   waitForDialog,
 } from '../windows/renderer.ts';
+import {forbiddenShown} from '../windows/compose-forbidden.ts';
 import {
   composeContainersOfRun,
   composeFolder,
@@ -205,11 +207,16 @@ describe('the Compose project of a configuration (card containers-143)', functio
     });
     const name = await openFolderWindow(folder);
     try {
+      const mark = containersLog().length;
       await reopenStarted(name);
       const dialog = await waitForDialog(name, 60_000);
       deepStrictEqual(
-        [dialog.details, await devContainersOf(folder)],
-        [GENERIC_DIALOG, []],
+        [
+          dialog.details,
+          await devContainersOf(folder),
+          await forbiddenShown(name, mark, dialog),
+        ],
+        [GENERIC_DIALOG, [], false],
       );
     } finally {
       await closeWindow(name).catch(() => undefined);
@@ -238,13 +245,14 @@ describe('the Compose project of a configuration (card containers-143)', functio
       ],
       ['folder', {name: '+++', place: 'workspace'}],
     ];
-    const results: Array<[string, string, boolean, string[]]> = [];
+    const results: Array<[string, string, boolean, string[], boolean]> = [];
     for (const [label, options] of cases) {
       const folder = composeFolder({place: 'workspace', ...options});
       const imagesBefore = await derivedImageIds();
       const window = await openFolderWindow(folder);
       try {
         const began = Date.now();
+        const mark = containersLog().length;
         await reopenStarted(window);
         const dialog = await waitForDialog(window, 90_000);
         results.push([
@@ -259,6 +267,7 @@ describe('the Compose project of a configuration (card containers-143)', functio
               each => !imagesBefore.includes(each),
             ),
           ],
+          await forbiddenShown(window, mark, dialog),
         ]);
       } finally {
         await closeWindow(window).catch(() => undefined);
@@ -266,7 +275,7 @@ describe('the Compose project of a configuration (card containers-143)', functio
     }
     deepStrictEqual(
       results,
-      cases.map(([label]) => [label, GENERIC_DIALOG, false, []]),
+      cases.map(([label]) => [label, GENERIC_DIALOG, false, [], false]),
     );
   });
 

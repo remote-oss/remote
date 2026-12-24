@@ -555,6 +555,15 @@ export interface VolumeConnectDependencies {
     folder: string,
     engine: {host: EngineHost; dockerPath: string},
   ): Promise<'written' | 'left'>;
+  /**
+   * Copies the folder of the external configuration `external` into the bootstrap container `bootstrap` through
+   * `engine`'s program, and gives the copy's configuration file in it, or why the copy failed.
+   */
+  copyConfiguration(
+    bootstrap: string,
+    external: ExternalConfiguration,
+    engine: {host: EngineHost; dockerPath: string},
+  ): Promise<{file: string} | {detail: string}>;
 }
 
 /** The user's picks and the attach warning: a target that was not picked is connected only after the warning is confirmed. */
@@ -3301,8 +3310,9 @@ export function containerConnectorOf(
       request.workspace,
     );
     return {
-      folder: request.folder,
-      configFile: request.configFile,
+      folder: request.bootstrapConfiguration?.folder ?? request.folder,
+      configFile:
+        request.bootstrapConfiguration?.configFile ?? request.configFile,
       idLabels: request.idLabels,
       ...(request.formerIdLabels === undefined
         ? {}
@@ -3800,6 +3810,11 @@ export function containerConnectorOf(
                 ),
               addConfiguration: (bootstrap, folder) =>
                 volumes.addConfiguration(bootstrap, folder, {
+                  host: engine,
+                  dockerPath: dockerFile,
+                }),
+              copyConfiguration: (bootstrap, external) =>
+                volumes.copyConfiguration(bootstrap, external, {
                   host: engine,
                   dockerPath: dockerFile,
                 }),

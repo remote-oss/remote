@@ -36,6 +36,11 @@ export type StdinOf = (
 /** The dev container CLI as a program. */
 export interface CliHost {
   /**
+   * Whether the CLI runs on the client's own machine: only then do the client's own paths, such as the extension's
+   * data folder, mean anything to it.
+   */
+  readonly onClient: boolean;
+  /**
    * Runs the CLI with `cliArguments`. An abort ends the CLI and its children, and the run then ends with status
    * null. `result` is the first line of stdout, when there was one. `onStdin`, when given, gets the writer for the
    * CLI's stdin and the run's input presentation once the host knows it: `echoed` when the preload loaded

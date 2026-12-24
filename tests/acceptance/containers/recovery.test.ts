@@ -30,9 +30,11 @@ import {
   dialogReadingOf,
   editorGroups,
   pageAddresses,
+  paletteRows,
   pressEscape,
   primaryButtonOf,
   quickPickOf,
+  quickPickRows,
   rememberPageAt,
   type ShownDialog,
   statusItem,
@@ -64,6 +66,18 @@ import {
 } from '../windows/attach-support.ts';
 
 const execFileAsync = promisify(execFile);
+
+/** Waits until no quick pick is open in window `name`: Escape closes one a moment after the key. */
+async function quickInputClosed(name: string): Promise<void> {
+  await waitFor(
+    `the quick pick of window ${name} to close`,
+    async () => (await quickPickOf(name)) === undefined,
+    30_000,
+  );
+}
+
+/** The two items of the remote indicator menu that remote-ssh adds, between the Dev Containers items. */
+const REMOTE_SSH = ['Connect to Host...', 'Connect Current Window to Host...'];
 
 /** The strings of the editor's table the dialogs show, as `failure-strings.ts` has them. */
 const S018 =
@@ -235,6 +249,53 @@ describe('Dev Containers failure dialog and quick pick (card containers-11)', fu
       {
         title: '[recover-title [Dev Container]]',
         indicator: 'Disconnected from Dev Container',
+      },
+    );
+  });
+
+  it('F-0410 AC-10 (c6019-disconnected-menus): in the disconnected state the Palette has no Reopen in Container and the remote indicator menu has the eight items in order', async () => {
+    const {name} = await failed(
+      folderOf('c6019-disconnected', {
+        runArgs: [...runLabelArguments(), '--no-such-flag'],
+      }),
+    );
+    await answerDialog(name, 'More Actions...');
+    await waitForQuickPick(name, 30_000);
+    await pressEscape(name);
+    await quickInputClosed(name);
+    void inWindow(name, 'workbench.action.remote.showMenu').catch(
+      () => undefined,
+    );
+    await waitForQuickPick(name, 30_000);
+    const menu = (await quickPickRows(name)).map(entry => entry.label);
+    await pressEscape(name);
+    await quickInputClosed(name);
+    const palette = await paletteRows(
+      name,
+      'Dev Containers: Reopen in Container',
+    ).then(
+      rows => rows.includes('Dev Containers: Reopen in Container'),
+      () => 'the Palette could not be read',
+    );
+    deepStrictEqual(
+      {
+        palette,
+        menu: menu.filter(label => !REMOTE_SSH.includes(label)),
+        remoteSsh: REMOTE_SSH.filter(label => menu.includes(label)),
+      },
+      {
+        palette: false,
+        menu: [
+          'Open Container Configuration File',
+          'New Dev Container...',
+          'Attach to Running Container...',
+          'Configure Container Features...',
+          'Rebuild Container',
+          'Reopen Folder Locally',
+          'Close Remote Connection',
+          'Reload Window',
+        ],
+        remoteSsh: REMOTE_SSH,
       },
     );
   });

@@ -350,6 +350,8 @@ export interface SessionRun {
   deadlineMilliseconds: number;
   /** The session-wide host lock of this run; absent for a run that takes none. */
   sessionLock?: SessionLock;
+  /** Whether the script is sent gzip-compressed and base64-encoded and decoded on the host. */
+  compressed?: boolean;
 }
 
 /** How a script run on the shared session ended. */
@@ -534,6 +536,7 @@ export class SharedConnection {
         environment: script.environment,
         inputBase64: script.inputBase64,
         deadlineMilliseconds: script.deadlineMilliseconds,
+        ...(script.compressed === true ? {compressed: true} : {}),
         ...(script.sessionLock === undefined
           ? {}
           : {

@@ -21,6 +21,7 @@ import {
   shownLabel,
   engineFakesSkipped,
   extensionlessScriptSpawns,
+  skipOffWindowsClient,
   skipUntilEngineFakes,
   userIdSyncs,
   isUriAddress,
@@ -479,6 +480,25 @@ describe('userIdSyncs (#2828)', () => {
         predicate: [false, false, true],
       },
     );
+  });
+
+  it('card #6043: a row whose criterion is given a Windows local folder window skips on every other client', () => {
+    const outcomes = ['linux', 'darwin', 'win32'].map(platform => {
+      try {
+        skipOffWindowsClient(
+          {
+            skip: (): never => {
+              throw new Error('skip');
+            },
+          },
+          platform,
+        );
+        return 'ran';
+      } catch {
+        return 'skipped';
+      }
+    });
+    deepStrictEqual(outcomes, ['skipped', 'skipped', 'ran']);
   });
 
   it('card #5332: an address with a scheme of two characters or more is a URI, and a drive path or a plain path is not', () => {

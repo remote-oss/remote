@@ -955,9 +955,7 @@ export function containerLifecycleOf(dependencies: {
           : [request.composeWorkspaceMount]),
       ],
       logLevel: request.logLevel,
-      ...(userDataFolder === undefined ||
-      request.distroFolder !== undefined ||
-      request.inBootstrap === true
+      ...(userDataFolder === undefined || !bridge.onClient
         ? {}
         : {userDataFolder}),
       ...(request.updateRemoteUserUidDefault === undefined

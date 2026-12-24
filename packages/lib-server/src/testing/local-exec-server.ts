@@ -5,7 +5,11 @@
 
 import {spawn} from 'node:child_process';
 import type {Readable} from 'node:stream';
-import type {ExecReadStream, ExecServer} from '../cli-control/exec-server.ts';
+import type {
+  ExecReadStream,
+  ExecServer,
+  ExecSpawnedCommand,
+} from '../cli-control/exec-server.ts';
 import {hostStream} from './fake-exec-host.ts';
 
 /**
@@ -21,8 +25,12 @@ export function localExecServer(
         env: {...base, ...options?.env},
         stdio: ['pipe', 'pipe', 'pipe'],
       });
+      const ends: Array<() => void> = [];
       function streamOf(readable: Readable): ExecReadStream {
         const stream = hostStream();
+        ends.push(() => {
+          stream.end();
+        });
         readable.on('data', (chunk: Buffer) => {
           stream.send(chunk.toString());
         });
@@ -31,22 +39,33 @@ export function localExecServer(
         });
         return stream.stream;
       }
-      return Promise.resolve({
-        stdin: {
-          write: data => {
-            child.stdin.write(data);
-          },
-          end: () => {
-            child.stdin.end();
-          },
+      const exited = new Promise<{status: number}>(resolve => {
+        child.once('close', (status: number | null) => {
+          resolve({status: status ?? 1});
+        });
+        // A program that could not start never closes: it ends with status 1 and its streams ended, as a host's does.
+        child.once('error', () => {
+          for (const end of ends) {
+            end();
+          }
+          resolve({status: 1});
+        });
+      });
+      // A program that closed its input before the rest was written is no failure of the host: the write is lost.
+      child.stdin.on('error', () => undefined);
+      const stdin: ExecSpawnedCommand['stdin'] = {
+        write: data => {
+          child.stdin.write(data);
         },
+        end: () => {
+          child.stdin.end();
+        },
+      };
+      return Promise.resolve({
+        stdin,
         stdout: streamOf(child.stdout),
         stderr: streamOf(child.stderr),
-        onExit: new Promise(resolve => {
-          child.once('close', (status: number | null) => {
-            resolve({status: status ?? 1});
-          });
-        }),
+        onExit: exited,
       });
     },
   };
