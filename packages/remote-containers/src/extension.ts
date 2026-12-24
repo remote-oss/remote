@@ -272,6 +272,7 @@ import {
   resolveConsented,
   cloneTrustAnswerOf,
   type CloneTrustPorts,
+  volumeWindowUriOf,
 } from './volumes/clone-command.ts';
 import {cloneInNamedVolume} from './volumes/clone-named-volume.ts';
 import {newDevContainer} from './volumes/new-dev-container.ts';
@@ -364,7 +365,11 @@ import {
   takeRecoveryLog,
 } from './volumes/recovery-log.ts';
 import {recordRecoveryPick, recoveryPicked} from './volumes/recovery-record.ts';
-import {recoveryConfigFileOf} from './volumes/recovery-container.ts';
+import {
+  recoveryConfigFileOf,
+  recoveryWindowTargetOf,
+  retryTargetOf,
+} from './volumes/recovery-container.ts';
 import {volumeTargetOf, windowOnVolume} from './volumes/volume-payload.ts';
 import {
   type AttachPicker,
@@ -3119,7 +3124,11 @@ export async function activate(
           window: {
             remoteName: () => vscode.env.remoteName,
             admits: commandId =>
-              admitsWindow(manifest, commandId, vscode.env.remoteName),
+              admitsWindow(manifest, commandId, vscode.env.remoteName, {
+                [contextKeys.isRecoveryContainer.id]:
+                  recoveryWindowTargetOf(vscode.env.remoteAuthority) !==
+                  undefined,
+              }),
             folders: windowFolders,
             workspaceFile: () => {
               const file = vscode.workspace.workspaceFile;
@@ -3128,6 +3137,20 @@ export async function activate(
                 : {scheme: file.scheme, fsPath: file.fsPath, path: file.path};
             },
             serializedFile: over.serializedFile,
+            recoveryRetry: () => {
+              const recovery = recoveryWindowTargetOf(
+                vscode.env.remoteAuthority,
+              );
+              return recovery === undefined
+                ? undefined
+                : volumeWindowUriOf(retryTargetOf(recovery));
+            },
+            reopenAt: uri =>
+              vscode.commands.executeCommand(
+                'vscode.openFolder',
+                vscode.Uri.parse(uri),
+                {forceReuseWindow: true},
+              ),
           },
           informModal: text =>
             vscode.window.showInformationMessage(...modalArguments('', text)),
@@ -5172,6 +5195,13 @@ export async function activate(
       served.missing.includes('resolvers')
         ? false
         : canReopenLocallyOf(vscode.env.remoteAuthority, process.platform),
+    );
+    void vscode.commands.executeCommand(
+      'setContext',
+      contextKeys.isRecoveryContainer.id,
+      served.missing.includes('resolvers')
+        ? false
+        : recoveryWindowTargetOf(vscode.env.remoteAuthority) !== undefined,
     );
     void vscode.commands.executeCommand(
       'setContext',

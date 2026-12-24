@@ -73,6 +73,10 @@ export interface Setup {
   shown: string[];
   contents: Record<string, string>;
   remoteName: string | undefined;
+  /** The window URI the window's retry opens, as a Recovery Container window gives one; none for any other window. */
+  recoveryRetry: string | undefined;
+  /** The window URIs the command opened in this window, in order. */
+  reopenedAt: string[];
   folders: Array<{scheme: string; fsPath: string; path?: string}>;
   /** The window's workspace file; none for a folder window. */
   workspaceFile: {scheme: string; fsPath: string; path?: string} | undefined;
@@ -148,6 +152,8 @@ export function setup(): Setup {
     shown: [],
     contents: {},
     remoteName: undefined,
+    recoveryRetry: undefined,
+    reopenedAt: [],
     folders: [{scheme: 'file', fsPath: FOLDER}],
     workspaceFile: undefined,
     modals: [],
@@ -247,7 +253,9 @@ export function portsOf(state: Setup): {ports: ReopenPorts; sink: MemorySink} {
     window: {
       remoteName: () => state.remoteName,
       admits: commandId =>
-        admitsWindow(SHIPPED_MANIFEST, commandId, state.remoteName),
+        admitsWindow(SHIPPED_MANIFEST, commandId, state.remoteName, {
+          isRecoveryContainer: state.recoveryRetry !== undefined,
+        }),
       folders: () =>
         state.folders.map(folder => ({path: folder.fsPath, ...folder})),
       workspaceFile: () =>
@@ -261,6 +269,11 @@ export function portsOf(state: Setup): {ports: ReopenPorts; sink: MemorySink} {
         path: file,
         scheme: 'file',
       }),
+      recoveryRetry: () => state.recoveryRetry,
+      reopenAt: uri => {
+        state.reopenedAt.push(uri);
+        return Promise.resolve();
+      },
     },
     informModal: text => {
       state.modals.push(text);
