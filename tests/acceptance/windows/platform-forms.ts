@@ -357,6 +357,22 @@ export function engineFakesSkipped(
 }
 
 /**
+ * Skips the row on every client but a Windows one, saying why: the criterion it asserts is given a Windows local folder
+ * window, which no other client has. `context` is the row's or the hook's `this`.
+ */
+export function skipOffWindowsClient(
+  context: {skip(): never},
+  platform: string = process.platform,
+): void {
+  if (platform !== 'win32') {
+    console.log(
+      'skipped: the criterion is given a Windows local folder window, which this client has not',
+    );
+    context.skip();
+  }
+}
+
+/**
  * Skips the row on Windows, naming card #3421: the row fakes how the engine answers with a program at
  * `dev.containers.dockerPath`, which the engine address of `tools/engine-stand-in.ts` takes over on every client
  * (reading-2828-engine-fakes). `context` is the row's or the hook's `this`.
