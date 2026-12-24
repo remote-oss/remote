@@ -336,7 +336,7 @@ export async function activate(
       showLog: {
         isAvailable: () => true,
         execute: () => {
-          log.reveal(false);
+          log.reveal(true);
         },
       },
     },
