@@ -146,15 +146,14 @@ describe('the PowerShell session loop, run under pwsh (card #1899)', function ()
       path.join(loopFolder.path, 'loop.ps1'),
       POWERSHELL_SESSION_LOOP,
     );
-    if (process.platform === 'win32') {
-      return;
-    }
-    const pwsh = spawnSync('sh', ['-c', 'command -v pwsh'], {
-      encoding: 'utf8',
-    }).stdout.trim();
-    mkdirSync(path.join(loopFolder.path, 'bin'));
-    for (const name of ['powershell', 'powershell.exe']) {
-      symlinkSync(pwsh, path.join(loopFolder.path, 'bin', name));
+    if (process.platform !== 'win32') {
+      const pwsh = spawnSync('sh', ['-c', 'command -v pwsh'], {
+        encoding: 'utf8',
+      }).stdout.trim();
+      mkdirSync(path.join(loopFolder.path, 'bin'));
+      for (const name of ['powershell', 'powershell.exe']) {
+        symlinkSync(pwsh, path.join(loopFolder.path, 'bin', name));
+      }
     }
   });
 
