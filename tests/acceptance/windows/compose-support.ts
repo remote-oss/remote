@@ -27,6 +27,9 @@ import {openFolderWindow} from './folder-windows.ts';
 
 const execFileAsync = promisify(execFile);
 
+/** How long a failure dialog may take to come after Reopen in Container, in milliseconds: a few seconds. */
+export const FEW_SECONDS = 30_000;
+
 /** Where the compose file lies, below the workspace folder. */
 export type ComposePlace = 'workspace' | 'devcontainer' | 'nested' | 'root';
 
@@ -359,6 +362,14 @@ export async function composeNetworks(project?: string): Promise<string[]> {
   )
     .split('\n')
     .filter(line => line !== '');
+}
+
+/** The ids of every image the CLI derived, whatever the workspace folder: the `vsc-*` images, sorted. */
+export async function derivedImageIds(): Promise<string[]> {
+  return (await docker('images', '--quiet', '--filter', 'reference=vsc-*'))
+    .split('\n')
+    .filter(line => line !== '')
+    .sort();
 }
 
 /** The images derived for a workspace folder named `folderName`, which the CLI tags `vsc-<name>-<hash>`. */

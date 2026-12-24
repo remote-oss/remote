@@ -11,8 +11,13 @@ import {
 import {openFolderWindow} from '../windows/folder-windows.ts';
 import {waitForDialog} from '../windows/renderer.ts';
 import {
+  composeContainersOfRun,
   composeFolder,
+  type ComposeFolderOptions,
+  composeNetworks,
   type ComposePlace,
+  derivedImageIds,
+  FEW_SECONDS,
   openedCompose,
   removeComposeContainers,
   runningServicesOf,
@@ -163,6 +168,60 @@ describe('the Compose project of a configuration (card containers-143)', functio
     } finally {
       await closeWindow(name).catch(() => undefined);
     }
+  });
+
+  it('F-0413 AC-57 (c5898-invalid-sources): a .env beside the compose file with a name that is not valid, and a folder named +++ with no other source, each fail with the generic dialog within a few seconds and create no container, network or derived image', async () => {
+    const cases: Array<
+      [string, Partial<ComposeFolderOptions> & {name: string}]
+    > = [
+      [
+        'env-spaces',
+        {
+          name: 'c5898-env-spaces',
+          place: 'devcontainer',
+          composeEnv: 'COMPOSE_PROJECT_NAME=F0413 Proc.Caps\n',
+        },
+      ],
+      [
+        'env-caps',
+        {
+          name: 'c5898-env-caps',
+          place: 'workspace',
+          composeEnv: 'COMPOSE_PROJECT_NAME=F0413ProcCaps\n',
+        },
+      ],
+      ['folder', {name: '+++', place: 'workspace'}],
+    ];
+    const results: Array<[string, string, boolean, string[]]> = [];
+    for (const [label, options] of cases) {
+      const folder = composeFolder({place: 'workspace', ...options});
+      const imagesBefore = await derivedImageIds();
+      const window = await openFolderWindow(folder);
+      try {
+        const began = Date.now();
+        await reopenStarted(window);
+        const dialog = await waitForDialog(window, 90_000);
+        results.push([
+          label,
+          dialog.details,
+          Date.now() - began > FEW_SECONDS,
+          [
+            ...(await devContainersOf(folder)),
+            ...(await composeContainersOfRun()),
+            ...(await composeNetworks()),
+            ...(await derivedImageIds()).filter(
+              each => !imagesBefore.includes(each),
+            ),
+          ],
+        ]);
+      } finally {
+        await closeWindow(window).catch(() => undefined);
+      }
+    }
+    deepStrictEqual(
+      results,
+      cases.map(([label]) => [label, GENERIC_DIALOG, false, []]),
+    );
   });
 
   it('F-0413 AC-51 (c5895-override-file): a local connect writes the generated override file under the extension’s global storage, last in config_files, and only the picked container has the local-folder label', async () => {

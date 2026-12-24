@@ -4,33 +4,39 @@
  */
 
 import {deepStrictEqual} from 'node:assert';
-import {execFileSync} from 'node:child_process';
+import {execFile, execFileSync} from 'node:child_process';
+import {mkdirSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
-import {docker, openedTerminal} from '../windows/attach-support.ts';
-import {folderOf, portsWindows} from '../windows/connected-windows.ts';
-import {openFolderWindow} from '../windows/folder-windows.ts';
+import {promisify} from 'node:util';
 import {
   closeWindow,
   connectedToContainer,
+  devContainerFolder,
   devContainersOf,
+  reopenInContainer,
   reopenStarted,
+  runLabelArguments,
   variable,
   waitFor,
   writeSetting,
 } from '../windows/harness.ts';
+import {docker, openedTerminal} from '../windows/attach-support.ts';
+import {folderOf, portsWindows} from '../windows/connected-windows.ts';
+import {openFolderWindow, removeContainers} from '../windows/folder-windows.ts';
 import {
   imageBuiltFrom,
+  imageWithUser,
   VSCODE_METADATA_LINE,
   VSCODE_USER_LINE,
 } from '../windows/user-image.ts';
 import {
   containerDockerFile,
   helperRunInWindow,
-  helpersOf,
   HELPER_CREDENTIAL,
   HELPER_NOT_FOUND,
   HELPER_SERVER,
   HOST_HELPER,
+  helpersOf,
   hostConfigBytes,
   prepareCredentialsLaunch,
   writeDockerConfigFolder,
@@ -139,6 +145,363 @@ describe('the launch of the Docker credentials rows (card #5922)', function () {
           stderr: '',
         },
         unknown: {status: 1, stdout: '', stderr: `${HELPER_NOT_FOUND}\n`},
+      },
+    );
+  });
+});
+
+const execFileAsync = promisify(execFile);
+
+/** The remote user's home in the rows' containers. */
+const CONTAINER_HOME = '/home/vscode';
+
+/** The host configuration that meets the third condition: a `credsStore` the host's helper answers. */
+const HOST_CONFIG = '{"credsStore": "acc-creds"}';
+
+/** A value the product makes: `dev-containers-` and a version 4 UUID. */
+const FRESH_VALUE =
+  /^dev-containers-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
+
+/** The value of the first `"credsStore": "<value>"` pair, with or without spaces around the colon, of `text`; none when it has none. */
+function credsStoreOf(text: string): string | undefined {
+  return /"credsStore"\s*:\s*"([^"]*)"/u.exec(text)?.[1];
+}
+
+/** How a container holds the Docker configuration after a connect: its text exactly, and the helpers' names, oldest first. */
+interface Held {
+  text: string | undefined;
+  helpers: string[];
+}
+
+describe('the shapes of the container’s Docker configuration (F-1005, card #5923)', function () {
+  this.timeout(300_000);
+
+  let userImage = '';
+  const folders: string[] = [];
+
+  before(async () => {
+    prepareCredentialsLaunch();
+    userImage = await imageWithUser('c5923-user');
+  });
+
+  beforeEach(() => {
+    writeHostConfig(HOST_CONFIG);
+  });
+
+  afterEach(async () => {
+    writeHostConfig(undefined);
+    for (const folder of folders.splice(0)) {
+      await removeContainers(folder);
+    }
+  });
+
+  /**
+   * A folder whose image holds `startingText`, byte for byte, as the remote user's `.docker/config.json` (owned by
+   * the user), and a `docker` on the PATH, which meets the second condition. The image is built before the connect, and
+   * its file read back, so that the bytes a row compares with are the ones it holds.
+   */
+  async function folderHolding(
+    label: string,
+    startingText: string,
+  ): Promise<{folder: string; start: string}> {
+    const context = path.join(variable('HARNESS_RUN_FOLDER'), `${label}-image`);
+    mkdirSync(context, {recursive: true});
+    writeFileSync(path.join(context, 'start.json'), startingText);
+    writeFileSync(
+      path.join(context, 'Dockerfile'),
+      [
+        `FROM ${userImage}`,
+        'RUN ln -s /bin/true /usr/local/bin/docker',
+        `RUN mkdir -p ${CONTAINER_HOME}/.docker && chown vscode:vscode ${CONTAINER_HOME}/.docker`,
+        `COPY --chown=vscode:vscode start.json ${CONTAINER_HOME}/.docker/config.json`,
+        '',
+      ].join('\n'),
+    );
+    const image = `${label}:${variable('HARNESS_RUN_ID')}`;
+    await docker('build', '--tag', image, ...runLabelArguments(), context);
+    const {stdout} = await execFileAsync('docker', [
+      'run',
+      '--rm',
+      '--entrypoint',
+      'cat',
+      image,
+      `${CONTAINER_HOME}/.docker/config.json`,
+    ]);
+    const folder = devContainerFolder(label, {image});
+    folders.push(folder);
+    return {folder, start: stdout};
+  }
+
+  /** Opens `folder` in its container, which is the same one when it exists, reads what it holds, and closes the window. */
+  async function connected(
+    folder: string,
+  ): Promise<Held & {containerId: string}> {
+    const window = await openFolderWindow(folder);
+    try {
+      await reopenInContainer(window);
+      const [containerId = ''] = await devContainersOf(folder);
+      return {
+        containerId,
+        text: (await containerDockerFile(containerId, CONTAINER_HOME))?.text,
+        helpers: (await helpersOf(containerId)).map(helper => helper.name),
+      };
+    } finally {
+      await closeWindow(window).catch(() => undefined);
+    }
+  }
+
+  /** The Docker configuration `text` as the product writes an object: tab-indented, with a line feed at its end. */
+  function written(content: unknown): string {
+    return `${JSON.stringify(content, null, '\t')}\n`;
+  }
+
+  it('F-1005 AC-6 (c5923-foreign): a foreign top-level credsStore leaves the file as it was and makes no helper', async () => {
+    const {folder, start} = await folderHolding(
+      'c5923-foreign',
+      '{"credsStore": "existing-fake"}',
+    );
+    const held = await connected(folder);
+    deepStrictEqual(
+      {start, text: held.text, helpers: held.helpers},
+      {
+        start: '{"credsStore": "existing-fake"}',
+        text: '{"credsStore": "existing-fake"}',
+        helpers: [],
+      },
+    );
+  });
+
+  it('F-1005 AC-7 (c5923-no-credsstore): an object with other keys and no credsStore keeps them in order, adds credsStore after them, tab-indented, and ends with a line feed', async () => {
+    const {folder} = await folderHolding(
+      'c5923-no-credsstore',
+      '{"auths": {"registry.invalid": {"auth": "eA=="}}, "other": 1}',
+    );
+    const held = await connected(folder);
+    const value = credsStoreOf(held.text ?? '') ?? '';
+    deepStrictEqual(
+      {
+        fresh: FRESH_VALUE.test(value),
+        text: held.text,
+        helpers: held.helpers,
+      },
+      {
+        fresh: true,
+        text: written({
+          auths: {'registry.invalid': {auth: 'eA=='}},
+          other: 1,
+          credsStore: value,
+        }),
+        helpers: [`docker-credential-${value}`],
+      },
+    );
+  });
+
+  it('F-1005 AC-8 (c5923-reconnect): the same container reconnected gets a new credsStore value, and the earlier helper stays beside the new one', async () => {
+    const {folder} = await folderHolding('c5923-reconnect', '{"auths": {}}');
+    const first = await connected(folder);
+    const second = await connected(folder);
+    const earlier = credsStoreOf(first.text ?? '') ?? '';
+    const later = credsStoreOf(second.text ?? '') ?? '';
+    deepStrictEqual(
+      {
+        sameContainer: second.containerId === first.containerId,
+        fresh: [FRESH_VALUE.test(earlier), FRESH_VALUE.test(later)],
+        newValue: later !== earlier,
+        helpers: second.helpers,
+      },
+      {
+        sameContainer: true,
+        fresh: [true, true],
+        newValue: true,
+        helpers: [`docker-credential-${earlier}`, `docker-credential-${later}`],
+      },
+    );
+  });
+
+  it('F-1005 AC-9 (c5923-compact): a single-line file with auths and a dev-containers- credsStore keeps auths, gets a new value and stays a single line, on connect and on reconnect', async () => {
+    const {folder} = await folderHolding(
+      'c5923-compact',
+      '{"auths":{"registry.invalid":{}},"credsStore":"dev-containers-old"}',
+    );
+    const first = await connected(folder);
+    const second = await connected(folder);
+    const reads = [first, second].map(held => ({
+      lines: (held.text ?? '').split('\n').filter(line => line !== '').length,
+      keepsAuths: (held.text ?? '').includes('"auths":{"registry.invalid":{}}'),
+      fresh: FRESH_VALUE.test(credsStoreOf(held.text ?? '') ?? ''),
+    }));
+    deepStrictEqual(
+      {
+        reads,
+        newOnReconnect:
+          credsStoreOf(second.text ?? '') !== credsStoreOf(first.text ?? ''),
+      },
+      {
+        reads: [
+          {lines: 1, keepsAuths: true, fresh: true},
+          {lines: 1, keepsAuths: true, fresh: true},
+        ],
+        newOnReconnect: true,
+      },
+    );
+  });
+
+  it('F-1005 AC-16 (c5923-invalid-no-pair): a file that is not JSON and has no credsStore pair gets the pair on a line right after its first {, the rest unchanged, a line feed appended, and a helper', async () => {
+    const original = '{ "auths": {}, not json';
+    const {folder} = await folderHolding('c5923-invalid-no-pair', original);
+    const held = await connected(folder);
+    const text = held.text ?? '';
+    const inserted = text.slice(1, text.length - (original.length - 1) - 1);
+    const value = credsStoreOf(inserted) ?? '';
+    deepStrictEqual(
+      {
+        startsWithBrace: text.startsWith('{'),
+        endsWithRestAndLineFeed: text.endsWith(`${original.slice(1)}\n`),
+        insertedLine: /^\n\t"credsStore": "[^"]*"$/u.test(inserted),
+        fresh: FRESH_VALUE.test(value),
+        helpers: held.helpers,
+      },
+      {
+        startsWithBrace: true,
+        endsWithRestAndLineFeed: true,
+        insertedLine: true,
+        fresh: true,
+        helpers: [`docker-credential-${value}`],
+      },
+    );
+  });
+
+  it('F-1005 AC-17 (c5923-invalid-foreign): a file that is not JSON but has a credsStore pair with a foreign value stays as it was, with no helper', async () => {
+    const original = '{ "credsStore": "existing-fake", not json';
+    const {folder} = await folderHolding('c5923-invalid-foreign', original);
+    const held = await connected(folder);
+    deepStrictEqual(
+      {text: held.text, helpers: held.helpers},
+      {text: original, helpers: []},
+    );
+  });
+
+  it('F-1005 AC-29 (c5923-values): an empty, dev-containers- or dev-containers-foo credsStore has only its value replaced and gets a helper, and my-dev-containers-x stays as it was', async () => {
+    const cases = [
+      '{"credsStore": ""}',
+      '{"credsStore": "dev-containers-"}',
+      '{"credsStore": "dev-containers-foo"}',
+      '{"credsStore": "my-dev-containers-x"}',
+    ];
+    const observed: unknown[] = [];
+    const expected: unknown[] = [];
+    for (const [index, original] of cases.entries()) {
+      const {folder} = await folderHolding(
+        `c5923-values-${String(index)}`,
+        original,
+      );
+      const held = await connected(folder);
+      const value = credsStoreOf(held.text ?? '') ?? '';
+      const foreign = original.includes('my-dev-containers-x');
+      observed.push({
+        text: held.text,
+        fresh: FRESH_VALUE.test(value),
+        helpers: held.helpers,
+      });
+      expected.push(
+        foreign
+          ? {text: original, fresh: false, helpers: []}
+          : {
+              // BR-4 (b): the value substituted, every other byte kept, and one line feed appended.
+              text: `${original.replace(
+                /("credsStore"\s*:\s*")[^"]*(")/u,
+                `$1${value}$2`,
+              )}\n`,
+              fresh: true,
+              helpers: [`docker-credential-${value}`],
+            },
+      );
+    }
+    deepStrictEqual(observed, expected);
+  });
+
+  it('F-1005 AC-30 (c5923-nested): a credsStore only inside auths or as a value leaves the content and adds a top-level one, tab-indented, with a helper', async () => {
+    const shapes = [{auths: {credsStore: 'x'}}, {note: 'credsStore'}];
+    const observed: unknown[] = [];
+    const expected: unknown[] = [];
+    for (const [index, shape] of shapes.entries()) {
+      const {folder} = await folderHolding(
+        `c5923-nested-${String(index)}`,
+        JSON.stringify(shape),
+      );
+      const held = await connected(folder);
+      const topValue =
+        /^\t"credsStore": "([^"]*)"/mu.exec(held.text ?? '')?.[1] ?? '';
+      observed.push({text: held.text, helpers: held.helpers});
+      expected.push({
+        text: written({...shape, credsStore: topValue}),
+        helpers: [`docker-credential-${topValue}`],
+      });
+      observed.push(FRESH_VALUE.test(topValue));
+      expected.push(true);
+    }
+    deepStrictEqual(observed, expected);
+  });
+
+  it('F-1005 AC-31 (c5923-empty): an empty or whitespace-only file becomes a tab-indented object with the single credsStore key, ends with } and a line feed, and gets a helper', async () => {
+    const observed: unknown[] = [];
+    const expected: unknown[] = [];
+    for (const [index, original] of ['', ' \n\t \n'].entries()) {
+      const {folder, start} = await folderHolding(
+        `c5923-empty-${String(index)}`,
+        original,
+      );
+      const held = await connected(folder);
+      const value = credsStoreOf(held.text ?? '') ?? '';
+      observed.push({start, text: held.text, helpers: held.helpers});
+      expected.push({
+        start: original,
+        // BR-4 (a): a 0-byte file ends with one line feed, one holding only whitespace with two.
+        text: `${written({credsStore: value})}${original === '' ? '' : '\n'}`,
+        helpers: [`docker-credential-${value}`],
+      });
+      observed.push(FRESH_VALUE.test(value));
+      expected.push(true);
+    }
+    deepStrictEqual(observed, expected);
+  });
+
+  it('F-1005 AC-32 (c5923-array-null): a file holding [] or null stays as it was, and a helper is made nevertheless', async () => {
+    const observed: unknown[] = [];
+    const expected: unknown[] = [];
+    for (const [index, original] of ['[]', 'null'].entries()) {
+      const {folder} = await folderHolding(
+        `c5923-array-null-${String(index)}`,
+        original,
+      );
+      const held = await connected(folder);
+      observed.push({text: held.text, helpers: held.helpers.length});
+      expected.push({text: original, helpers: 1});
+    }
+    deepStrictEqual(observed, expected);
+  });
+
+  it('F-1005 AC-33 (c5923-one-longer): a file the feature wrote is exactly one byte longer after the same container is reconnected, and only the value differs otherwise', async () => {
+    const {folder} = await folderHolding('c5923-one-longer', '{"auths": {}}');
+    const first = await connected(folder);
+    const second = await connected(folder);
+    const earlier = credsStoreOf(first.text ?? '') ?? '';
+    const later = credsStoreOf(second.text ?? '') ?? '';
+    deepStrictEqual(
+      {
+        sameContainer: second.containerId === first.containerId,
+        longerBy:
+          Buffer.byteLength(second.text ?? '') -
+          Buffer.byteLength(first.text ?? ''),
+        onlyTheValueDiffers:
+          second.text === `${(first.text ?? '').replace(earlier, later)}\n`,
+        newValue: later !== earlier,
+      },
+      {
+        sameContainer: true,
+        longerBy: 1,
+        onlyTheValueDiffers: true,
+        newValue: true,
       },
     );
   });

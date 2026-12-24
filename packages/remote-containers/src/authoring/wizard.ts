@@ -7,6 +7,7 @@
 import {hostPathOfFolder} from '../host-path.ts';
 import {applyEdits, modify} from 'jsonc-parser';
 import {fetchCatalogue, showCatalogueFailure} from './catalogue.ts';
+import {type PickChain, pickChainOf} from './pick-chain.ts';
 import {readFolderFacts} from './folder-facts.ts';
 import {tildePath, writeMarker} from './user-data-store.ts';
 import {
@@ -184,16 +185,65 @@ function outcomeOf(
 
 /**
  * Runs the wizard for `request.folder`: the catalogue is fetched (a failure is shown and ends it), the stages run, and
- * the template is written with what they chose.
+ * the template is written with what they chose. Its picks are one chain: the outcome hides the pick still shown, and a
+ * failure leaves it shown.
  */
 export async function runWizard(
-  request: {
-    title: string;
-    folder: string;
-    target?: WizardTarget;
-    /** The listed roots of a saved multi-root workspace whose file `folder` holds; none for a single folder. */
-    roots?: readonly string[];
-  },
+  request: WizardRequest,
+  ports: WizardPorts,
+  cancellation: AbortSignal,
+): Promise<WizardOutcome> {
+  const chain = pickChainOf();
+  try {
+    const outcome = await wizardOutcome(
+      request,
+      chainedPorts(ports, chain),
+      cancellation,
+    );
+    chain.ended();
+    return outcome;
+  } catch (caught) {
+    chain.failed();
+    throw caught;
+  }
+}
+
+/** What a run of the wizard is asked for. */
+interface WizardRequest {
+  title: string;
+  folder: string;
+  target?: WizardTarget;
+  /** The listed roots of a saved multi-root workspace whose file `folder` holds; none for a single folder. */
+  roots?: readonly string[];
+}
+
+/** `ports`, whose three quick picks join `chain`. */
+function chainedPorts(ports: WizardPorts, chain: PickChain): WizardPorts {
+  const {location} = ports;
+  return {
+    ...ports,
+    pick: {
+      ...ports.pick,
+      createQuickPick: chain.chained(() => ports.pick.createQuickPick()),
+    },
+    options: {
+      ...ports.options,
+      createQuickPick: chain.chained(() => ports.options.createQuickPick()),
+    },
+    ...(location === undefined
+      ? {}
+      : {
+          location: {
+            ...location,
+            createQuickPick: chain.chained(() => location.createQuickPick()),
+          },
+        }),
+  };
+}
+
+/** The run of the wizard, from the catalogue to the written template. */
+async function wizardOutcome(
+  request: WizardRequest,
   ports: WizardPorts,
   cancellation: AbortSignal,
 ): Promise<WizardOutcome> {
