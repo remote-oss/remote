@@ -109,18 +109,26 @@ describe('the WSL log in a local window (card #5631, F-6002)', function () {
         toasts: await notifications(name),
       };
       await showLog(name);
-      await waitForWslActive(name);
+      // A wait that gives up is not the red: what it waited for is read below and compared with what the criterion says.
+      await waitForWslActive(name).catch(() => undefined);
+      const facts = await wslFacts(name);
       deepStrictEqual(
         {
           before,
           names: await terminalNames(name),
           tabs: await panelTerminalsOf(name),
+          panel: facts.panel,
+          active: (facts.active ?? '').startsWith(TERMINAL),
+          focused: facts.focused,
           toasts: await notifications(name),
         },
         {
           before: {terminals: [], toasts: before.toasts},
           names: [TERMINAL],
           tabs: [TERMINAL],
+          panel: true,
+          active: true,
+          focused: true,
           toasts: before.toasts,
         },
       );
@@ -184,13 +192,17 @@ describe('the WSL log in a local window (card #5631, F-6002)', function () {
     const name = await openFolderWindow(runFolder('c5631-same'));
     try {
       await showLog(name);
-      await waitForWslActive(name);
+      // A wait that gives up is not the red: what it waited for is read below and compared with what the criterion says.
+      await waitForWslActive(name).catch(() => undefined);
+      const first = await wslFacts(name);
       const content = wslTerminalText();
       const index = (await terminalNames(name)).indexOf(TERMINAL);
       const results: Array<{
         names: string[];
         index: number;
+        panel: boolean;
         active: boolean;
+        focused: boolean;
         unchanged: boolean;
       }> = [];
       const prepares = [
@@ -201,25 +213,41 @@ describe('the WSL log in a local window (card #5631, F-6002)', function () {
       for (const prepare of prepares) {
         await prepare();
         await showLog(name);
-        await waitForWslActive(name);
+        // A wait that gives up is not the red: what it waited for is read below and compared with what the criterion says.
+        await waitForWslActive(name).catch(() => undefined);
+        const facts = await wslFacts(name);
         const names = (await terminalNames(name)).filter(
           each => each === TERMINAL,
         );
         results.push({
           names,
           index: (await terminalNames(name)).indexOf(TERMINAL),
-          active: (await wslFacts(name)).focused,
+          panel: facts.panel,
+          active: (facts.active ?? '').startsWith(TERMINAL),
+          focused: facts.focused,
           unchanged: wslTerminalText() === content,
         });
       }
       deepStrictEqual(
-        results,
-        prepares.map(() => ({
-          names: [TERMINAL],
-          index,
-          active: true,
-          unchanged: true,
-        })),
+        {
+          first: {
+            panel: first.panel,
+            active: (first.active ?? '').startsWith(TERMINAL),
+            focused: first.focused,
+          },
+          results,
+        },
+        {
+          first: {panel: true, active: true, focused: true},
+          results: prepares.map(() => ({
+            names: [TERMINAL],
+            index,
+            panel: true,
+            active: true,
+            focused: true,
+            unchanged: true,
+          })),
+        },
       );
     } finally {
       await closeWindow(name);
