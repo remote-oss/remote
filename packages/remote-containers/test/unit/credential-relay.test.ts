@@ -5,7 +5,7 @@ import {
   type CredentialRelayDependencies,
   type CredentialRun,
   credentialRelayKind,
-  type DockerOperation,
+  type DockerRequestOperation,
   IPC_VARIABLE,
   MAX_REQUEST_BYTES,
 } from '../../src/relays/credential-relay.ts';
@@ -16,7 +16,7 @@ const NEVER = new AbortController().signal;
 /** A fake host: the requests it seen, and its logged lines; `answer` is what `git credential` gave. */
 function hostOf(answer: CredentialRun = {status: 0, stdout: '', stderr: ''}) {
   const seen: Array<[CredentialOperation, string]> = [];
-  const dockerSeen: Array<[DockerOperation, string]> = [];
+  const dockerSeen: Array<[DockerRequestOperation, string]> = [];
   const lines: string[] = [];
   const dependencies: CredentialRelayDependencies = {
     logger: createLogger(
@@ -302,6 +302,37 @@ describe('the host end of the credential relay (card containers-181)', () => {
       closed: lines.map(() => ['', 1]),
       runs: 0,
     });
+  });
+
+  it('F-1005 AC-44 (c5952-other-request): the operation other is answered by the Docker end for the tool docker-credential with its input, and is closed with no run for the tool git-credential and for a request with no tool', async () => {
+    const accepted = hostOf({status: 1, stdout: 'text', stderr: ''});
+    const stream = await opened(accepted.kind);
+    stream.end.write(REQUEST('other', 'in', 'docker-credential'));
+    await settled();
+    const refused = hostOf();
+    deepStrictEqual(
+      [
+        accepted.dockerSeen,
+        accepted.seen,
+        JSON.parse(stream.answer()),
+        await closedWithNoRun(refused, [
+          REQUEST('other', 'x', 'git-credential'),
+          REQUEST('other', 'x'),
+        ]),
+      ],
+      [
+        [['other', 'in']],
+        [],
+        {stdout: 'text', stderr: '', status: 1},
+        {
+          closed: [
+            ['', 1],
+            ['', 1],
+          ],
+          runs: 0,
+        },
+      ],
+    );
   });
 
   it('F-1005 AC-44 (the tool of the ipc request): a Git operation named by a request of the tool docker-credential, a tool that is unknown or not a string, and a Git subcommand under the tool git-credential, are closed with no run', async () => {

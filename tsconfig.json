@@ -269,6 +269,9 @@
       "path": "tests/acceptance/containers-desktop-trust"
     },
     {
+      "path": "tests/acceptance/containers-desktop-wsl"
+    },
+    {
       "path": "tests/acceptance/explorer-alone"
     },
     {
@@ -429,6 +432,9 @@
     },
     {
       "path": "tests/acceptance/containers-podman"
+    },
+    {
+      "path": "tests/acceptance/containers-podman-machine"
     },
     {
       "path": "tests/acceptance/extensionpack"

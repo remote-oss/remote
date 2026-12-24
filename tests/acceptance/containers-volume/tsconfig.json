@@ -13,6 +13,9 @@
       "path": "../windows"
     },
     {
+      "path": "../containers"
+    },
+    {
       "path": "../../../tools"
     },
     {

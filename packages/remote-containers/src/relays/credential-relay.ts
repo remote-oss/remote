@@ -20,6 +20,9 @@ export type CredentialOperation = 'fill' | 'approve' | 'reject';
 /** The subcommands of Docker's credential helper protocol the container may ask for. */
 export type DockerOperation = 'get' | 'store' | 'erase' | 'list';
 
+/** What a Docker request may ask: a subcommand of the protocol, or `other` for any subcommand it doesn't have, version and none included. */
+export type DockerRequestOperation = DockerOperation | 'other';
+
 /** How the host's `git credential` ended: its exit status (none when it never started or was cut), and its streams. */
 export interface CredentialRun {
   status: number | null;
@@ -38,7 +41,7 @@ export interface CredentialRelayDependencies {
   ): Promise<CredentialRun>;
   /** Answers Docker's credential helper protocol from the host's Docker configuration; it never rejects. */
   runDockerCredential(
-    operation: DockerOperation,
+    operation: DockerRequestOperation,
     input: string,
     cancellation: AbortSignal,
   ): Promise<CredentialRun>;
@@ -53,13 +56,17 @@ const OPERATIONS: ReadonlyMap<string, ReadonlySet<string>> = new Map<
   ReadonlySet<string>
 >([
   ['git-credential', new Set(['fill', 'approve', 'reject'])],
-  ['docker-credential', new Set(['get', 'store', 'erase', 'list'])],
+  ['docker-credential', new Set(['get', 'store', 'erase', 'list', 'other'])],
 ]);
 
 /** What a request line asks: Git's operation or Docker's, with the input of the helper's standard input. */
 type Request =
   | {tool: 'git-credential'; operation: CredentialOperation; input: string}
-  | {tool: 'docker-credential'; operation: DockerOperation; input: string};
+  | {
+      tool: 'docker-credential';
+      operation: DockerRequestOperation;
+      input: string;
+    };
 
 /** The tool, operation and input of a request line, or nothing for a line that isn't one. */
 function requestOf(line: string): Request | undefined {
@@ -86,7 +93,7 @@ function requestOf(line: string): Request | undefined {
       return undefined;
     }
     return tool === 'docker-credential'
-      ? {tool, operation: operation as DockerOperation, input}
+      ? {tool, operation: operation as DockerRequestOperation, input}
       : {
           tool: 'git-credential',
           operation: operation as CredentialOperation,

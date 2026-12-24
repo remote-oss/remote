@@ -12,9 +12,9 @@ import {
 } from 'node:fs';
 import path from 'node:path';
 import {
-  callCommand,
   inWindow,
   readUserSettings,
+  startInWindow,
   variable,
   windowNames,
   windowState,
@@ -23,7 +23,9 @@ import {paletteItems} from '../windows/palette.ts';
 import {
   dialogOf,
   notifications,
+  pageTitles,
   pressControlAlt,
+  pressEscape,
   quickPickOf,
   titleActions,
 } from '../windows/renderer.ts';
@@ -126,23 +128,62 @@ export const PICKER_KEYS = [
 ] as const;
 
 /**
- * What window `name` changed when each of {@link PICKER_KEYS} ran by its key binding and then by `executeCommand`: the
- * effects before and after, and whether the window still holds its one folder.
+ * Whether window `name` still takes the next run after `run`: false, with `run` in `shown`, when the editor's pages are
+ * no longer `titles` (the window reloaded onto another folder, or another window opened), which no page is read for;
+ * a picker the window shows is put in `shown` too, and closed.
  */
-export async function pickerKeysRun(
+async function takesNext(
   name: string,
-): Promise<{before: WindowEffects; after: WindowEffects; usable: boolean}> {
+  run: string,
+  titles: readonly string[],
+  shown: string[],
+): Promise<boolean> {
+  await new Promise(resolve => setTimeout(resolve, 1_500));
+  if (JSON.stringify((await pageTitles()).sort()) !== JSON.stringify(titles)) {
+    shown.push(`${run}: the pages changed`);
+    return false;
+  }
+  if ((await quickPickOf(name)) !== undefined) {
+    shown.push(run);
+    await pressEscape(name);
+  }
+  return true;
+}
+
+/**
+ * What window `name` changed when each of {@link PICKER_KEYS} ran by its key binding and then by `executeCommand`: the
+ * effects before and after, whether the window still holds its one folder, and each run after which a picker was up
+ * or the editor's pages were not the same (`shown`; the runs stop there, and `after` is then as `before` and the
+ * window not usable, as the window may be gone). A command is started and not waited for: one that opens a picker does
+ * not end until the picker is answered.
+ */
+export async function pickerKeysRun(name: string): Promise<{
+  before: WindowEffects;
+  after: WindowEffects;
+  usable: boolean;
+  shown: string[];
+}> {
   const before = await effectsOf(name);
+  const titles = (await pageTitles()).sort();
+  const shown: string[] = [];
   for (const [letter, command] of PICKER_KEYS) {
     await pressControlAlt(name, letter);
-    await new Promise(resolve => setTimeout(resolve, 1_500));
-    await callCommand(name, command);
-    await new Promise(resolve => setTimeout(resolve, 1_500));
+    if (!(await takesNext(name, `${command} by its key`, titles, shown))) {
+      return {before, after: before, usable: false, shown};
+    }
+    await startInWindow(name, command);
+    if (
+      !(await takesNext(name, `${command} by executeCommand`, titles, shown))
+    ) {
+      return {before, after: before, usable: false, shown};
+    }
   }
+  await new Promise(resolve => setTimeout(resolve, 5_000));
   return {
     before,
     after: await effectsOf(name),
     usable: (await windowState(name)).folders.length === 1,
+    shown,
   };
 }
 

@@ -3,13 +3,21 @@ import {existsSync, readdirSync, rmSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
 import {
   closeWindow,
+  containersLog,
   devContainersOf,
   reopenStarted,
   containersStorage,
   variable,
+  waitFor,
 } from '../windows/harness.ts';
+import {editorFolderOf} from '../windows/editor-folder.ts';
 import {openFolderWindow} from '../windows/folder-windows.ts';
-import {waitForDialog} from '../windows/renderer.ts';
+import {
+  connectedIndicator,
+  dialogOf,
+  waitForDialog,
+} from '../windows/renderer.ts';
+import {forbiddenShown} from '../windows/compose-forbidden.ts';
 import {
   composeContainersOfRun,
   composeFolder,
@@ -56,6 +64,43 @@ async function lastConfigFile(container: string): Promise<string> {
     container,
   );
   return files.split(',').at(-1) ?? '';
+}
+
+/**
+ * Opens a folder whose configuration names no Compose file and whose `.env` is `envLines`, with `alt-override.yml` beside
+ * its `docker-compose.yml`, and gives what its container holds of `C5897_VAR` and the files its project was started from;
+ * with no container, nothing, so a failed connect is a value to compare.
+ */
+async function projectOfListedFiles(
+  name: string,
+  envLines: readonly string[],
+): Promise<{variable: string | undefined; files: string[]}> {
+  const folder = composeFolder({
+    name,
+    place: 'workspace',
+    workspaceEnv: `${envLines.join('\n')}\n`,
+    configuration: {dockerComposeFile: []},
+  });
+  writeFileSync(path.join(folder, 'alt-override.yml'), variableOverride('alt'));
+  const window = await openFolderWindow(folder);
+  try {
+    await reopenStarted(window);
+    await waitFor(
+      'the container of the folder or a dialog',
+      async () =>
+        (await devContainersOf(folder)).length > 0 ||
+        (await dialogOf(window)) !== undefined,
+      200_000,
+    ).catch(() => undefined);
+    const [containerId = ''] = await devContainersOf(folder);
+    if (containerId !== '') {
+      await connectedIndicator(window).catch(() => undefined);
+    }
+    return await variableAndFilesOf(containerId);
+  } finally {
+    await closeWindow(window);
+    await removeComposeContainers();
+  }
 }
 
 describe('the Compose project of a configuration (card containers-143)', function () {
@@ -162,11 +207,16 @@ describe('the Compose project of a configuration (card containers-143)', functio
     });
     const name = await openFolderWindow(folder);
     try {
+      const mark = containersLog().length;
       await reopenStarted(name);
       const dialog = await waitForDialog(name, 60_000);
       deepStrictEqual(
-        [dialog.details, await devContainersOf(folder)],
-        [GENERIC_DIALOG, []],
+        [
+          dialog.details,
+          await devContainersOf(folder),
+          await forbiddenShown(name, mark, dialog),
+        ],
+        [GENERIC_DIALOG, [], false],
       );
     } finally {
       await closeWindow(name).catch(() => undefined);
@@ -195,13 +245,14 @@ describe('the Compose project of a configuration (card containers-143)', functio
       ],
       ['folder', {name: '+++', place: 'workspace'}],
     ];
-    const results: Array<[string, string, boolean, string[]]> = [];
+    const results: Array<[string, string, boolean, string[], boolean]> = [];
     for (const [label, options] of cases) {
       const folder = composeFolder({place: 'workspace', ...options});
       const imagesBefore = await derivedImageIds();
       const window = await openFolderWindow(folder);
       try {
         const began = Date.now();
+        const mark = containersLog().length;
         await reopenStarted(window);
         const dialog = await waitForDialog(window, 90_000);
         results.push([
@@ -216,6 +267,7 @@ describe('the Compose project of a configuration (card containers-143)', functio
               each => !imagesBefore.includes(each),
             ),
           ],
+          await forbiddenShown(window, mark, dialog),
         ]);
       } finally {
         await closeWindow(window).catch(() => undefined);
@@ -223,7 +275,7 @@ describe('the Compose project of a configuration (card containers-143)', functio
     }
     deepStrictEqual(
       results,
-      cases.map(([label]) => [label, GENERIC_DIALOG, false, []]),
+      cases.map(([label]) => [label, GENERIC_DIALOG, false, [], false]),
     );
   });
 
@@ -256,8 +308,8 @@ describe('the Compose project of a configuration (card containers-143)', functio
         },
         {
           added: [true],
-          last: path.join(storage, added[0] ?? 'none'),
-          dbLast: path.join(storage, added[0] ?? 'none'),
+          last: editorFolderOf(path.join(storage, added[0] ?? 'none')),
+          dbLast: editorFolderOf(path.join(storage, added[0] ?? 'none')),
           dbLocalFolder: false,
         },
       );
@@ -317,5 +369,34 @@ describe('the Compose project of a configuration (card containers-143)', functio
       await closeWindow(name).catch(() => undefined);
       await removeComposeContainers();
     }
+  });
+
+  it('F-0413 AC-67 (c5999-separator): a .env with COMPOSE_PATH_SEPARATOR and a COMPOSE_FILE that uses it, in a configuration that names no compose file, gives the project docker-compose.yml, alt-override.yml and the generated file in that order, and alt-override.yml’s variable is in app', async () => {
+    const separator = process.platform === 'win32' ? ':' : ',';
+    deepStrictEqual(
+      await projectOfListedFiles('c5999-separator', [
+        `COMPOSE_PATH_SEPARATOR=${separator}`,
+        `COMPOSE_FILE=docker-compose.yml${separator}alt-override.yml`,
+      ]),
+      {
+        variable: 'alt',
+        files: ['docker-compose.yml', 'alt-override.yml', '(generated)'],
+      },
+    );
+  });
+
+  it('F-0413 AC-67 (c5999-quoted-file): a quoted COMPOSE_FILE in the .env with no separator gives the same files in the same order', async function () {
+    if (process.platform === 'win32') {
+      this.skip();
+    }
+    deepStrictEqual(
+      await projectOfListedFiles('c5999-quoted-file', [
+        'COMPOSE_FILE="docker-compose.yml:alt-override.yml"',
+      ]),
+      {
+        variable: 'alt',
+        files: ['docker-compose.yml', 'alt-override.yml', '(generated)'],
+      },
+    );
   });
 });

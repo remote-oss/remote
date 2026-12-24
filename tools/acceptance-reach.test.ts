@@ -591,7 +591,7 @@ describe('acceptance-reach: what a change to a package reaches (card tooling-169
     deepStrictEqual([byName, sourceGraph(root)], [[undefined], undefined]);
   });
 
-  it('tooling-169: in the repository, remote-containers reaches the launches that install Dev Containers, lib-wsl those and the ones that install WSL, and lib-host every launch', () => {
+  it('tooling-169: in the repository, remote-containers reaches the launches that install Dev Containers, lib-wsl those and the ones that install WSL (a launch that installs both once), and lib-host every launch', () => {
     const launches = launchesOf(REPOSITORY_ROOT);
     const graph = sourceGraph(REPOSITORY_ROOT);
     if (graph === undefined) {

@@ -602,6 +602,7 @@ const CONTAINERS_A_FILES: readonly string[] = [
   'dotfiles-block.test.ts',
   'dotfiles-commands.test.ts',
   'dotfiles-edge.test.ts',
+  'dotfiles-entry.test.ts',
   'dotfiles-lifecycle.test.ts',
   'dotfiles-long.test.ts',
   'dotless-configuration.test.ts',
@@ -1746,6 +1747,7 @@ export function launchesOf(root: string): Launch[] {
         'attach.test.ts',
         'clean-up.test.ts',
         'clone.test.ts',
+        'compose-ssh.test.ts',
         'dotfiles-ssh.test.ts',
         'explore-volume.test.ts',
         'gpg-ssh.test.ts',
@@ -1837,7 +1839,7 @@ export function launchesOf(root: string): Launch[] {
       ...RENDERER_LAUNCH,
       label: 'wsl-mac',
       suite: 'wsl',
-      files: ['no-distro-button.test.ts'],
+      files: ['desktop-ids.test.ts', 'no-distro-button.test.ts'],
       withExtensions: ['remote-oss.remote-wsl'],
       namedOnly: true,
       settings: {...RENDERER_LAUNCH.settings, ...PALETTE_HISTORY_OFF},
@@ -2023,6 +2025,24 @@ export function launchesOf(root: string): Launch[] {
       settings: {
         ...CONTAINERS_LAUNCH.settings,
         'security.workspace.trust.startupPrompt': 'never',
+      },
+    },
+    // Dev Containers in a Remote - WSL window on a Windows client with Docker Desktop, whose WSL integration is on for its
+    // default distro (#5944): the platform workflow's own Windows job, by exact label. The label is short because the
+    // editor's socket path in the run folder counts it (tooling-66).
+    {
+      ...CONTAINERS_LAUNCH,
+      label: 'containers-dwsl',
+      suite: 'containers-desktop-wsl',
+      namedOnly: true,
+      windowsClient: true,
+      withExtensions: ['remote-oss.remote-containers', 'remote-oss.remote-wsl'],
+      settings: {
+        ...CONTAINERS_LAUNCH.settings,
+        'dev.containers.logLevel': 'debug',
+      },
+      environment: {
+        PATH: 'C:\\Program Files\\Docker\\Docker\\resources\\bin<pathsep><path>',
       },
     },
     {
@@ -2441,7 +2461,10 @@ export function launchesOf(root: string): Launch[] {
         'clone-pull-request-head.test.ts',
         'clone-requirements.test.ts',
         'clone.test.ts',
+        'compose-env.test.ts',
+        'compose-external.test.ts',
         'compose-missing.test.ts',
+        'dotfiles-volume.test.ts',
         'gpg-volume.test.ts',
         'history.test.ts',
         'new-dev-container.test.ts',
@@ -2617,6 +2640,22 @@ export function launchesOf(root: string): Launch[] {
       suite: 'containers-podman',
       engine: 'podman',
       namedOnly: true,
+    },
+    // Dev Containers on a macOS or Windows client whose engine is Podman's machine, started stopped by the row (#5640): the
+    // user setting names Podman as the Docker program. Named only, by the platform workflow's macOS and Windows jobs; the
+    // Linux parts leave it out.
+    {
+      ...CONTAINERS_LAUNCH,
+      label: 'containers-podman-machine',
+      suite: 'containers-podman-machine',
+      // A shorter folder name than the label gives: the editor's socket path in it must stay under 107 characters.
+      userDataFolder: 'user-data-podman-vm',
+      namedOnly: true,
+      windowsClient: true,
+      settings: {
+        ...CONTAINERS_LAUNCH.settings,
+        'dev.containers.dockerPath': 'podman',
+      },
     },
     {
       ...CONTAINERS_LAUNCH,

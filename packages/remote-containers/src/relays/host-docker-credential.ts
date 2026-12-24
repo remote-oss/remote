@@ -6,7 +6,7 @@
 
 import {readFile} from 'node:fs/promises';
 import path from 'node:path';
-import type {ProgramLookup} from 'lib-host';
+import {type ProgramLookup, programFoundOnPath} from 'lib-host';
 import type {CredentialRun, DockerOperation} from './credential-relay.ts';
 import {type HostGit, runHostProgram} from './host-git-credential.ts';
 
@@ -36,6 +36,18 @@ export async function readHostDockerConfiguration(
   } catch {
     return undefined;
   }
+}
+
+/** Whether `docker-credential-<name>` is a program of this machine: a plain helper name whose program is in a folder of the `PATH` of `host`. */
+export function hostDockerHelperFound(
+  name: string,
+  host: HostGit,
+  lookup?: ProgramLookup,
+): Promise<boolean> {
+  return Promise.resolve(
+    HELPER_NAME.test(name) &&
+      programFoundOnPath(`docker-credential-${name}`, host.environment, lookup),
+  );
 }
 
 /**
