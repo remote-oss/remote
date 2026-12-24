@@ -1837,7 +1837,7 @@ export function launchesOf(root: string): Launch[] {
       ...RENDERER_LAUNCH,
       label: 'wsl-mac',
       suite: 'wsl',
-      files: ['no-distro-button.test.ts'],
+      files: ['desktop-ids.test.ts', 'no-distro-button.test.ts'],
       withExtensions: ['remote-oss.remote-wsl'],
       namedOnly: true,
       settings: {...RENDERER_LAUNCH.settings, ...PALETTE_HISTORY_OFF},
