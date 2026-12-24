@@ -270,7 +270,8 @@ async function mountsOf(container: string): Promise<{
 const CONFIGURATION_END = `${path.sep}${path.join('.devcontainer', 'devcontainer.json')}`;
 
 /**
- * Reaches a connected recovery window for `source`, stops its recovery container from outside, reloads the window by
+ * Reaches a connected recovery window for `source`, kills its recovery container from outside (a kill, as the other rows
+ * of core's Cannot reconnect dialog do: it ends the window's connection at once), reloads the window by
  * `form` (the Reload Window button of core's dialog, or Developer: Reload Window after Cancel on that dialog), and
  * compares what the reload left with what it must leave: the same container, running, connected, and nothing new made.
  */
@@ -284,7 +285,7 @@ async function assertReloadAfterStop(
   const image = await inspected(container, '{{.Image}}');
   const allBefore = await containersWith(`vsch.local.volume=${volume}`);
   const volumesBefore = await clonedVolumes(source);
-  await execFileAsync('docker', ['stop', container]);
+  await execFileAsync('docker', ['kill', container]);
   const core = await waitForDialog(FIRST, 120_000).catch(() => NO_DIALOG);
   if (form === 'command') {
     await answerDialog(FIRST, 'Cancel').catch(() => undefined);
