@@ -23,6 +23,7 @@ import {
   statusItem,
   statusItemText,
   windowTitle,
+  withoutAdministratorMark,
 } from '../windows/renderer.ts';
 
 /**
@@ -55,7 +56,7 @@ describe('the window label of an authority whose first resolve fails (card #2635
       120_000,
     );
     const opening = {
-      title: await windowTitle(WINDOW),
+      title: withoutAdministratorMark(await windowTitle(WINDOW)),
       indicator: (await statusItem(WINDOW, 'status.host')).text,
     };
     signal('c2635-refuse');
@@ -71,7 +72,7 @@ describe('the window label of an authority whose first resolve fails (card #2635
         'Disconnected from SSH',
         30_000,
       ),
-      title: await windowTitle(WINDOW),
+      title: withoutAdministratorMark(await windowTitle(WINDOW)),
     };
     deepStrictEqual(
       [

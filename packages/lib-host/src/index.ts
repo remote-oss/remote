@@ -43,6 +43,7 @@ export {
   type ConfiguredProgram,
   configuredProgram,
   NODE_PROGRAM_LOOKUP,
+  programFoundOnPath,
   programOnPath,
   type ProgramEnvironment,
   type ProgramLookup,

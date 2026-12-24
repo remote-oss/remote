@@ -23,7 +23,8 @@ import {keepingSettings, PLATFORMS} from '../windows/tunnel-support.ts';
 import {
   cellsOf,
   failedOn,
-  wholeTableOf,
+  inWholeTable,
+  tableOf,
 } from '../windows/troubleshooting-support.ts';
 
 const CLEAR = 'opensshremotes.clearAllSessionHints';
@@ -71,13 +72,16 @@ function underlinedIn(rows: readonly TerminalRow[]) {
   };
 }
 
-/** Opens window `name` on `harness`, fails it, and gives the whole table of its terminal. */
+/** Opens window `name` on `harness`, fails it, and gives the whole table of its terminal and the terminal's rows, both read while the table is in view. */
 async function failedTable(name: string) {
   await inWindow('local', CLEAR);
   appendScript(dismissals(name));
   await failedOn('harness', name);
   try {
-    return {table: await wholeTableOf(name), rows: await terminalRows(name)};
+    return await inWholeTable(name, async () => ({
+      table: await tableOf(name),
+      rows: await terminalRows(name),
+    }));
   } finally {
     await closeWindow(name).catch(() => undefined);
   }

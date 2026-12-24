@@ -66,7 +66,7 @@ export function recoveryPortsOf<Address>(
         editor.Uri.file(folder),
         {forceReuseWindow: true},
       ),
-    openInSsh: (authority, folder) =>
+    openInOuter: (authority, folder) =>
       editor.commands.executeCommand(
         'vscode.openFolder',
         editor.Uri.from({scheme: 'vscode-remote', authority, path: folder}),

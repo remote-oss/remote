@@ -10,6 +10,7 @@ import {
 import {password} from '../windows/maintenance.ts';
 import {notifications} from '../windows/renderer.ts';
 import {keepingSettings, PLATFORMS} from '../windows/tunnel-support.ts';
+import {skipWhereNoLocalServer} from '../windows/client-skips.ts';
 
 /** The account of the `password-retry` alias, which asks for its password up to three times. */
 const ACCOUNT = 'harness-pwonly';
@@ -45,7 +46,8 @@ async function wrongThenRight(name: string) {
 describe('a password asked again (card #2613)', function () {
   this.timeout(300_000);
 
-  it('F-2306 AC-7 (c2613-message): in the shared connection a wrong password asks the same input again with ssh’s Permission denied line as its message, and no notification appears', async () => {
+  it('F-2306 AC-7 (c2613-message): in the shared connection a wrong password asks the same input again with ssh’s Permission denied line as its message, and no notification appears', async function () {
+    skipWhereNoLocalServer(this);
     await keepingSettings(async () => {
       await userSettings({
         ...PLATFORMS,

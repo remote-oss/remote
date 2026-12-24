@@ -39,6 +39,7 @@ import {
 import {PLATFORMS} from '../windows/tunnel-support.ts';
 import {hostBlock, writeConfig} from '../windows/config-keywords-support.ts';
 import {titleSamples} from '../windows/title-samples.ts';
+import {skipWhereNoLocalServer} from '../windows/client-skips.ts';
 
 const SETTING = 'remote.SSH.useExecServer';
 
@@ -315,7 +316,8 @@ describe('the setting and the legacy bootstrap on the standard editor (card #302
     await userSettings({...PLATFORMS, [SETTING]: undefined});
   });
 
-  it('F-2103 AC-25 (c3027-ride-reload): a second window that rides another window’s connection reconnects after a reload with no new SSH login', async () => {
+  it('F-2103 AC-25 (c3027-ride-reload): a second window that rides another window’s connection reconnects after a reload with no new SSH login', async function () {
+    skipWhereNoLocalServer(this);
     await freshHost();
     await userSettings({
       ...PLATFORMS,

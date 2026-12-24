@@ -13,6 +13,7 @@ import {
   freshKnown,
   harnessHostFingerprint,
   hostBlock,
+  reasonless,
   writeConfig,
 } from '../windows/config-keywords-support.ts';
 import {openFolderWindow} from '../windows/folder-windows.ts';
@@ -37,6 +38,10 @@ import {
   waitFor,
 } from '../windows/harness.ts';
 import {INSTALL_MILLISECONDS, setting} from '../windows/maintenance.ts';
+import {
+  skipWhereNoLocalServer,
+  usesLocalServer,
+} from '../windows/client-skips.ts';
 
 const HOST_KEY_FILE = '/etc/ssh/ssh_host_ed25519_key.pub';
 
@@ -65,10 +70,10 @@ async function asking(
   return known;
 }
 
-/** The lines of the file `file` that are not empty. */
+/** The lines of the file `file` that are not empty; ssh ends a line with CR LF on Windows. */
 function knownLines(file: string): string[] {
   return readFileSync(file, 'utf8')
-    .split('\n')
+    .split(/\r?\n/u)
     .filter(line => line.trim() !== '');
 }
 
@@ -134,9 +139,14 @@ async function checking(
   });
 }
 
-/** The dialog the refusal of a connection shows when the key of the host changed. */
+/**
+ * The dialog the refusal of a connection shows when the key of the host changed: with that reason where the local
+ * connection server is used, with none in the terminal mode (F-2305 BR-6), which a Windows client always uses (#3943).
+ */
 function changedDialog(alias: string): string {
-  return `Could not establish connection to "${alias}": Remote host key has changed, port forwarding is disabled.`;
+  return usesLocalServer()
+    ? `Could not establish connection to "${alias}": Remote host key has changed, port forwarding is disabled.`
+    : reasonless(alias);
 }
 
 /** The questions of the failure dialogs window `window` showed. */
@@ -193,7 +203,7 @@ async function cancelledPick(
         await connected(alias),
         readUserSettings() === settings,
       ],
-      [[`Could not establish connection to "${alias}".`], [], false, true],
+      [[reasonless(alias)], [], false, true],
     );
   } finally {
     await closeWindow(alias).catch(() => undefined);
@@ -438,15 +448,18 @@ describe('host-key questions in a window (card #3019, F-2305)', function () {
       await closeWindow(alias).catch(() => undefined);
     }
   });
-  it('F-2305 AC-16, AC-28 (c3021-changed-ask): a changed key with StrictHostKeyChecking ask fails at once with the reason that the key changed, asks nothing, and changes no file and no setting', async () => {
+  it('F-2305 AC-16, AC-28 (c3021-changed-ask): a changed key with StrictHostKeyChecking ask fails at once with the reason that the key changed, asks nothing, and changes no file and no setting', async function () {
+    skipWhereNoLocalServer(this);
     await changedKeyRefused('c3021-changed-ask', 'ask');
   });
 
-  it('F-2305 AC-16, AC-28 (c3021-changed-yes): a changed key with StrictHostKeyChecking yes fails at once with the reason that the key changed, asks nothing, and changes no file and no setting', async () => {
+  it('F-2305 AC-16, AC-28 (c3021-changed-yes): a changed key with StrictHostKeyChecking yes fails at once with the reason that the key changed, asks nothing, and changes no file and no setting', async function () {
+    skipWhereNoLocalServer(this);
     await changedKeyRefused('c3021-changed-yes', 'yes');
   });
 
-  it('F-2305 AC-16, AC-28 (c3021-changed-acceptnew): a changed key with StrictHostKeyChecking accept-new fails at once with the reason that the key changed, asks nothing, and changes no file and no setting', async () => {
+  it('F-2305 AC-16, AC-28 (c3021-changed-acceptnew): a changed key with StrictHostKeyChecking accept-new fails at once with the reason that the key changed, asks nothing, and changes no file and no setting', async function () {
+    skipWhereNoLocalServer(this);
     await changedKeyRefused('c3021-changed-acceptnew', 'accept-new');
   });
 
@@ -496,7 +509,7 @@ describe('host-key questions in a window (card #3019, F-2305)', function () {
           settingsKept: readUserSettings() === settings,
         },
         {
-          failures: [`Could not establish connection to "${alias}".`],
+          failures: [reasonless(alias)],
           asked: 0,
           known: true,
           settingsKept: true,
@@ -529,10 +542,7 @@ describe('host-key questions in a window (card #3019, F-2305)', function () {
         },
         {
           known: [],
-          failures: [
-            `Could not establish connection to "${alias}".`,
-            `Could not establish connection to "${alias}".`,
-          ],
+          failures: [reasonless(alias), reasonless(alias)],
           settingsKept: true,
         },
       );
@@ -646,7 +656,8 @@ describe('host-key questions across two windows (card #3023, F-2305)', function 
     restoreUserSettings(saved);
   });
 
-  it('F-2305 AC-44 (c3023-shared-known): with the first window connected through the shared local server and the key removed from the known-hosts file, the second connects to the same host without any host-key question', async () => {
+  it('F-2305 AC-44 (c3023-shared-known): with the first window connected through the shared local server and the key removed from the known-hosts file, the second connects to the same host without any host-key question', async function () {
+    skipWhereNoLocalServer(this);
     const alias = 'c3023-shared-known';
     const before = readUserSettings();
     const known = await asking(alias, [

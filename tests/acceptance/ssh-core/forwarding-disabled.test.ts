@@ -6,6 +6,7 @@ import {
   connectionHelpers,
   connectionLog,
   cutHostNetwork,
+  endHostSsh,
   hostConnections,
   inWindow,
   nextEmptyWindow,
@@ -32,6 +33,10 @@ import {tableShown} from '../windows/troubleshooting-support.ts';
 import {keepingSettings, PLATFORMS} from '../windows/tunnel-support.ts';
 import {changedKeyHostsFile} from '../../../tools/acceptance-keys.ts';
 import {recordedButtons} from '../windows/platform-forms.ts';
+import {
+  skipWhereNoLocalServer,
+  usesLocalServer,
+} from '../windows/client-skips.ts';
 
 /** The text of the log line that names the forwarding setting. */
 const SETTING_LINE = 'TCP port forwarding appears to be disabled';
@@ -233,7 +238,8 @@ describe('F-2604: TCP forwarding disabled on the server', function () {
 
   it("F-2604 AC-24 (c85-disturbed): a cut and restored network, or the end of the window's ssh, after the failure adds no notice or dialog", async () => {
     const seen: Array<Awaited<ReturnType<typeof failureOf>>> = [];
-    const ended: string[] = [];
+    let ended = 0;
+    let heldAfterDialog = 0;
     for (const disturbance of ['network', 'ssh']) {
       await closeAllButLocal();
       await keepingSettings(async () => {
@@ -248,20 +254,24 @@ describe('F-2604: TCP forwarding disabled on the server', function () {
           } finally {
             restoreHostNetwork();
           }
+        } else if (usesLocalServer()) {
+          ended += await endHostSsh();
         } else {
-          for (const connection of await hostConnections()) {
-            if (connection.program === 'ssh') {
-              process.kill(connection.processId);
-              ended.push('ssh');
-            }
-          }
+          // The terminal mode of a Windows client (#3943): the window's own ssh ends with its failure, so this half has
+          // no ssh to end. It checks that none holds the host after the dialog, then waits for a notice as elsewhere.
+          heldAfterDialog = (await hostConnections()).filter(
+            connection => connection.program === 'ssh',
+          ).length;
         }
         await new Promise(resolve => setTimeout(resolve, 20_000));
         seen.push(await failureOf(name));
       });
     }
     deepStrictEqual(
-      [seen.map(entry => entry.slice(0, 2)), ended.length > 0],
+      [
+        seen.map(entry => entry.slice(0, 2)),
+        usesLocalServer() ? ended > 0 : heldAfterDialog === 0,
+      ],
       [
         [
           [0, 1],
@@ -551,7 +561,8 @@ describe('F-2604: TCP forwarding disabled on the server', function () {
     );
   });
 
-  it('F-2604 AC-15 (c85-reload): after a reload of the failed window with the local server running the refusal fails the connect again, and the log does not repeat the setting line', async () => {
+  it('F-2604 AC-15 (c85-reload): after a reload of the failed window with the local server running the refusal fails the connect again, and the log does not repeat the setting line', async function () {
+    skipWhereNoLocalServer(this);
     await keepingSettings(async () => {
       await userSettings({...PLATFORMS});
       const name = 'c85-reload';

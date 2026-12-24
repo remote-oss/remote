@@ -2557,6 +2557,44 @@ describe('containerLifecycleOf', () => {
     );
   });
 
+  it('F-0413 AC-48: the Compose workspace mount of a request reaches the mounts of up, after the cache volume', async () => {
+    const mount =
+      'type=volume,source=clone-volume,target=/workspaces,external=true';
+    const bridge = fakeBridge();
+    await prepareOf(
+      composeLifecycle({kind: 'none'}, bridge).lifecycle,
+      new AbortController().signal,
+      {...REQUEST, composeWorkspaceMount: mount},
+    );
+    deepStrictEqual(bridge.ups[0]?.target.mounts, [
+      'type=volume,source=vscode,target=/vscode,external=true',
+      mount,
+    ]);
+  });
+
+  it('F-0419 AC-32: a request with the Compose workspace mount names the shared vscode volume as an external one even before its Compose resolution is ready, and one without it names the plain one', async () => {
+    const mount =
+      'type=volume,source=clone-volume,target=/workspaces,external=true';
+    const [withMount, without] = [fakeBridge(), fakeBridge()];
+    await prepareOf(
+      composeLifecycle({kind: 'none'}, withMount).lifecycle,
+      new AbortController().signal,
+      {...REQUEST, composeWorkspaceMount: mount},
+    );
+    await prepareOf(
+      composeLifecycle({kind: 'none'}, without).lifecycle,
+      new AbortController().signal,
+      REQUEST,
+    );
+    deepStrictEqual(
+      [withMount.ups[0]?.target.mounts[0], without.ups[0]?.target.mounts[0]],
+      [
+        'type=volume,source=vscode,target=/vscode,external=true',
+        'type=volume,source=vscode,target=/vscode',
+      ],
+    );
+  });
+
   it('F-0419 AC-34: with cacheVolume off a Compose project passes no mount', async () => {
     const bridge = fakeBridge();
     await prepareOf(

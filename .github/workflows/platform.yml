@@ -11,6 +11,7 @@
 #   The `containers-wsl` group runs the Dev Containers rows with their engine in that distro
 #   (`dev.containers.executeInWSL`), as a job of its own, and in the same job `containers-distro-only`'s, whose
 #   editor gets no docker.exe on its PATH and no DOCKER_HOST, so that the distro's engine is the only one (#4954).
+#   `containers-wsl-window` joins them in that job, for the failure dialog of a window in that distro (#6024).
 #   `containers-user-cli` and `containers-user-uninst` are a group of their own, for Install devcontainer CLI's Windows
 #   rows (#5180): they change the user's PATH in the registry, one of them with `dev.containers.executeInWSL`, which
 #   needs the distro, and one uninstalls the extension. Their Linux rows skip on Windows.
@@ -42,7 +43,7 @@ on:
       windows-launches:
         description: The launches of the Windows jobs, joined by commas, in groups separated by semicolons with one job per group; none skips them
         type: string
-        default: local,remote,wsl,windows-host,explorer-stand-in,ssh-win-bundled;containers-a;containers-b;containers-home;containers-trust;containers-wsl,containers-distro-only;containers-desktop;containers-desktop-tr;containers-standdown,containers-no-proposals,containers-nodocker;containers-killed-35,containers-killed-43;containers-env-host,containers-env-ctx,containers-ssh-env-host;containers-ssh-noclient,containers-ssh-engine,ssh-containers;extensionpack,extensionpack-german,extensionpack-partial;containers-volume-trust,containers-config,containers-explorer;containers-context;containers-view,containers-first-pr;containers-volume,containers-first-clone,ssh-containers-engine;containers-ports,containers-ports-ctx,containers-features;containers-agent,containers-agent-none,containers-agent-dead;containers-shutdown;ssh-askpass;containers-user-cli,containers-user-uninst
+        default: local,remote,wsl,windows-host,explorer-stand-in,ssh-win-bundled;containers-a;containers-b;containers-home;containers-trust;containers-wsl,containers-distro-only,containers-wsl-window;containers-desktop;containers-desktop-tr;containers-standdown,containers-no-proposals,containers-nodocker;containers-killed-35,containers-killed-43;containers-env-host,containers-env-ctx,containers-ssh-env-host;containers-ssh-noclient,containers-ssh-engine,ssh-containers;extensionpack,extensionpack-german,extensionpack-partial;containers-volume-trust,containers-config,containers-explorer;containers-context;containers-view,containers-first-pr;containers-volume,containers-first-clone,ssh-containers-engine;containers-ports,containers-ports-ctx,containers-features;containers-agent,containers-agent-none,containers-agent-dead;containers-shutdown;ssh-askpass;containers-user-cli,containers-user-uninst
       macos-launches:
         description: The launches of the macOS jobs, joined by commas, in groups separated by semicolons with one job per group; none skips them; empty runs the every-night groups and the containers half macos-half names
         type: string
@@ -82,7 +83,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - id: groups
         env:
-          WINDOWS_TEXT: ${{ inputs.windows-launches || 'local,remote,wsl,windows-host,explorer-stand-in,ssh-win-bundled;containers-a;containers-b;containers-home;containers-trust;containers-wsl,containers-distro-only;containers-desktop;containers-desktop-tr;containers-standdown,containers-no-proposals,containers-nodocker;containers-killed-35,containers-killed-43;containers-env-host,containers-env-ctx,containers-ssh-env-host;containers-ssh-noclient,containers-ssh-engine,ssh-containers;extensionpack,extensionpack-german,extensionpack-partial;containers-volume-trust,containers-config,containers-explorer;containers-context;containers-view,containers-first-pr;containers-volume,containers-first-clone,ssh-containers-engine;containers-ports,containers-ports-ctx,containers-features;containers-agent,containers-agent-none,containers-agent-dead;containers-shutdown;ssh-askpass;containers-user-cli,containers-user-uninst' }}
+          WINDOWS_TEXT: ${{ inputs.windows-launches || 'local,remote,wsl,windows-host,explorer-stand-in,ssh-win-bundled;containers-a;containers-b;containers-home;containers-trust;containers-wsl,containers-distro-only,containers-wsl-window;containers-desktop;containers-desktop-tr;containers-standdown,containers-no-proposals,containers-nodocker;containers-killed-35,containers-killed-43;containers-env-host,containers-env-ctx,containers-ssh-env-host;containers-ssh-noclient,containers-ssh-engine,ssh-containers;extensionpack,extensionpack-german,extensionpack-partial;containers-volume-trust,containers-config,containers-explorer;containers-context;containers-view,containers-first-pr;containers-volume,containers-first-clone,ssh-containers-engine;containers-ports,containers-ports-ctx,containers-features;containers-agent,containers-agent-none,containers-agent-dead;containers-shutdown;ssh-askpass;containers-user-cli,containers-user-uninst' }}
           # macOS's groups: those that run every night, and the containers groups in two halves of about the same
           # measured minutes (about 890 each on run 47838168317, a file new since then at its launch's ratio, #4706);
           # the schedule runs one half a night. A launch whose passing rows ran over 120 minutes on Windows or macOS in
@@ -223,7 +224,7 @@ jobs:
         timeout-minutes: 30
         run: |
           wsl --install Ubuntu-24.04 --no-launch --web-download
-          wsl -d Ubuntu-24.04 -u root -- sh -c 'apt-get update -qq; DEBIAN_FRONTEND=noninteractive apt-get install -y -qq docker.io docker-buildx 2>&1 | tail -2'
+          wsl -d Ubuntu-24.04 -u root -- sh -c 'apt-get update -qq; DEBIAN_FRONTEND=noninteractive apt-get install -y -qq docker.io docker-buildx docker-compose-v2 2>&1 | tail -2'
           # a wsl.exe that stays, so the distro, its address and its engine outlive this step
           Start-Process wsl.exe -WindowStyle Hidden -ArgumentList '-d', 'Ubuntu-24.04', '--', 'sleep', 'infinity'
           # the distro's own address on WSL's virtual switch, which only this runner reaches; anything but a private
@@ -245,6 +246,13 @@ jobs:
             $up = $LASTEXITCODE -eq 0
           }
           if (-not $up) { wsl -d Ubuntu-24.04 -u root -- sh -c 'systemctl status docker --no-pager | tail -15'; exit 1 }
+          # the distro's Compose is Ubuntu's docker-compose-v2, the CLI plugin alone (#6030): a docker-compose on the
+          # distro's PATH is a name the Linux runners don't have (#3516). The plugin's check is the last command, so the
+          # step ends on its exit status and not on the lookup's miss
+          $standalone = wsl -d Ubuntu-24.04 -- sh -c 'command -v docker-compose'
+          if ($LASTEXITCODE -eq 0) { "::error::a docker-compose is on the WSL distro's PATH ($standalone), and the Linux runners have none (#3516)"; exit 1 }
+          wsl -d Ubuntu-24.04 -- docker compose version
+          if ($LASTEXITCODE -ne 0) { "::error::the WSL distro's docker has no compose plugin (#6030)"; exit 1 }
           "DOCKER_HOST=tcp://${engine}:2375" >> $env:GITHUB_ENV
       # the image's Docker CLI has no buildx plugin, and the harness builds its images with `docker build --load`; Docker
       # Desktop brings its own, which a plugin in the user's folder would shadow

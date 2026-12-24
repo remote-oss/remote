@@ -344,6 +344,7 @@ import {answerDockerCredential} from './relays/docker-credential-relay.ts';
 import {
   dockerHomeOf,
   readHostDockerConfiguration,
+  hostDockerHelperFound,
   runHostDockerHelper,
 } from './relays/host-docker-credential.ts';
 import {runHostGitCredential} from './relays/host-git-credential.ts';
@@ -5094,6 +5095,11 @@ export async function activate(
                     helperCancellation,
                     {home: os.homedir(), environment: process.env},
                   ),
+                helperFound: name =>
+                  hostDockerHelperFound(name, {
+                    home: os.homedir(),
+                    environment: process.env,
+                  }),
               },
               operation,
               input,
@@ -5248,9 +5254,13 @@ export async function activate(
         : canReopenInSSHOf(vscode.env.remoteAuthority, process.platform),
     );
     if (served.missing.length === 0) {
-      // The window that Edit devcontainer.json in SSH opened shows no notification.
+      // The window that Edit devcontainer.json in SSH or in WSL opened shows no notification.
       editTaken
-        .then(taken => (taken === 'ssh' ? undefined : offerReopenFor(logger)))
+        .then(taken =>
+          taken === 'ssh' || taken === 'wsl'
+            ? undefined
+            : offerReopenFor(logger),
+        )
         .catch((caught: unknown) => {
           logger.error(
             `the reopen notification failed: ${caught instanceof Error ? caught.message : String(caught)}`,

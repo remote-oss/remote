@@ -6,7 +6,11 @@
  * configuration is only read. Payloads are never logged, here or by the caller.
  */
 
-import type {CredentialRun, DockerOperation} from './credential-relay.ts';
+import type {
+  CredentialRun,
+  DockerOperation,
+  DockerRequestOperation,
+} from './credential-relay.ts';
 
 /** What the host's Docker configuration holds of the three credential sources, each in the shape Docker writes. */
 export interface DockerConfiguration {
@@ -32,6 +36,8 @@ export interface DockerCredentialDependencies {
     input: string,
     cancellation: AbortSignal,
   ): Promise<CredentialRun | undefined>;
+  /** Whether `docker-credential-<name>` is on this machine's `PATH`; false for a name that isn't a plain helper name. */
+  helperFound(name: string): Promise<boolean>;
 }
 
 /** What a helper prints, as Docker's CLI reads it, when it holds no credential for the registry. */
@@ -110,12 +116,16 @@ function entryFor(
   return [...entries].find(([key]) => hostnameOf(key) === wanted);
 }
 
-/** The registry a request is about: the server URL of `get` and `erase`, the `ServerURL` of `store`, none for `list`. */
+/** What the answer to `other` says when the helper it would have gone to exists. */
+const OTHER_TEXT =
+  'the host passes only get, store, erase and list to its credential helper';
+
+/** The registry a request is about: the server URL of `get` and `erase`, the `ServerURL` of `store`, none for `list` and `other`. */
 function registryOf(
-  operation: DockerOperation,
+  operation: DockerRequestOperation,
   input: string,
 ): string | undefined {
-  if (operation === 'list') {
+  if (operation === 'list' || operation === 'other') {
     return undefined;
   }
   if (operation !== 'store') {
@@ -133,6 +143,13 @@ function registryOf(
 /** The answer of the helper protocol for a failure: the text on standard output, as Docker's CLI reads it. */
 function failure(text: string): CredentialRun {
   return {status: 1, stdout: text, stderr: ''};
+}
+
+/** The failure of a helper that isn't on the `PATH`: it names the program. */
+function notFound(named: string): CredentialRun {
+  return failure(
+    `Docker credential helper 'docker-credential-${named}' not found: write EPIPE.`,
+  );
 }
 
 /** The `auth` value of an entry as Docker's answer: base64 `user:secret`, nothing for a value that holds no colon. */
@@ -180,11 +197,13 @@ function getFromAuths(
 
 /**
  * Answers one request of the container's helper from the host's Docker configuration. The configuration is read for each
- * request, so a change shows at once. A named helper that isn't on the `PATH` is a failure that names it.
+ * request, so a change shows at once. A named helper that isn't on the `PATH` is a failure that names it. `other` runs
+ * no program: the helper is resolved as for `list`, and a named one that isn't found fails as it would for `list`, any
+ * other `other` with the text that the host passes only the four subcommands.
  */
 export async function answerDockerCredential(
   dependencies: DockerCredentialDependencies,
-  operation: DockerOperation,
+  operation: DockerRequestOperation,
   input: string,
   cancellation: AbortSignal,
 ): Promise<CredentialRun> {
@@ -197,6 +216,11 @@ export async function answerDockerCredential(
       ? undefined
       : entryFor(configuration.credHelpers, registry)?.[1]) ??
     configuration.credsStore;
+  if (operation === 'other') {
+    return named !== undefined && !(await dependencies.helperFound(named))
+      ? notFound(named)
+      : failure(OTHER_TEXT);
+  }
   if (named === undefined) {
     if (operation === 'list') {
       return listFromAuths(configuration);
@@ -212,9 +236,7 @@ export async function answerDockerCredential(
     cancellation,
   );
   if (run === undefined) {
-    return failure(
-      `Docker credential helper 'docker-credential-${named}' not found: write EPIPE.`,
-    );
+    return notFound(named);
   }
   return run.status === null
     ? failure(

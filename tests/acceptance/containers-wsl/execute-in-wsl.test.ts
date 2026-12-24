@@ -18,6 +18,7 @@ import {
   waitForDialogReading,
 } from '../windows/renderer.ts';
 import {openFolderWindow, setUserSetting} from '../windows/folder-windows.ts';
+import {composeFolder} from '../windows/compose-support.ts';
 import {missingDockerReading} from '../windows/dialog-reading.ts';
 import {
   DISTRO,
@@ -107,6 +108,50 @@ describe('Dev Containers with its engine in a WSL distro (F-0411, card #3022)', 
           message: missingDockerReading(bogus).message,
           details: missingDockerReading(bogus).details,
           containers: '',
+        },
+      );
+    } finally {
+      await setUserSetting('dev.containers.dockerPath', undefined);
+      await closeWindow(name);
+    }
+  });
+
+  it('F-0413 AC-32 (c6029-compose-no-docker): with no Docker on the Windows PATH and WSL present, Reopen in Container on a Compose configuration gives the install-Docker-in-WSL dialog before any Compose step is logged, and creates no container', async () => {
+    const bogus = path.join(variable('HARNESS_RUN_FOLDER'), 'c6029-no-docker');
+    const folder = composeFolder({
+      name: 'c6029-compose-no-docker',
+      place: 'devcontainer',
+    });
+    const name = await openFolderWindow(folder);
+    await setUserSetting('dev.containers.dockerPath', bogus);
+    try {
+      const mark = containersLog().length;
+      const running = inWindow(name, 'remote-containers.reopenInContainer');
+      running.catch(() => undefined);
+      // A reading or none, so that a window that shows no dialog fails the comparison, not a thrown wait.
+      const dialog = await waitForDialogReading(name, 60_000).then(
+        reading => reading,
+        () => undefined,
+      );
+      await answerDialog(name, 'Cancel').catch(() => undefined);
+      await running.catch(() => undefined);
+      const expected = missingDockerReading(bogus, 'win32');
+      deepStrictEqual(
+        {
+          message: dialog?.message,
+          details: dialog?.details,
+          kind: dialog?.kind,
+          containers: await distroContainersOf(folder),
+          composeLines: containersLogSince(mark).filter(line =>
+            /Compose|config runs in|top-level name/.test(line),
+          ),
+        },
+        {
+          message: expected.message,
+          details: expected.details,
+          kind: expected.kind,
+          containers: '',
+          composeLines: [],
         },
       );
     } finally {

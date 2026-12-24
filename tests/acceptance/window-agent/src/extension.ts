@@ -297,6 +297,8 @@ export function activate(context: vscode.ExtensionContext): void {
     logFolder: context.logUri.fsPath,
   });
   // The terminals the window opens and the one that becomes active, with their times, for the rows that read why a palette did not show.
+  // A terminal made hidden from the user becomes active only once it is shown, so the active ones are kept as shown.
+  const activated = new WeakSet<vscode.Terminal>();
   context.subscriptions.push(
     vscode.window.onDidOpenTerminal(terminal => {
       report(agentFolder, name, {
@@ -305,12 +307,23 @@ export function activate(context: vscode.ExtensionContext): void {
       });
     }),
     vscode.window.onDidChangeActiveTerminal(terminal => {
+      if (terminal !== undefined) {
+        activated.add(terminal);
+      }
       report(agentFolder, name, {
         event: 'activeTerminalChanged',
         terminal: terminal?.name ?? null,
       });
     }),
   );
+  /** Whether `terminal` is shown to the user: made so, or made hidden and shown since. */
+  function isShown(terminal: vscode.Terminal): boolean {
+    const options = terminal.creationOptions;
+    return (
+      !('hideFromUser' in options && options.hideFromUser) ||
+      activated.has(terminal)
+    );
+  }
   context.subscriptions.push(
     vscode.commands.registerCommand(
       'acceptance.agent.openWindow',
@@ -781,6 +794,9 @@ export function activate(context: vscode.ExtensionContext): void {
       report(agentFolder, name, {
         event: 'terminalNames',
         names: vscode.window.terminals.map(each => each.name),
+        shown: vscode.window.terminals
+          .filter(each => isShown(each))
+          .map(each => each.name),
       });
     }),
     vscode.commands.registerCommand(
