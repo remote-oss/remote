@@ -1744,6 +1744,7 @@ export function launchesOf(root: string): Launch[] {
         'attach.test.ts',
         'clean-up.test.ts',
         'clone.test.ts',
+        'dotfiles-ssh.test.ts',
         'explore-volume.test.ts',
         'gpg-ssh.test.ts',
         'host-requirements-ssh.test.ts',
