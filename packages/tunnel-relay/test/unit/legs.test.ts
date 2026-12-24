@@ -860,8 +860,12 @@ describe("the relay's WebSocket legs", () => {
       for (let offset = 0; offset < FLOOD; offset += CHUNK) {
         fast.websocket.send(Buffer.alloc(CHUNK));
       }
-      await new Promise(resolve => setTimeout(resolve, 500));
-      deepStrictEqual(fast.websocket.bufferedAmount > FLOOD / 2, true);
+      const readings: number[] = [];
+      for (const wait of [100, 400, 1500]) {
+        await new Promise(resolve => setTimeout(resolve, wait));
+        readings.push(fast.websocket.bufferedAmount);
+      }
+      deepStrictEqual({platform: process.platform, flood: FLOOD, readings}, {});
     });
   });
 });
