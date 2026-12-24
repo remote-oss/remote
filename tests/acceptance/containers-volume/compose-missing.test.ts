@@ -85,6 +85,24 @@ async function inspected(container: string): Promise<{
   return {labels: JSON.parse(labels) as Record<string, string>, image};
 }
 
+/**
+ * The value `read` gives once `settled` accepts it, or its last value when `milliseconds` have passed: the bound ends
+ * the wait with a value for the row's comparison, and not with a thrown timeout.
+ */
+async function settledValue<Value>(
+  read: () => Promise<Value>,
+  settled: (value: Value) => boolean,
+  milliseconds: number,
+): Promise<Value> {
+  const deadline = Date.now() + milliseconds;
+  let value = await read();
+  while (!settled(value) && Date.now() < deadline) {
+    await new Promise(resolve => setTimeout(resolve, 500));
+    value = await read();
+  }
+  return value;
+}
+
 /** Whether window `window` shows devcontainer.json as a preview tab. */
 async function showsPreview(window: string): Promise<boolean> {
   return (await editorTabs(window)).some(
@@ -126,18 +144,17 @@ describe('Clone Repository in Container Volume with a missing Compose file (card
     return {dialog, log: containersLogSince(mark)};
   }
 
-  /** Waits until no bootstrap container is left, and gives the remote name of `window`. */
+  /** The bootstrap containers once none is left or a minute has passed, and the remote name of `window`. */
   async function afterButton(window: string): Promise<{
     bootstrap: string[];
     remoteName: string | null;
   }> {
-    await waitFor(
-      'the bootstrap container to be gone',
-      async () => (await bootstrapContainers()).length === 0,
-      60_000,
-    );
     return {
-      bootstrap: await bootstrapContainers(),
+      bootstrap: await settledValue(
+        bootstrapContainers,
+        found => found.length === 0,
+        60_000,
+      ),
       remoteName: (await windowState(window)).remoteName,
     };
   }
@@ -225,16 +242,15 @@ describe('Clone Repository in Container Volume with a missing Compose file (card
 
   it('F-0413 AC-52 (c5957-recovery): Edit devcontainer.json in Recovery Container opens a window titled for the repository and the recovery container, with the Recovery Container indicator and devcontainer.json in a preview tab', async () => {
     await recovered();
-    await waitFor(
-      'devcontainer.json as a preview tab',
-      () => showsPreview(NAME),
-      60_000,
-    );
     deepStrictEqual(
       [
         (await windowTitle(NAME)).startsWith(`${NAME} [Recovery Container] - `),
         (await connectedIndicator(NAME)).includes('Recovery Container'),
-        await showsPreview(NAME),
+        await settledValue(
+          () => showsPreview(NAME),
+          shown => shown,
+          60_000,
+        ),
       ],
       [true, true, true],
       `the title ${await windowTitle(NAME)}, the indicator ${await connectedIndicator(NAME)}, the tabs ${JSON.stringify(await editorTabs(NAME))}`,
