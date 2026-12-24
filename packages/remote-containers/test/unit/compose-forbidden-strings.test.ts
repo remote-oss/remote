@@ -31,12 +31,18 @@ function filesNaming(stringId: string): string[] {
   );
 }
 
-/** Each `file:line` that names `stringId` in quotes, as a call does, and not as the key of a string table. */
-function quotedCalls(stringId: string): string[] {
-  const quoted = new RegExp(`['"\`]${stringId}['"\`]`);
+/**
+ * Each `file:line` of code that names `stringId` as an id: in quotes, as a call or an index does, or as a property of a
+ * table, as `ENGINE_TEMPLATES.S135` does. The entry of the string table itself, which has the id as a bare key, and the
+ * lines of comments are left out.
+ */
+function idCalls(stringId: string): string[] {
+  const named = new RegExp(`['"\`]${stringId}['"\`]|\\.${stringId}\\b`);
   return sourceFiles(SOURCES).flatMap(file =>
     linesOf(file).flatMap((line, index) =>
-      quoted.test(line) ? [`${file}:${String(index + 1)}`] : [],
+      named.test(line) && !/^\s*(\/\/|\/\*|\*)/.test(line)
+        ? [`${file}:${String(index + 1)}`]
+        : [],
     ),
   );
 }
@@ -80,7 +86,7 @@ describe('the texts S135, S211 and S358 of the Compose conditions (F-0413 AC-53)
       {
         s211: filesNaming('S211'),
         s358: filesNaming('S358'),
-        s135: quotedCalls('S135'),
+        s135: idCalls('S135'),
         s135Branch:
           above.comment.includes(
             'A program that exists but cannot run gives S135',
