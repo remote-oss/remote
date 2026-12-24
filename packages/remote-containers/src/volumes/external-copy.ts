@@ -62,7 +62,7 @@ export async function hostFilesUnder(folder: string): Promise<CopiedFile[]> {
         return {
           relative: path.relative(folder, file).split(path.sep).join('/'),
           localFile: file,
-          executable: ((await stat(file)).mode & 0o111) !== 0,
+          executable: ((await stat(file)).mode & 0o111) === 0,
         };
       }),
   );
