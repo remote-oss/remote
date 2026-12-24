@@ -36,7 +36,6 @@ export function runDockerOf(
         [...argv],
         {
           env: {...inheritedEnvironment(process.env), ...engine.environment},
-          timeout: timeoutMilliseconds,
           killSignal: 'SIGKILL',
         },
         (failure, stdout) => {
