@@ -823,9 +823,11 @@ describe('The recovery container (card containers-160, part A)', function () {
     } finally {
       // The rows after this one read this volume as the clone whose build fails; what this row fixed in it is cloned afresh.
       await closeWindow(FIRST).catch(() => undefined);
-      await removeClone(repository.url);
-      await reachRecovery(repository.url, FIRST);
-      await closeWindow(FIRST);
+      // A restore that fails is not allowed to hide the comparison above; the rows after it then fail on their own.
+      await removeClone(repository.url)
+        .then(() => reachRecovery(repository.url, FIRST))
+        .then(() => closeWindow(FIRST))
+        .catch(() => undefined);
     }
   });
 
