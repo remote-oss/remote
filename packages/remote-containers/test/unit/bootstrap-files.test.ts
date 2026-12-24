@@ -6,6 +6,7 @@ import type {
 import {
   bootstrapFilesOf,
   bootstrapOverrideStoreOf,
+  bootstrapPlace,
 } from '../../src/volumes/bootstrap-files.ts';
 import type {EngineStepPorts} from '../../src/volumes/engine-step.ts';
 import {exited, settled} from './engine-script.fixture.ts';
@@ -94,6 +95,67 @@ describe('the bridge’s files in the bootstrap container (card containers-151)'
         'rejected: the override file could not be written in c1',
         'rejected: the override file could not be written in c1',
         ['exec', 'c1', 'rm', '-f', '/tmp/cli-overrides/a.json'],
+      ],
+    );
+  });
+
+  it('F-0413 6.4a (c6013-place): a file is written by root with its text on stdin, its folder made, and executable only when asked; a write that fails rejects', async () => {
+    const plain = recording(exited(0));
+    const marked = recording(exited(0));
+    await bootstrapPlace(plain, 'c1', '/tmp/a/b.txt', 'text', false);
+    await bootstrapPlace(marked, 'c1', '/tmp/a/run.sh', '#!/bin/sh', true);
+    const script =
+      'mkdir -p "${0%/*}" && cat > "$0" && { [ "$1" != x ] || chmod +x "$0"; }';
+    deepStrictEqual(
+      [
+        plain.seen,
+        marked.seen,
+        await settled(
+          bootstrapPlace(recording(exited(1)), 'c1', '/tmp/x', 'y', false),
+        ),
+        await settled(
+          bootstrapPlace(
+            recording({kind: 'failed', detail: 'ENOENT'}),
+            'c1',
+            '/tmp/x',
+            'y',
+            false,
+          ),
+        ),
+      ],
+      [
+        [
+          {
+            argv: [
+              'exec',
+              '--interactive',
+              'c1',
+              '/bin/sh',
+              '-c',
+              script,
+              '/tmp/a/b.txt',
+              '-',
+            ],
+            input: {kind: 'text', text: 'text'},
+          },
+        ],
+        [
+          {
+            argv: [
+              'exec',
+              '--interactive',
+              'c1',
+              '/bin/sh',
+              '-c',
+              script,
+              '/tmp/a/run.sh',
+              'x',
+            ],
+            input: {kind: 'text', text: '#!/bin/sh'},
+          },
+        ],
+        'rejected: /tmp/x could not be written in c1',
+        'rejected: /tmp/x could not be written in c1',
       ],
     );
   });

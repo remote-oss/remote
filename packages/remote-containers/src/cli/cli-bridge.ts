@@ -55,11 +55,7 @@ import {
   composeFileEnvironmentOf,
   WINDOWS_DELIMITER,
 } from '../compose/compose-file-list.ts';
-import {
-  composeFileNamesOf,
-  isComposeConfiguration,
-  parseConfiguration,
-} from '../config/configuration-text.ts';
+import {namesNoComposeFile} from '../config/configuration-text.ts';
 import {dropsImage, overrideText} from './override-pre-pass.ts';
 import type {OverrideStore} from './override-files.ts';
 import {movedCwdOf, movedCwdWarning} from './spawn-cwd.ts';
@@ -224,16 +220,6 @@ export function cliBridgeOf(
     overrideText(configText, editorEnvironment),
   composeDelimiter?: string,
 ): CliBridge {
-  /** Whether `configText` is a Compose configuration that names no Compose file. */
-  function namesNoComposeFile(configText: string): boolean {
-    const configuration = parseConfiguration(configText);
-    return (
-      configuration !== undefined &&
-      isComposeConfiguration(configuration) &&
-      composeFileNamesOf(configuration.dockerComposeFile)?.length === 0
-    );
-  }
-
   /** The `COMPOSE_FILE` the CLI is given for the workspace `workspaceFolder`, with its `.env` read at the path the platform of `delimiter` writes. */
   async function composeEnvironmentOf(
     workspaceFolder: string,

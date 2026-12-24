@@ -307,6 +307,7 @@ import {bootstrapSettingsOf, recoveryImageTag} from './volumes/bootstrap.ts';
 import {
   bootstrapFilesOf,
   bootstrapOverrideStoreOf,
+  bootstrapPlace,
 } from './volumes/bootstrap-files.ts';
 import {
   type ContextSources,
@@ -314,6 +315,7 @@ import {
 } from './volumes/build-context.ts';
 import {volumeRewriteOf} from './volumes/volume-rewrite.ts';
 import {bootstrapAuthoringFiles} from './volumes/bootstrap-authoring-files.ts';
+import {copiedExternal, hostFilesUnder} from './volumes/external-copy.ts';
 import {configurationAdded} from './volumes/volume-configuration.ts';
 import {containerCliHost} from './cli/container-cli-host.ts';
 import {clientDisplayOf} from './relays/client-display.ts';
@@ -4791,6 +4793,24 @@ export async function activate(
         consent: async repositoryPath => {
           return resolveConsented(cloneTrustPorts(), repositoryPath);
         },
+        copyConfiguration: (bootstrap, external, engine) =>
+          copiedExternal(
+            {
+              filesUnder: hostFilesUnder,
+              place: (file, text, executable) =>
+                bootstrapPlace(
+                  {
+                    engine: engine.host,
+                    options: {cancellation: new AbortController().signal},
+                  },
+                  bootstrap,
+                  file,
+                  text,
+                  executable,
+                ),
+            },
+            external,
+          ),
         addConfiguration: async (bootstrap, folder, engine) => {
           const files = routedFiles(
             hostFiles(),
