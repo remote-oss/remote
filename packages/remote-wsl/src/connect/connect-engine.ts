@@ -288,6 +288,9 @@ export async function connectWsl(
   }
   const progressTitle = progressTitleOf(registered);
   ports.phase(phaseOf('startingSubsystem', progressTitle, false));
+  if (matched.version === 1) {
+    await new Promise<void>(resolve => setTimeout(resolve, 3000));
+  }
   const probed = await ports.probe(matched, cancellation);
   if (failed(probed)) {
     return probed;
