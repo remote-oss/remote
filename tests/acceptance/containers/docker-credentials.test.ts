@@ -20,7 +20,11 @@ import {
   waitFor,
   writeSetting,
 } from '../windows/harness.ts';
-import {docker, openedTerminal} from '../windows/attach-support.ts';
+import {
+  docker,
+  openedTerminal,
+  terminalOutput,
+} from '../windows/attach-support.ts';
 import {folderOf, portsWindows} from '../windows/connected-windows.ts';
 import {openFolderWindow, removeContainers} from '../windows/folder-windows.ts';
 import {
@@ -42,6 +46,9 @@ import {
   writeDockerConfigFolder,
   writeHostConfig,
 } from '../windows/docker-credentials-support.ts';
+
+/** The socket of the Docker daemon the run's containers are on, which the CLI in a container reaches its daemon by. */
+const DOCKER_SOCKET = '/var/run/docker.sock';
 
 /** What the host configuration's write and read say on Windows. */
 const WINDOWS_REFUSAL =
@@ -571,7 +578,11 @@ describe('the Docker credentials of a connection: the setting, reconnects, a rea
     writeHostConfig(undefined);
   });
 
-  /** Connects the folder `name` and waits until the connection has left a helper and the remote user's file in `home`; gives the window and the container. */
+  /**
+   * Connects the folder `name` and waits until the connection has left a helper, then up to 15 s for the remote user's
+   * file in `home`: a connection that writes the file elsewhere then shows as a difference in what a row reads, not as
+   * a timeout. Gives the window and the container.
+   */
   async function connectedConfigured(
     name: string,
     configuration: Readonly<Record<string, unknown>>,
@@ -580,12 +591,15 @@ describe('the Docker credentials of a connection: the setting, reconnects, a rea
     const window = await connectedWith(name, configuration);
     const containerId = await containerOf(name);
     await waitFor(
-      `the credentials of the connection in ${home} of ${name}`,
-      async () =>
-        (await helpersOf(containerId)).length > 0 &&
-        (await containerDockerFile(containerId, home)) !== undefined,
+      `the helper of the connection in ${name}`,
+      async () => (await helpersOf(containerId)).length > 0,
       60_000,
     );
+    await waitFor(
+      `the file of the connection in ${home} of ${name}`,
+      async () => (await containerDockerFile(containerId, home)) !== undefined,
+      15_000,
+    ).catch(() => undefined);
     return {window, containerId};
   }
 
@@ -674,6 +688,39 @@ describe('the Docker credentials of a connection: the setting, reconnects, a rea
     );
   });
 
+  it('F-1005 AC-43 (c5925-terminal-pull): from an integrated terminal a docker pull passes the credential lookup as no credential and fails at the registry, with no lookup error', async () => {
+    writeHostConfig(HOST_STORE);
+    const {window, containerId} = await connectedConfigured(
+      'c5925-terminal-pull',
+      {
+        image: withCli,
+        mounts: [
+          {
+            type: 'bind',
+            source: DOCKER_SOCKET,
+            target: '/var/run/docker.sock',
+          },
+        ],
+      },
+      '/root',
+    );
+    const printed = await terminalOutput(
+      window,
+      containerId,
+      '{ docker pull other.invalid/none 2>&1; echo "exit:$?"; }',
+    );
+    const notFound = printed.indexOf(HELPER_NOT_FOUND);
+    deepStrictEqual(
+      {
+        exit: Number(/exit:(\d+)\s*$/u.exec(printed)?.[1]),
+        notFoundThenRegistry:
+          notFound >= 0 && printed.indexOf('lookup other.invalid') > notFound,
+        lookupError: printed.includes('error getting credentials'),
+      },
+      {exit: 1, notFoundThenRegistry: true, lookupError: false},
+    );
+  });
+
   it('F-1005 AC-46 (c5925-docker-config-env): a DOCKER_CONFIG of the container leaves the write in the remote user’s .docker, and an own file in that folder keeps its size and time', async () => {
     const dockerCli = 'RUN apk add --no-cache docker-cli';
     const fresh = await imageBuiltFrom('c5925-user', [
@@ -687,10 +734,13 @@ describe('the Docker credentials of a connection: the setting, reconnects, a rea
       'RUN mkdir /home/vscode/.dcfg && printf \'{"credsStore":"r15-own"}\' > /home/vscode/.dcfg/config.json && chown -R vscode:vscode /home/vscode/.dcfg',
       VSCODE_METADATA_LINE,
     ]);
-    const ownFile = '/home/vscode/.dcfg/config.json';
-    const ownBefore = (
-      await docker('run', '--rm', own, 'stat', '-c', '%s %Y', ownFile)
-    ).trim();
+    const ownFolder = '/home/vscode/.dcfg';
+    const ownFile = `${ownFolder}/config.json`;
+    async function ownBefore(entry: string): Promise<string> {
+      return (
+        await docker('run', '--rm', own, 'stat', '-c', '%s %Y', entry)
+      ).trim();
+    }
     writeHostConfig(HOST_STORE);
     const environment = {DOCKER_CONFIG: '/home/vscode/.dcfg'};
     const read = [];
@@ -712,6 +762,7 @@ describe('the Docker credentials of a connection: the setting, reconnects, a rea
         },
         helperMatches: fileNamesHelper(left),
         helperOwner: left.helpers.map(helper => helper.owner),
+        ownFolder: await stampOf(containerId, ownFolder),
         ownFile: await stampOf(containerId, ownFile),
       });
     }
@@ -720,13 +771,15 @@ describe('the Docker credentials of a connection: the setting, reconnects, a rea
         file: {mode: '644', owner: 'vscode:vscode', bytes: 74},
         helperMatches: true,
         helperOwner: ['root:root'],
+        ownFolder: undefined,
         ownFile: undefined,
       },
       {
         file: {mode: '644', owner: 'vscode:vscode', bytes: 74},
         helperMatches: true,
         helperOwner: ['root:root'],
-        ownFile: ownBefore,
+        ownFolder: await ownBefore(ownFolder),
+        ownFile: await ownBefore(ownFile),
       },
     ]);
   });
