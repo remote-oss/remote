@@ -275,7 +275,7 @@ export function loginTerminalsOf(
         ending.watch = statusFiles.watch(statusFile, status => {
           if (!ending.settled) {
             ending.written = status;
-            quietAgain();
+            void 0;
           }
         });
       }
