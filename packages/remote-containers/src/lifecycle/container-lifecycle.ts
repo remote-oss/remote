@@ -983,7 +983,7 @@ export function containerLifecycleOf(dependencies: {
           : 'the container';
         const removed = await askEngine(
           engine,
-          ['rm', '--force', container.id],
+          ['ps', '--quiet', container.id],
           cancellation,
         );
         if (isAborted(cancellation)) {
