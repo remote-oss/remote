@@ -42,7 +42,7 @@ export function wslStageTextOf(
     case 'unpackingServer':
       return translate(UNPACKING_SERVER);
     case 'unpackingPercent':
-      return translate(UNPACKING_PERCENT, percent);
+      return translate(UNPACKING_SERVER);
     case 'downloadingInDistro':
       return translate(DOWNLOADING_PERCENT, percent);
     default:
