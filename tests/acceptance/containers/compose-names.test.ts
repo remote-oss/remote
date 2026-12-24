@@ -3,7 +3,6 @@ import {existsSync, readdirSync, rmSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
 import {
   closeWindow,
-  containersLog,
   devContainersOf,
   reopenStarted,
   containersStorage,
@@ -12,20 +11,12 @@ import {
 } from '../windows/harness.ts';
 import {editorFolderOf} from '../windows/editor-folder.ts';
 import {openFolderWindow} from '../windows/folder-windows.ts';
+import {connectedIndicator, dialogOf} from '../windows/renderer.ts';
+import {failedConnectOf, GENERIC_DIALOG} from '../windows/compose-invalid.ts';
 import {
-  connectedIndicator,
-  dialogOf,
-  waitForDialog,
-} from '../windows/renderer.ts';
-import {forbiddenShown} from '../windows/compose-forbidden.ts';
-import {
-  composeContainersOfRun,
   composeFolder,
   type ComposeFolderOptions,
-  composeNetworks,
   type ComposePlace,
-  derivedImageIds,
-  FEW_SECONDS,
   openedCompose,
   rebuiltPrimary,
   removeComposeContainers,
@@ -35,9 +26,6 @@ import {
   variableAndFilesOf,
   variableOverride,
 } from '../windows/compose-support.ts';
-
-/** The generic dialog of a setup that fails (F-0410's). */
-const GENERIC_DIALOG = 'An error occurred setting up the container.';
 
 /** Opens a folder made by `options` in its container, closes the window, and gives the project and its running services. */
 async function projectOfFolder(
@@ -199,28 +187,17 @@ describe('the Compose project of a configuration (card containers-143)', functio
     );
   });
 
-  it('F-0413 AC-57 (c143-invalid): a name that normalizes to nothing fails with the generic dialog and creates no container', async () => {
-    const folder = composeFolder({
-      name: 'c143-invalid',
-      place: 'devcontainer',
-      headLines: ['name: "+++"'],
-    });
-    const name = await openFolderWindow(folder);
-    try {
-      const mark = containersLog().length;
-      await reopenStarted(name);
-      const dialog = await waitForDialog(name, 60_000);
-      deepStrictEqual(
-        [
-          dialog.details,
-          await devContainersOf(folder),
-          await forbiddenShown(name, mark, dialog),
-        ],
-        [GENERIC_DIALOG, [], false],
-      );
-    } finally {
-      await closeWindow(name).catch(() => undefined);
-    }
+  it('F-0413 AC-57 (c143-invalid): a name that normalizes to nothing fails with the generic dialog within a few seconds and creates no container, network or derived image', async () => {
+    deepStrictEqual(
+      await failedConnectOf(
+        composeFolder({
+          name: 'c143-invalid',
+          place: 'devcontainer',
+          headLines: ['name: "+++"'],
+        }),
+      ),
+      [GENERIC_DIALOG, false, [], false],
+    );
   });
 
   it('F-0413 AC-57 (c5898-invalid-sources): a .env beside the compose file with a name that is not valid, and a folder named +++ with no other source, each fail with the generic dialog within a few seconds and create no container, network or derived image', async () => {
@@ -247,31 +224,12 @@ describe('the Compose project of a configuration (card containers-143)', functio
     ];
     const results: Array<[string, string, boolean, string[], boolean]> = [];
     for (const [label, options] of cases) {
-      const folder = composeFolder({place: 'workspace', ...options});
-      const imagesBefore = await derivedImageIds();
-      const window = await openFolderWindow(folder);
-      try {
-        const began = Date.now();
-        const mark = containersLog().length;
-        await reopenStarted(window);
-        const dialog = await waitForDialog(window, 90_000);
-        results.push([
-          label,
-          dialog.details,
-          Date.now() - began > FEW_SECONDS,
-          [
-            ...(await devContainersOf(folder)),
-            ...(await composeContainersOfRun()),
-            ...(await composeNetworks()),
-            ...(await derivedImageIds()).filter(
-              each => !imagesBefore.includes(each),
-            ),
-          ],
-          await forbiddenShown(window, mark, dialog),
-        ]);
-      } finally {
-        await closeWindow(window).catch(() => undefined);
-      }
+      results.push([
+        label,
+        ...(await failedConnectOf(
+          composeFolder({place: 'workspace', ...options}),
+        )),
+      ]);
     }
     deepStrictEqual(
       results,

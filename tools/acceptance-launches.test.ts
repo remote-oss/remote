@@ -251,6 +251,8 @@ const CONTAINERS_LAUNCHES = [
   'containers-agent-keyboxd',
   'containers-agent-none',
   'containers-agent-dead',
+  'containers-a-badname-spaces',
+  'containers-a-badname-caps',
   'containers-a-composename',
   'containers-a-composefile',
   'containers-volume',
@@ -990,6 +992,18 @@ describe('the launches of the VSCodium run', () => {
           undefined,
         ],
         [
+          'containers-a-badname-spaces',
+          ['remote-oss.remote-containers'],
+          true,
+          undefined,
+        ],
+        [
+          'containers-a-badname-caps',
+          ['remote-oss.remote-containers'],
+          true,
+          undefined,
+        ],
+        [
           'containers-a-composename',
           ['remote-oss.remote-containers'],
           true,
@@ -1337,6 +1351,20 @@ describe('the launches of the VSCodium run', () => {
         [
           'containers-agent-dead',
           'containers-agent',
+          shared,
+          undefined,
+          undefined,
+        ],
+        [
+          'containers-a-badname-spaces',
+          'containers-config',
+          shared,
+          undefined,
+          undefined,
+        ],
+        [
+          'containers-a-badname-caps',
+          'containers-config',
           shared,
           undefined,
           undefined,
@@ -3857,6 +3885,11 @@ describe('the platform cases (card coverage-12)', () => {
         ['containers-agent', {GNUPGHOME: '<run>/gnupg'}],
         ['containers-agent-keyboxd', {GNUPGHOME: '<run>/gnupg-keyboxd'}],
         ['containers-agent-dead', {SSH_AUTH_SOCK: '<run>/dead-agent.sock'}],
+        [
+          'containers-a-badname-spaces',
+          {COMPOSE_PROJECT_NAME: 'F0413 Proc.Caps'},
+        ],
+        ['containers-a-badname-caps', {COMPOSE_PROJECT_NAME: 'F0413ProcCaps'}],
         ['containers-a-composename', {COMPOSE_PROJECT_NAME: 'c5850-process'}],
         [
           'containers-a-composefile',

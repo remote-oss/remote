@@ -755,7 +755,7 @@ F-0413.AC-53	open	(c6033-static), (c5957-dialog), (c5957-recovery), (c5957-butto
 F-0413.AC-54	acceptance	
 F-0413.AC-55	acceptance	
 F-0413.AC-56	acceptance	
-F-0413.AC-57	todo	
+F-0413.AC-57	open	(c143-invalid), (c5898-invalid-sources), (c5898-invalid-process)
 F-0413.AC-58	acceptance	
 F-0413.AC-59	acceptance	
 F-0413.AC-60	acceptance	

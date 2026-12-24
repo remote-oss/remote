@@ -2417,6 +2417,24 @@ export function launchesOf(root: string): Launch[] {
       files: ['agent-dead.test.ts'],
       environment: {SSH_AUTH_SOCK: `${RUN_FOLDER_TOKEN}/dead-agent.sock`},
     },
+    // The editor's own process environment holds a Compose project name that is not valid, which only the row of AC-57's
+    // process case reads; one launch for each value, since an environment is the editor's from its start.
+    {
+      ...CONTAINERS_LAUNCH,
+      label: 'containers-a-badname-spaces',
+      suite: 'containers-config',
+      files: ['compose-invalid-process.test.ts'],
+      environment: {COMPOSE_PROJECT_NAME: 'F0413 Proc.Caps'},
+      userDataFolder: 'user-data-bnspaces',
+    },
+    {
+      ...CONTAINERS_LAUNCH,
+      label: 'containers-a-badname-caps',
+      suite: 'containers-config',
+      files: ['compose-invalid-process.test.ts'],
+      environment: {COMPOSE_PROJECT_NAME: 'F0413ProcCaps'},
+      userDataFolder: 'user-data-bncaps',
+    },
     // The editor's own process environment names the Compose project, which only the row of AC-9's second half reads.
     {
       ...CONTAINERS_LAUNCH,
