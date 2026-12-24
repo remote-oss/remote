@@ -250,15 +250,15 @@ describe('Dev Containers failure dialog and quick pick (card containers-11)', fu
     await answerDialog(name, 'More Actions...');
     await waitForQuickPick(name, 30_000);
     await pressEscape(name);
-    const palette = (
-      await paletteRows(name, 'Dev Containers: Reopen in Container')
-    ).includes('Dev Containers: Reopen in Container');
     void inWindow(name, 'workbench.action.remote.showMenu').catch(
       () => undefined,
     );
     await waitForQuickPick(name, 30_000);
     const menu = (await quickPickRows(name)).map(entry => entry.label);
     await pressEscape(name);
+    const palette = (
+      await paletteRows(name, 'Dev Containers: Reopen in Container')
+    ).includes('Dev Containers: Reopen in Container');
     deepStrictEqual(
       {palette, menu},
       {
