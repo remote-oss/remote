@@ -208,7 +208,7 @@ export function volumeRowsOf(input: VolumesInput): VolumeRow[] {
       if (newer !== 0) {
         return newer;
       }
-      return left.name < right.name ? -1 : 1;
+      return left.name < right.name ? 1 : -1;
     })
     .map(volume =>
       rowOf(volume, input, containersMounting(volume.name, input.containers)),
