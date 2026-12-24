@@ -181,6 +181,11 @@ async function tooltipOf(label: string): Promise<string[]> {
   return rowTooltipLines('local', VOLUMES, label);
 }
 
+/** `lines` with the time line, which names how long ago the volume was made, as `<age>`. */
+function agedAs(lines: readonly string[]): string[] {
+  return lines.map(line => (line.endsWith(' ago') ? '<age>' : line));
+}
+
 describe('the Dev Volumes view (card containers-167)', function () {
   this.timeout(600_000);
   const volumes: string[] = [];
@@ -324,7 +329,7 @@ describe('the Dev Volumes view (card containers-167)', function () {
       {
         label: own?.label,
         description: own?.description,
-        lines: lines.map(line => (line.endsWith(' ago') ? '<age>' : line)),
+        lines: agedAs(lines),
       },
       {
         label: 'Octocat/Linguist',
@@ -361,21 +366,24 @@ describe('the Dev Volumes view (card containers-167)', function () {
     const rows = await rowsWhen(shown =>
       labels.every(label => shown.some(each => each.label === label)),
     );
-    const branchLines: boolean[] = [];
+    const tooltips: string[][] = [];
     for (const label of labels) {
-      const lines = await tooltipOf(label);
-      branchLines.push(lines[1] === 'feature/x');
+      tooltips.push(agedAs(await tooltipOf(label)));
     }
     deepStrictEqual(
       {
         descriptions: labels.map(
           label => rows.find(each => each.label === label)?.description,
         ),
-        branchLines,
+        tooltips,
       },
       {
         descriptions: ['feature/x', '', ''],
-        branchLines: [true, true, false],
+        tooltips: [
+          ['https://github.com/Octocat/Linguist', 'feature/x', '<age>', 'None'],
+          ['https://example.com/team/app', 'feature/x', '<age>', 'None'],
+          [plain, '<age>', 'None'],
+        ],
       },
     );
   });
@@ -385,7 +393,14 @@ describe('the Dev Volumes view (card containers-167)', function () {
     // The Explorer is shown while the volume ages, so that the Remote Explorer draws its row only three seconds on.
     await inWindow('local', 'workbench.view.explorer');
     const volume = await volumeMade('c6070-age');
+    const created = Date.parse(
+      await docker('volume', 'inspect', '-f', '{{.CreatedAt}}', volume),
+    );
+    function ageSeconds(): number {
+      return (Date.now() - created) / 1000;
+    }
     await new Promise(resolve => setTimeout(resolve, 3000));
+    const ageBeforeDrawn = ageSeconds();
     await listing(volume);
     function ageLine(lines: readonly string[]): string {
       return lines.find(line => line.endsWith(' ago')) ?? '';
@@ -394,7 +409,8 @@ describe('the Dev Volumes view (card containers-167)', function () {
       return Number(/^(\d+) seconds ago$/u.exec(line)?.[1] ?? Number.NaN);
     }
     const first = ageLine(await tooltipOf(volume));
-    const container = (
+    const ageAfterRead = ageSeconds();
+    const started = (
       await docker(
         'run',
         '-d',
@@ -407,22 +423,45 @@ describe('the Dev Volumes view (card containers-167)', function () {
         '60',
       )
     ).split('\n')[0];
-    containers.push(String(container));
-    await new Promise(resolve => setTimeout(resolve, 2000));
-    const second = ageLine(await tooltipOf(volume));
+    containers.push(String(started));
+    const container = (
+      await docker('inspect', '-f', '{{.Name}}', String(started))
+    ).replace(/^\//u, '');
+    // The row is redrawn once its containers line names the started container; a wait that never sees it reads as a value.
+    let lines = await tooltipOf(volume);
+    for (
+      let attempt = 0;
+      attempt < 15 && !lines.at(-1)?.includes(container);
+      attempt += 1
+    ) {
+      await new Promise(resolve => setTimeout(resolve, 2000));
+      lines = await tooltipOf(volume);
+    }
+    const second = ageLine(lines);
     deepStrictEqual(
       {
         phrases: [
           /^\d+ seconds ago$/u.test(first),
           /^\d+ seconds ago$/u.test(second),
         ],
+        bounded: [
+          secondsOf(first) >= Math.floor(ageBeforeDrawn) - 1,
+          secondsOf(first) <= Math.ceil(ageAfterRead) + 1,
+        ],
         underThirty: secondsOf(first) < 30,
         notReset: [
           secondsOf(second) >= secondsOf(first),
           secondsOf(second) - secondsOf(first) < 10,
         ],
+        redrawn: lines.at(-1)?.includes(container),
       },
-      {phrases: [true, true], underThirty: true, notReset: [true, true]},
+      {
+        phrases: [true, true],
+        bounded: [true, true],
+        underThirty: true,
+        notReset: [true, true],
+        redrawn: true,
+      },
     );
   });
 
