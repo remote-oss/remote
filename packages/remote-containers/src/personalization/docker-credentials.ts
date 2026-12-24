@@ -35,7 +35,7 @@ export async function dockerOnPath(
   cancellation: AbortSignal,
 ): Promise<DockerStep<boolean>> {
   const ended = await runScriptLines(channel, {
-    script: 'command -v docker >/dev/null 2>&1',
+    script: 'p="$(command -v docker)" && [ -n "$p" ] && [ ! -L "$p" ]',
     interpreter: 'posixShell',
     environment: {},
     input: {kind: 'text', text: ''},
