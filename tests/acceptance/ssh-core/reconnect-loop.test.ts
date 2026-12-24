@@ -136,7 +136,7 @@ function watchLinuxSsh(): () => Promise<string[]> {
   const [uptime = '0'] = readFileSync('/proc/uptime', 'utf8').split(' ');
   const booted = Date.now() - Number(uptime) * 1000;
   let first = true;
-  const timer = setInterval(() => {
+  function scan(): void {
     const now = timeOfDay(Date.now());
     const live = new Set<number>();
     for (const entry of readdirSync('/proc')) {
@@ -175,7 +175,9 @@ function watchLinuxSsh(): () => Promise<string[]> {
       lines.push(`ready ${now}`);
       first = false;
     }
-  }, 20);
+  }
+  scan();
+  const timer = setInterval(scan, 20);
   return async () => {
     await new Promise(resolve => setTimeout(resolve, 2000));
     clearInterval(timer);
@@ -505,7 +507,9 @@ describe('the reconnection loop of a window whose host stops answering (card #27
       );
       process.stdout.write(
         `${name} log since the kill:\n${connectionLog({withTimes: true})
-          .slice(mark, mark + 150)
+          .slice(mark)
+          .filter(line => !line.includes('Searched for ssh in'))
+          .slice(0, 400)
           .join('\n')}\n`,
       );
     }
