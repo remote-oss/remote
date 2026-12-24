@@ -28,6 +28,7 @@ import {
   windowState,
 } from '../windows/harness.ts';
 import {coreButtons} from '../windows/platform-forms.ts';
+import {wholeIndicatorMenu} from './host-clone.ts';
 import {
   answerDialog,
   chooseQuickPickRow,
@@ -36,6 +37,7 @@ import {
   notifications,
   pressEscape,
   primaryButtonOf,
+  quickPickFacts,
   quickPickRows,
   statusItem,
   waitForDialog,
@@ -212,17 +214,15 @@ describe('A failed build from a window on an SSH host, with no Docker on this ma
         entry => entry.label,
       );
       await pressEscape(DISCONNECTED_FOLDER);
+      await waitFor(
+        'the More Actions... pick to close',
+        async () => (await quickPickFacts(DISCONNECTED_FOLDER)) === undefined,
+        10_000,
+      );
       const title = withoutAdministratorMark(
         await windowTitle(DISCONNECTED_FOLDER),
       );
-      inWindow(DISCONNECTED_FOLDER, 'workbench.action.remote.showMenu').catch(
-        () => undefined,
-      );
-      await waitForQuickPick(DISCONNECTED_FOLDER, 30_000);
-      const menu = (await quickPickRows(DISCONNECTED_FOLDER)).map(
-        entry => entry.label,
-      );
-      await pressEscape(DISCONNECTED_FOLDER);
+      const menu = await wholeIndicatorMenu(DISCONNECTED_FOLDER);
       deepStrictEqual(
         {
           buttons: dialog.buttons,
