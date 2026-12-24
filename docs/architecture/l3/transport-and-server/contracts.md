@@ -59,6 +59,14 @@ Rules:
   records each whole request. lib-server's tests run on it alone.
 - The shared channel suite runs the `clientPathOnHost` mapping case only for implementations whose harness declares
   `reachesClientFiles` (WSL). The "none" case runs for all.
+- **lib-host's local channel is the channel of a POSIX machine** (2026-12-24, card #5977). A script runs under the
+  local `sh`, a PowerShell script is refused (`this host runs POSIX scripts only`), and its platform hint knows `linux`
+  and `darwin` only.
+  - No product composition root builds it: it is the real POSIX host of unit rows (lib-host's own, lib-server's
+    goldens, remote-containers' host-script rows).
+  - Those rows run on Linux and macOS. On a Windows machine they are skipped, citing this line. They are no Tool
+    limitation, since nothing ships the channel there.
+  - A product caller that would build it on a Windows client is a design change first.
 
 Never: depend on any transport, the editor API, or lib-server.
 

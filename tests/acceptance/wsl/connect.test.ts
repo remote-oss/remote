@@ -1,24 +1,20 @@
 import {deepStrictEqual} from 'node:assert';
 import {
-  editorProduct,
   inWindow,
   reloadWindow,
-  RESOLVING_INDICATOR,
   waitFor,
-  windowEvents,
-  windowState,
   wslTerminalText,
 } from '../windows/harness.ts';
 import {openAddress} from '../windows/explorer-folders.ts';
 import {changedKeys, extensionStateOf} from '../windows/global-state.ts';
 import {
-  dialogOf,
-  pageAddresses,
-  statusBarText,
-  toastFacts,
-  toastsSeenAt,
-  watchToastsAt,
-} from '../windows/renderer.ts';
+  CONNECT_MILLISECONDS,
+  connectedTo,
+  connectWatched,
+  folderIn,
+  serverFolderOf,
+  titleOf,
+} from './wsl-connect-support.ts';
 import {
   closedQuietly,
   distros,
@@ -27,22 +23,7 @@ import {
   running,
   terminate,
 } from './wsl-windows-support.ts';
-
-/** How long a connect may take: a fresh one downloads and installs the server in the distro. */
-const CONNECT_MILLISECONDS = 300_000;
-
-/** The folder of the server of the editor’s commit in a distro of the run. */
-function serverFolderOf(): string {
-  const {serverDataFolderName, commit} = editorProduct();
-  return `/home/${distros().user}/${serverDataFolderName}/bin/${commit}`;
-}
-
-/** A folder `label` in the home of `distro`'s user, made fresh. */
-function folderIn(distro: string, label: string): string {
-  const folder = `/home/${distros().user}/${label}`;
-  inDistro(distro, 'mkdir', '-p', folder);
-  return folder;
-}
+import {dialogOf, toastFacts} from '../windows/renderer.ts';
 
 /**
  * The WSL log of window `name`, as WSL: Show Log replays it into the terminal: the lines it adds to the launch's copy of the
@@ -61,151 +42,6 @@ async function wslLogOf(name: string): Promise<string[]> {
     .split('\r\n')
     .filter(line => line !== '');
 }
-
-/** The progress title of a connect to `distro`. */
-function titleOf(distro: string): string {
-  return `Starting VS Code in WSL (${distro})`;
-}
-
-/**
- * The authority of the remote window whose first folder is `folder`, as the editor writes a folder's address: the
- * authority percent-encoded and in lower case. None for a folder that is not remote.
- */
-function folderAuthorityOf(folder: string | undefined): string | undefined {
-  const match = /^vscode-remote:\/\/([^/]+)/.exec(folder ?? '');
-  return match === null ? undefined : decodeURIComponent(match[1] ?? '');
-}
-
-/**
- * Waits until window `name` is connected to `authority`: its folder is on that authority, and its remote indicator no
- * longer reads that it is opening. The folder's address names the authority, since only Remote - SSH reports a
- * window's authority to the harness.
- */
-async function connectedTo(name: string, authority: string): Promise<string> {
-  let indicator = '';
-  await waitFor(
-    `window ${name} to connect to ${authority}`,
-    async () => {
-      const state = await windowState(name);
-      if (
-        state.remoteName !== 'wsl' ||
-        folderAuthorityOf(state.folders[0])?.toLowerCase() !==
-          authority.toLowerCase()
-      ) {
-        return false;
-      }
-      indicator = await statusBarText(name, 'status.host').catch(() => '');
-      return indicator !== '' && indicator !== RESOLVING_INDICATOR;
-    },
-    CONNECT_MILLISECONDS,
-  );
-  return indicator;
-}
-
-/** A line of a page's toast record, `message | bar`, as a stage: `message [bar]`. */
-function stageOf(recorded: string): string {
-  return recorded.replace(/ \| ([^|]*)$/u, ' [$1]');
-}
-
-/**
- * Opens `folder` of the distro the authority names as `authorityName` in a window named `label`, and waits for it to
- * connect; gives the indicator's text, each state of every toast the window showed, as `message [bar]`, and when the
- * record began, undefined when it never did. A window
- * takes its name only once its resolve is over, so the record starts in the one page the open added, as soon as it is
- * there, and is read every round, so a state gone before a round, and a record a reload drops, are both kept.
- */
-async function connectWatched(
-  authorityName: string,
-  distro: string,
-  folder: string,
-  label: string,
-): Promise<{
-  indicator: string;
-  stages: string[];
-  seconds: number;
-  recordingAfterSeconds: number | undefined;
-}> {
-  const authority = `wsl+${authorityName}`;
-  const stages = new Set<string>();
-  const started = Date.now();
-  const gate = {done: false};
-  const misses: string[] = [];
-  const watched: number[] = [];
-  const recording: number[] = [];
-  const pagesBefore = await pageAddresses();
-  let page: string | undefined;
-  async function recorded(): Promise<void> {
-    if (page === undefined) {
-      const fresh = (await pageAddresses()).filter(
-        address => !pagesBefore.includes(address),
-      );
-      if (fresh.length !== 1) {
-        return;
-      }
-      page = fresh[0];
-      watched.push((Date.now() - started) / 1000);
-    }
-    if (page === undefined) {
-      return;
-    }
-    if ((await watchToastsAt(page, '')) && recording.length === 0) {
-      recording.push((Date.now() - started) / 1000);
-    }
-    for (const each of await toastsSeenAt(page)) {
-      stages.add(stageOf(each));
-    }
-  }
-  function missed(caught: unknown): void {
-    if (misses.length === 0) {
-      misses.push(caught instanceof Error ? caught.message : String(caught));
-    }
-  }
-  const sampler = (async () => {
-    while (!gate.done) {
-      await recorded().catch(missed);
-      await new Promise(resolve => setTimeout(resolve, 80));
-    }
-  })();
-  try {
-    await inWindow(
-      'local',
-      'acceptance.agent.openWindow',
-      `vscode-remote://${authority}${folder}`,
-    );
-    // A window's agent starts once its resolve is over, and a fresh server install takes minutes.
-    await waitFor(
-      `window ${label} to activate its agent`,
-      () => windowEvents(label).some(each => each.event === 'activated'),
-      CONNECT_MILLISECONDS,
-    );
-    const indicator = await connectedTo(label, authority);
-    await recorded().catch(missed);
-    console.log(
-      `${label}: ${JSON.stringify({
-        distro,
-        stages: [...stages],
-        firstMiss: misses[0] ?? null,
-        watchedAfterSeconds: watched[0] ?? null,
-        recordingAfterSeconds: recording[0] ?? null,
-        connectedAfterSeconds: (Date.now() - started) / 1000,
-      })}`,
-    );
-    return {
-      indicator,
-      stages: [...stages],
-      seconds: (Date.now() - started) / 1000,
-      recordingAfterSeconds: recording[0],
-    };
-  } finally {
-    gate.done = true;
-    await sampler;
-  }
-}
-
-/**
- * Closes window `label` at the end of a row without hiding a failed close: a window left open keeps its lease on the
- * distro's proxy, which the next row would join.
- */
 
 /** The unknown-distro notices window `label` shows, with their button counts, once one is there. */
 async function unknownNotices(

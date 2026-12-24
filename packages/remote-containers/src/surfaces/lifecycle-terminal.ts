@@ -212,9 +212,6 @@ export function lifecyclePresenterOf(
     runStart: number,
   ): void {
     const own = current();
-    if (own.background && own.hideProgress === undefined) {
-      own.hideProgress = progress.show(translate(LIFECYCLE_TEMPLATES.S085));
-    }
     if (own.closedByUser || own.display === 'logOnly') {
       return;
     }
@@ -236,6 +233,7 @@ export function lifecyclePresenterOf(
       const own = current();
       own.background = true;
       own.display = display;
+      own.hideProgress ??= progress.show(translate(LIFECYCLE_TEMPLATES.S085));
     },
     ended: () => {
       const own = current();

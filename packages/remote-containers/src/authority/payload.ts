@@ -214,6 +214,26 @@ export function payloadRecordOf(
   return 'malformed' in parsed ? parsed : {record: recordOf(parsed.json)};
 }
 
+/** The prefix of a dev container window's remote authority. */
+const AUTHORITY_PREFIX = 'dev-container+';
+
+/**
+ * The payload of a dev container window's remote authority: what follows `dev-container+`, up to the `@` (or `%40`)
+ * before the outer hop of a window reached through another remote. Core splits the chain there and passes the
+ * container's resolver only its own segment. None for another authority.
+ */
+export function windowPayloadOf(
+  authority: string | undefined,
+): string | undefined {
+  if (authority?.startsWith(AUTHORITY_PREFIX) !== true) {
+    return undefined;
+  }
+  const [payload = ''] = authority
+    .slice(AUTHORITY_PREFIX.length)
+    .split(/@|%40/u, 1);
+  return payload;
+}
+
 /** Reads a payload: a folder target, the legacy host path, or why it is neither. */
 export function devContainerTargetOf(
   payload: string,

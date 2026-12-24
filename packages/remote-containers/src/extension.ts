@@ -102,6 +102,7 @@ import {
   type SerializedUri,
   serializedUriOf,
   windowOriginOf,
+  windowPayloadOf,
 } from './authority/payload.ts';
 import {manifestStoreOf} from './features/manifest-store.ts';
 import {downloadTextOver} from './authoring/catalogue-download.ts';
@@ -323,6 +324,7 @@ import {hostGitConfigOf} from './personalization/host-git-config.ts';
 import {readHostKnownHosts} from './personalization/known-hosts-copy.ts';
 import {agentRelayKind, hostAgentPath} from './relays/agent-relay.ts';
 import {connectToDisplay} from './relays/net-host-end.ts';
+import {sshRelayPartsOf} from './relays/ssh-gnupg.ts';
 import {gpgRelayKind, type GpgRelayDependencies} from './relays/gpg-relay.ts';
 import {
   hostAgentExtraSocket,
@@ -1144,6 +1146,11 @@ function effectiveSetting(entry: SettingEntry): unknown {
   );
 }
 
+/** Where this machine starts a process: its platform and its temporary folder. */
+function spawnPlacement(): {platform: NodeJS.Platform; temporary: string} {
+  return {platform: process.platform, temporary: os.tmpdir()};
+}
+
 /** The home folder of the host's Docker configuration: the user's profile on Windows, else the home of the editor's user. */
 function dockerHome(): string {
   return dockerHomeOf(process.platform, {
@@ -1170,7 +1177,7 @@ function hostGnupgPorts(): HostGnupgPorts {
   return {host: {home: os.homedir(), environment: process.env}};
 }
 
-/** What a relay to one of the host's GnuPG sockets needs of this machine; the socket's path and the user's notice are the kind's. */
+/** What a relay to one of this machine's GnuPG sockets needs of it; the socket's path and the user's notice are the kind's. */
 function gnupgRelayDependencies(
   logger: Logger,
   hostSocketPath: GpgRelayDependencies['hostSocketPath'],
@@ -1989,8 +1996,9 @@ export async function activate(
             }
           : {}),
         engineFor: file =>
-          withEnvironment(nodeEngineHost(file), () =>
-            engineEnvironment(engineSources()),
+          withEnvironment(
+            nodeEngineHost(file, undefined, spawnPlacement()),
+            () => engineEnvironment(engineSources()),
           ),
         dockerPath: () => effectiveSetting(settings.dockerPath),
         dialogs: {
@@ -2230,11 +2238,10 @@ export async function activate(
             );
           },
           currentRepository: () => {
-            const authority = vscode.env.remoteAuthority ?? '';
-            return authority.startsWith('dev-container+')
-              ? volumeTargetOf(authority.slice('dev-container+'.length))
-                  ?.repositoryPath
-              : undefined;
+            const payload = windowPayloadOf(vscode.env.remoteAuthority);
+            return payload === undefined
+              ? undefined
+              : volumeTargetOf(payload)?.repositoryPath;
           },
           engine,
           externalConfiguration: async url =>
@@ -2671,13 +2678,11 @@ export async function activate(
                     prompt: cloneText('S166', translate),
                   }),
                 currentClone: () => {
-                  const authority = vscode.env.remoteAuthority ?? '';
-                  if (!authority.startsWith('dev-container+')) {
+                  const payload = windowPayloadOf(vscode.env.remoteAuthority);
+                  if (payload === undefined) {
                     return undefined;
                   }
-                  const target = volumeTargetOf(
-                    authority.slice('dev-container+'.length),
-                  );
+                  const target = volumeTargetOf(payload);
                   return target === undefined
                     ? undefined
                     : {
@@ -4868,11 +4873,11 @@ export async function activate(
                           {kind: 'none'},
                           options,
                         )
-                      : nodeEngineHost(route.file).run(
-                          argv,
-                          {kind: 'none'},
-                          options,
-                        ),
+                      : nodeEngineHost(
+                          route.file,
+                          undefined,
+                          spawnPlacement(),
+                        ).run(argv, {kind: 'none'}, options),
                   readText: file => readFile(file, 'utf8'),
                   environment: process.env,
                   logger: logger.child('compose'),
@@ -5056,7 +5061,7 @@ export async function activate(
       hostKnownHosts: () => readHostKnownHosts(os.homedir()),
       randomName: () => randomBytes(8).toString('hex'),
       randomUuid: () => randomUUID(),
-      gpgRelayKind: socketPath =>
+      gpgRelayKind: (socketPath, sshGnupg) =>
         gpgRelayKind(
           {
             ...gnupgRelayDependencies(
@@ -5067,20 +5072,27 @@ export async function activate(
                 void vscode.window.showInformationMessage(
                   displayText('S097', translate, [
                     displayText('gpgAgent', translate),
-                    displayText('localHost', translate),
+                    displayText(
+                      sshGnupg === undefined ? 'localHost' : 'sshHost',
+                      translate,
+                    ),
                     file,
                   ]),
                   displayText('S122', translate),
                 );
               },
             ),
-            launchHost: async cancellation =>
-              (await launchedHostAgent(hostGnupgPorts(), cancellation)).kind ===
-              'launched',
+            ...(sshGnupg === undefined
+              ? {
+                  launchHost: async (cancellation: AbortSignal) =>
+                    (await launchedHostAgent(hostGnupgPorts(), cancellation))
+                      .kind === 'launched',
+                }
+              : sshRelayPartsOf(sshGnupg, 'gpg')),
           },
           socketPath,
         ),
-      keyboxdRelayKind: socketPath =>
+      keyboxdRelayKind: (socketPath, sshGnupg) =>
         gpgRelayKind(
           {
             ...gnupgRelayDependencies(
@@ -5088,10 +5100,14 @@ export async function activate(
               cancellation => hostKeyboxdSocket(hostGnupgPorts(), cancellation),
               () => undefined,
             ),
-            launchHost: async cancellation => {
-              await launchHostKeyboxd(hostGnupgPorts(), cancellation);
-              return true;
-            },
+            ...(sshGnupg === undefined
+              ? {
+                  launchHost: async (cancellation: AbortSignal) => {
+                    await launchHostKeyboxd(hostGnupgPorts(), cancellation);
+                    return true;
+                  },
+                }
+              : sshRelayPartsOf(sshGnupg, 'keyboxd')),
           },
           socketPath,
           'keyboxd',

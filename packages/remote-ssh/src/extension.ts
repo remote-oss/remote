@@ -111,7 +111,11 @@ import {
   progressFor,
   windowNameFor,
 } from './surfaces/scripted-adapters.ts';
-import {loginTerminalsOf, nodeStatusFiles} from './surfaces/login-terminal.ts';
+import {
+  loginTerminalsOf,
+  nodeProcessPort,
+  nodeStatusFiles,
+} from './surfaces/login-terminal.ts';
 import {
   linkTerminalsOf,
   terminalEnvironmentOf,
@@ -436,6 +440,7 @@ async function surfaceAdapters(): Promise<EditorAdapters> {
         vscode,
         homedir(),
         nodeStatusFiles(process.platform),
+        nodeProcessPort(process.platform),
       ),
       linkTerminals: linkTerminalsOf(vscode),
       failureDialog: failureDialogOf(vscode),

@@ -77,6 +77,7 @@ function liveProcess(): {spawned: EngineSpawn; exit(): void} {
 /** What a recording engine saw of its calls. */
 interface Seen {
   environments: Array<Readonly<Record<string, string>> | undefined>;
+  directories: Array<string | undefined>;
 }
 
 /** An engine that records the environment of its calls, and runs `during` before a run ends. */
@@ -88,11 +89,13 @@ function recordingEngine(
   return {
     run: async (argv, input, options) => {
       seen.environments.push(options.environment);
+      seen.directories.push(options.workingDirectory);
       await during(options);
       return {kind: 'ran', status: 0, stdout: '', stderr: ''};
     },
     spawn: (argv, options) => {
       seen.environments.push(options.environment);
+      seen.directories.push(options.workingDirectory);
       return Promise.resolve(spawned);
     },
   };
@@ -113,9 +116,33 @@ function ranIn(
 }
 
 describe('the engine of an operation against an SSH endpoint (card #3605, F-0205)', () => {
+  it('F-0413 AC-67: the working directory of a run or a spawn reaches the engine behind the relay', async () => {
+    const seen: Seen = {environments: [], directories: []};
+    const run = askingEngine(
+      recordingEngine(seen),
+      sceneOf([FIRST]).ports,
+      'command',
+    );
+    await run.run(
+      ['compose', 'config'],
+      {kind: 'none'},
+      {cancellation: CANCELLATION, workingDirectory: '/w'},
+    );
+    const spawn = askingEngine(
+      recordingEngine(seen),
+      sceneOf([FIRST]).ports,
+      'command',
+    );
+    await spawn.spawn(['compose', 'config'], {
+      cancellation: CANCELLATION,
+      workingDirectory: '/w',
+    });
+    deepStrictEqual(seen.directories, ['/w', '/w']);
+  });
+
   it('F-0205 AC-3: a run against an ssh:// endpoint takes its own relay’s variables, which the caller’s cannot replace, and ends the relay when it ends', async () => {
     const {relays, ports} = sceneOf([FIRST]);
-    const seen: Seen = {environments: []};
+    const seen: Seen = {environments: [], directories: []};
     const engine = askingEngine(recordingEngine(seen), ports, 'command');
     await ranIn(engine, {SSH_ASKPASS: 'caller', EXTRA: 'y'});
     deepStrictEqual(
@@ -126,7 +153,7 @@ describe('the engine of an operation against an SSH endpoint (card #3605, F-0205
 
   it('F-0205 AC-3: a question the relay is asked during a run opens the router’s box, masked for a password, and its answer goes back to the relay', async () => {
     const {boxes, relays, ports} = sceneOf([FIRST]);
-    const seen: Seen = {environments: []};
+    const seen: Seen = {environments: [], directories: []};
     let answer: string | undefined;
     const engine = askingEngine(
       recordingEngine(seen, async () => {
@@ -151,7 +178,7 @@ describe('the engine of an operation against an SSH endpoint (card #3605, F-0205
       const {boxes, relays, ports} = sceneOf([FIRST]);
       let answer: string | undefined = 'unset';
       const engine = askingEngine(
-        recordingEngine({environments: []}, async () => {
+        recordingEngine({environments: [], directories: []}, async () => {
           const asked = relays[0]?.putQuestion(PASSWORD);
           await settled();
           boxes[0]?.close('secret');
@@ -176,7 +203,7 @@ describe('the engine of an operation against an SSH endpoint (card #3605, F-0205
     const untouched = freshOutcome();
     const automatic = sceneOf([FIRST, FIRST]);
     const automaticEngine = askingEngine(
-      recordingEngine({environments: []}, async () => {
+      recordingEngine({environments: [], directories: []}, async () => {
         await automatic.relays[0]?.putQuestion(PASSWORD);
         await automatic.relays[1]?.putQuestion(PASSWORD);
       }),
@@ -187,7 +214,7 @@ describe('the engine of an operation against an SSH endpoint (card #3605, F-0205
     await ranIn(automaticEngine);
     const viewing = sceneOf([FIRST]);
     const viewEngine = askingEngine(
-      recordingEngine({environments: []}, async () => {
+      recordingEngine({environments: [], directories: []}, async () => {
         const asked = viewing.relays[0]?.putQuestion(PASSWORD);
         await settled();
         viewing.boxes[0]?.close('secret');
@@ -230,7 +257,7 @@ describe('the engine of an operation against an SSH endpoint (card #3605, F-0205
       'tcp://far:2376',
       'unix:///var/run/docker.sock',
     ]);
-    const seen: Seen = {environments: []};
+    const seen: Seen = {environments: [], directories: []};
     const engine = askingEngine(recordingEngine(seen), ports, 'command');
     await ranIn(engine);
     await ranIn(engine);
@@ -245,7 +272,7 @@ describe('the engine of an operation against an SSH endpoint (card #3605, F-0205
   it('F-0205 AC-3: the relay ends when the run throws', async () => {
     const {relays, ports} = sceneOf([FIRST]);
     const engine = askingEngine(
-      recordingEngine({environments: []}, () =>
+      recordingEngine({environments: [], directories: []}, () =>
         Promise.reject(new Error('the run failed')),
       ),
       ports,
@@ -283,7 +310,7 @@ describe('the engine of an operation against an SSH endpoint (card #3605, F-0205
   it('F-0205 AC-3: a spawn’s relay lives until its process exits, and a spawn that failed ends it at once', async () => {
     const {relays, ports} = sceneOf([FIRST, FIRST]);
     const live = liveProcess();
-    const seen: Seen = {environments: []};
+    const seen: Seen = {environments: [], directories: []};
     const spawning = askingEngine(
       recordingEngine(seen, undefined, live.spawned),
       ports,
@@ -305,7 +332,7 @@ describe('the engine of an operation against an SSH endpoint (card #3605, F-0205
 
   it('F-0205 BR-14: two runs at once each have a relay and an environment of their own; the same question of the same endpoint is one box for both, and a question of another endpoint a box of its own', async () => {
     const {boxes, relays, ports} = sceneOf([FIRST, FIRST, SECOND]);
-    const seen: Seen = {environments: []};
+    const seen: Seen = {environments: [], directories: []};
     const answers: Array<string | undefined> = [];
     const releasing: Array<() => void> = [];
     const engine = askingEngine(
