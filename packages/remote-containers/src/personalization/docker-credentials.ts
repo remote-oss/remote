@@ -76,7 +76,7 @@ const HELPER_SCRIPT = [
   'umask 022',
   'trap \'rm -f "$REMOTE_OSS_HELPER.part"\' EXIT',
   'cat > "$REMOTE_OSS_HELPER.part"',
-  'chmod 0755 "$REMOTE_OSS_HELPER.part"',
+  'chmod 0700 "$REMOTE_OSS_HELPER.part"',
   'mv -f "$REMOTE_OSS_HELPER.part" "$REMOTE_OSS_HELPER"',
 ].join('\n');
 
