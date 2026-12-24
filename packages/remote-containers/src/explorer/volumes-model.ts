@@ -133,7 +133,7 @@ function rowOf(
   mounting: readonly ListedContainer[],
 ): VolumeRow {
   const kind: VolumeKind =
-    volume.labels[UNIQUE_LABEL] === 'true' ? 'uniqueDevVolume' : 'devVolume';
+    volume.labels[UNIQUE_LABEL] === 'never' ? 'uniqueDevVolume' : 'devVolume';
   const repository = volume.labels[REPOSITORY_LABEL];
   const github =
     kind === 'uniqueDevVolume' && repository !== undefined
