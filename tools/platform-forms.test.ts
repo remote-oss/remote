@@ -21,9 +21,13 @@ import {
   shownLabel,
   engineFakesSkipped,
   extensionlessScriptSpawns,
+  skipOffWindowsClient,
   skipUntilEngineFakes,
   userIdSyncs,
   isUriAddress,
+  proxyCommandOf,
+  clientHasNc,
+  PROXY_RELAY_SOURCE,
 } from '../tests/acceptance/windows/platform-forms.ts';
 import {editorFolderOf} from '../tests/acceptance/windows/editor-folder.ts';
 
@@ -409,6 +413,32 @@ describe('userIdSyncs (#2828)', () => {
     );
   });
 
+  it('#5726: a ProxyCommand that joins stdin and stdout to the target is nc on Linux and macOS and the run’s own node with a relay script on Windows, whose script reads the host and the port it is given', () => {
+    deepStrictEqual(
+      [
+        proxyCommandOf('/run/relay.cjs', 'linux'),
+        proxyCommandOf('/run/relay.cjs', 'darwin'),
+        proxyCommandOf('C:\\run\\relay.cjs', 'win32', 'C:\\node\\node.exe'),
+        PROXY_RELAY_SOURCE.includes(
+          'net.connect(Number(process.argv[3]), process.argv[2])',
+        ),
+      ],
+      [
+        'ProxyCommand nc %h %p',
+        'ProxyCommand nc %h %p',
+        'ProxyCommand "C:/node/node.exe" "C:/run/relay.cjs" %h %p',
+        true,
+      ],
+    );
+  });
+
+  it('#5726: a Linux and a macOS client have nc and a Windows client has none', () => {
+    deepStrictEqual(
+      ['linux', 'darwin', 'win32'].map(platform => clientHasNc(platform)),
+      [true, true, false],
+    );
+  });
+
   it("#3532: the CLI reads an image's details without a pull on Linux only", () => {
     deepStrictEqual(
       [
@@ -450,6 +480,25 @@ describe('userIdSyncs (#2828)', () => {
         predicate: [false, false, true],
       },
     );
+  });
+
+  it('card #6043: a row whose criterion is given a Windows local folder window skips on every other client', () => {
+    const outcomes = ['linux', 'darwin', 'win32'].map(platform => {
+      try {
+        skipOffWindowsClient(
+          {
+            skip: (): never => {
+              throw new Error('skip');
+            },
+          },
+          platform,
+        );
+        return 'ran';
+      } catch {
+        return 'skipped';
+      }
+    });
+    deepStrictEqual(outcomes, ['skipped', 'skipped', 'ran']);
   });
 
   it('card #5332: an address with a scheme of two characters or more is a URI, and a drive path or a plain path is not', () => {

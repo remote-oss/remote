@@ -116,4 +116,34 @@ describe('RecordingTerminals (card ssh-18 table)', () => {
   it('F-2308 BR-2: a terminal opened revealed says so', () => {
     deepStrictEqual(opened(true).terminal.revealedAtOpen, true);
   });
+
+  it('card #5919: counts the processes recorded', () => {
+    const {session, terminal} = opened();
+    session.recordProcesses();
+    session.recordProcesses();
+    deepStrictEqual(terminal.recordCount, 2);
+  });
+
+  it('card #5919: counts the ends of the recorded processes and gives the detail it was set to', async () => {
+    const {session, terminal} = opened();
+    terminal.endDetail = 'could not end';
+    deepStrictEqual(
+      [await session.endRecorded(), terminal.endCount],
+      ['could not end', 1],
+    );
+  });
+
+  it('card #5919: a held end answers only once it is released', async () => {
+    const {session, terminal} = opened();
+    terminal.holdEnd();
+    const answers: Array<string | undefined> = [];
+    const pending = session.endRecorded().then(detail => {
+      answers.push(detail);
+    });
+    await Promise.resolve();
+    const before = [...answers];
+    terminal.releaseEnd();
+    await pending;
+    deepStrictEqual([before, answers], [[], [undefined]]);
+  });
 });

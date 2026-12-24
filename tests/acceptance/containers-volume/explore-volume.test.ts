@@ -67,6 +67,11 @@ import {
   waitForQuickPick,
 } from '../windows/renderer.ts';
 import {coreButtons} from '../windows/platform-forms.ts';
+import {
+  fillVolume,
+  surfaceTexts,
+  VOLUME_CONTENTS,
+} from '../windows/volume-contents.ts';
 import type {DialogReading} from '../windows/dialog-reading.ts';
 
 /** The window of an explored volume is named after the folder `/volume`. */
@@ -1630,6 +1635,28 @@ describe('the build failure of Explore a Volume in a Dev Container (card #4610, 
     deepStrictEqual(
       [left, await explorersOf(name), await volumeOf(name)],
       [PLAIN_WINDOW, [], held],
+    );
+  });
+
+  it('F-0504 AC-16 (c5826-explore-palette): Explore a Volume in a Dev Container... on each of the five contents shows no text with "Inspect Dev Container"', async () => {
+    const shown: Array<[string, string[]]> = [];
+    for (const [kind, script] of VOLUME_CONTENTS) {
+      const volume = runScopedName(`c-5826-${kind}`);
+      volumes.push(volume);
+      await docker('volume', 'create', volume);
+      await fillVolume(volume, script);
+      await explored(volume);
+      shown.push([
+        kind,
+        (await surfaceTexts(WINDOW)).filter(text =>
+          text.includes('Inspect Dev Container'),
+        ),
+      ]);
+      await closeWindow(WINDOW);
+    }
+    deepStrictEqual(
+      shown,
+      VOLUME_CONTENTS.map(([kind]) => [kind, []]),
     );
   });
 });

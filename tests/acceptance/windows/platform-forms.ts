@@ -357,6 +357,22 @@ export function engineFakesSkipped(
 }
 
 /**
+ * Skips the row on every client but a Windows one, saying why: the criterion it asserts is given a Windows local folder
+ * window, which no other client has. `context` is the row's or the hook's `this`.
+ */
+export function skipOffWindowsClient(
+  context: {skip(): never},
+  platform: string = process.platform,
+): void {
+  if (platform !== 'win32') {
+    console.log(
+      'skipped: the criterion is given a Windows local folder window, which this client has not',
+    );
+    context.skip();
+  }
+}
+
+/**
  * Skips the row on Windows, naming card #3421: the row fakes how the engine answers with a program at
  * `dev.containers.dockerPath`, which the engine address of `tools/engine-stand-in.ts` takes over on every client
  * (reading-2828-engine-fakes). `context` is the row's or the hook's `this`.
@@ -391,4 +407,40 @@ export function cliReadsImageWithoutPull(
  */
 export function isUriAddress(address: string): boolean {
   return /^[A-Za-z][A-Za-z0-9+.-]+:/.test(address);
+}
+
+/**
+ * The program of a ProxyCommand that joins the client's stdin and stdout to `%h:%p`: the relay a row writes where the
+ * client has no `nc`, as a Windows client has none.
+ */
+export const PROXY_RELAY_SOURCE = `const net = require('node:net');
+const socket = net.connect(Number(process.argv[3]), process.argv[2]);
+process.stdin.pipe(socket);
+socket.pipe(process.stdout);
+socket.on('error', () => process.exit(1));
+socket.on('close', () => process.exit(0));
+`;
+
+/**
+ * The ProxyCommand line of a row that wants `nc %h %p`: that on Linux and macOS, and on Windows, which has no `nc`, the
+ * run's own node with the relay script `relay` (`PROXY_RELAY_SOURCE` in a file), each path in quotes and with `/`.
+ */
+export function proxyCommandOf(
+  relay: string,
+  platform: string = process.platform,
+  node: string = process.execPath,
+): string {
+  return platform === 'win32'
+    ? `ProxyCommand ${quotedWithSlashes(node)} ${quotedWithSlashes(relay)} %h %p`
+    : 'ProxyCommand nc %h %p';
+}
+
+/** A file path in double quotes with `/` between its segments, as a ProxyCommand line of a Windows client takes it. */
+function quotedWithSlashes(file: string): string {
+  return `"${file.split('\\').join('/')}"`;
+}
+
+/** Whether the client has an `nc` of its own on its PATH: a Windows client has none. */
+export function clientHasNc(platform: string = process.platform): boolean {
+  return platform !== 'win32';
 }

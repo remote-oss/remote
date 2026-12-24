@@ -214,6 +214,47 @@ export function payloadRecordOf(
   return 'malformed' in parsed ? parsed : {record: recordOf(parsed.json)};
 }
 
+/** The prefix of a dev container window's remote authority. */
+const AUTHORITY_PREFIX = 'dev-container+';
+
+/**
+ * The payload of a dev container window's remote authority: what follows `dev-container+`, up to the `@` (or `%40`)
+ * before the outer hop of a window reached through another remote. Core splits the chain there and passes the
+ * container's resolver only its own segment. None for another authority.
+ */
+export function windowPayloadOf(
+  authority: string | undefined,
+): string | undefined {
+  if (authority?.startsWith(AUTHORITY_PREFIX) !== true) {
+    return undefined;
+  }
+  const [payload = ''] = authority
+    .slice(AUTHORITY_PREFIX.length)
+    .split(/@|%40/u, 1);
+  return payload;
+}
+
+/**
+ * The outer hop of a dev container window reached through another remote: the authority chain after the window's own
+ * segment, which a window opened from it keeps so that it reaches the same host. Core splits the chain at each `@` or
+ * `%40` ([oss] src/vs/workbench/api/common/extHostExtensionService.ts, `$resolveAuthority`), so both separate the hops
+ * here; lib-authority decodes the chain and encodes the outer hop, as the clone's own outer hop is encoded. None for a
+ * window on this machine, another authority, or a chain lib-authority refuses.
+ */
+export function windowOuterHopOf(
+  authority: string | undefined,
+): string | undefined {
+  if (authority?.startsWith(AUTHORITY_PREFIX) !== true) {
+    return undefined;
+  }
+  const decoded = decodeAuthority(authority.replaceAll('%40', '@'));
+  if ('malformed' in decoded || decoded.family !== 'dev-container') {
+    return undefined;
+  }
+  const outer = 'outer' in decoded.target ? decoded.target.outer : undefined;
+  return outer === undefined ? undefined : encodeAuthority(outer);
+}
+
 /** Reads a payload: a folder target, the legacy host path, or why it is neither. */
 export function devContainerTargetOf(
   payload: string,

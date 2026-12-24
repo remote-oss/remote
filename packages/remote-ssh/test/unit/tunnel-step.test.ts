@@ -16,7 +16,13 @@ import {
   openTunnelStep,
 } from '../../src/pipeline/tunnel-step.ts';
 import type {ConnectionLease} from '../../src/pipeline/steps.ts';
-import {emptyRecording, INPUT, leaseOf, STARTED} from './pipeline.fixture.ts';
+import {
+  DIRECT_TARGET,
+  emptyRecording,
+  INPUT,
+  leaseOf,
+  STARTED,
+} from './pipeline.fixture.ts';
 
 const SOCKS_SETTINGS: TunnelSettings = {
   listenOnSocket: false,
@@ -38,6 +44,7 @@ const ENVIRONMENT = {
 /** What only the terminal paths use; the SOCKS path must not touch any of it. */
 const TERMINAL_NOT_USED = {
   terminals: new RecordingTerminals(),
+  tunnelTarget: () => DIRECT_TARGET,
   tunnelInvocation: (): never => {
     throw new Error('the SOCKS path starts no ssh');
   },

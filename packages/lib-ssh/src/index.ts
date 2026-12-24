@@ -161,8 +161,10 @@ export {
 export {interpreterOfPlatform} from './connection-server/powershell-session.ts';
 export {
   firstSetupMarker,
+  type LoginTarget,
   type SetupMarker,
   setupMarkerOf,
+  targetAuthenticated,
 } from './diagnostics/setup-report.ts';
 export {
   type ConnectionEvent,

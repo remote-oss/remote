@@ -9,7 +9,11 @@ import path from 'node:path';
 import {promisify} from 'node:util';
 import {dockerWrapper} from './dev-containers-view.ts';
 import {setUserSetting} from './folder-windows.ts';
-import {activationLines, newlyOpenWindows} from './new-windows.ts';
+import {
+  activationLines,
+  activationsIn,
+  newlyOpenWindows,
+} from './new-windows.ts';
 import {chosenUntilClosed, pageOpenedSince} from './pick-retry.ts';
 import {
   activeEditorOf,
@@ -182,6 +186,24 @@ export const ATTACH_FAILED = [
   coreButtons(['Close Remote', 'More Actions...', 'Retry']),
 ];
 
+/**
+ * Answers the failed attach's dialog at `address` with Close Remote, and waits for the empty window it reloads the failed
+ * one as, under a name that is not in `known` (the windows open when the dialog showed). The cleanup must see that window,
+ * or the next row or file takes it for the window its own attach opens.
+ */
+export async function closedRemoteAt(
+  address: string,
+  known: readonly string[],
+): Promise<void> {
+  await answerDialogAt(address, 'Close Remote');
+  await waitFor(
+    'the empty window Close Remote opens',
+    () =>
+      Promise.resolve(openWindowNames().some(each => !known.includes(each))),
+    60_000,
+  );
+}
+
 /** Picks the container `name` after it started, and gives the dialog of the new window (7.E4), answered with Close Remote. */
 export async function attachFailure(name: string): Promise<unknown[]> {
   const before = windowNames();
@@ -193,20 +215,7 @@ export async function attachFailure(name: string): Promise<unknown[]> {
       240_000,
       earlierPages,
     );
-    const failed = windowNames().find(each => !before.includes(each));
-    await answerDialogAt(address, 'Close Remote');
-    // Close Remote reloads the failed window as an empty local one under a new name; the cleanup must see it, or the
-    // next row or file takes it for the window its own attach opens.
-    await waitFor(
-      'the empty window Close Remote opens',
-      () =>
-        Promise.resolve(
-          openWindowNames().some(
-            each => !before.includes(each) && each !== failed,
-          ),
-        ),
-      60_000,
-    );
+    await closedRemoteAt(address, windowNames());
     return [dialog.details, dialog.buttons];
   } finally {
     await closedSince(before);
@@ -382,14 +391,32 @@ export async function attachedAfter(
   const recorded = recordLines().length;
   const pagesBefore = await pageAddresses();
   const openAtStart = openWindowNames();
+  const activationsAtStart = new Map(
+    windowNames().map(name => [name, activationsIn(windowEvents(name))]),
+  );
+  // A window that takes the name of one open at the start has the name's agent activate again, and the attach has
+  // opened a page that was not there before; a reload activates the agent too, and opens no page.
+  let pageOpened = false;
   function newWindows(): string[] {
-    return newlyOpenWindows(openWindowNames(), before, openAtStart);
+    return newlyOpenWindows(
+      openWindowNames(),
+      before,
+      openAtStart,
+      name =>
+        pageOpened &&
+        activationsIn(windowEvents(name)) > (activationsAtStart.get(name) ?? 0),
+    );
   }
   await attach();
   try {
     await waitFor(
       'a new window',
-      () => Promise.resolve(newWindows().length > 0),
+      async () => {
+        pageOpened = (await pageAddresses()).some(
+          address => !pagesBefore.includes(address),
+        );
+        return newWindows().length > 0;
+      },
       120_000,
     );
   } catch (caught) {

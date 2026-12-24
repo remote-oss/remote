@@ -8,12 +8,21 @@ import {MemorySink} from 'lib-log/testing/memory-sink';
 import type {ExecServer} from 'lib-server';
 import {localExecServer} from 'lib-server/testing/local-exec-server';
 import {CONTEXT_NAMES} from '../../src/cli/cli-paths.ts';
+import type {CliBridge} from '../../src/cli/cli-bridge.ts';
 import type {CliTarget} from '../../src/cli/cli-arguments.ts';
 import type {PlaceRequest, PlaceResult} from '../../src/cli/placed-cli.ts';
 import {describeHostScriptRuns} from '../../../../tools/platform-scope.ts';
 import {sshHostOf} from '../../src/connect/ssh-connect.ts';
 
 const NEVER = new AbortController().signal;
+
+/** A CLI placed on the host, as the placement port answers. */
+const PLACED_CLI = {
+  node: '/srv/node',
+  entry: '/srv/cli/devcontainer.js',
+  preload: '/srv/cli/preload.js',
+  editorModules: ['/srv/node_modules'],
+};
 
 const TARGET: CliTarget = {
   workspaceFolder: '/home/dev/proj',
@@ -180,6 +189,35 @@ async function hostOf(made: ReturnType<typeof composed>['made']) {
     throw new Error(host.detail);
   }
   return host;
+}
+
+/** The `COMPOSE_FILE` the CLI of a `platform` host is run with when `bridgeOf` makes the bridge that reads `target`, the host having `files`. */
+async function composeFileOfRun(
+  platform: string,
+  files: Record<string, string>,
+  bridgeOf: (host: Awaited<ReturnType<typeof hostOf>>) => CliBridge,
+  target: CliTarget,
+): Promise<string | undefined> {
+  const environments: Array<Record<string, string> | undefined> = [];
+  const {made} = composed(
+    serverOf(
+      {USER: 'dev'},
+      files,
+      platform,
+      [],
+      [],
+      {folders: [], removed: [], written: {}, failWrite: false},
+      environments,
+    ),
+    {placement: {kind: 'placed', placed: PLACED_CLI}},
+  );
+  await bridgeOf(await hostOf(made)).readConfiguration(
+    target,
+    undefined,
+    () => undefined,
+    NEVER,
+  );
+  return environments[0]?.COMPOSE_FILE;
 }
 
 describe('the SSH side of the connector (card #3245)', () => {
@@ -352,6 +390,32 @@ describe('the SSH side of the connector (card #3245)', () => {
     );
   });
 
+  it('F-0413 6.4a (c5999-ssh-delimiter): the Compose file list a bridge gives the CLI the SSH host runs is joined with the delimiter of the host’s platform, `;` for Windows and `:` for any other', async () => {
+    const lists: Array<string | undefined> = [];
+    for (const platform of ['win32', 'linux', 'darwin']) {
+      const separator = platform === 'win32' ? '\\' : '/';
+      const folder = platform === 'win32' ? 'C:\\proj' : '/home/dev/proj';
+      const target = {
+        ...TARGET,
+        workspaceFolder: folder,
+        configFile: `${folder}${separator}devcontainer.json`,
+      };
+      lists.push(
+        await composeFileOfRun(
+          platform,
+          {
+            [target.configFile]: '{"dockerComposeFile": [], "service": "app"}',
+            [`${folder}${separator}.env`]:
+              'COMPOSE_FILE=a.yml,b.yml\nCOMPOSE_PATH_SEPARATOR=,\n',
+          },
+          host => host.cliFor({}),
+          target,
+        ),
+      );
+    }
+    deepStrictEqual(lists, ['a.yml;b.yml', 'a.yml:b.yml', 'a.yml:b.yml']);
+  });
+
   it('F-1302 7.E1: an exec server that refuses its environment with a text that is no error makes no host, and says that text', async () => {
     const server = serverOf({USER: 'dev'});
     // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors -- the row feeds a rejection that is not an Error
@@ -425,6 +489,20 @@ describe('the SSH side of the connector (card #3245)', () => {
       );
       return {host, tree};
     }
+
+    it('F-1005 AC-19, AC-40: the Docker configuration of the host is the text of `.docker/config.json` in the home of the host’s user, and none when the file is not there', async () => {
+      const {host} = await hostOnThisMachine();
+      const absent = await host.dockerConfiguration(NEVER);
+      mkdirSync(path.join(temporary, '.docker'));
+      writeFileSync(
+        path.join(temporary, '.docker', 'config.json'),
+        '{"credsStore": "desktop"}',
+      );
+      deepStrictEqual(
+        [absent, await host.dockerConfiguration(NEVER)],
+        [undefined, '{"credsStore": "desktop"}'],
+      );
+    });
 
     it('F-1302 AC-12: a stand-in is a new folder of the host user alone, made by the host’s shell, never the same twice, never through mkdirp, and removed through the exec server', async () => {
       const {host, tree} = await hostOnThisMachine();
@@ -552,6 +630,25 @@ describe('the SSH side of the connector (card #3245)', () => {
     deepStrictEqual(
       [reads, result.kind, placements.length],
       [[], 'spawnFailed', 1],
+    );
+  });
+
+  it('F-0413 6.4a (c5999-ssh-volume): a volume’s bridge leaves the editor’s Compose file list as it is, since its files are the volume’s text', async () => {
+    deepStrictEqual(
+      await composeFileOfRun(
+        'linux',
+        {},
+        host =>
+          host.volumeBridgeFor(
+            {COMPOSE_FILE: 'a.yml,b.yml', COMPOSE_PATH_SEPARATOR: ','},
+            {
+              configText: '{"dockerComposeFile": [], "service": "app"}',
+              rewrite: () => undefined,
+            },
+          ),
+        TARGET,
+      ),
+      'a.yml,b.yml',
     );
   });
 });

@@ -16,6 +16,7 @@ import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {parse as parseYaml} from 'yaml';
 import {
+  nonEmptyLines,
   runPowerShellStepScript,
   stepScript,
   workflowText,
@@ -165,10 +166,7 @@ function runStep(runner: FakeRunner): ExtractEnd {
       status: ended.status,
       lines: inTemp(ended.lines, folder),
       calls: inTemp(ended.calls, folder),
-      paths: inTemp(
-        readFileSync(pathFile, 'utf8').split('\n').filter(Boolean),
-        folder,
-      ),
+      paths: inTemp(nonEmptyLines(readFileSync(pathFile, 'utf8')), folder),
       home: existsSync(home),
     };
   } finally {

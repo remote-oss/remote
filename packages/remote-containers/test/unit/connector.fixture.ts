@@ -16,6 +16,8 @@ import type {
   CliTarget,
 } from '../../src/cli/cli-arguments.ts';
 import type {KeyringFile} from '../../src/personalization/gpg-agent.ts';
+import type {GpgAgentLaunch} from '../../src/relays/host-gpg.ts';
+import type {SshGnupg} from '../../src/relays/ssh-gnupg.ts';
 import type {BootstrapCli} from '../../src/cli/bootstrap-cli.ts';
 import type {NodeCliPorts} from '../../src/cli/node-cli-ports.ts';
 import type {ContainerEnvironment} from '../../src/relays/container-environment.ts';
@@ -271,6 +273,18 @@ export interface Scene {
   gpgStatus: number;
   gpgSocket: string;
   gpgHome: string;
+  /** The keyboxd socket the container's gpgconf names, or none. */
+  gpgKeyboxdSocket: string | undefined;
+  /** Whether the machine's GnuPG is in keyboxd mode, and the paths the `keyboxd` kind was made for. */
+  hostKeyboxd: boolean;
+  keyboxdKindsAsked: string[];
+  /** The lines the reading of the container's GnuPG home prints, the host's exported keys (none by default) and how often they were asked, the exit status of the import and the imports' scripts, and the order of the reading, the copies and the import. */
+  containerGnupg: string[];
+  hostKeysText: string | undefined;
+  hostKeysAsked: number;
+  gpgImportStatus: number;
+  gpgImports: string[];
+  gpgOrder: string[];
   /** How many times the container was asked, the exit status of each copy of a keyring file, and those scripts with their command line and environment. */
   gpgAsks: number;
   gpgCopyStatus: number;
@@ -278,6 +292,12 @@ export interface Scene {
   /** The files of the machine's keyring, and the paths the `gpg` kind was made for. */
   hostKeyring: KeyringFile[];
   gpgKindsAsked: string[];
+  /** The SSH host each ask for the `gpg` kind and the `keyboxd` kind named, in order: none when the kind is for this machine. */
+  gpgKindHosts: Array<SshGnupg | undefined>;
+  keyboxdKindHosts: Array<SshGnupg | undefined>;
+  /** What starting the machine's GnuPG agent comes to, and how many times it was asked to. */
+  gpgLaunch: GpgAgentLaunch;
+  gpgLaunches: number;
   /** The `containerEnv` of each ask for the relay kinds, in order. */
   relayKindsAsked: ContainerEnvironment[];
   /** The display mounts a container the connector creates gets; none by default. */
@@ -575,6 +595,12 @@ function volumeDependenciesOf(
       scene.volumeCalls.push(`addConfiguration ${bootstrap} ${folder}`);
       return Promise.resolve('written');
     },
+    copyConfiguration: (bootstrap, external) => {
+      scene.volumeCalls.push(`copyConfiguration ${bootstrap} ${external.file}`);
+      return Promise.resolve({
+        file: '/tmp/external-configuration/.devcontainer/devcontainer.json',
+      });
+    },
   };
 }
 
@@ -652,11 +678,24 @@ export function sceneOf(
     gpgStatus: 3,
     gpgSocket: '/home/node/.gnupg/S.gpg-agent',
     gpgHome: '/home/node/.gnupg',
+    gpgKeyboxdSocket: undefined,
+    hostKeyboxd: false,
+    keyboxdKindsAsked: [],
+    containerGnupg: [],
+    hostKeysText: undefined,
+    hostKeysAsked: 0,
+    gpgImportStatus: 0,
+    gpgImports: [],
+    gpgOrder: [],
     gpgAsks: 0,
     gpgCopyStatus: 0,
     gpgCopies: [],
     hostKeyring: [],
     gpgKindsAsked: [],
+    gpgKindHosts: [],
+    keyboxdKindHosts: [],
+    gpgLaunch: {kind: 'launched'},
+    gpgLaunches: 0,
     relayKindsAsked: [],
     displayMounts: [],
     displayMountsAsked: [],
@@ -848,9 +887,33 @@ export function sceneOf(
         scene.gpgAsks += 1;
         if (scene.gpgStatus === 0) {
           process.print(`socket ${scene.gpgSocket}\nhome ${scene.gpgHome}\n`);
+          if (scene.gpgKeyboxdSocket !== undefined) {
+            process.print(`keyboxd ${scene.gpgKeyboxdSocket}\n`);
+          }
         }
         process.exit(scene.gpgStatus);
         return;
+      }
+      if (script.includes('public-keys.d/pubring.db')) {
+        scene.gpgOrder.push('read');
+        for (const line of scene.containerGnupg) {
+          process.print(`${line}\n`);
+        }
+        process.exit(0);
+        return;
+      }
+      if (script.includes('gpg --homedir')) {
+        scene.gpgOrder.push('import');
+        scene.gpgImports.push(
+          `${process.argv.join(' ')} ${JSON.stringify(process.environment)}\n${script}`,
+        );
+        process.exit(scene.gpgImportStatus);
+        return;
+      }
+      if (script.includes('REMOTE_OSS_GPG_FILE')) {
+        scene.gpgOrder.push(
+          `copy ${/"REMOTE_OSS_GPG_FILE":"([^"]+)"/u.exec(JSON.stringify(process.environment))?.[1] ?? ''}`,
+        );
       }
       if (script.includes('REMOTE_OSS_GPG_HOME')) {
         scene.gpgCopies.push(
@@ -1354,8 +1417,9 @@ export function sceneOf(
     randomUuid: () => scene.uuid,
     hostDockerConfiguration: () =>
       Promise.resolve(scene.hostDockerConfiguration),
-    gpgRelayKind: socketPath => {
+    gpgRelayKind: (socketPath, sshGnupg) => {
       scene.gpgKindsAsked.push(socketPath);
+      scene.gpgKindHosts.push(sshGnupg);
       return {
         kind: 'gpg',
         variables: () => ({}),
@@ -1363,7 +1427,27 @@ export function sceneOf(
         connect: () => Promise.reject(new Error('no host agent in a row')),
       };
     },
-    hostKeyring: () => Promise.resolve(scene.hostKeyring),
+    hostKeys: () => {
+      scene.hostKeysAsked += 1;
+      return Promise.resolve(scene.hostKeysText);
+    },
+    keyboxdRelayKind: (socketPath, sshGnupg) => {
+      scene.keyboxdKindsAsked.push(socketPath);
+      scene.keyboxdKindHosts.push(sshGnupg);
+      return {
+        kind: 'keyboxd',
+        variables: () => ({}),
+        exactPath: socketPath,
+        connect: () => Promise.reject(new Error('no host keyboxd in a row')),
+      };
+    },
+    launchGpgAgent: () => {
+      scene.gpgLaunches += 1;
+      scene.lifecycleRuns.push('gpg launch');
+      return Promise.resolve(scene.gpgLaunch);
+    },
+    hostKeyring: () =>
+      Promise.resolve({keyboxd: scene.hostKeyboxd, files: scene.hostKeyring}),
     hostGitConfig: () => {
       scene.hostConfigAsked += 1;
       return {

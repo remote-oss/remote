@@ -457,6 +457,57 @@ describe('Reopen in Container', () => {
     );
   });
 
+  it('F-0401 AC-14, F-0410 AC-19 (c5965-recovery-retry): in a Recovery Container window the command leaves the recovery container and opens the volume’s own clone, with no host route, trust check or configuration pick', async () => {
+    const state = setup();
+    state.remoteName = 'dev-container';
+    state.folders = [
+      {scheme: 'vscode-remote', fsPath: '/workspaces/p', path: '/workspaces/p'},
+    ];
+    state.recoveryRetry = 'vscode-remote://dev-container+76/workspaces/p';
+    const {lines} = await reopened(state);
+    deepStrictEqual(
+      [state.reopenedAt, state.left, state.order, state.calls, lines],
+      [
+        ['vscode-remote://dev-container+76/workspaces/p'],
+        1,
+        ['leave'],
+        [],
+        [
+          "info: Reopen in Container builds the volume's dev container again from its working tree",
+        ],
+      ],
+    );
+  });
+
+  it('F-0401 AC-6: a dev container window that is not a Recovery Container window, and either rebuild variant in one that is, open nothing', async () => {
+    const plain = setup();
+    plain.remoteName = 'dev-container';
+    plain.folders = [
+      {scheme: 'vscode-remote', fsPath: '/workspaces/p', path: '/workspaces/p'},
+    ];
+    const plainLines = (await reopened(plain)).lines;
+    const variants = [];
+    for (const buildNoCache of [false, true]) {
+      const state = setup();
+      state.remoteName = 'dev-container';
+      state.recoveryRetry = 'vscode-remote://dev-container+76/workspaces/p';
+      await reopened(state, {buildNoCache});
+      variants.push([state.reopenedAt, state.left]);
+    }
+    deepStrictEqual(
+      [plain.reopenedAt, plain.left, plainLines, variants],
+      [
+        [],
+        0,
+        ['info: Reopen in Container does nothing in this window'],
+        [
+          [[], 0],
+          [[], 0],
+        ],
+      ],
+    );
+  });
+
   it('F-0401 6.5: a remote window with a workspace file does nothing and shows nothing', async () => {
     const state = setup();
     state.remoteName = 'dev-container';

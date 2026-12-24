@@ -790,6 +790,34 @@ describe('the window side of the shared connection (S9)', () => {
     );
   });
 
+  it('sends a script that is asked to go compressed to the helper’s session compressed, and a plain one as it is (card #6010)', async () => {
+    const {connection, outcome} = await connectFirst();
+    authenticate(sshRuns.started[0]);
+    await outcome;
+    const request = {
+      script: 'echo hello',
+      environment: {},
+      inputBase64: null,
+      deadlineMilliseconds: 1000,
+    };
+    void connection.runOnSession(
+      {...request, compressed: true},
+      () => undefined,
+      5000,
+    );
+    await drive();
+    const sent = new TextDecoder().decode(
+      Buffer.concat(sshRuns.started[0]?.input ?? []),
+    );
+    deepStrictEqual(
+      [
+        sent.includes(`REMOTE_OSS_SCRIPT=$(printf '%s' '`),
+        sent.includes("sh -c 'echo hello'"),
+      ],
+      [true, false],
+    );
+  });
+
   it('gives each script its own lines when two run through one connection', async () => {
     const {connection, outcome} = await connectFirst();
     authenticate(sshRuns.started[0]);

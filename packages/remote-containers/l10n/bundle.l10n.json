@@ -350,6 +350,7 @@
   "gpg-agent": "gpg-agent",
   "local": "local",
   "WSL": "WSL",
+  "SSH": "SSH",
   "Checking if WSL is installed.": "Checking if WSL is installed.",
   "Checking WSL version.": "Checking WSL version.",
   "A required feature is missing. Please reboot your machine to finalize the WSL setup if you haven't done so yet.": "A required feature is missing. Please reboot your machine to finalize the WSL setup if you haven't done so yet.",
