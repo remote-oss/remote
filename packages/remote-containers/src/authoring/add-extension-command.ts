@@ -242,6 +242,7 @@ export function addExtensionCommandOf(
     });
     if (target.kind === 'none') {
       logger.info('Add to devcontainer.json found no configuration file');
+      return {kind: 'cancelled'};
       const addFiles = text(ADD_TEMPLATES.S025);
       const answer = await ports.surfaces.showModal(text(ADD_TEMPLATES.S236), [
         addFiles,
