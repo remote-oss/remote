@@ -52,6 +52,7 @@ function wslScene(
   decide: (specification: WslProcessSpecification) => FakeRun = listing,
   mapper: PathMapper = MOUNTED,
   containerSettings: Parameters<typeof sceneOf>[0] = {},
+  preflight?: Parameters<typeof sceneOf>[1]['preflight'],
 ): {
   scene: Scene;
   started: WslProcessSpecification[];
@@ -64,6 +65,7 @@ function wslScene(
     [];
   const scene = sceneOf(containerSettings, {
     clientPlatform: platform,
+    ...(preflight === undefined ? {} : {preflight}),
     wslHosts: bridge => ({
       runner: createWslRunner(fake),
       settings: () => settings,
@@ -138,6 +140,40 @@ describe('the connector’s engine host per command (card containers-203, F-0207
       ],
       ['list', 1, true, true, ['Debian'], [], 0],
     );
+  });
+
+  it('F-0207 AC-20, BR-3 (#6119): with executeInWSL on, a Windows folder’s connect on a Windows with no Docker of its own checks the engine with the distro’s program and connects, where the same connect with it off fails for the missing program', async () => {
+    const noDocker = {
+      platform: 'win32',
+      programSearch: {
+        environment: {PATH: 'C:\\Empty'},
+        lookup: {windows: true, isFile: () => false},
+      },
+    };
+    const windowsFolder = devContainerPayloadOf({
+      ...FOLDER,
+      hostPath: 'C:\\work\\proj',
+      configFile: {
+        ...FOLDER.configFile,
+        fsPath: 'C:\\work\\proj\\.devcontainer\\devcontainer.json',
+        external: 'file:///c%3A/work/proj/.devcontainer/devcontainer.json',
+        path: '/c:/work/proj/.devcontainer/devcontainer.json',
+      },
+    });
+    const outcomes = [];
+    for (const executeInWSL of [true, false]) {
+      const {scene} = wslScene(
+        {executeInWSL, executeInWSLDistro: ''},
+        'win32',
+        listing,
+        MOUNTED,
+        {},
+        noDocker,
+      );
+      const result = await scene.connector.connect(inputOf(windowsFolder));
+      outcomes.push('kind' in result ? result.reason : 'connected');
+    }
+    deepStrictEqual(outcomes, ['connected', {id: 'S339'}]);
   });
 
   it('F-0207 BR-3, card #4979: the held connection of a connect with executeInWSL on says its engine runs in the distro, and one with it off says this machine', async () => {

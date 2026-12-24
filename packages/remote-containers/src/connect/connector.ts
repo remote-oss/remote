@@ -1435,13 +1435,15 @@ export function containerConnectorOf(
 
   /**
    * Takes the rebuild intent and then runs the resolve-time check of the engine. The intent is taken first, so a check
-   * that fails has dropped it and a Retry after it reconnects without a rebuild.
+   * that fails has dropped it and a Retry after it reconnects without a rebuild. An engine in a distro runs the
+   * distro's program, which is not looked up on this machine.
    */
   async function takenBeforeCheck(
     input: ConnectInput,
     engine: EngineHost,
     settings: Tools['settings'],
     base: string | undefined,
+    inDistro: boolean,
     cancellation: AbortSignal,
   ): Promise<{
     rebuild: {buildNoCache: boolean} | undefined;
@@ -1452,6 +1454,7 @@ export function containerConnectorOf(
     const checked = await secondCheck(
       {
         ...dependencies.preflight,
+        platform: inDistro ? 'linux' : dependencies.preflight.platform,
         engineFor: () => engine,
         dockerPath: () => settings.dockerPath,
       },
@@ -2273,6 +2276,7 @@ export function containerConnectorOf(
       engine,
       settings,
       folder.hostPath,
+      tools.engineHost === 'distro',
       cancellation,
     );
     if (failure !== undefined) {
@@ -3546,6 +3550,7 @@ export function containerConnectorOf(
       engine,
       settings,
       undefined,
+      false,
       cancellation,
     );
     if (failure !== undefined) {

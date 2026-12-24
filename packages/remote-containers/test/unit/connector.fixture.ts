@@ -44,6 +44,7 @@ import type {
   EngineOptions,
   EngineRunOutcome,
 } from '../../src/engine/engine-host.ts';
+import type {PreflightDependencies} from '../../src/engine/preflight.ts';
 import {cacheVolumeOf} from '../../src/lifecycle/cache-volume.ts';
 import {settings} from '../../src/identifiers.generated.ts';
 import type {ShutdownRequest} from '../../src/shutdown/protocol.ts';
@@ -620,6 +621,8 @@ export function sceneOf(
       bridge: CliBridge,
     ) => SshConnectDependencies;
     clientPlatform?: string;
+    /** The platform and the program search of the resolve-time check, the editor's machine's own. */
+    preflight?: Pick<PreflightDependencies, 'platform' | 'programSearch'>;
   } = {},
 ): Scene {
   const sink = new MemorySink();
@@ -1318,6 +1321,7 @@ export function sceneOf(
       },
       translate: template => template,
       dialogs: silentDialogs(),
+      ...options.preflight,
     },
     get editorEnvironment() {
       return {
