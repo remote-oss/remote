@@ -259,6 +259,7 @@
     "containers-agent": {
       "agent-reachable.test.ts": 0.6,
       "agent-reconnect.test.ts": 1.5,
+      "dotfiles-agent.test.ts": 6,
       "gpg-agent.test.ts": 4
     },
     "containers-agent-keyboxd": {"gpg-keyboxd.test.ts": 3},

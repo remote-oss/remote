@@ -45,6 +45,17 @@ async function read(
   return {read: result, argv, lines: sink.lines.map(line => line.message)};
 }
 
+/** A `config` Compose refused, with `boom` as its error. */
+const refused: EngineRunOutcome = {
+  kind: 'ran',
+  status: 1,
+  stdout: '',
+  stderr: 'boom',
+};
+
+/** The line that Compose's own error makes. */
+const REFUSED_LINE = 'Compose config ended with status 1: boom';
+
 /** A successful run that printed `stdout`. */
 function printed(stdout: string): EngineRunOutcome {
   return {kind: 'ran', status: 0, stdout, stderr: ''};
@@ -206,6 +217,93 @@ describe('the Compose model of a configuration (F-0413, brief-compose §2.1)', (
       kind: 'rejected',
       detail: 'Compose ended with status undefined',
     });
+  });
+
+  it('F-0413 AC-27, 7.E10: a compose file the YAML parser rejects is named in the lines, with the position of its error', async () => {
+    const {lines} = await read(
+      {outcome: refused, files: {'/w/a.yml': 'services: [unclosed\n'}},
+      ['/w/a.yml'],
+    );
+    deepStrictEqual(lines, [
+      REFUSED_LINE,
+      'compose: /w/a.yml could not be parsed at line 2, column 1',
+    ]);
+  });
+
+  it('F-0413 AC-27, 7.E10: a service with no name is named in the lines, whether its key is empty, null or a bare colon', async () => {
+    const lines: string[][] = [];
+    for (const key of ['', '""', '~']) {
+      lines.push(
+        (
+          await read(
+            {
+              outcome: refused,
+              files: {'/w/a.yml': `services:\n  ${key}:\n    image: x\n`},
+            },
+            ['/w/a.yml'],
+          )
+        ).lines,
+      );
+    }
+    deepStrictEqual(lines, [
+      [REFUSED_LINE, 'compose: /w/a.yml has a service without a name'],
+      [REFUSED_LINE, 'compose: /w/a.yml has a service without a name'],
+      [REFUSED_LINE, 'compose: /w/a.yml has a service without a name'],
+    ]);
+  });
+
+  it('F-0413 AC-27, 7.E10: files that parse, with named services, add no line', async () => {
+    const {lines} = await read(
+      {
+        outcome: refused,
+        files: {
+          '/w/a.yml': 'services:\n  app:\n    image: x\n',
+          '/w/b.yml': 'name: only\n',
+        },
+      },
+      ['/w/a.yml', '/w/b.yml'],
+    );
+    deepStrictEqual(lines, [REFUSED_LINE]);
+  });
+
+  it('F-0413 AC-27, 7.E10: the first file in the order of -f that fails is the one named, and only it', async () => {
+    const {lines} = await read(
+      {
+        outcome: refused,
+        files: {
+          '/w/a.yml': 'services:\n  app:\n    image: x\n',
+          '/w/b.yml': 'services:\n  :\n    image: x\n',
+          '/w/c.yml': 'services: [unclosed\n',
+        },
+      },
+      ['/w/a.yml', '/w/b.yml', '/w/c.yml'],
+    );
+    deepStrictEqual(lines, [
+      REFUSED_LINE,
+      'compose: /w/b.yml has a service without a name',
+    ]);
+  });
+
+  it('F-0413 AC-27, 7.E10: a file that cannot be read is skipped, and the files after it are still checked', async () => {
+    const {lines} = await read(
+      {outcome: refused, files: {'/w/b.yml': 'services:\n  :\n    image: x\n'}},
+      ['/w/missing.yml', '/w/b.yml'],
+    );
+    deepStrictEqual(lines, [
+      REFUSED_LINE,
+      'compose: /w/b.yml has a service without a name',
+    ]);
+  });
+
+  it('F-0413 AC-27, 7.E10: the text of the failing file reaches the lines in no case', async () => {
+    const {lines} = await read(
+      {outcome: refused, files: {'/w/a.yml': 'services: [unclosed\n'}},
+      ['/w/a.yml'],
+    );
+    deepStrictEqual(
+      lines.filter(line => line.includes('unclosed')),
+      [],
+    );
   });
 
   it('F-0413 AC-20: a Compose that cannot start rejects the model with the system’s message', async () => {
