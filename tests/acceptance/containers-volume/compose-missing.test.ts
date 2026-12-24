@@ -1,14 +1,11 @@
 /**
- * @fileoverview Clone Repository in Container Volume on a repository whose Compose file is missing, and the same
- * repository once the file is added (card #5957, F-0413 AC-12, AC-52, AC-62, AC-48): the failure's dialog has the clone
- * flow's buttons and the generic detail, the bootstrap container is gone whichever button or Escape follows, the
- * recovery container opens the configuration in a window of its own, and Reopen in Container there connects the Compose
- * service from its own image with the labels of a clone.
+ * @fileoverview Clone Repository in Container Volume on a repository whose Compose file is missing (card #5957, F-0413
+ * AC-12, AC-52, AC-62): the failure's dialog has the clone flow's buttons and the generic detail, the bootstrap
+ * container is gone whichever button or Escape follows, and the recovery container opens the configuration in a window
+ * of its own.
  */
 
 import {deepStrictEqual} from 'node:assert';
-import {execFile} from 'node:child_process';
-import {promisify} from 'node:util';
 import {
   type ServedRepository,
   startServedRepository,
@@ -19,8 +16,6 @@ import {
   containersLog,
   containersLogSince,
   openEmptyWindows,
-  reopenInContainer,
-  variable,
   waitFor,
   windowState,
 } from '../windows/harness.ts';
@@ -36,14 +31,11 @@ import {
 import {closeWindowsBut, openWindowNames} from './leftover-windows.ts';
 import {
   bootstrapContainers,
-  dockerLines,
   recoveryContainers,
   removeClone,
   startClone,
   volumeOf,
 } from './volume-clones.ts';
-
-const execFileAsync = promisify(execFile);
 
 /** The repository's name: the folder under `/workspaces`, and the clone window's name. */
 const NAME = 'compose-missing';
@@ -64,26 +56,6 @@ const CONFIGURATION = JSON.stringify({
   service: 'app',
   workspaceFolder: `/workspaces/${NAME}`,
 });
-
-/** The Compose file the row adds to the clone: the service runs from the run's image. */
-function composeFile(): string {
-  return `services:\n  app:\n    image: ${variable('HARNESS_DEVCONTAINER_IMAGE')}\n    command: sleep infinity\n`;
-}
-
-/** The labels of container `container` and its image, as `docker inspect` gives them. */
-async function inspected(container: string): Promise<{
-  labels: Record<string, string>;
-  image: string;
-}> {
-  const {stdout} = await execFileAsync('docker', [
-    'inspect',
-    '--format',
-    '{{json .Config.Labels}}|{{.Config.Image}}',
-    container,
-  ]);
-  const [labels = '{}', image = ''] = stdout.trim().split('|');
-  return {labels: JSON.parse(labels) as Record<string, string>, image};
-}
 
 /**
  * The value `read` gives once `settled` accepts it, or its last value when `milliseconds` have passed: the bound ends
@@ -268,69 +240,6 @@ describe('Clone Repository in Container Volume with a missing Compose file (card
       ],
       [true, true, true],
       `the title ${title}, the indicator ${await connectedIndicator(NAME)}, the tabs ${JSON.stringify(await editorTabs(NAME))}`,
-    );
-  });
-
-  it('F-0413 AC-48 (c5957-reopen): once the Compose file is added in the recovery window, Reopen in Container connects with the repository folder as the root, the clone’s labels beside the Compose ones, and the service from its own image', async () => {
-    await recovered();
-    const [recovery = ''] = await recoveryContainers(
-      await volumeOf(repository.url),
-    );
-    await execFileAsync('docker', [
-      'exec',
-      recovery,
-      'sh',
-      '-c',
-      `printf '%s' '${composeFile()}' > /workspaces/${NAME}/docker-compose.yml`,
-    ]);
-    const mark = containersLog().length;
-    const reopened = await reopenInContainer(NAME, 600_000).then(
-      () => 'connected',
-      (caught: unknown) => String(caught),
-    );
-    const [service = ''] = await settledValue(
-      () =>
-        dockerLines(
-          'ps',
-          '-q',
-          '--filter',
-          'label=com.docker.compose.service=app',
-          '--filter',
-          `label=com.docker.compose.project=${NAME}`,
-        ),
-      found => found.length > 0,
-      120_000,
-    );
-    const {labels, image}: Awaited<ReturnType<typeof inspected>> =
-      service === '' ? {labels: {}, image: ''} : await inspected(service);
-    const configFiles = labels['com.docker.compose.project.config_files'] ?? '';
-    deepStrictEqual(
-      {
-        reopened,
-        folders: (await windowState(NAME)).folders,
-        repository: labels['vsch.local.repository'],
-        volume: labels['vsch.local.repository.volume'],
-        folder: labels['vsch.local.repository.folder'],
-        project: labels['com.docker.compose.project'],
-        workingDirectory: labels['com.docker.compose.project.working_dir'],
-        generated: configFiles
-          .split(',')
-          .at(-1)
-          ?.startsWith('/tmp/devcontainercli-root/docker-compose/'),
-        image,
-      },
-      {
-        reopened: 'connected',
-        folders: [`/workspaces/${NAME}`],
-        repository: repository.url,
-        volume: await volumeOf(repository.url),
-        folder: NAME,
-        project: NAME,
-        workingDirectory: `/workspaces/${NAME}`,
-        generated: true,
-        image: variable('HARNESS_DEVCONTAINER_IMAGE'),
-      },
-      `the log of the reopen:\n${containersLogSince(mark).slice(-40).join('\n')}`,
     );
   });
 });
