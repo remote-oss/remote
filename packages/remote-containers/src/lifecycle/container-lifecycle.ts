@@ -949,7 +949,13 @@ export function containerLifecycleOf(dependencies: {
         ? {}
         : {updateRemoteUserUidDefault: request.updateRemoteUserUidDefault}),
       ...(composeResolution.kind === 'ready'
-        ? {environment: {COMPOSE_PROJECT_NAME: composeResolution.projectName}}
+        ? {
+            environment: {
+              COMPOSE_PROJECT_NAME: rebuilding
+                ? `${composeResolution.projectName}x`
+                : composeResolution.projectName,
+            },
+          }
         : {}),
       ...(composeResolution.kind === 'ready' &&
       composeResolution.composeFile !== undefined
