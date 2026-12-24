@@ -1,8 +1,8 @@
 /**
  * @fileoverview The dotfiles block in a container that a window on an SSH host reopened (card #5942, F-1007 AC-23): the
  * repository named in the client's User settings is cloned into the container of the host's own engine, its install
- * script runs after the postCreate command and before the postStart command, and the marker exists. The rebuild half of
- * the criterion is card #5954's, which fixes the rebuild on an SSH host.
+ * script runs after the postCreate command and before the postStart command, the marker exists, and Rebuild Container
+ * does it again.
  *
  * Linux only: the CLI-source editor needs the CLI archives, which only a job with their token can fetch.
  */
@@ -30,6 +30,7 @@ import {
   closeWindow,
   connectedToContainer,
   inWindow,
+  reloadingCommand,
   runLabelArguments,
   startInWindow,
   variable,
@@ -73,6 +74,7 @@ describe('the dotfiles block in a container of an SSH host (card #5942, F-1007 A
 
   /** The container of the window's folder on the host's engine, and what the block left in it. */
   async function reading(folder: string): Promise<{
+    container: string;
     order: string[];
     marker: string;
     target: string;
@@ -99,6 +101,7 @@ describe('the dotfiles block in a container of an SSH host (card #5942, F-1007 A
       return hostEngine.inHost('docker', 'exec', container, 'sh', '-c', script);
     }
     return {
+      container,
       order: (await inContainer(`cat ${ORDER_FILE}`))
         .split('\n')
         .filter(line => line !== ''),
@@ -111,7 +114,7 @@ describe('the dotfiles block in a container of an SSH host (card #5942, F-1007 A
     };
   }
 
-  it('F-1007 AC-23 (c5713-ssh-dotfiles-part): Reopen in Container from a window on the SSH host clones the repository into the container of the host’s engine, runs the install script between the post-create and post-start commands and writes the marker', async () => {
+  it('F-1007 AC-23 (c5713-ssh-dotfiles): Reopen in Container from a window on the SSH host clones the repository into the container of the host’s engine, runs the install script between the post-create and post-start commands and writes the marker, and Rebuild Container, which makes a new container, does the same again', async () => {
     const hostEngine = engineHost();
     const folder = `/home/engine/${NAME}`;
     await hostEngine.inHost('rm', '-rf', folder);
@@ -142,15 +145,21 @@ describe('the dotfiles block in a container of an SSH host (card #5942, F-1007 A
       );
       await startInWindow(NAME, 'remote-containers.reopenInContainer');
       await connectedToContainer(NAME, 900_000);
-      const reopened = await reading(folder);
+      const first = await reading(folder);
+      await reloadingCommand(NAME, 'remote-containers.rebuildContainer');
+      await connectedToContainer(NAME, 900_000);
+      const rebuilt = await reading(folder);
+      const done = {
+        order: ['postcreate', 'install', 'poststart'],
+        marker: 'marker',
+        target: 'target',
+      };
+      const {container: firstContainer, ...firstReading} = first;
+      const {container: rebuiltContainer, ...rebuiltReading} = rebuilt;
       deepStrictEqual(
-        reopened,
-        {
-          order: ['postcreate', 'install', 'poststart'],
-          marker: 'marker',
-          target: 'target',
-        },
-        `the order file, the marker and the clone after the reopen: ${JSON.stringify(reopened)}`,
+        [firstReading, rebuiltReading, rebuiltContainer !== firstContainer],
+        [done, done, true],
+        `the order file, the marker and the clone after the reopen and after the rebuild, and whether the rebuild made a new container: ${JSON.stringify([first, rebuilt])}`,
       );
     } finally {
       await closeWindow(NAME).catch(() => undefined);
