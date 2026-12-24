@@ -1,6 +1,7 @@
 import {deepStrictEqual} from 'node:assert';
 import path from 'node:path';
 import {REGISTER_WAIT_MILLISECONDS} from '../../src/shutdown/helper-request.ts';
+import {sameIdentity} from '../../src/shutdown/protocol.ts';
 import type {CliTarget} from '../../src/cli/cli-arguments.ts';
 import type {EngineRunOutcome} from '../../src/engine/engine-host.ts';
 import {containerSetupFailed} from '../../src/connect/failures.ts';
@@ -490,6 +491,42 @@ describe('the connector of a clone in a volume (card containers-151)', () => {
     deepStrictEqual(
       [registerAt >= 0, before.includes('volume'), before.includes('build')],
       [true, false, false],
+    );
+  });
+
+  it('F-0410 6.1 step 5, AC-30 (card #6075): a recovery window names the recovery container by its own volume and file, and a clone window on the same volume names its dev container, two identities the shutdown helper keeps apart', async () => {
+    const {recovery, scene} = pickedRecoveryScene();
+    await scene.connector.connect(inputOf(recovery));
+    const clone = volumeScene();
+    await clone.connector.connect(inputOf(VOLUME_PAYLOAD));
+    await new Promise(setImmediate);
+    clone.backgroundStages[0]?.ended();
+    const identities = [scene, clone].map(each =>
+      each.shutdownSent.find(request => request.type === 'register'),
+    );
+    const [recoveryIdentity, cloneIdentity] = identities.map(request =>
+      request !== undefined && 'identity' in request
+        ? request.identity
+        : undefined,
+    );
+    deepStrictEqual(
+      {
+        recovery: recoveryIdentity,
+        cloneHasFolder:
+          cloneIdentity !== undefined && 'folder' in cloneIdentity,
+        same:
+          recoveryIdentity !== undefined &&
+          cloneIdentity !== undefined &&
+          sameIdentity(recoveryIdentity, cloneIdentity),
+      },
+      {
+        recovery: {
+          volumeName: 'r-volume',
+          configFile: '/tmp/recovery/r-volume/.devcontainer.json',
+        },
+        cloneHasFolder: true,
+        same: false,
+      },
     );
   });
 
