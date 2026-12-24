@@ -15,6 +15,8 @@ import {
   HELPER_NOT_FOUND,
   HELPER_SERVER,
   HOST_HELPER,
+  helperRun,
+  helperRunInWindow,
   helpersOf,
   hostConfigBytes,
   prepareCredentialsLaunch,
@@ -23,14 +25,24 @@ import {
 } from '../windows/docker-credentials-support.ts';
 import {
   closeWindow,
+  containersLogSince,
   devContainerFolder,
   devContainersOf,
   reopenInContainer,
+  reopenStarted,
   runLabelArguments,
   variable,
   waitFor,
 } from '../windows/harness.ts';
-import {docker} from '../windows/attach-support.ts';
+import {
+  answerDialog,
+  dialogOf,
+  waitForDialog,
+  windowTitle,
+  withoutAdministratorMark,
+} from '../windows/renderer.ts';
+import {logMark, NO_NOTICES, noticesOf} from './dotfiles-support.ts';
+import {docker, openedTerminal} from '../windows/attach-support.ts';
 import {
   openFolderWindow,
   removeContainers,
@@ -196,6 +208,35 @@ describe('the launch of the Docker credentials rows (card #5922)', function () {
   });
 });
 
+/** What the container holds of the write for the user whose home is `home`. */
+async function writtenIn(containerId: string, home: string) {
+  const folder = await containerDockerFolder(containerId, home);
+  const file = await containerDockerFile(containerId, home);
+  const store =
+    (JSON.parse(file?.text ?? '{}') as {credsStore?: string}).credsStore ?? '';
+  const helpers = await helpersOf(containerId);
+  return {
+    folder,
+    file: file === undefined ? undefined : {mode: file.mode, owner: file.owner},
+    store: {fresh: OWN_STORE.test(store), copied: store === HOST_HELPER},
+    helpers: helpers.map(each => ({
+      named: each.name === `docker-credential-${store}`,
+      mode: each.mode,
+      owner: each.owner,
+    })),
+  };
+}
+
+/** What `writtenIn` reads after the write of AC-1 for `owner` (`user:group`). */
+function wrote(owner: string): unknown {
+  return {
+    folder: {mode: '755', owner},
+    file: {mode: '644', owner},
+    store: {fresh: true, copied: false},
+    helpers: [{named: true, mode: '755', owner: 'root:root'}],
+  };
+}
+
 describe('the write of the Docker credentials helper into the container (card #5922, F-1005 BR-1 to BR-5, BR-12, BR-17)', function () {
   this.timeout(900_000);
   const {connectedWith} = portsWindows();
@@ -264,37 +305,6 @@ describe('the write of the Docker credentials helper into the container (card #5
     );
     settled();
     return containerId;
-  }
-
-  /** What the container holds of the write for the user whose home is `home`. */
-  async function writtenIn(containerId: string, home: string) {
-    const folder = await containerDockerFolder(containerId, home);
-    const file = await containerDockerFile(containerId, home);
-    const store =
-      (JSON.parse(file?.text ?? '{}') as {credsStore?: string}).credsStore ??
-      '';
-    const helpers = await helpersOf(containerId);
-    return {
-      folder,
-      file:
-        file === undefined ? undefined : {mode: file.mode, owner: file.owner},
-      store: {fresh: OWN_STORE.test(store), copied: store === HOST_HELPER},
-      helpers: helpers.map(each => ({
-        named: each.name === `docker-credential-${store}`,
-        mode: each.mode,
-        owner: each.owner,
-      })),
-    };
-  }
-
-  /** What `writtenIn` reads after the write of AC-1 for `owner` (`user:group`). */
-  function wrote(owner: string): unknown {
-    return {
-      folder: {mode: '755', owner},
-      file: {mode: '644', owner},
-      store: {fresh: true, copied: false},
-      helpers: [{named: true, mode: '755', owner: 'root:root'}],
-    };
   }
 
   /** The `.docker` folders anywhere in the container's file system, but its `/proc`, `/sys` and `/dev`, and the helpers: what a connection that wrote nothing leaves. */
@@ -811,6 +821,492 @@ describe('the shapes of the container’s Docker configuration (F-1005, card #59
         onlyTheValueDiffers: true,
         newValue: true,
       },
+    );
+  });
+});
+
+/** The remote user's home in the rows of card #5924. */
+const DEV_HOME = '/home/dev';
+
+/** The host helper's answer for the server it knows, as the terminal shows it, and the text it prints for any other. */
+const KNOWN_ANSWER = JSON.stringify(HELPER_CREDENTIAL);
+
+/** What a helper run came to, for a row to compare: the exit status and what it printed on either output. */
+function shown(run: {exit: number; stdout: string; stderr: string}): {
+  exit: number;
+  printed: string;
+} {
+  return {exit: run.exit, printed: `${run.stdout}${run.stderr}`.trim()};
+}
+
+/**
+ * What a run came to for a registry with no credential: the exit status and whether the not-found text was printed, since
+ * the terminal's text of this run holds the printed line twice, once cut at the width of the terminal.
+ */
+function notFound(run: {exit: number; stdout: string; stderr: string}): {
+  exit: number;
+  saysNotFound: boolean;
+} {
+  return {
+    exit: run.exit,
+    saysNotFound: `${run.stdout}${run.stderr}`.includes(HELPER_NOT_FOUND),
+  };
+}
+
+/** A host configuration `credsStore` naming the host's helper. */
+const STORE_CONFIG = '{"credsStore": "acc-creds"}';
+
+describe('the helper, the host counterpart and the setup failures of the Docker credentials (F-1005, card #5924)', function () {
+  this.timeout(900_000);
+  const {connectedWith, closeNow} = portsWindows();
+  const failedFolders: string[] = [];
+  const failedWindows: string[] = [];
+
+  before(() => {
+    prepareCredentialsLaunch();
+  });
+
+  afterEach(async () => {
+    for (const window of failedWindows.splice(0)) {
+      await closeWindow(window).catch(() => undefined);
+    }
+    for (const folder of failedFolders.splice(0)) {
+      await removeContainers(folder);
+    }
+    writeHostConfig(undefined);
+    await setUserSetting(SETTING, undefined);
+    await setUserSetting('dev.containers.logLevel', undefined);
+  });
+
+  /** The run's image of `base` with the lines of a Dockerfile after it, tagged by `name`. */
+  async function imageAfter(
+    name: string,
+    base: DockerKind,
+    lines: readonly string[],
+  ): Promise<string> {
+    const imageTag = `remote-oss-c5924-${name}:${variable('HARNESS_RUN_ID')}`;
+    const context = path.join(variable('HARNESS_RUN_FOLDER'), `c5924-${name}`);
+    mkdirSync(context, {recursive: true});
+    writeFileSync(
+      path.join(context, 'Dockerfile'),
+      [`FROM ${await imageWith(base)}`, ...lines, ''].join('\n'),
+    );
+    await execFileAsync('docker', [
+      'build',
+      '--tag',
+      imageTag,
+      ...runLabelArguments(),
+      context,
+    ]);
+    return imageTag;
+  }
+
+  /** Connects the folder `name` over `image` as the user `dev`, with the configuration `extra`: its window and container. */
+  async function connect(
+    name: string,
+    image: string,
+    extra: Readonly<Record<string, unknown>> = {},
+  ): Promise<{window: string; containerId: string}> {
+    const window = await connectedWith(name, {
+      image,
+      remoteUser: 'dev',
+      ...extra,
+    });
+    const [containerId = ''] = await devContainersOf(folderOf(name));
+    return {window, containerId};
+  }
+
+  /** Waits until the container holds `count` helpers, which the step makes before the hooks run. */
+  async function helpersHeld(
+    containerId: string,
+    count: number,
+  ): Promise<string[]> {
+    await waitFor(
+      `${String(count)} helper(s) in the container`,
+      async () => (await helpersOf(containerId)).length >= count,
+      120_000,
+    ).catch(() => undefined);
+    return (await helpersOf(containerId)).map(each => each.name);
+  }
+
+  it('F-1005 AC-15 (c5924-helper): a helper called with get from a bare docker exec exits 255 with nothing printed, from the window’s terminal it prints the host helper’s credential, an unknown registry gives the not-found text and exit 1, and no log line holds the credential or the request', async () => {
+    writeHostConfig(STORE_CONFIG);
+    const mark = logMark();
+    const {window, containerId} = await connect(
+      'c5924-helper',
+      await imageWith('script'),
+    );
+    const [helper = ''] = await helpersHeld(containerId, 1);
+    await openedTerminal(window);
+    const known = `${HELPER_SERVER}\n`;
+    const seen = {
+      bare: await helperRun(containerId, helper, 'get', known),
+      known: shown(await helperRunInWindow(window, helper, 'get', known)),
+      unknown: notFound(
+        await helperRunInWindow(window, helper, 'get', 'other.invalid\n'),
+      ),
+      logged: containersLogSince(mark).filter(
+        line => line.includes('acc-secret') || line.includes(HELPER_SERVER),
+      ),
+    };
+    deepStrictEqual(seen, {
+      bare: {exit: 255, stdout: '', stderr: ''},
+      known: {exit: 0, printed: KNOWN_ANSWER},
+      unknown: {exit: 1, saysNotFound: true},
+      logged: [],
+    });
+  });
+
+  it('F-1005 AC-18 (c5924-sources): the host end answers from a credHelpers entry before the credsStore, from the credsStore, and from an auths entry when there is neither, and a registry none of them knows gets the not-found text and exit 1', async () => {
+    writeHostConfig(STORE_CONFIG);
+    const {window, containerId} = await connect(
+      'c5924-sources',
+      await imageWith('script'),
+    );
+    const [helper = ''] = await helpersHeld(containerId, 1);
+    await openedTerminal(window);
+    function authFor(user: string, secret: string): string {
+      return Buffer.from(`${user}:${secret}`).toString('base64');
+    }
+    const shapes: Array<[string, unknown]> = [
+      [
+        'credHelpers first',
+        {
+          credHelpers: {[HELPER_SERVER]: HOST_HELPER},
+          credsStore: 'absent-store',
+        },
+      ],
+      ['credsStore', {credsStore: HOST_HELPER}],
+      [
+        'auths',
+        {auths: {[HELPER_SERVER]: {auth: authFor('acc-user', 'acc-secret')}}},
+      ],
+      [
+        'auths of another registry',
+        {auths: {'other.invalid': {auth: authFor('other', 'secret')}}},
+      ],
+    ];
+    const answers: unknown[] = [];
+    for (const [label, configuration] of shapes) {
+      writeHostConfig(JSON.stringify(configuration));
+      const run = await helperRunInWindow(
+        window,
+        helper,
+        'get',
+        `${HELPER_SERVER}\n`,
+      );
+      answers.push([label, shown(run)]);
+    }
+    const credential = {exit: 0, printed: KNOWN_ANSWER};
+    deepStrictEqual(answers, [
+      ['credHelpers first', credential],
+      ['credsStore', credential],
+      ['auths', credential],
+      ['auths of another registry', {exit: 1, printed: HELPER_NOT_FOUND}],
+    ]);
+  });
+
+  it('F-1005 AC-22 (c5924-log-levels): with dev.containers.logLevel at info and at trace the write of AC-1, the foreign credsStore of AC-6 and the setting off of AC-2 give the container of those criteria, and no dialog or notification of this feature shows', async () => {
+    const foreign = await imageAfter('foreign', 'script', [
+      `RUN mkdir -p ${DEV_HOME}/.docker && printf '{"credsStore": "foreign"}' > ${DEV_HOME}/.docker/config.json && chown -R dev:dev ${DEV_HOME}/.docker`,
+    ]);
+    const script = await imageWith('script');
+    const outcomes: unknown[] = [];
+    /** Connects the folder `name` over `image`, reads what `read` makes of its container, and closes the window. */
+    async function observed<Value>(
+      name: string,
+      image: string,
+      read: (containerId: string) => Promise<Value>,
+      helpers = 0,
+    ): Promise<[Value, unknown]> {
+      const {window, containerId} = await connect(name, image);
+      await helpersHeld(containerId, helpers);
+      const seen = await read(containerId);
+      const notices = await noticesOf(window);
+      await closeNow(window);
+      return [seen, notices];
+    }
+    for (const level of ['info', 'trace']) {
+      await setUserSetting('dev.containers.logLevel', level);
+      writeHostConfig(STORE_CONFIG);
+      const wrote = await observed(
+        `c5924-log-${level}-write`,
+        script,
+        held => writtenIn(held, DEV_HOME),
+        1,
+      );
+      const kept = await observed(
+        `c5924-log-${level}-foreign`,
+        foreign,
+        async held => [
+          (await containerDockerFile(held, DEV_HOME))?.text,
+          (await helpersOf(held)).length,
+        ],
+      );
+      await setUserSetting(SETTING, false);
+      const disabled = await observed(
+        `c5924-log-${level}-off`,
+        script,
+        async held => (await helpersOf(held)).length,
+      );
+      await setUserSetting(SETTING, undefined);
+      outcomes.push([level, wrote, kept, disabled]);
+    }
+    function levelOutcome(level: string): unknown {
+      return [
+        level,
+        [wrote('dev:dev'), NO_NOTICES],
+        [['{"credsStore": "foreign"}', 0], NO_NOTICES],
+        [0, NO_NOTICES],
+      ];
+    }
+    deepStrictEqual(outcomes, [levelOutcome('info'), levelOutcome('trace')]);
+  });
+
+  /** The buttons of the failure dialog of F-0410, in the editor's order. */
+  const FAILURE_BUTTONS = [
+    'Edit devcontainer.json Locally',
+    'More Actions...',
+    'Retry',
+  ];
+
+  /** Opens the folder `name` over `image` in the container as `user`, with the configuration `extra`, and gives the failure dialog it ends in. */
+  async function failed(
+    name: string,
+    image: string,
+    extra: Readonly<Record<string, unknown>>,
+  ): Promise<{window: string; folder: string; buttons: string[]}> {
+    const folder = devContainerFolder(name, {
+      name,
+      image,
+      remoteUser: 'dev',
+      ...extra,
+    });
+    failedFolders.push(folder);
+    const window = await openFolderWindow(folder);
+    failedWindows.push(window);
+    await reopenStarted(window);
+    const dialog = await waitForDialog(window, 300_000);
+    return {window, folder, buttons: dialog.buttons};
+  }
+
+  it('F-1005 AC-13 (c5924-on-create-fails): when onCreateCommand fails, the file and the helper already exist and stay unchanged while the setup-failure dialog shows, and after Retry the same container holds a new value and the earlier helper still', async () => {
+    writeHostConfig(STORE_CONFIG);
+    const shown = await failed('c5924-on-create', await imageWith('script'), {
+      onCreateCommand: 'exit 1',
+    });
+    const [containerId = ''] = await devContainersOf(shown.folder);
+    async function held(): Promise<{
+      names: string[];
+      text: string | undefined;
+    }> {
+      return {
+        names: await helpersHeld(containerId, 1),
+        text: (await containerDockerFile(containerId, DEV_HOME))?.text,
+      };
+    }
+    const first = await held();
+    await new Promise(resolve => setTimeout(resolve, 5000));
+    const settled = await held();
+    await answerDialog(shown.window, 'Retry');
+    await helpersHeld(containerId, 2);
+    const later = await held();
+    function storeOf(text: string | undefined): string {
+      return (
+        (JSON.parse(text ?? '{}') as {credsStore?: string}).credsStore ?? ''
+      );
+    }
+    deepStrictEqual(
+      {
+        buttons: shown.buttons,
+        helpersAtDialog: first.names.length,
+        unchangedWhileShown:
+          settled.names.join() === first.names.join() &&
+          settled.text === first.text,
+        sameContainer:
+          (await devContainersOf(shown.folder)).join() === containerId,
+        helpersAfterRetry: later.names.length,
+        earlierStays: first.names.every(name => later.names.includes(name)),
+        valueIsNew: storeOf(later.text) !== storeOf(first.text),
+        valuesAreOwn: [first.text, later.text].map(text =>
+          OWN_STORE.test(storeOf(text)),
+        ),
+      },
+      {
+        buttons: FAILURE_BUTTONS,
+        helpersAtDialog: 1,
+        unchangedWhileShown: true,
+        sameContainer: true,
+        helpersAfterRetry: 2,
+        earlierStays: true,
+        valueIsNew: true,
+        valuesAreOwn: [true, true],
+      },
+    );
+  });
+
+  it('F-1005 AC-14 (c5924-post-create-fails): when postCreateCommand fails on a configuration that meets the conditions, no error dialog appears, the window connects, and the write is the one of AC-1', async () => {
+    writeHostConfig(STORE_CONFIG);
+    const {window, containerId} = await connect(
+      'c5924-post-create',
+      await imageWith('script'),
+      {postCreateCommand: 'exit 1'},
+    );
+    await helpersHeld(containerId, 1);
+    await new Promise(resolve => setTimeout(resolve, 15_000));
+    deepStrictEqual(
+      {
+        written: await writtenIn(containerId, DEV_HOME),
+        dialog: await dialogOf(window),
+        title: withoutAdministratorMark(await windowTitle(window)),
+      },
+      {
+        written: wrote('dev:dev'),
+        dialog: undefined,
+        title: '[c5924-post-create [Dev Container: Forwards]]',
+      },
+    );
+  });
+
+  it('F-1005 AC-20 (c5924-docker-installed): with no docker in the image but an onCreateCommand that installs one, the first connect succeeds and writes nothing, and the same container reconnected gets the write of AC-1', async () => {
+    writeHostConfig(STORE_CONFIG);
+    const image = await imageAfter('open-bin', 'none', [
+      'RUN chmod 777 /usr/local/bin',
+    ]);
+    const created = '/tmp/c5924-created';
+    const {window, containerId} = await connect('c5924-docker-later', image, {
+      onCreateCommand: `printf '#!/bin/sh\\nexit 0\\n' > /usr/local/bin/docker && chmod 755 /usr/local/bin/docker && touch ${created}`,
+    });
+    await waitFor(
+      'the onCreateCommand to have installed docker',
+      () =>
+        execFileAsync('docker', [
+          'exec',
+          containerId,
+          'test',
+          '-e',
+          created,
+        ]).then(
+          () => true,
+          () => false,
+        ),
+      120_000,
+    );
+    await new Promise(resolve => setTimeout(resolve, 10_000));
+    const first = {
+      helpers: (await helpersOf(containerId)).length,
+      folder: await containerDockerFolder(containerId, DEV_HOME),
+    };
+    await closeNow(window);
+    const folder = folderOf('c5924-docker-later');
+    const again = await openFolderWindow(folder);
+    try {
+      await reopenInContainer(again);
+      await helpersHeld(containerId, 1);
+      deepStrictEqual(
+        {
+          first,
+          sameContainer: (await devContainersOf(folder)).join() === containerId,
+          second: await writtenIn(containerId, DEV_HOME),
+        },
+        {
+          first: {helpers: 0, folder: undefined},
+          sameContainer: true,
+          second: wrote('dev:dev'),
+        },
+      );
+    } finally {
+      await closeWindow(again).catch(() => undefined);
+    }
+  });
+
+  it('F-1005 AC-34 (c5924-config-shapes): a .docker that is a plain file, and a config.json owned by root at mode 444, leave that file as it was, give a new helper, complete the connection and raise no notice', async () => {
+    writeHostConfig(STORE_CONFIG);
+    const plain = await imageAfter('plain-file', 'script', [
+      `RUN printf plain > ${DEV_HOME}/.docker && chown dev:dev ${DEV_HOME}/.docker`,
+    ]);
+    const locked = await imageAfter('root-file', 'script', [
+      `RUN mkdir -p ${DEV_HOME}/.docker && chown dev:dev ${DEV_HOME}/.docker && printf '{}' > ${DEV_HOME}/.docker/config.json && chmod 444 ${DEV_HOME}/.docker/config.json`,
+    ]);
+    const shapes: unknown[] = [];
+    for (const [label, image] of [
+      ['plain file', plain],
+      ['root 444', locked],
+    ] as const) {
+      const {window, containerId} = await connect(
+        `c5924-shape-${label.replace(' ', '-')}`,
+        image,
+      );
+      await helpersHeld(containerId, 1);
+      shapes.push([
+        label,
+        await containerDockerFolder(containerId, DEV_HOME),
+        await containerDockerFile(containerId, DEV_HOME),
+        (await helpersOf(containerId)).length,
+        await noticesOf(window),
+      ]);
+      await closeNow(window);
+    }
+    deepStrictEqual(shapes, [
+      ['plain file', {mode: '644', owner: 'dev:dev'}, undefined, 1, NO_NOTICES],
+      [
+        'root 444',
+        {mode: '755', owner: 'dev:dev'},
+        {mode: '444', owner: 'root:root', text: '{}'},
+        1,
+        NO_NOTICES,
+      ],
+    ]);
+  });
+
+  it('F-1005 AC-35 (c5924-read-only): with a /usr/local/bin that is not writable, the connection completes and the window retitles, no helper and no .docker exist, and no notice shows', async () => {
+    writeHostConfig(STORE_CONFIG);
+    const volume = `c5924-home-${variable('HARNESS_RUN_ID')}`;
+    try {
+      const {window, containerId} = await connect(
+        'c5924-read-only',
+        await imageWith('script'),
+        {
+          runArgs: [...runLabelArguments(), '--read-only', '--tmpfs', '/tmp'],
+          mounts: [`source=${volume},target=${DEV_HOME},type=volume`],
+        },
+      );
+      await new Promise(resolve => setTimeout(resolve, 15_000));
+      deepStrictEqual(
+        {
+          title: withoutAdministratorMark(await windowTitle(window)),
+          helpers: (await helpersOf(containerId)).length,
+          folder: await containerDockerFolder(containerId, DEV_HOME),
+          notices: await noticesOf(window),
+        },
+        {
+          title: '[c5924-read-only [Dev Container: Forwards]]',
+          helpers: 0,
+          folder: undefined,
+          notices: NO_NOTICES,
+        },
+      );
+    } finally {
+      await removeContainers(folderOf('c5924-read-only'));
+      await execFileAsync('docker', ['volume', 'rm', '-f', volume]).catch(
+        () => undefined,
+      );
+    }
+  });
+
+  it('F-1005 AC-36 (c5924-no-home): a remote user whose home does not exist and cannot be created gets the setup-failure dialog of F-0410 and no helper', async () => {
+    writeHostConfig(STORE_CONFIG);
+    const image = await imageAfter('no-home', 'script', [
+      'RUN adduser -D -H -h /nonexistent nohome',
+    ]);
+    const shown = await failed('c5924-no-home', image, {remoteUser: 'nohome'});
+    const [containerId = ''] = await devContainersOf(shown.folder);
+    deepStrictEqual(
+      {
+        buttons: shown.buttons,
+        helpers: (await helpersOf(containerId)).length,
+      },
+      {buttons: FAILURE_BUTTONS, helpers: 0},
     );
   });
 });
