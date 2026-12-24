@@ -47,12 +47,15 @@ const PLACEHOLDER = 'Select the container to attach VS Code';
 /** How long the slow Docker program's attach flow may take until its items or dialog: about ten serial calls of 12 s, since each query repeats its endpoint lookup (card #5392). */
 const SLOW_CHAIN_MILLISECONDS = 360_000;
 
-/** The mounts of container `container` as `Destination=Name` texts, sorted. */
-async function mountsOf(container: string): Promise<string[]> {
-  const mounts = JSON.parse(
-    await docker('inspect', '-f', '{{json .Mounts}}', container),
-  ) as Array<{Destination: string; Name?: string}>;
-  return mounts.map(mount => `${mount.Destination}=${mount.Name ?? ''}`).sort();
+/** The mounts of the container named `name` as `Destination=Name` texts, sorted; a failed inspect, as when the container is gone, is one text. */
+async function mountsOf(name: string): Promise<string[]> {
+  return docker('inspect', '-f', '{{json .Mounts}}', name).then(
+    json =>
+      (JSON.parse(json) as Array<{Destination: string; Name?: string}>)
+        .map(mount => `${mount.Destination}=${mount.Name ?? ''}`)
+        .sort(),
+    () => ['inspect failed'],
+  );
 }
 
 /** Whether any of `mounts` is the `vscode` volume, by its destination or its name. */
@@ -244,8 +247,8 @@ describe('Attach to Running Container (card containers-162)', function () {
   });
 
   it('F-0419 AC-11 (c6088-attach-mounts): an attach to a container the extension did not create leaves its mounts as they were, with no vscode volume, at the default of the setting and with it off', async () => {
-    const container = await started('c6088-mounts', 'mounts');
-    const before = await mountsOf(container);
+    await started('c6088-mounts', 'mounts');
+    const before = await mountsOf('c6088-mounts');
     const after: string[][] = [];
     const windows: string[] = [];
     try {
@@ -253,7 +256,7 @@ describe('Attach to Running Container (card containers-162)', function () {
         await setUserSetting('dev.containers.cacheVolume', value);
         const attached = await attachedWindow('c6088-mounts');
         windows.push(attached);
-        after.push(await mountsOf(container));
+        after.push(await mountsOf('c6088-mounts'));
         await closeWindow(attached);
       }
     } finally {
