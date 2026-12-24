@@ -70,6 +70,13 @@ function composeFile(): string {
   return `services:\n  app:\n    image: ${variable('HARNESS_DEVCONTAINER_IMAGE')}\n    command: sleep infinity\n`;
 }
 
+/** The path of a folder the window agent reports: it gives a remote window's folders as URIs, and a failed read as text. */
+function pathOf(folder: string): string {
+  return URL.canParse(folder)
+    ? decodeURIComponent(new URL(folder).pathname)
+    : folder;
+}
+
 /** The labels of container `container`, its image and the volume it mounts at `/workspaces`, as `docker inspect` gives them. */
 async function inspected(container: string): Promise<{
   labels: Record<string, string>;
@@ -310,7 +317,7 @@ describe('Clone Repository in Container Volume with a missing Compose file (card
     deepStrictEqual(
       {
         reopened,
-        folders: (await windowState(NAME)).folders,
+        folders: (await windowState(NAME)).folders.map(pathOf),
         repository: labels['vsch.local.repository'],
         volume: labels['vsch.local.repository.volume'],
         folder: labels['vsch.local.repository.folder'],
