@@ -28,11 +28,11 @@ import {
   activations,
   openFolderWindow,
   removeContainers,
+  reopenedThroughPick,
 } from '../windows/folder-windows.ts';
 import {
   answerDialog,
   answerFolderDialog,
-  chooseQuickPickItem,
   dialogOf,
   notificationCentre,
   notifications,
@@ -1136,11 +1136,7 @@ describe('F-0409 discovery and reuse, the remaining rows (card coverage-70)', fu
     configuration: string,
   ): Promise<string> {
     const name = await openFolderWindow(folder);
-    const running = inWindow(name, 'remote-containers.reopenInContainer');
-    await waitForQuickPick(name, 60_000);
-    await chooseQuickPickItem(name, configuration);
-    await running.catch(() => undefined);
-    await connectedToContainer(name, 300_000);
+    await reopenedThroughPick(name, configuration);
     return name;
   }
 

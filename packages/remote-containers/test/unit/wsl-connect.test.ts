@@ -35,6 +35,7 @@ const PLACED = {
 const CLIENT = {
   cliFolder: 'C:\\ext\\dist\\devcontainers-cli',
   preload: 'C:\\ext\\dist\\cli-preload.js',
+  programs: {},
   hashes: {'devcontainer.js': 'a'.repeat(64)},
 };
 
@@ -68,6 +69,7 @@ function composed(options: {
   user?: string | undefined;
   client?: PlaceRequest['client'] | undefined;
   placement?: PlaceResult;
+  composeEnv?: string;
 }) {
   const fake = fakeWsl(deciding(options.user));
   const placements: PlaceRequest[] = [];
@@ -94,7 +96,13 @@ function composed(options: {
     newToken: () => 'token',
     readText: file => {
       read.push(file);
-      return Promise.resolve('{"image":"alpine"}');
+      return Promise.resolve(
+        options.composeEnv === undefined
+          ? '{"image":"alpine"}'
+          : file.endsWith('.env')
+            ? options.composeEnv
+            : '{"dockerComposeFile": [], "service": "app"}',
+      );
     },
     logger: createLogger(sink, {minimumLevel: () => 'debug'}),
   });
@@ -138,6 +146,21 @@ describe('the WSL side of the connector, put together (card containers-203, #215
         true,
         ['token'],
       ],
+    );
+  });
+
+  it('F-0413 6.4a (c5999-wsl-delimiter): the Compose file list the CLI in a distro is given is joined with `:`, whatever the Windows client uses', async () => {
+    const {dependencies, fake} = composed({
+      user: 'ubuntu',
+      client: CLIENT,
+      composeEnv: 'COMPOSE_FILE=a.yml,b.yml\nCOMPOSE_PATH_SEPARATOR=,\n',
+    });
+    await dependencies
+      .cliFor(UBUNTU, {})
+      .readConfiguration(TARGET, undefined, () => undefined, NEVER);
+    deepStrictEqual(
+      fake.started.map(each => each.environment.COMPOSE_FILE),
+      [undefined, 'a.yml:b.yml'],
     );
   });
 

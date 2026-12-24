@@ -11,6 +11,7 @@ import {hostlessRun} from './acceptance-hostless.ts';
 import {type Launch, launchesOf} from './acceptance-launches.ts';
 import {
   driftOf,
+  fileMinutesOf,
   heldTogether,
   hostlessGroupProblem,
   limitOf,
@@ -83,6 +84,22 @@ function staleEntriesOf(
 describe('acceptance-parts (card tooling-159)', () => {
   it('tooling-159: the time limit is twice the minutes and ten more, at least thirty', () => {
     deepStrictEqual([0, 9, 10, 14.2, 49.2].map(limitOf), [30, 30, 30, 39, 109]);
+  });
+
+  it("#5903: a test file's minutes are the table's for a launch it measures by file, and none for a launch it measures whole or not at all", () => {
+    const minutesOf = fileMinutesOf({
+      targetMinutes: 15,
+      minutes: {byFile: {'a.test.ts': 4}, whole: 9},
+    });
+    deepStrictEqual(
+      [
+        minutesOf('byFile', 'a.test.ts'),
+        minutesOf('byFile', 'b.test.ts'),
+        minutesOf('whole', 'a.test.ts'),
+        minutesOf('absent', 'a.test.ts'),
+      ],
+      [4, undefined, undefined, undefined],
+    );
   });
 
   it('tooling-159: a launch over the target runs as its files in their order, cut at the target; the entries are cut into parts in the table order, group by group, and genuine is left out', () => {
@@ -477,7 +494,7 @@ describe('acceptance-parts (card tooling-159)', () => {
     );
   });
 
-  it("tooling-159, #2355, #3203: the repository's parts make every launch but the genuine ones, wsl, wsl-absent, wsl-nodistro, windows-host, ssh-win-bundled, mac-host, containers-wsl, containers-distro-only and containers-desktop, cli-path and cli-licence among them, each test file of a split launch exactly once, the same parts each time", () => {
+  it("tooling-159, #2355, #3203: the repository's parts make every launch but the genuine ones, wsl, wsl-trust, wsl-absent, wsl-nodistro, windows-host, ssh-win-bundled, mac-host, containers-wsl, containers-distro-only and containers-desktop, cli-path and cli-licence among them, each test file of a split launch exactly once, the same parts each time", () => {
     const launches = launchesOf(REPOSITORY_ROOT);
     const table = JSON.parse(readFileSync(PARTS_TABLE, 'utf8')) as PartsTable;
     const parts = partsOfTable(launches, table, suiteFilesIn(REPOSITORY_ROOT));
@@ -504,6 +521,7 @@ describe('acceptance-parts (card tooling-159)', () => {
       'cli-path',
       'cli-licence',
       '!wsl',
+      '!wsl-trust',
       '!wsl-absent',
       '!wsl-nodistro',
       '!windows-host',
@@ -512,6 +530,7 @@ describe('acceptance-parts (card tooling-159)', () => {
       '!containers-wsl',
       '!containers-distro-only',
       '!containers-desktop',
+      '!containers-desktop-tr',
     ]);
     deepStrictEqual(
       [
@@ -526,6 +545,37 @@ describe('acceptance-parts (card tooling-159)', () => {
 
 /** The longest a platform group's text may be: a job is named by its group, and a long name stopped a run's matrix (#3552). */
 const PLATFORM_GROUP_CHARACTERS = 64;
+
+/** platform.yml's text. */
+function platformWorkflow(): string {
+  return readFileSync(
+    `${REPOSITORY_ROOT}/.github/workflows/platform.yml`,
+    'utf8',
+  );
+}
+
+/** The dispatch default of a client's launches in `workflow`, the text after `default: ` up to the line's end. */
+function dispatchDefaultOf(workflow: string, platform: string): string {
+  return (
+    new RegExp(
+      `${platform}-launches:\\n(?:.*\\n)*?\\s+default: (.+)\\n`,
+      'u',
+    ).exec(workflow)?.[1] ?? ''
+  );
+}
+
+/** The groups the Windows job of `workflow` takes when a run gives none: the schedule's. */
+function windowsScheduleOf(workflow: string): string {
+  return /inputs\.windows-launches \|\| '([^']+)'/u.exec(workflow)?.[1] ?? '';
+}
+
+/** macOS's three lists in `workflow`: the groups of every night, and the two halves of containers groups. */
+function macosListsOf(workflow: string): string[] {
+  return ['EVERY', 'EVEN', 'ODD'].map(
+    name =>
+      new RegExp(`MACOS_${name}: '([^']+)'`, 'u').exec(workflow)?.[1] ?? '',
+  );
+}
 
 describe("acceptance-parts: the platform workflow's groups (#2763)", () => {
   it('#4465: a platform group whose launches, as a run selects them, hold a hostless launch beside another is a problem naming it, and a hostless launch in a group of its own is none, file entries and `!` included', () => {
@@ -759,22 +809,10 @@ describe("acceptance-parts: the platform workflow's groups (#2763)", () => {
   });
 
   it("#3557, #4706: the Windows dispatch default is its schedule's; macOS's groups are those of every night and two halves of containers groups, each group in one list, which an empty dispatch default takes; every launch they name is one the harness makes, and no group's text is over 64 characters", () => {
-    const workflow = readFileSync(
-      `${REPOSITORY_ROOT}/.github/workflows/platform.yml`,
-      'utf8',
-    );
+    const workflow = platformWorkflow();
     const labels = new Set(
       launchesOf(REPOSITORY_ROOT).map(launch => launch.label),
     );
-    /** The dispatch default of a client's launches, the text after `default: ` up to the line's end. */
-    function dispatchDefaultOf(platform: string): string {
-      return (
-        new RegExp(
-          `${platform}-launches:\\n(?:.*\\n)*?\\s+default: (.+)\\n`,
-          'u',
-        ).exec(workflow)?.[1] ?? ''
-      );
-    }
     function unknownIn(text: string): string[] {
       return text
         .split(/[;,]/u)
@@ -786,18 +824,14 @@ describe("acceptance-parts: the platform workflow's groups (#2763)", () => {
         .split(';')
         .filter(group => group.length > PLATFORM_GROUP_CHARACTERS);
     }
-    const windowsDispatch = dispatchDefaultOf('windows');
-    const windowsSchedule =
-      /inputs\.windows-launches \|\| '([^']+)'/u.exec(workflow)?.[1] ?? '';
-    const macosLists = ['EVERY', 'EVEN', 'ODD'].map(
-      name =>
-        new RegExp(`MACOS_${name}: '([^']+)'`, 'u').exec(workflow)?.[1] ?? '',
-    );
+    const windowsDispatch = dispatchDefaultOf(workflow, 'windows');
+    const windowsSchedule = windowsScheduleOf(workflow);
+    const macosLists = macosListsOf(workflow);
     const macosGroups = macosLists.join(';').split(';');
     deepStrictEqual(
       [
         windowsDispatch === windowsSchedule && windowsDispatch !== '',
-        dispatchDefaultOf('macos'),
+        dispatchDefaultOf(workflow, 'macos'),
         macosLists.every(text => text !== ''),
         macosGroups.filter(
           (group, index) => macosGroups.indexOf(group) !== index,
@@ -811,11 +845,52 @@ describe("acceptance-parts: the platform workflow's groups (#2763)", () => {
     );
   });
 
-  it("#4465: the platform workflow's Windows job counts as hostless exactly the launches the table makes hostless", () => {
-    const workflow = readFileSync(
-      `${REPOSITORY_ROOT}/.github/workflows/platform.yml`,
-      'utf8',
+  it("#5596: containers-context is a group of its own in the Windows lists and in macOS's, which it ran past 120 minutes in a group of several on both clients, so the plan splits it by file into jobs each within the target or of one file", () => {
+    const workflow = platformWorkflow();
+    const table = JSON.parse(readFileSync(PARTS_TABLE, 'utf8')) as PartsTable;
+    const label = 'containers-context';
+    const minutes = table.minutes[label];
+    function groupsNaming(text: string): string[] {
+      return text
+        .split(';')
+        .filter(group =>
+          group.split(',').some(entry => entry.split(':')[0] === label),
+        );
+    }
+    function minutesOf(file: string): number {
+      return typeof minutes === 'object' ? (minutes[file] ?? 0) : 0;
+    }
+    const jobs = platformGroupsOf(
+      label,
+      launchesOf(REPOSITORY_ROOT),
+      table,
+      suiteFilesIn(REPOSITORY_ROOT),
     );
+    deepStrictEqual(
+      [
+        [
+          dispatchDefaultOf(workflow, 'windows'),
+          windowsScheduleOf(workflow),
+          macosListsOf(workflow).join(';'),
+        ].map(groupsNaming),
+        jobs.length > 1,
+        jobs
+          .filter(eachJob => {
+            const files = (eachJob.launches.split(':')[1] ?? '').split('+');
+            return (
+              files.length > 1 &&
+              files.reduce((total, file) => total + minutesOf(file), 0) >
+                PLATFORM_TARGET_MINUTES
+            );
+          })
+          .map(eachJob => eachJob.name),
+      ],
+      [[[label], [label], [label]], true, []],
+    );
+  });
+
+  it("#4465: the platform workflow's Windows job counts as hostless exactly the launches the table makes hostless", () => {
+    const workflow = platformWorkflow();
     const condition =
       /^\s+HOSTLESS: \$\{\{(.*)\}\}$/mu.exec(workflow)?.[1] ?? '';
     deepStrictEqual(

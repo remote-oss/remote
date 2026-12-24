@@ -99,6 +99,10 @@ const REBUILD_REOPEN_WHEN =
 const REOPEN_WHEN =
   '!hideConnectCommands && workspaceFolderCount != 0 && remoteName =~ /^(wsl|ssh-remote|tunnel)?$/ && !virtualWorkspace && !remote-containers:standingDown';
 
+/** The palette clause of Reopen in Container in a Recovery Container window, which no remote-indicator clause matches (F-0401 BR-2). */
+const RECOVERY_REOPEN_WHEN =
+  '!hideConnectCommands && workspaceFolderCount != 0 && remoteName == dev-container && isRecoveryContainer && !remote-containers:standingDown';
+
 const STANDING_DOWN = '!remote-containers:standingDown';
 
 /** The welcome texts of the view as 0.4 contributes them: the links to commands the package registers stay, and the other links are gone. */
@@ -1210,7 +1214,7 @@ describe('the manifest', () => {
         clausesOf('statusBar/remoteIndicator', reopen),
         clausesOf('commandPalette', reopen).length,
       ],
-      [labelOf(reopen), ['false'], [REOPEN_WHEN], [], 1],
+      [labelOf(reopen), ['false'], [REOPEN_WHEN], [], 2],
     );
   });
 
@@ -1285,7 +1289,7 @@ describe('the manifest', () => {
     );
   });
 
-  it('F-0601 BR-1, F-0906 AC-5: Attach to Running Container has its title and category, the one condition in the palette and in the remote indicator, in the actions group at place 2', () => {
+  it('F-0601 BR-1, F-0906 AC-5: Attach to Running Container has its title and category, the allow-list of remote names in the palette, the remote indicator’s own condition (the connect commands shown, not standing down) there, in the actions group at place 2', () => {
     const contributes = MANIFEST.contributes as {
       commands: Array<Record<string, unknown>>;
       menus: Record<string, Array<Record<string, unknown>>>;
@@ -1312,7 +1316,11 @@ describe('the manifest', () => {
         },
         'Attach to Running Container...',
         {command, when},
-        {command, group: 'remote_30_dev-container_2_actions@2', when},
+        {
+          command,
+          group: 'remote_30_dev-container_2_actions@2',
+          when: '!hideConnectCommands && !remote-containers:standingDown',
+        },
       ],
     );
   });
@@ -1874,7 +1882,19 @@ describe('the manifest', () => {
     );
   });
 
-  it('F-0906 AC-21 (c4295-apple-window-part): in a window attached to an Apple container the remote indicator lists Open Container Configuration File first and Attach to Running Container... after it, and the Remote Explorer has the targets view and no Details (Containers) view; New Dev Container... (card #1979) joins the list when it lands', () => {
+  it('the remote indicator’s New Dev Container... entry has the indicator’s own condition, the connect commands shown and the extension not standing down, not the palette’s allow-list of remote names (athena’s design check of #5782)', () => {
+    const contributes = MANIFEST.contributes as {
+      menus: Record<string, Array<{command: string; when?: string}>>;
+    };
+    deepStrictEqual(
+      contributes.menus['statusBar/remoteIndicator']?.find(
+        entry => entry.command === 'remote-containers.createDevContainer',
+      )?.when,
+      '!hideConnectCommands && !remote-containers:standingDown',
+    );
+  });
+
+  it('F-0906 AC-21 (c4295-apple-window-part): in a window attached to an Apple container the remote indicator lists Open Container Configuration File first, New Dev Container... second and Attach to Running Container... third, and the Remote Explorer has the targets view and no Details (Containers) view', () => {
     const contributes = MANIFEST.contributes as {
       menus: Record<
         string,
@@ -1899,6 +1919,7 @@ describe('the manifest', () => {
       {
         listed: [
           'remote-containers.openDevContainerFile',
+          'remote-containers.createDevContainer',
           'remote-containers.attachToRunningContainer',
         ],
         viewIds: ['targetsContainers'],
@@ -1915,6 +1936,10 @@ describe('the manifest', () => {
       {
         commandPalette: [
           {command: 'remote-containers.reopenInContainer', when: REOPEN_WHEN},
+          {
+            command: 'remote-containers.reopenInContainer',
+            when: RECOVERY_REOPEN_WHEN,
+          },
           {
             command: 'remote-containers.reopenInContainerFromRemoteIndicator',
             when: 'false',
@@ -2640,6 +2665,7 @@ describe('the manifest', () => {
         {id: 'canReopenInWSL', setter: 'extension'},
         {id: 'canReopenInSSH', setter: 'extension'},
         {id: 'canReopenInTunnel', setter: 'extension'},
+        {id: 'isRecoveryContainer', setter: 'extension'},
         {
           id: 'remote-containers:needsDockerStartOrInstall',
           setter: 'extension',

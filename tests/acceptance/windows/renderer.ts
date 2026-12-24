@@ -673,6 +673,11 @@ async function evaluate<Value>(
   }
 }
 
+/** Whether the page of window `name` holds the focus: its own report, over the debugging port, on every client. */
+export function pageHasFocus(name: string): Promise<boolean> {
+  return evaluate<boolean>(name, 'document.hasFocus()');
+}
+
 /**
  * The reads of a focus wait, so a test can stand a display driver and a page in for the harness's: the grab, the
  * page's own report of the focus, the window the display's active window is, and the display's windows at the row's
@@ -710,7 +715,7 @@ export function harnessFocusReads(
       await bringToFront(name).catch(() => undefined);
       return {windowId: undefined, confirmed: false, candidates: []};
     },
-    pageHasFocus: name => evaluate<boolean>(name, 'document.hasFocus()'),
+    pageHasFocus,
     activeWindowName,
   };
 }
@@ -3728,21 +3733,13 @@ export async function notificationProgress(
 }
 
 /**
- * Starts recording, in the page of window `name`, each toast that starts with `messageStart` as it is drawn and
- * each state of its progress bar (`message | bar`), so a toast that is gone before a read of the page comes round is
- * still seen. A page that reloads loses its record, so a row that waits across a reload calls this again, and
- * calling it again keeps the record.
+ * The page expression that starts the record of {@link watchToasts}, once per page, and gives whether the page is
+ * recording: a page whose document is not built yet is not, and the next call tries again.
  */
-export async function watchToasts(
-  name: string,
-  messageStart: string,
-): Promise<void> {
-  await evaluate<null>(
-    name,
-    `(() => {
-      if (window.__toastLog === undefined) {
+function toastWatchExpression(messageStart: string): string {
+  return `(() => {
+      if (window.__toastLog === undefined && document.documentElement !== null) {
         const log = new Set();
-        window.__toastLog = log;
         const read = () => {
           for (const item of document.querySelectorAll('.notifications-toasts .notification-list-item')) {
             const message = item.querySelector('.notification-list-item-message')?.textContent ?? '';
@@ -3758,10 +3755,35 @@ export async function watchToasts(
           attributes: true,
           attributeFilter: ['class'],
         });
+        window.__toastLog = log;
         read();
       }
-      return null;
-    })()`,
+      return window.__toastLog !== undefined;
+    })()`;
+}
+
+/**
+ * Starts recording, in the page of window `name`, each toast that starts with `messageStart` as it is drawn and
+ * each state of its progress bar (`message | bar`), so a toast that is gone before a read of the page comes round is
+ * still seen; gives whether the page is recording. A page that reloads loses its record, so a row that waits across
+ * a reload calls this again, and calling it again keeps the record.
+ */
+export async function watchToasts(
+  name: string,
+  messageStart: string,
+): Promise<boolean> {
+  return evaluate<boolean>(name, toastWatchExpression(messageStart));
+}
+
+/** {@link watchToasts} in the page at `address`, for a window that has no name yet: one still resolving its remote. */
+export async function watchToastsAt(
+  address: string,
+  messageStart: string,
+): Promise<boolean> {
+  return evaluateAt<boolean>(
+    address,
+    `page ${address}`,
+    toastWatchExpression(messageStart),
   );
 }
 
@@ -3795,9 +3817,17 @@ export async function titlesSeen(name: string): Promise<string[]> {
   return evaluate<string[]>(name, `[...(window.__titleLog ?? [])]`);
 }
 
+/** The page expression that reads the record of {@link watchToasts}. */
+const TOASTS_SEEN = `[...(window.__toastLog ?? [])]`;
+
 /** The toasts that {@link watchToasts} recorded in window `name`, as `message | bar`. */
 export async function toastsSeen(name: string): Promise<string[]> {
-  return evaluate<string[]>(name, `[...(window.__toastLog ?? [])]`);
+  return evaluate<string[]>(name, TOASTS_SEEN);
+}
+
+/** {@link toastsSeen} in the page at `address`. */
+export async function toastsSeenAt(address: string): Promise<string[]> {
+  return evaluateAt<string[]>(address, `page ${address}`, TOASTS_SEEN);
 }
 
 /** Empties the record of {@link watchToasts} in window `name`, for a row that reads one attempt at a time. */
@@ -3965,15 +3995,12 @@ export async function toastFacts(name: string): Promise<ToastFacts[]> {
   );
 }
 
-/** Clicks the link `linkText` in the message of the toast of window `name` that starts with `messageStart`; fails naming the toasts it found. */
-export async function clickToastLink(
-  name: string,
+/** The page expression that clicks the link `linkText` in the message of the toast that starts with `messageStart`, and says what it clicked or found. */
+function clickToastLinkExpression(
   messageStart: string,
   linkText: string,
-): Promise<void> {
-  const found = await evaluate<string>(
-    name,
-    `(() => {
+): string {
+  return `(() => {
   const items = [...document.querySelectorAll('.notifications-toasts .notification-list-item')];
   const item = items.find(each => (each.querySelector('.notification-list-item-message')?.textContent ?? '').startsWith(${JSON.stringify(messageStart)}));
   if (item === undefined) {
@@ -3986,13 +4013,50 @@ export async function clickToastLink(
   }
   link.click();
   return 'clicked';
-})()`,
+})()`;
+}
+
+/** Clicks the link `linkText` in the message of the toast of window `name` that starts with `messageStart`; fails naming the toasts it found. */
+export async function clickToastLink(
+  name: string,
+  messageStart: string,
+  linkText: string,
+): Promise<void> {
+  const found = await evaluate<string>(
+    name,
+    clickToastLinkExpression(messageStart, linkText),
   );
   if (found !== 'clicked') {
     throw new Error(
       `the link "${linkText}" of the toast "${messageStart}" in window ${name} was not clicked (${found})`,
     );
   }
+}
+
+/**
+ * What the toast that starts with `messageStart` offers in the page at `address`, for a window that has no name yet: the
+ * texts of the links in its message, and whether the link `linkText` among them was clicked. None when the page shows no
+ * such toast.
+ */
+export async function clickedToastLinkAt(
+  address: string,
+  messageStart: string,
+  linkText: string,
+): Promise<{links: string[]; clicked: boolean} | undefined> {
+  return evaluateAt<{links: string[]; clicked: boolean} | null>(
+    address,
+    `page ${address}`,
+    `(() => {
+  const item = [...document.querySelectorAll('.notifications-toasts .notification-list-item')].find(each => (each.querySelector('.notification-list-item-message')?.textContent ?? '').startsWith(${JSON.stringify(messageStart)}));
+  if (item === undefined) {
+    return null;
+  }
+  const links = [...item.querySelectorAll('.notification-list-item-message a')];
+  const link = links.find(each => each.textContent === ${JSON.stringify(linkText)});
+  link?.click();
+  return {links: links.map(each => each.textContent ?? ''), clicked: link !== undefined};
+})()`,
+  ).then(found => found ?? undefined);
 }
 
 /** The titles (tooltips) of the links in the message of the toast of window `name` that starts with `messageStart`, in order; none when there is no such toast. */
@@ -5143,6 +5207,24 @@ export async function groupedQuickPickRows(
       separator: row.querySelector('.quick-input-list-separator')?.textContent ?? undefined,
     }))`,
   );
+}
+
+/** The labels of the rows of the group that `separator` opens in `rows`, up to the next separator, in order. */
+export function groupLabelsOf(
+  rows: readonly GroupedQuickPickRow[],
+  separator: string,
+): string[] {
+  const labels: string[] = [];
+  let inGroup = false;
+  for (const each of rows) {
+    if (each.separator) {
+      inGroup = each.separator === separator;
+    }
+    if (inGroup) {
+      labels.push(each.label);
+    }
+  }
+  return labels;
 }
 
 /** The name of the output channel the Output panel of window `name` shows, or nothing when the panel shows none. */
@@ -6613,6 +6695,14 @@ export async function activeSideBar(name: string): Promise<string> {
   return evaluate<string>(
     name,
     `document.querySelector('.activitybar .action-item.checked .action-label')?.getAttribute('aria-label') ?? ''`,
+  );
+}
+
+/** The labels of every activity bar item in window `name`, in order. */
+export async function activityBarLabels(name: string): Promise<string[]> {
+  return evaluate<string[]>(
+    name,
+    `[...document.querySelectorAll('.activitybar .action-item .action-label')].map(each => each.getAttribute('aria-label') ?? '')`,
   );
 }
 

@@ -8,6 +8,7 @@ import {
   devContainerTargetOf,
 } from '../../src/authority/payload.ts';
 import type {WizardOutcome} from '../../src/authoring/wizard-stages.ts';
+import path from 'node:path';
 import {createLogger} from 'lib-log';
 import {MemorySink} from 'lib-log/testing/memory-sink';
 import type {CliFailure, ConfigurationResult} from '../../src/cli/cli-lines.ts';
@@ -25,6 +26,7 @@ import {handOverChosen} from '../../src/open/reload.ts';
 import {MemoryFiles} from 'lib-state/testing/memory-files';
 import {rebuildHandoffsOn} from './handoff-kinds.fixture.ts';
 import {SHIPPED_MANIFEST} from './shipped-manifest.ts';
+import {unusedSshGnupg} from './connector-ssh.fixture.ts';
 
 /** The folder the rows open. */
 export const FOLDER = '/w/p';
@@ -72,13 +74,21 @@ export interface Setup {
   shown: string[];
   contents: Record<string, string>;
   remoteName: string | undefined;
+  /** The window URI the window's retry opens, as a Recovery Container window gives one; none for any other window. */
+  recoveryRetry: string | undefined;
+  /** The window URIs the command opened in this window, in order. */
+  reopenedAt: string[];
   folders: Array<{scheme: string; fsPath: string; path?: string}>;
   /** The window's workspace file; none for a folder window. */
-  workspaceFile: {scheme: string; fsPath: string} | undefined;
+  workspaceFile: {scheme: string; fsPath: string; path?: string} | undefined;
   /** The details of the modal information dialogs the command showed. */
   modals: string[];
   /** What the workspace file reads as, the details of the Cancel/Continue dialogs shown, and what the user answers. */
   workspaceRead: WorkspaceRead;
+  /** The workspace files whose text was read, in order. */
+  workspaceReads: string[];
+  /** The path functions of the client the rows run as; the machine's own unless a row says another. */
+  clientPath: Pick<typeof path, 'join'>;
   confirms: string[];
   continueAnswer: boolean;
   trust: TrustOutcome;
@@ -143,10 +153,14 @@ export function setup(): Setup {
     shown: [],
     contents: {},
     remoteName: undefined,
+    recoveryRetry: undefined,
+    reopenedAt: [],
     folders: [{scheme: 'file', fsPath: FOLDER}],
     workspaceFile: undefined,
     modals: [],
     workspaceRead: {kind: 'text', text: '{"folders": [{"path": "."}]}'},
+    workspaceReads: [],
+    clientPath: path,
     confirms: [],
     continueAnswer: true,
     trust: 'trusted',
@@ -201,7 +215,8 @@ export function portsOf(state: Setup): {ports: ReopenPorts; sink: MemorySink} {
   const held = rebuildHandoffsOn(new MemoryFiles(), undefined, 'host');
   const sink = new MemorySink();
   const ports: ReopenPorts = {
-    platform: 'linux',
+    platformOf: () => 'linux',
+    clientPath: state.clientPath,
     requirements: {
       daemonFigures: () => {
         state.requirementQueries.push('daemonFigures');
@@ -239,10 +254,15 @@ export function portsOf(state: Setup): {ports: ReopenPorts; sink: MemorySink} {
     window: {
       remoteName: () => state.remoteName,
       admits: commandId =>
-        admitsWindow(SHIPPED_MANIFEST, commandId, state.remoteName),
+        admitsWindow(SHIPPED_MANIFEST, commandId, state.remoteName, {
+          isRecoveryContainer: state.recoveryRetry !== undefined,
+        }),
       folders: () =>
         state.folders.map(folder => ({path: folder.fsPath, ...folder})),
-      workspaceFile: () => state.workspaceFile,
+      workspaceFile: () =>
+        state.workspaceFile === undefined
+          ? undefined
+          : {path: state.workspaceFile.fsPath, ...state.workspaceFile},
       serializedFile: file => ({
         $mid: 1,
         fsPath: file,
@@ -250,12 +270,20 @@ export function portsOf(state: Setup): {ports: ReopenPorts; sink: MemorySink} {
         path: file,
         scheme: 'file',
       }),
+      recoveryRetry: () => state.recoveryRetry,
+      reopenAt: uri => {
+        state.reopenedAt.push(uri);
+        return Promise.resolve();
+      },
     },
     informModal: text => {
       state.modals.push(text);
       return Promise.resolve();
     },
-    readWorkspaceFile: () => Promise.resolve(state.workspaceRead),
+    readWorkspaceFile: file => {
+      state.workspaceReads.push(file);
+      return Promise.resolve(state.workspaceRead);
+    },
     confirmModal: text => {
       state.confirms.push(text);
       return Promise.resolve(state.continueAnswer);
@@ -463,10 +491,13 @@ export function portsOf(state: Setup): {ports: ReopenPorts; sink: MemorySink} {
         outer,
         host: {
           alias: 'devbox',
+          gnupg: unusedSshGnupg(),
+          shutdown: {send: () => Promise.resolve()},
           engineFor: () => {
             throw new Error('the rows of the reopen do not run git');
           },
           pathExists: () => Promise.resolve(true),
+          dockerConfiguration: () => Promise.resolve(undefined),
           cliFor: () => {
             throw new Error('the rows of the reopen do not run the CLI');
           },

@@ -124,6 +124,16 @@ const NEUTRAL_FILES = {
   '.git/HEAD': 'ref: refs/heads/main\n',
 } as const;
 
+/** The quick pick window `name` still shows once the wizard has had ten seconds to close it, as it does when it ends. */
+async function pickLeftOpen(name: string): ReturnType<typeof quickPickOf> {
+  await waitFor(
+    'the wizard to close its quick pick',
+    async () => (await quickPickOf(name)) === undefined,
+    10_000,
+  ).catch(() => undefined);
+  return quickPickOf(name);
+}
+
 describe('the authoring wizard (card containers-80)', function () {
   this.timeout(600_000);
 
@@ -515,7 +525,7 @@ describe('the authoring wizard (card containers-80)', function () {
         await waitForDialog(window);
         const said = await dialogText(window);
         await pressEscape(window);
-        const leftOpen = await quickPickOf(window);
+        const leftOpen = await pickLeftOpen(window);
         const kept = readFileSync(path.join(folder, '.devcontainer'), 'utf8');
         rmSync(path.join(folder, '.devcontainer'));
         await pickTemplate(window, 'Alpine');
@@ -543,7 +553,7 @@ describe('the authoring wizard (card containers-80)', function () {
         await waitForDialog(window);
         const said = await dialogText(window);
         await pressEscape(window);
-        const leftOpen = await quickPickOf(window);
+        const leftOpen = await pickLeftOpen(window);
         const created = existing(folder, '.devcontainer');
         access.allow();
         await pickTemplate(window, 'Alpine');

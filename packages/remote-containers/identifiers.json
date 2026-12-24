@@ -7,6 +7,7 @@
     "settings": [
       "dev.containers.",
       "remote.containers.",
+      "dotfiles.",
       "remote.serverDownload"
     ],
     "contextKeys": ["remote-containers:"],
@@ -39,6 +40,10 @@
     },
     {
       "id": "canReopenInTunnel",
+      "setter": "extension"
+    },
+    {
+      "id": "isRecoveryContainer",
       "setter": "extension"
     },
     {
@@ -97,6 +102,21 @@
     }
   ],
   "settingPairs": [
+    {
+      "current": "dotfiles.repository",
+      "legacy": "remote.containers.dotfiles.repository",
+      "winner": "legacy"
+    },
+    {
+      "current": "dotfiles.installCommand",
+      "legacy": "remote.containers.dotfiles.installCommand",
+      "winner": "legacy"
+    },
+    {
+      "current": "dotfiles.targetPath",
+      "legacy": "remote.containers.dotfiles.targetPath",
+      "winner": "legacy"
+    },
     {
       "current": "dev.containers.copyGitConfig",
       "legacy": "remote.containers.copyGitConfig",

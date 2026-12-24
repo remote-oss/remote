@@ -5,6 +5,7 @@ import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {
   type ExpectedScope,
+  emptyScopeOf,
   expectedScopeOf,
   type FileScope,
   HELPER_ROWS,
@@ -25,26 +26,22 @@ const FILE = 'packages/lib-server/test/unit/sample.test.ts';
 const RUNNER_IMPORT = "import {runScript} from './fake-host.ts';\n";
 
 const RUNNER_LIST =
-  'runScript, shellChannel, localChannel, localProcesses, localExecServer, localExecServer, nodeProcessSpawner, localHostChannel, tools/acceptance-clients.ts, tools/script-machine.ts) and starts no shell (sh, /bin/sh, bash) through node:child_process, nor a host script of the product (RELAY_HOST_SCRIPT, RELAY_IPC_SCRIPT, RELAY_TEXT) through process.execPath';
+  'runScript, shellChannel, localChannel, localChannel, localProcesses, localExecServer, localExecServer, nodeProcessSpawner, localHostChannel, realProcess, tools/acceptance-clients.ts, tools/script-machine.ts) and starts no shell (sh, /bin/sh, bash) through node:child_process, nor a host script of the product (RELAY_HOST_SCRIPT, RELAY_IPC_SCRIPT, RELAY_TEXT) through process.execPath';
 
 /** A scope of `file` with the fields `fields` changes. */
 function scopeWith(fields: Partial<FileScope>, file = FILE): FileScope {
-  return {
-    file,
-    hostScriptCalls: 0,
-    hostScriptRows: 0,
-    posixPathCalls: 0,
-    posixPathRows: 0,
-    runnerImported: false,
-    platformSkips: [],
-    rowTitles: [],
-    ...fields,
-  };
+  return {...emptyScopeOf(file), ...fields};
 }
 
 /** A scope file's expectations with the fields `fields` changes. */
 function expectedWith(fields: Partial<ExpectedScope>): ExpectedScope {
-  return {rows: {}, posixClientPaths: {}, ...fields};
+  return {
+    rows: {},
+    posixClientPaths: {},
+    playedWindowsHosts: {},
+    windowsClientRuns: {},
+    ...fields,
+  };
 }
 
 /** A job on `runsOn` whose steps run `runs`. */
@@ -87,6 +84,63 @@ describe('outside', () => {
       );
     });
 
+    it('#5763: the rows of every played Windows host suite are counted and a Windows client skips them, and pwsh is started only through a process starter that names it as a literal', () => {
+      /** The played host facts of `text`. */
+      function playedOf(text: string): unknown[] {
+        const scope = scopeOf(FILE, text);
+        return [
+          scope.playedHostCalls,
+          scope.playedHostRows,
+          scope.startsPwsh,
+          scope.rowTitles,
+        ];
+      }
+      const suites = `describePlayedWindowsHost('one', () => {
+  it('a', () => {});
+  describe('inner', () => {
+    it('b', () => {});
+  });
+});
+describePlayedWindowsHost('two', () => {
+  it('c', () => {});
+});
+`;
+      deepStrictEqual(
+        [
+          playedOf(
+            `import {spawnSync as run} from 'node:child_process';\nrun('pwsh', []);\n${suites}`,
+          ),
+          playedOf(
+            `import {execFile} from 'node:child_process';\nconst program = 'pwsh';\nexecFile(program, []);\n${suites}`,
+          ),
+          playedOf(`import {spawn} from 'node:other';\nspawn('pwsh', []);\n`),
+        ],
+        [
+          [
+            2,
+            3,
+            true,
+            [
+              {title: 'a', onWindows: false},
+              {title: 'b', onWindows: false},
+              {title: 'c', onWindows: false},
+            ],
+          ],
+          [
+            2,
+            3,
+            false,
+            [
+              {title: 'a', onWindows: false},
+              {title: 'b', onWindows: false},
+              {title: 'c', onWindows: false},
+            ],
+          ],
+          [0, 0, false, []],
+        ],
+      );
+    });
+
     it('#4120: a row with a literal title is known with whether a Windows client runs it, and one with a computed title is not known', () => {
       const text = `describe('s', () => {
   it('runs', () => {});
@@ -121,7 +175,7 @@ describe('outside', () => {
         [
           "import {runScript} from './fake-host.ts';",
           "import {runScript as run} from './fake-host.ts';",
-          "import {localChannel} from 'lib-host';",
+          "import {localChannel} from 'lib-host/testing/local-channel';",
           "import {writeClients} from '../../../../tools/acceptance-clients.ts';",
           "import {buildMachine} from '../../../../tools/script-machine.ts';",
           "import {runScript} from './other-host.ts';",
@@ -302,6 +356,76 @@ describe('s', () => {
         [
           `${FILE}: uses describeHostScriptRuns but imports no shell runner (${RUNNER_LIST}`,
           'tools/paths.test.ts: no row "b" shows the Windows branch',
+        ],
+      );
+    });
+
+    it('#5763 (a), (c): a file that plays a Windows host and starts no pwsh is a problem, and a played count that differs from the scope file, or that the scope file names alone, is one', () => {
+      deepStrictEqual(
+        problemsOf(
+          [
+            scopeWith({playedHostCalls: 1, playedHostRows: 2}),
+            scopeWith(
+              {playedHostCalls: 2, playedHostRows: 4, startsPwsh: true},
+              'packages/a/test/unit/same.test.ts',
+            ),
+            scopeWith(
+              {playedHostCalls: 1, playedHostRows: 1, startsPwsh: true},
+              'packages/a/test/unit/new.test.ts',
+            ),
+          ],
+          expectedWith({
+            playedWindowsHosts: {
+              [FILE]: 2,
+              'packages/a/test/unit/same.test.ts': 4,
+              'packages/a/test/unit/gone.test.ts': 3,
+            },
+          }),
+          [],
+          {},
+        ),
+        [
+          `packages/a/test/unit/gone.test.ts: 0 played Windows host rows, and ${SCOPE_FILE} says 3`,
+          `packages/a/test/unit/new.test.ts: 1 played Windows host rows, and ${SCOPE_FILE} says 0`,
+          `${FILE}: uses describePlayedWindowsHost but starts no pwsh through node:child_process`,
+        ],
+      );
+    });
+
+    it('#5763: the rows of every Windows client suite are counted, and a count that differs from the scope file, or that the scope file names alone, is a problem', () => {
+      deepStrictEqual(
+        [
+          [
+            scopeOf(
+              FILE,
+              "describeWindowsClientRuns('one', () => {\n  it('a', () => {});\n  it('b', () => {});\n});\n",
+            ),
+          ].map(scope => [scope.windowsClientCalls, scope.windowsClientRows]),
+          problemsOf(
+            [
+              scopeWith({windowsClientCalls: 1, windowsClientRows: 2}),
+              scopeWith(
+                {windowsClientCalls: 1, windowsClientRows: 3},
+                'packages/a/test/unit/same.test.ts',
+              ),
+            ],
+            expectedWith({
+              windowsClientRuns: {
+                [FILE]: 3,
+                'packages/a/test/unit/same.test.ts': 3,
+                'packages/a/test/unit/gone.test.ts': 1,
+              },
+            }),
+            [],
+            {},
+          ),
+        ],
+        [
+          [[1, 2]],
+          [
+            `packages/a/test/unit/gone.test.ts: 0 Windows client rows, and ${SCOPE_FILE} says 1`,
+            `${FILE}: 2 Windows client rows, and ${SCOPE_FILE} says 3`,
+          ],
         ],
       );
     });
@@ -513,7 +637,7 @@ describe('s', () => {
       [
         checked.status,
         checked.stderr,
-        /^host-script scope: \d+ host-script rows in \d+ files, \d+ POSIX client path rows in \d+ files\n$/.test(
+        /^host-script scope: \d+ host-script rows in \d+ files, \d+ POSIX client path rows in \d+ files, \d+ played Windows host rows in \d+ files, \d+ Windows client rows in \d+ files\n$/.test(
           checked.stdout,
         ),
       ],
@@ -592,7 +716,7 @@ describe('s', () => {
       );
     });
 
-    it('#4120 (c): the scope file holds a "rows" object of counts and a "posixClientPaths" object of entries, each a count of one or more with one kind of evidence, and anything else is refused', () => {
+    it('#4120 (c), #5763: the scope file holds a "rows" object of counts, a "posixClientPaths" object of entries, each a count of one or more with one kind of evidence, a "playedWindowsHosts" object of counts and a "windowsClientRuns" object of counts, and anything else is refused', () => {
       /** What the scope file `text` reads as, or the message it is refused with. */
       function readOf(text: string): unknown {
         try {
@@ -601,12 +725,12 @@ describe('s', () => {
           return (caught as Error).message;
         }
       }
-      const refused = `${SCOPE_FILE} holds no "rows" object of counts and "posixClientPaths" object of entries, each a count of one or more with one kind of evidence`;
+      const refused = `${SCOPE_FILE} holds no "rows" object of counts, "posixClientPaths" object of entries, each a count of one or more with one kind of evidence, "playedWindowsHosts" object of counts and "windowsClientRuns" object of counts`;
       const good =
-        '{"rows": {"a.test.ts": 3}, "posixClientPaths": {"b.test.ts": {"rows": 2, "windowsBranch": ["x"]}, "c.test.ts": {"rows": 1, "linuxRunnerJob": "ci.yml#job"}}}';
+        '{"rows": {"a.test.ts": 3}, "posixClientPaths": {"b.test.ts": {"rows": 2, "windowsBranch": ["x"]}, "c.test.ts": {"rows": 1, "linuxRunnerJob": "ci.yml#job"}}, "playedWindowsHosts": {"d.test.ts": 4}, "windowsClientRuns": {"e.test.ts": 3}}';
       /** A scope file whose one POSIX path entry is `entry`. */
       function withPath(entry: string): string {
-        return `{"rows": {}, "posixClientPaths": {"b.test.ts": ${entry}}}`;
+        return `{"rows": {}, "posixClientPaths": {"b.test.ts": ${entry}}, "playedWindowsHosts": {}, "windowsClientRuns": {}}`;
       }
       deepStrictEqual(
         [
@@ -614,9 +738,13 @@ describe('s', () => {
           'null',
           '[]',
           '{"rows": {}}',
-          '{"rows": null, "posixClientPaths": {}}',
-          '{"rows": {"a.test.ts": 1.5}, "posixClientPaths": {}}',
-          '{"rows": {"a.test.ts": 0}, "posixClientPaths": {}}',
+          '{"rows": {}, "posixClientPaths": {}}',
+          '{"rows": {}, "posixClientPaths": {}, "playedWindowsHosts": {}}',
+          '{"rows": {}, "posixClientPaths": {}, "playedWindowsHosts": {}, "windowsClientRuns": {"e.test.ts": 0}}',
+          '{"rows": null, "posixClientPaths": {}, "playedWindowsHosts": {}, "windowsClientRuns": {}}',
+          '{"rows": {"a.test.ts": 1.5}, "posixClientPaths": {}, "playedWindowsHosts": {}, "windowsClientRuns": {}}',
+          '{"rows": {"a.test.ts": 0}, "posixClientPaths": {}, "playedWindowsHosts": {}, "windowsClientRuns": {}}',
+          '{"rows": {}, "posixClientPaths": {}, "playedWindowsHosts": {"d.test.ts": 0}, "windowsClientRuns": {}}',
           withPath('3'),
           withPath('{"rows": 1.5, "windowsBranch": ["x"]}'),
           withPath('{"rows": 0, "windowsBranch": ["x"]}'),
@@ -637,8 +765,10 @@ describe('s', () => {
               'b.test.ts': {rows: 2, windowsBranch: ['x']},
               'c.test.ts': {rows: 1, linuxRunnerJob: 'ci.yml#job'},
             },
+            playedWindowsHosts: {'d.test.ts': 4},
+            windowsClientRuns: {'e.test.ts': 3},
           },
-          ...Array<string>(16).fill(refused),
+          ...Array<string>(20).fill(refused),
         ],
       );
     });
@@ -652,14 +782,17 @@ describe('s', () => {
       mkdirSync(path.join(root, 'packages'));
       write(
         'packages/a/test/unit/x.test.ts',
-        "import {localChannel} from 'lib-host';\ndescribeHostScriptRuns('s', () => {\n  it('a', () => {});\n});\n",
+        "import {localChannel} from 'lib-host/testing/local-channel';\ndescribeHostScriptRuns('s', () => {\n  it('a', () => {});\n});\n",
       );
       write(
         SCOPE_FILE,
-        '{"rows": {"packages/a/test/unit/x.test.ts": 1}, "posixClientPaths": {}}',
+        '{"rows": {"packages/a/test/unit/x.test.ts": 1}, "posixClientPaths": {}, "playedWindowsHosts": {}, "windowsClientRuns": {}}',
       );
       const inScope = reportScope(root, output, []);
-      write(SCOPE_FILE, '{"rows": {}, "posixClientPaths": {}}');
+      write(
+        SCOPE_FILE,
+        '{"rows": {}, "posixClientPaths": {}, "playedWindowsHosts": {}, "windowsClientRuns": {}}',
+      );
       const outOfScope = reportScope(root, output, []);
       write(SCOPE_FILE, '{');
       const unreadable = reportScope(root, output, []);
@@ -677,9 +810,9 @@ describe('s', () => {
           1,
           1,
           [
-            'summary host-script scope: 1 host-script rows in 1 files, 0 POSIX client path rows in 0 files',
+            'summary host-script scope: 1 host-script rows in 1 files, 0 POSIX client path rows in 0 files, 0 played Windows host rows in 0 files, 0 Windows client rows in 0 files',
             `problem packages/a/test/unit/x.test.ts: 1 host-script rows, and ${SCOPE_FILE} says 0`,
-            'summary host-script scope: 0 host-script rows in 0 files, 0 POSIX client path rows in 0 files',
+            'summary host-script scope: 0 host-script rows in 0 files, 0 POSIX client path rows in 0 files, 0 played Windows host rows in 0 files, 0 Windows client rows in 0 files',
           ],
           true,
           4,

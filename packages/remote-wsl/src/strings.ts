@@ -54,5 +54,57 @@ export const CHECK_WSL_TERMINAL = 'Check WSL terminal for more details.';
 export const RUNNING_FROM_DEV_UNSUPPORTED =
   'Running from dev not supported yet.';
 
+/** STR:S053, the notification for a distro name that matches no registered distro; `{0}` is the name as written. */
+export const UNKNOWN_DISTRO = 'Unknown distro: {0}';
+
+/** STR:S045, the stage of the connect while the distro starts and the probe runs. */
+export const STARTING_SUBSYSTEM = 'Starting Linux Subsystem';
+
+/** STR:S021, the stage while the Windows side downloads the server archive. */
+export const DOWNLOADING_SERVER = 'Downloading server...';
+
+/** STR:S054, the stage while the extension itself puts the archive into the distro. */
+export const UNPACKING_SERVER = 'Unpacking server...';
+
+/** The stage while the distro unpacks the archive; `{0}` is the percentage. */
+export const UNPACKING_PERCENT = 'Unpacking: {0}%';
+
+/** The stage while the distro downloads the archive itself; `{0}` is the percentage. */
+export const DOWNLOADING_PERCENT = 'Downloading: {0}%';
+
+/** The placeholder of the distro picker (STR:S043). */
+export const PICKER_PLACEHOLDER = 'Select WSL distro';
+
+/** The description of the default distro in the picker (STR:S066). */
+export const DEFAULT_DISTRO_DESCRIPTION = 'default distro';
+
+/** The description of a WSL 1 distro in the picker (STR:S067). */
+export const WSL_ONE_DESCRIPTION = 'wsl1';
+
+/** The picker's last item (STR:S069); `{0}` is the plus icon. */
+export const INSTALL_NEW_ITEM = '{0} Install New...';
+
+/** The notice of a connect that finds WSL with no distro (STR:S033). */
+export const NO_DISTRO_FOUND =
+  'No WSL distros found. New distros can be installed from the Microsoft Store.';
+
+/** The button of that notice that adds a distro (STR:S005). */
+export const ADD_DISTRO_BUTTON = 'Add Distro';
+
 /** The name of the terminal that shows the extension's log. */
 export const WSL_TERMINAL_NAME = 'WSL';
+
+/** STR:S062, the suffix after a workspace name and the remote indicator's text; `{0}` is the distro's name. */
+export const DISTRO_SUFFIX = 'WSL: {0}';
+
+/** STR:S042, the remote indicator's hover; `{0}` is the distro's name and `{1}` its WSL version. */
+export const DISTRO_TOOLTIP = 'Running in {0} (WSL {1})';
+
+/** The remote indicator's hover for a distro whose WSL version the list does not give; `{0}` is its name. */
+export const DISTRO_TOOLTIP_NO_VERSION = 'Running in {0}';
+
+/** STR:S044, the placeholder of the install picker. */
+export const ADD_DISTRO_PLACEHOLDER = 'Select the WSL distro to install';
+
+/** STR:S068, the install picker's last entry; `{0}` is the globe icon. */
+export const BROWSE_STORE_TEMPLATE = '{0} Browse Store...';

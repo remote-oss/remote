@@ -4,6 +4,8 @@
  */
 
 import {readdirSync, readFileSync} from 'node:fs';
+import {clientProcesses} from './host-processes.ts';
+import {commandArgumentsOf, runsProgram} from './process-table.ts';
 import {
   closeWindow,
   connectedWithin,
@@ -17,9 +19,22 @@ import {
 import {freshHost} from './maintenance.ts';
 import {PLATFORMS} from './tunnel-support.ts';
 
-/** The argument lists of the `ssh` processes of the run (those that name its ssh_config), as they are now. */
-export function runSshArguments(): string[][] {
+/**
+ * The argument lists of the `ssh` processes of the run (those that name its ssh_config), as they are now: read from
+ * `/proc` on Linux, and elsewhere split from the command lines of the client's process list, which has no `/proc`
+ * (athena's ruling on #5197, Q5).
+ */
+export function runSshArguments(
+  platform: NodeJS.Platform = process.platform,
+): string[][] {
   const config = variable('HARNESS_SSH_CONFIG');
+  if (platform !== 'linux') {
+    return clientProcesses()
+      .map(each => commandArgumentsOf(each.commandLine))
+      .filter(
+        argv => runsProgram(argv[0] ?? '', 'ssh') && argv.includes(config),
+      );
+  }
   const lists: string[][] = [];
   for (const entry of readdirSync('/proc')) {
     if (!/^\d+$/.test(entry)) {

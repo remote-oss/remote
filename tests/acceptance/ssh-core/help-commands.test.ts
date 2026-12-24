@@ -25,8 +25,8 @@ import {closeAllButLocal} from '../windows/maintenance.ts';
 import {openFolderWindow} from '../windows/folder-windows.ts';
 import {
   activateFrameWithin,
+  displayWindows,
   drive,
-  topLevelWindows,
   windowsOf,
 } from '../windows/display.ts';
 import {paletteItems, runFromPalette} from '../windows/palette.ts';
@@ -903,17 +903,19 @@ rm -f ${HOST_OPENS}`,
         );
         await focusWindow(folder);
         // The display's windows at the row's two instants, so the row's readout says what the display held around Help:
-        const before = await topLevelWindows();
+        const before = await displayWindows();
         await runFromPalette(folder, 'Remote-SSH: Help');
         const helpPrompt = await answeredPrompt(folder, configuration);
-        const after = await topLevelWindows();
+        const after = await displayWindows();
         process.stderr.write(
           `the display's windows before Help ${windowsOf(before)}, and after Help ${windowsOf(after)}\n`,
         );
         await focusWindow(folder, {
           ...harnessFocusReads(),
-          // The manager may refuse the frame while another window holds the display's focus, Help's external open or a window the display already holds: the grab raises the frame, asks the activation, and asks it again by focus.
-          activate: name => activateFrameWithin(name, drive),
+          // The manager may refuse the frame while another window holds the display's focus, Help's external open or a window the display already holds: the grab raises the frame, asks the activation, and asks it again by focus. Windows has no display to grab, and the reads bring the page to front there (athena's ruling on #5197, Q8).
+          ...(process.platform === 'linux'
+            ? {activate: (name: string) => activateFrameWithin(name, drive)}
+            : {}),
           windowInstants: () =>
             Promise.resolve([
               {label: 'before Help', windows: before},

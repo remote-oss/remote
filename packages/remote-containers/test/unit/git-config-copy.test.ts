@@ -12,7 +12,7 @@ import {
 } from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
-import {localChannel} from 'lib-host';
+import {localChannel} from 'lib-host/testing/local-channel';
 import {
   RecordingChannel,
   type ScriptEnding,
@@ -37,6 +37,9 @@ const NEVER = new AbortController().signal;
 
 const RICH =
   '[user]\n\tname = A\n[core]\n\teditor = vim\n[credential]\n\thelper = store\n[gpg "ssh"]\n\tallowedSignersFile = ~/.ssh/allowed_signers\n';
+
+/** What a connection logs when the container already holds a Git configuration file and nothing is written over it. */
+const KEPT_MESSAGE = "the container's Git configuration was kept";
 
 describe('the Git configuration copy into the container (card containers-181, F-1001)', () => {
   describeHostScriptRuns('run by a real shell and a real Git', () => {
@@ -236,12 +239,54 @@ describe('the Git configuration copy into the container (card containers-181, F-
       );
     });
 
-    it('F-1001 AC-17, 6.10 (c181-copy-part): a container without git gets nothing, and the connection goes on', async () => {
+    it('F-1001 AC-17, 6.10, F-0502 AC-16 (c181-copy-part, card #5781): a container without git gets nothing, logs that it has none, keeps the helper from being set, and the connection goes on', async () => {
       rmSync(path.join(toolsFolder(), 'git'));
       const outcome = await copy(hostOf({main: read('m'), xdgFile: read('x')}));
       deepStrictEqual(
-        [outcome, textOf('.gitconfig'), textOf('.config', 'git', 'config')],
-        [{helperAllowed: true}, undefined, undefined],
+        [
+          outcome,
+          textOf('.gitconfig'),
+          textOf('.config', 'git', 'config'),
+          sink.lines.map(line => [line.level, line.message]),
+        ],
+        [
+          {helperAllowed: false},
+          undefined,
+          undefined,
+          [
+            [
+              'info',
+              "the container has no git: the host's Git configuration is not copied and no credential helper is set",
+            ],
+          ],
+        ],
+      );
+    });
+
+    it('F-0502 AC-16, F-1007 AC-20 (c181-copy-part, card #5781): a container with git and both files already there keeps the helper allowed and logs that the configuration was kept', async () => {
+      writeFileSync(path.join(remote, '.gitconfig'), 'there\n');
+      mkdirSync(path.join(remote, '.config', 'git'), {recursive: true});
+      writeFileSync(path.join(remote, '.config', 'git', 'config'), 'there\n');
+      const outcome = await copy(hostOf({main: read('m'), xdgFile: read('x')}));
+      deepStrictEqual(
+        [outcome, sink.lines.map(line => [line.level, line.message])],
+        [{helperAllowed: true}, [['info', KEPT_MESSAGE]]],
+      );
+    });
+
+    it('F-1007 AC-20 (card #5713): with either of the two files there and the host’s copy of it to write, the configuration is kept and logged as such; with neither there and no host file, nothing is logged', async () => {
+      writeFileSync(path.join(remote, '.gitconfig'), 'there\n');
+      await copy(hostOf({main: read('m'), xdgFile: {kind: 'absent'}}));
+      rmSync(path.join(remote, '.gitconfig'));
+      mkdirSync(path.join(remote, '.config', 'git'), {recursive: true});
+      writeFileSync(path.join(remote, '.config', 'git', 'config'), 'there\n');
+      await copy(hostOf({main: {kind: 'absent'}, xdgFile: read('x')}));
+      rmSync(path.join(remote, '.config'), {recursive: true});
+      const kept = sink.lines.map(line => line.message);
+      await copy(hostOf({main: {kind: 'absent'}, xdgFile: {kind: 'absent'}}));
+      deepStrictEqual(
+        [kept, sink.lines.length],
+        [[KEPT_MESSAGE, KEPT_MESSAGE], 2],
       );
     });
 

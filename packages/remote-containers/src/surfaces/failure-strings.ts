@@ -41,6 +41,7 @@ export const FAILURE_TEMPLATES = {
   S289: 'Reload Window',
   S297: 'Retry',
   S339: "The 'docker' command was not found. Make sure Docker is installed.",
+  S343: 'The base image references the obsolete Debian 8 update repository.',
   S344: 'The bootstrap container image does not include a Docker CLI. Please use an image that has the Docker CLI installed.',
   S345: 'The bootstrap container image does not include a Git CLI. Please use an image that has Git installed.',
   S346: 'The container does not meet all the requirements of the VS Code Server.',

@@ -4,20 +4,34 @@
  */
 
 import {execFile} from 'node:child_process';
-import {chmodSync, mkdirSync, writeFileSync} from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import path from 'node:path';
 import {promisify} from 'node:util';
 import {
+  connectedToContainer,
   containersLog,
+  containersStorage,
   devContainersOf,
+  reloadingCommand,
   reopenInContainer,
   variable,
+  waitFor,
   withLogTail,
 } from './harness.ts';
 import {dialogOf} from './renderer.ts';
 import {openFolderWindow} from './folder-windows.ts';
 
 const execFileAsync = promisify(execFile);
+
+/** How long a failure dialog may take to come after Reopen in Container, in milliseconds: a few seconds. */
+export const FEW_SECONDS = 30_000;
 
 /** Where the compose file lies, below the workspace folder. */
 export type ComposePlace = 'workspace' | 'devcontainer' | 'nested' | 'root';
@@ -29,7 +43,7 @@ export interface ComposeFolderOptions {
   place: ComposePlace;
   /** Lines put before the `services:` of the compose file, such as a top-level `name:`. */
   headLines?: readonly string[];
-  /** Lines of a second compose file, `override.yml` beside the first, which follows it in `dockerComposeFile`; only for a file in `.devcontainer/`. */
+  /** Lines of a second compose file, `override.yml` beside the first, which follows it in `dockerComposeFile`; only for a file in `.devcontainer/`. A `services: {}` ends them unless they carry a `services:` of their own. */
   overrideLines?: readonly string[];
   /** The content of `.env` beside the workspace folder's root, when the row has one. */
   workspaceEnv?: string;
@@ -62,8 +76,8 @@ const PLACES: Readonly<
   root: {folder: '.', reference: 'docker-compose.yml', workspace: '.'},
 };
 
-/** The labels that make the run's clean-up find a service's container. */
-function runLabels(): string {
+/** The labels, as the lines of a service's `labels:` list, that make the run's clean-up find its container. */
+export function runLabels(): string {
   return [
     `remote-oss.acceptance.run=${variable('HARNESS_RUN_ID')}`,
     'remote-oss.acceptance.devcontainer=1',
@@ -138,7 +152,13 @@ export function composeFolder(options: ComposeFolderOptions): string {
   if (options.overrideLines !== undefined) {
     writeFileSync(
       path.join(composeFolder, 'override.yml'),
-      [...options.overrideLines, 'services: {}', ''].join('\n'),
+      [
+        ...options.overrideLines,
+        ...(options.overrideLines.some(line => line.startsWith('services:'))
+          ? []
+          : ['services: {}']),
+        '',
+      ].join('\n'),
     );
   }
   if (options.workspaceEnv !== undefined) {
@@ -164,13 +184,13 @@ export function composeFolder(options: ComposeFolderOptions): string {
 }
 
 /** What `docker` printed for `parameters`, trimmed. */
-async function docker(...parameters: string[]): Promise<string> {
+export async function docker(...parameters: string[]): Promise<string> {
   const {stdout} = await execFileAsync('docker', parameters);
   return stdout.trim();
 }
 
 /** The Compose project of container `containerId`. */
-async function projectOf(containerId: string): Promise<string> {
+export async function projectOf(containerId: string): Promise<string> {
   return docker(
     'inspect',
     '-f',
@@ -330,19 +350,29 @@ export async function composeContainersOfRun(): Promise<string[]> {
     .filter(line => line !== '');
 }
 
-/** The networks that Compose projects hold now. */
-export async function composeNetworks(): Promise<string[]> {
+/** The networks that Compose projects hold now, or those of the project `project` when it is given. */
+export async function composeNetworks(project?: string): Promise<string[]> {
   return (
     await docker(
       'network',
       'ls',
       '--quiet',
       '--filter',
-      'label=com.docker.compose.project',
+      project === undefined
+        ? 'label=com.docker.compose.project'
+        : `label=com.docker.compose.project=${project}`,
     )
   )
     .split('\n')
     .filter(line => line !== '');
+}
+
+/** The ids of every image the CLI derived, whatever the workspace folder: the `vsc-*` images, sorted. */
+export async function derivedImageIds(): Promise<string[]> {
+  return (await docker('images', '--quiet', '--filter', 'reference=vsc-*'))
+    .split('\n')
+    .filter(line => line !== '')
+    .sort();
 }
 
 /** The images derived for a workspace folder named `folderName`, which the CLI tags `vsc-<name>-<hash>`. */
@@ -379,7 +409,102 @@ export async function printedIn(
   return docker('exec', containerId, 'sh', '-c', command);
 }
 
+/** The generated file's name, which Compose lists last among the files of a project the extension starts. */
+const GENERATED_FILE =
+  /^docker-compose\.devcontainer\.containerFeatures-\d+-[0-9a-f-]{36}\.yml$/u;
+
+/** The text of a compose file that sets `C5897_VAR` to `value` in `app`. */
+export function variableOverride(value: string): string {
+  return `services:\n  app:\n    environment:\n      - C5897_VAR=${value}\n`;
+}
+
+/** What container `containerId` holds of `C5897_VAR`, and the base names of the files its project was started from. */
+export async function variableAndFilesOf(
+  containerId: string,
+): Promise<{variable: string | undefined; files: string[]}> {
+  if (containerId === '') {
+    return {variable: undefined, files: []};
+  }
+  const labelled = await docker(
+    'inspect',
+    '-f',
+    '{{index .Config.Labels "com.docker.compose.project.config_files"}}',
+    containerId,
+  ).catch(() => '');
+  return {
+    variable: await printedIn(containerId, 'printenv C5897_VAR').catch(
+      () => undefined,
+    ),
+    files: labelled
+      .trim()
+      .split(',')
+      .filter(file => file !== '')
+      .map(file => path.basename(file))
+      .map(file => (GENERATED_FILE.test(file) ? '(generated)' : file)),
+  };
+}
+
+/** How long a rebuild may take, in milliseconds. */
+export const REBUILD_MILLISECONDS = 240_000;
+
+/**
+ * Runs `command`, a rebuild, in window `name`, waits for the new container of the primary service `app` of `project` and
+ * for the window to connect to it; a rebuild that makes none fails with the dialog and the log's tail.
+ */
+export async function rebuiltPrimary(
+  name: string,
+  project: string,
+  command: string,
+): Promise<void> {
+  const before = await serviceContainerOf(project, 'app');
+  await reloadingCommand(name, command);
+  try {
+    await waitFor(
+      'the rebuild to make a new primary container',
+      async () => {
+        const now = await serviceContainerOf(project, 'app');
+        return now !== '' && now !== before;
+      },
+      REBUILD_MILLISECONDS,
+    );
+  } catch (caught) {
+    throw new Error(
+      withLogTail(
+        `${caught instanceof Error ? caught.message : String(caught)}\ndialog: ${JSON.stringify(await dialogOf(name).catch(() => 'unreadable'))}`,
+        containersLog(),
+      ),
+      {cause: caught},
+    );
+  }
+  await connectedToContainer(name, REBUILD_MILLISECONDS);
+}
+
 /** Runs `docker` with `parameters` and gives what it printed, trimmed. */
 export function dockerRun(...parameters: string[]): Promise<string> {
   return docker(...parameters);
+}
+
+/** The path of the newest override file the extension generated for a Compose project, in the launch's global storage; nothing when there is none. */
+export function newestOverridePath(): string | undefined {
+  const folder = containersStorage('data', 'docker-compose');
+  if (!existsSync(folder)) {
+    return undefined;
+  }
+  const [newest] = readdirSync(folder)
+    .filter(file => file.endsWith('.yml'))
+    .map(file => path.join(folder, file))
+    .sort((left, right) => statSync(right).mtimeMs - statSync(left).mtimeMs);
+  return newest;
+}
+
+/** The beginnings of the three Compose strings (S135, S211, S358) that no surface shows. */
+const COMPOSE_STRINGS = [
+  'Docker Compose returned an error',
+  'Invalid docker-compose file',
+  'The following referenced docker compose files do not exist',
+];
+
+/** Whether `text` holds one of the three Compose strings. */
+export function withComposeString(text: string): boolean {
+  return COMPOSE_STRINGS.some(prefix => text.includes(prefix));
 }

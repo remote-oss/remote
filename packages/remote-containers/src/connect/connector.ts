@@ -17,6 +17,7 @@ import type {
 } from 'lib-authority';
 import type {ExecServer} from 'lib-server';
 import type {SshHost, SshHostFailed} from './ssh-connect.ts';
+import type {SshGnupg} from '../relays/ssh-gnupg.ts';
 import type {HostChannel} from 'lib-host';
 import type {Logger} from 'lib-log';
 import type {OverrideValue} from 'lib-product';
@@ -25,8 +26,13 @@ import {
   type DevContainerTarget,
   devContainerTargetOf,
   folderTargetOf,
+  windowPayloadOf,
 } from '../authority/payload.ts';
-import type {AttachedCliTarget, CliTarget} from '../cli/cli-arguments.ts';
+import type {
+  AttachedCliTarget,
+  CliTarget,
+  DotfilesOptions,
+} from '../cli/cli-arguments.ts';
 import {
   attachedReadyTarget,
   attachedRunsBridge,
@@ -65,6 +71,7 @@ import {
   volumeTargetOf,
 } from '../volumes/volume-payload.ts';
 import {volumeInspectArguments} from '../volumes/clone-volume.ts';
+import {exploredFacts} from '../volumes/explored-content.ts';
 import type {ExternalConfiguration} from '../volumes/external-configuration.ts';
 import {
   ensureExploreDefinition,
@@ -192,6 +199,7 @@ import {
   containerGone,
   commandFailed,
   containerSetupFailed,
+  obsoleteDebian,
   disallowedFeature,
   featureResolutionFailed,
   vscodeMountReserved,
@@ -251,6 +259,23 @@ import {
   setSystemHelper,
 } from '../personalization/git-credentials.ts';
 import {
+  dockerOnPath,
+  setDockerCredentials,
+} from '../personalization/docker-credentials.ts';
+import {
+  copyKeyring,
+  type GpgTarget,
+  gpgTargetOf,
+  importKeys,
+  keyringPlanOf,
+} from '../personalization/gpg-agent.ts';
+import type {GpgAgentLaunch, HostGnupg} from '../relays/host-gpg.ts';
+import {OWN_PREFIX} from '../personalization/docker-config-file.ts';
+import {
+  dockerConfigurationOf,
+  hasCredentialSource,
+} from '../relays/docker-credential-relay.ts';
+import {
   installRelayIpcScript,
   relayIpcScriptPath,
 } from '../relays/relay-ipc-script.ts';
@@ -266,6 +291,7 @@ import type {
   RelayHostStart,
   RelayKind,
 } from '../relays/relay-host.ts';
+import type {VolumeFacts} from './recent-label.ts';
 import type {WindowIdentity} from './window-identity.ts';
 import {reasonOf} from './extension-cache.ts';
 import {isComposeConfiguration} from '../config/configuration-text.ts';
@@ -305,6 +331,8 @@ interface RelayLease {
   credentialHelper?: string;
   /** What the Git configuration copy told the steps after it. */
   gitConfig?: GitConfigCopyOutcome;
+  /** Starts the GnuPG agent of the host the `gpg` relay of this connection reaches, once phase E has set that relay up. */
+  gpgLaunch?: (cancellation: AbortSignal) => Promise<GpgAgentLaunch>;
 }
 
 /** What the configuration read sets in the container's environment: nothing when it could not be read or sets none. */
@@ -338,6 +366,9 @@ const CLI_ERROR_LEVEL = 5;
 /** An answer to the register slower than this is logged: the helper held it for a stop of the container that was running. */
 const SLOW_REGISTER_MILLISECONDS = 1000;
 
+/** The number of the connection through the relay that the remote extension host makes: the first is the management one, which races the title. */
+const EXTENSION_HOST_CONNECTION = 2;
+
 /** How many characters of a container's identifier the log shows. */
 const IDENTIFIER_LENGTH = 12;
 
@@ -346,9 +377,6 @@ const CANONICAL_READ_MILLISECONDS = 30_000;
 
 /** How long the decline's modal waits for its OK before the folder reopens locally, in milliseconds. */
 const DECLINED_MODAL_MILLISECONDS = 5000;
-
-/** The authority prefix of a dev container window. */
-const AUTHORITY_PREFIX = 'dev-container+';
 
 /** What the connection the window holds says of itself, for the code that shows the window's own container. */
 export interface HeldConnection {
@@ -394,6 +422,11 @@ export interface ContainerConnector extends Connector {
    * wasn't, and none once the next attempt begins.
    */
   attemptIdentity(): WindowIdentity | undefined;
+  /**
+   * What the latest connect of a volume window found of the volume, for its Open Recent label: whether the connect created
+   * it, or whether an explored one holds nothing; nothing before such a connect ends ready, and none once the next begins.
+   */
+  volumeFacts(): VolumeFacts | undefined;
   /** The ports the connection the window holds declared; nothing before the first connect. */
   heldPorts(): DeclaredPorts | undefined;
   /**
@@ -689,6 +722,20 @@ export interface ContainerConnectorDependencies {
   hostKnownHosts(): Promise<Buffer | undefined>;
   /** A fresh random name part, for a file of one connection. */
   randomName(): string;
+  /** A fresh random UUID in lower-case hex, version 4, for the value of one connection's Docker credential helper. */
+  randomUuid(): string;
+  /** The text of this machine's Docker configuration file, or `undefined` when there is none or it can't be read. */
+  hostDockerConfiguration(): Promise<string | undefined>;
+  /** The `gpg` kind, whose container socket is at `socketPath`; it reaches the agent of `sshGnupg`'s host when given, else this machine's. */
+  gpgRelayKind(socketPath: string, sshGnupg?: SshGnupg): RelayKind;
+  /** The `keyboxd` kind, whose container socket is at `socketPath`; it reaches the keyboxd of `sshGnupg`'s host when given, else this machine's. */
+  keyboxdRelayKind(socketPath: string, sshGnupg?: SshGnupg): RelayKind;
+  /** The files of this machine's GnuPG keyring that exist: none when it has no home folder or no `gpgconf`. */
+  hostKeyring(cancellation: AbortSignal): Promise<HostGnupg>;
+  /** Starts this machine's `gpg-agent` when it has a GnuPG home folder; it never rejects. */
+  launchGpgAgent(cancellation: AbortSignal): Promise<GpgAgentLaunch>;
+  /** The host's public keys as armored text, for a container whose keyboxd takes them by import; none when there are none. */
+  hostKeys(cancellation: AbortSignal): Promise<string | undefined>;
   /** This machine's Git configuration files and Git, which the personalization copies from. */
   hostGitConfig(): HostGitConfig;
   /** Starts a connection's relay host (`relays/relay-host.ts`). */
@@ -880,10 +927,11 @@ interface ChannelTargetBase {
   beforeStart: (
     relays: Readonly<Record<string, string>>,
   ) => Promise<Failed | undefined>;
-  /** Opens the relay of the server's port; `onConnectionClosed` is told each time a relayed connection ends. */
+  /** Opens the relay of the server's port; `onConnectionClosed` is told each time a relayed connection ends and `onConnectionOpened` each time one reaches the container, with its number. */
   openRelay: (
     server: StartedContainerServer,
     onConnectionClosed: () => void,
+    onConnectionOpened: (ordinal: number) => void,
   ) => ReturnType<ContainerConnectorDependencies['openRelay']>;
   /** Reads the state of the target. */
   inspect: (cancellation: AbortSignal) => Promise<Inspected>;
@@ -911,6 +959,7 @@ interface ChannelTargetBase {
   afterConnect: (
     relays: Readonly<Record<string, string>>,
     personalize: () => Promise<void>,
+    dotfiles: DotfilesOptions | undefined,
   ) => void;
 }
 
@@ -1134,8 +1183,14 @@ export function containerConnectorOf(
    * while the container isn't, and nothing once the next attempt begins.
    */
   let attemptIdentity: WindowIdentity | undefined;
+  let volumeFacts: VolumeFacts | undefined;
   /** The SSH host the latest connect's engine runs on; nothing for a connect with no outer hop. */
   let routeAlias: string | undefined;
+  /** Reads the Docker configuration of the SSH host the window's latest connect went through; nothing without one. */
+  let routeDockerConfiguration:
+    ((cancellation: AbortSignal) => Promise<string | undefined>) | undefined;
+  /** The same host, whose shutdown helper holds this window's leases for a connect over its engine. */
+  let routeHost: SshHost | undefined;
   /** The id the shutdown helper knows this window's connection by; nothing before the connect passed the trust gate. */
   let shutdownConnection: string | undefined;
   /** Whether this window's latest connect failed, so that the next one, a Retry, ends that connection first. */
@@ -1287,6 +1342,9 @@ export function containerConnectorOf(
         outcome.stoppedContainer,
         outcome.learnMoreUrl,
       );
+    }
+    if (outcome.kind === 'buildFailed' && outcome.obsoleteDebian === true) {
+      return obsoleteDebian();
     }
     const unresolved =
       outcome.kind === 'setupFailed'
@@ -1462,7 +1520,7 @@ export function containerConnectorOf(
     handedOver = undefined;
     if (held !== undefined) {
       await withinRequest(
-        dependencies.shutdown.send({
+        shutdownOf().send({
           type: 'leave',
           connectionId: held.connectionId,
         }),
@@ -1475,7 +1533,7 @@ export function containerConnectorOf(
     const connectionId = shutdownConnection;
     shutdownConnection = undefined;
     if (connectionId !== undefined) {
-      await dependencies.shutdown.send({type: 'leave', connectionId});
+      await shutdownOf().send({type: 'leave', connectionId});
     }
   }
 
@@ -1487,7 +1545,7 @@ export function containerConnectorOf(
     lastConnectFailed = true;
     const connectionId = shutdownConnection;
     if (connectionId !== undefined) {
-      await dependencies.shutdown.send({type: 'failed', connectionId});
+      await shutdownOf().send({type: 'failed', connectionId});
     }
   }
 
@@ -1517,15 +1575,9 @@ export function containerConnectorOf(
     );
   }
 
-  /**
-   * The one place a connect over the SSH host's engine leaves the shutdown helper out: the helper is this machine's,
-   * with this machine's engine, so the container on the host is not stopped when the window closes.
-   */
-  function shutdownSkipped(): string | undefined {
-    logger.info(
-      "the container's engine is on the SSH host, so it is not stopped when the window closes",
-    );
-    return undefined;
+  /** The shutdown helper that holds this window's connections: the SSH host's for a connect over its engine, else this machine's. */
+  function shutdownOf(): ShutdownMessenger {
+    return routeHost?.shutdown ?? dependencies.shutdown;
   }
 
   /** The part of the window's identity that names the SSH host, when the latest connect went through one. */
@@ -1544,7 +1596,7 @@ export function containerConnectorOf(
     }
     const connectionId = dependencies.newConnectionId();
     shutdownConnection = connectionId;
-    shutdownRegistered = dependencies.shutdown.send({
+    shutdownRegistered = shutdownOf().send({
       type: 'register',
       connectionId,
       identity,
@@ -1609,7 +1661,7 @@ export function containerConnectorOf(
       outcome.kind === 'ran' && outcome.status === 0
         ? recordedMetadataOf(outcome.stdout)
         : undefined;
-    void dependencies.shutdown.send({
+    void shutdownOf().send({
       type: 'container',
       connectionId,
       containerId,
@@ -1989,10 +2041,10 @@ export function containerConnectorOf(
     authority: string,
     path: string,
   ): Promise<string | ContainerCanonical | undefined> {
-    if (!authority.startsWith(AUTHORITY_PREFIX)) {
+    const payload = windowPayloadOf(authority);
+    if (payload === undefined) {
       return undefined;
     }
-    const payload = authority.slice(AUTHORITY_PREFIX.length);
     const target = devContainerTargetOf(payload);
     if ('malformed' in target) {
       return undefined;
@@ -2194,25 +2246,18 @@ export function containerConnectorOf(
     const {settings, dockerPath, configFile, engine, bridge} = tools;
     // A folder that is trusted already counts as connecting from the start; one that is not waits for its answer.
     const trustedAtStart = dependencies.trust.isTrusted();
-    // The shutdown helper runs on this machine with this machine's engine: a connect over an SSH host's engine tells it
-    // nothing, since its coordinates would name a local container of the same name.
-    if (trustedAtStart && route === undefined) {
+    // The shutdown helper that holds the connection is the one of the engine's own machine.
+    if (trustedAtStart) {
       registerWithShutdown(folder, tools);
     } else {
       await dropTrusted(dependencies.trustedContainers, payload);
     }
-    const reading = await readWithinCap(payload, folder, tools);
-    const read = reading?.kind === 'configuration' ? reading : undefined;
+    let reading = await readWithinCap(payload, folder, tools);
     if (!(await trustedFolder(folder, cancellation, trustedAtStart))) {
       return trustDeclined();
     }
-    const connectionId =
-      route === undefined
-        ? registerWithShutdown(folder, tools)
-        : shutdownSkipped();
-    if (connectionId !== undefined) {
-      await afterShutdownRegister();
-    }
+    const connectionId = registerWithShutdown(folder, tools);
+    await afterShutdownRegister();
     const {rebuild, failure} = await takenBeforeCheck(
       input,
       engine,
@@ -2223,6 +2268,18 @@ export function containerConnectorOf(
     if (failure !== undefined) {
       return failure;
     }
+    // The read before the check may have met an engine that was not answering yet.
+    if (
+      reading !== undefined &&
+      reading.kind !== 'configuration' &&
+      reading.kind !== 'cancelled'
+    ) {
+      logger.info(
+        'the configuration is read again now that the engine answers',
+      );
+      reading = await readWithinCap(payload, folder, tools);
+    }
+    const read = reading?.kind === 'configuration' ? reading : undefined;
     // A read that failed with the engine answering is the CLI's own failure, unless its configuration is gone or the
     // CLI refused a bare `${name}` in it (the configuration's own fault, so the setup dialog); one that ran out
     // of time is not.
@@ -2275,13 +2332,11 @@ export function containerConnectorOf(
           : [],
         workspaceMount: read?.configuration.workspaceMount,
         composeIdentified: compose => {
-          if (connectionId !== undefined) {
-            void dependencies.shutdown.send({
-              type: 'compose',
-              connectionId,
-              compose,
-            });
-          }
+          void shutdownOf().send({
+            type: 'compose',
+            connectionId,
+            compose,
+          });
         },
         pausedRetry: takenPausedRetry,
         ...(rebuild === undefined
@@ -2533,7 +2588,7 @@ export function containerConnectorOf(
                     cancellation,
                   ),
           ),
-        openRelay: (server, onConnectionClosed) =>
+        openRelay: (server, onConnectionClosed, onConnectionOpened) =>
           dependencies.openRelay({
             engine,
             containerId: prepared.containerId,
@@ -2542,6 +2597,7 @@ export function containerConnectorOf(
             relayPath: server.relayPath,
             containerPort: server.port,
             onConnectionClosed,
+            onConnectionOpened,
           }),
         inspect: signal => inspectedState(engine, prepared.containerId, signal),
         tunnels: async () => {
@@ -2575,8 +2631,8 @@ export function containerConnectorOf(
           created: prepared.created,
           serviceDockerfile: prepared.serviceDockerfile,
         },
-        afterConnect: (relays, personalize) => {
-          lifecycle?.startBackground(relays, personalize);
+        afterConnect: (relays, personalize, dotfiles) => {
+          lifecycle?.startBackground(relays, personalize, dotfiles);
         },
       },
       cancellation,
@@ -2672,6 +2728,17 @@ export function containerConnectorOf(
       : undefined;
     // A rejection that nothing awaits, because the relay host did not start, is not the connect's to report.
     userAsked?.catch(() => undefined);
+    const docker = await dockerWanted(tail, personalization, cancellation);
+    const gnupg = await gpgTarget(tail, cancellation);
+    const sshGnupg = routeHost?.gnupg;
+    const host =
+      gnupg === undefined
+        ? undefined
+        : await (sshGnupg === undefined
+            ? dependencies.hostKeyring(cancellation)
+            : sshGnupg.keyring(cancellation));
+    const keyboxdSocket =
+      host?.keyboxd === true ? gnupg?.keyboxdSocket : undefined;
     const agent = dependencies.agentRelay();
     const {containerEnv, waylandTarget, ...target} = tail.relayHost;
     const started = await dependencies.startRelayHost({
@@ -2681,7 +2748,13 @@ export function containerConnectorOf(
       kinds: [
         agent.kind,
         ...(await dependencies.relayKinds(containerEnv, cancellation)),
-        ...(credentials ? [dependencies.credentialRelayKind()] : []),
+        ...(credentials || docker ? [dependencies.credentialRelayKind()] : []),
+        ...(gnupg === undefined
+          ? []
+          : [dependencies.gpgRelayKind(gnupg.socket, sshGnupg)]),
+        ...(keyboxdSocket === undefined
+          ? []
+          : [dependencies.keyboxdRelayKind(keyboxdSocket, sshGnupg)]),
       ],
       cancellation,
     });
@@ -2708,7 +2781,49 @@ export function containerConnectorOf(
         `ssh-agent: SSH_AUTH_SOCK in container (${relayPath}) forwarded to local host (${agent.hostAgentPath}).`,
       );
     }
-    if (userAsked !== undefined && IPC_VARIABLE in started.host.variables) {
+    if (
+      gnupg !== undefined &&
+      host !== undefined &&
+      started.host.kinds.includes('gpg')
+    ) {
+      relays.gpgLaunch =
+        sshGnupg === undefined
+          ? launchCancellation =>
+              dependencies.launchGpgAgent(launchCancellation)
+          : launchCancellation =>
+              sshGnupg.launch('gpg-agent', launchCancellation);
+      const plan = await keyringPlanOf(
+        tail.channel,
+        gnupg.home,
+        host,
+        cancellation,
+      );
+      await copyKeyring({
+        channel: tail.channel,
+        home: gnupg.home,
+        files: plan.files,
+        logger,
+        cancellation,
+      });
+      const keys = plan.importKeys
+        ? await (sshGnupg === undefined
+            ? dependencies.hostKeys(cancellation)
+            : sshGnupg.exportKeys(cancellation))
+        : undefined;
+      if (keys !== undefined) {
+        await importKeys({
+          channel: tail.channel,
+          home: gnupg.home,
+          keys,
+          logger,
+          cancellation,
+        });
+      }
+    }
+    if (!(IPC_VARIABLE in started.host.variables)) {
+      return;
+    }
+    if (userAsked !== undefined) {
       await systemCredentialHelper(
         tail,
         files,
@@ -2716,6 +2831,105 @@ export function containerConnectorOf(
         userAsked,
         cancellation,
       );
+    }
+    if (docker) {
+      await dockerCredentialHelper(tail, files, cancellation);
+    }
+  }
+
+  /** Whether this machine's Docker configuration, or the SSH host's when the window went through one, has a usable source. */
+  async function hostHasDockerSource(
+    cancellation: AbortSignal,
+  ): Promise<boolean> {
+    const sources = [
+      () => dependencies.hostDockerConfiguration(),
+      ...(routeDockerConfiguration === undefined
+        ? []
+        : [() => routeDockerConfiguration?.(cancellation)]),
+    ];
+    for (const read of sources) {
+      if (hasCredentialSource(dockerConfigurationOf(await read()))) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * Where GnuPG in the container keeps its agent socket and home folder, when the container has it already: the
+   * forwarding is set up for a container that has `gpg` when the connect begins, never for one a hook installs it in.
+   * A container without it, or that cannot be asked, is logged and gets no forwarding.
+   */
+  async function gpgTarget(
+    tail: ChannelTarget,
+    cancellation: AbortSignal,
+  ): Promise<GpgTarget | undefined> {
+    const found = await gpgTargetOf(tail.channel, cancellation);
+    if (found.kind === 'failed') {
+      logger.warn(`GnuPG in the container was not asked: ${found.detail}`);
+    }
+    return found.kind === 'found' ? found.target : undefined;
+  }
+
+  /**
+   * Whether this connection registers a Docker credential helper: the setting is not `false`, the host's
+   * Docker configuration has a usable credential source, and the remote user's `PATH` holds a `docker`. A check that
+   * can't be made is logged and counts as no.
+   */
+  async function dockerWanted(
+    tail: ChannelTarget,
+    personalization: PersonalizationSettings,
+    cancellation: AbortSignal,
+  ): Promise<boolean> {
+    if (
+      !personalization.dockerCredentialHelper ||
+      !(await hostHasDockerSource(cancellation))
+    ) {
+      return false;
+    }
+    const found = await dockerOnPath(tail.channel, cancellation);
+    if (found.kind === 'failed') {
+      logger.warn(`the docker program was not looked for: ${found.detail}`);
+      return false;
+    }
+    return found.value;
+  }
+
+  /**
+   * Docker credentials: the client goes beside the server as the remote user, the helper that runs it goes in
+   * `/usr/local/bin` as root, and the remote user's configuration file names it. A step that fails is logged at warn and
+   * never fails the connect.
+   */
+  async function dockerCredentialHelper(
+    tail: ChannelTarget,
+    files: ServerFiles,
+    cancellation: AbortSignal,
+  ): Promise<void> {
+    const client = await installRelayIpcScript(
+      tail.channel,
+      files.dataFolder,
+      cancellation,
+    );
+    if (client.kind === 'failed') {
+      logger.warn(
+        `the Docker credential helper was not written: ${client.detail}`,
+      );
+      return;
+    }
+    const outcome = await setDockerCredentials(
+      {
+        userChannel: tail.channel,
+        rootChannel: tail.rootChannel,
+        nodePath: files.nodePath,
+        clientPath: relayIpcScriptPath(files.dataFolder),
+        value: `${OWN_PREFIX}${dependencies.randomUuid()}`,
+      },
+      cancellation,
+    );
+    if (outcome.kind === 'failed') {
+      logger.warn(outcome.detail);
+    } else if (outcome.value.kind === 'set') {
+      logger.info('the Docker credential helper is set');
     }
   }
 
@@ -2873,6 +3087,20 @@ export function containerConnectorOf(
   }
 
   /**
+   * Starts the host's GnuPG agent for the connection `connection`, and logs one line when that fails: nothing in the
+   * connection waits for it or hears of it.
+   */
+  async function launchedAgentOf(
+    connection: Held,
+    launch: NonNullable<RelayLease['gpgLaunch']>,
+  ): Promise<void> {
+    const outcome = await launch(connection.lifetime.signal);
+    if (outcome.kind === 'failed') {
+      logger.warn(`the GnuPG agent was not started: ${outcome.detail}`);
+    }
+  }
+
+  /**
    * The last part of every connect, once there is a channel into the target. A connect that doesn't end in a connection
    * ends the relay host it started.
    */
@@ -2958,12 +3186,27 @@ export function containerConnectorOf(
       return cancelled();
     }
     const owner: {connection?: Held} = {};
-    const relay = await tail.openRelay(server, () => {
-      const {connection} = owner;
-      if (connection !== undefined && held === connection) {
-        void checkAfterClose(connection);
-      }
-    });
+    const relay = await tail.openRelay(
+      server,
+      () => {
+        const {connection} = owner;
+        if (connection !== undefined && held === connection) {
+          void checkAfterClose(connection);
+        }
+      },
+      ordinal => {
+        const {connection} = owner;
+        const {gpgLaunch} = relays;
+        if (
+          ordinal === EXTENSION_HOST_CONNECTION &&
+          gpgLaunch !== undefined &&
+          connection !== undefined &&
+          held === connection
+        ) {
+          void launchedAgentOf(connection, gpgLaunch);
+        }
+      },
+    );
     if (relay.kind === 'failed') {
       return relay.failure;
     }
@@ -3030,8 +3273,10 @@ export function containerConnectorOf(
       },
       {once: true},
     );
-    tail.afterConnect(relayVariablesOf(relays), () =>
-      personalizeAfterHooks(tail, relays, cancellation),
+    tail.afterConnect(
+      relayVariablesOf(relays),
+      () => personalizeAfterHooks(tail, relays, cancellation),
+      relays.personalization?.dotfiles,
     );
     return connected;
   }
@@ -3191,6 +3436,10 @@ export function containerConnectorOf(
       return failureOf(prepared, []);
     }
     failedContainer = {containerId: prepared.containerId, paused: false};
+    volumeFacts = await exploredFacts(
+      {engine, options: {cancellation}, logger},
+      prepared.containerId,
+    );
     return connectPrepared(
       {
         payload,
@@ -3217,16 +3466,13 @@ export function containerConnectorOf(
         settings,
         pinned: target,
         shutdownAction: undefined,
-        connectionId:
-          route === undefined
-            ? registerConnection(
-                {
-                  volumeName: target.volumeName,
-                  configFile: definition.configFile,
-                },
-                {dockerPath: dockerFile, environment},
-              )
-            : shutdownSkipped(),
+        connectionId: registerConnection(
+          {
+            volumeName: target.volumeName,
+            configFile: definition.configFile,
+          },
+          {dockerPath: dockerFile, environment},
+        ),
         hostPath: '',
         configFile: definition.configFile,
         trusted: false,
@@ -3312,6 +3558,7 @@ export function containerConnectorOf(
     const cancellation = controller.signal;
     failedContainer = undefined;
     attemptIdentity = undefined;
+    volumeFacts = undefined;
     if (
       !target.inspectVolume &&
       !(holdsTemplate(target) && volumes.template(payload)) &&
@@ -3404,15 +3651,11 @@ export function containerConnectorOf(
       request: VolumeContainerRequest,
       configText: string,
     ): Promise<ContainerOutcome> {
-      if (route === undefined) {
-        registerConnection(
-          {volumeName: request.volumeName, folder: target.folder},
-          {dockerPath: dockerFile, environment},
-        );
-        await afterShutdownRegister();
-      } else {
-        shutdownSkipped();
-      }
+      registerConnection(
+        {volumeName: request.volumeName, folder: target.folder},
+        {dockerPath: dockerFile, environment},
+      );
+      await afterShutdownRegister();
       const pass = hostPassOf(request, configText);
       lifecycle = dependencies.lifecycleFor(
         engine,
@@ -3569,14 +3812,12 @@ export function containerConnectorOf(
         ? resolution.failure
         : failureOf(resolution.outcome, []);
     }
+    volumeFacts = {kind: 'clone', created: resolution.volumeCreated};
     const pass = hostPassOf(resolution.request, resolution.configText);
-    const connectionId =
-      route === undefined
-        ? registerConnection(
-            {volumeName: resolution.volumeName, folder: target.folder},
-            {dockerPath: dockerFile, environment},
-          )
-        : shutdownSkipped();
+    const connectionId = registerConnection(
+      {volumeName: resolution.volumeName, folder: target.folder},
+      {dockerPath: dockerFile, environment},
+    );
     const connected = await connectPrepared(
       {
         payload,
@@ -3709,22 +3950,17 @@ export function containerConnectorOf(
       return step.failure;
     }
     const {container, mergedConfiguration: merged} = step;
-    const connectionId =
-      route === undefined
-        ? registerConnection(
-            {containerName: container.name},
-            {dockerPath: dockerFile, environment},
-            false,
-          )
-        : shutdownSkipped();
-    if (connectionId !== undefined) {
-      void dependencies.shutdown.send({
-        type: 'container',
-        connectionId,
-        containerId: container.id,
-        action: 'none',
-      });
-    }
+    const connectionId = registerConnection(
+      {containerName: container.name},
+      {dockerPath: dockerFile, environment},
+      false,
+    );
+    void shutdownOf().send({
+      type: 'container',
+      connectionId,
+      containerId: container.id,
+      action: 'none',
+    });
     const runsOn: AttachedCliTarget = {
       containerId: container.id,
       ...(step.configFile === undefined ? {} : {configFile: step.configFile}),
@@ -3779,7 +4015,7 @@ export function containerConnectorOf(
         attached: true,
         relayHost: {engine, containerId: container.id, containerEnv: {}},
         beforeStart: relays => blockingHooks(relays, cancellation),
-        openRelay: (server, onConnectionClosed) =>
+        openRelay: (server, onConnectionClosed, onConnectionOpened) =>
           dependencies.openRelay({
             engine,
             containerId: container.id,
@@ -3788,6 +4024,7 @@ export function containerConnectorOf(
             relayPath: server.relayPath,
             containerPort: server.port,
             onConnectionClosed,
+            onConnectionOpened,
           }),
         inspect: signal => inspectedState(engine, container.id, signal),
         tunnels: () => Promise.resolve([]),
@@ -3806,8 +4043,9 @@ export function containerConnectorOf(
           created: false,
           serviceDockerfile: undefined,
         },
+        // An attach never runs the dotfiles, whatever the settings say.
         afterConnect: (relays, personalize) => {
-          lifecycle?.startBackground(relays, personalize);
+          lifecycle?.startBackground(relays, personalize, undefined);
         },
       },
       cancellation,
@@ -3939,7 +4177,7 @@ export function containerConnectorOf(
         name: undefined,
         explored: false,
         beforeStart: () => Promise.resolve(undefined),
-        openRelay: (server, onConnectionClosed) =>
+        openRelay: (server, onConnectionClosed, onConnectionOpened) =>
           dependencies.openRelay({
             engine: exec.engine,
             containerId: identity,
@@ -3949,6 +4187,7 @@ export function containerConnectorOf(
             containerPort: server.port,
             dialer: exec.dialer(server.nodePath, server.relayPath),
             onConnectionClosed,
+            onConnectionOpened,
           }),
         inspect: signal => exec.inspect(signal),
         tunnels: () => Promise.resolve([]),
@@ -4059,6 +4298,10 @@ export function containerConnectorOf(
           ({route} = outcome);
         }
         routeAlias = route?.alias;
+        routeDockerConfiguration = route
+          ? cancellation => route.dockerConfiguration(cancellation)
+          : undefined;
+        routeHost = route;
         const stored = devContainerTargetOf(target.payload);
         const volume = volumeTargetOf(target.payload);
         const attachedTarget =
@@ -4188,6 +4431,7 @@ export function containerConnectorOf(
           ),
     heldIdentity: () => held?.identity,
     attemptIdentity: () => attemptIdentity,
+    volumeFacts: () => volumeFacts,
     heldPorts: () => held?.ports,
     clearRequireLocalPort: async () => {
       const current = held;
@@ -4217,10 +4461,9 @@ export function containerConnectorOf(
             ...(held.podWindow === true ? {podWindow: true as const} : {}),
           },
     announceShutdown: authority => {
+      const payload = windowPayloadOf(authority);
       const decoded =
-        authority?.startsWith(AUTHORITY_PREFIX) === true
-          ? devContainerTargetOf(authority.slice(AUTHORITY_PREFIX.length))
-          : undefined;
+        payload === undefined ? undefined : devContainerTargetOf(payload);
       if (
         decoded !== undefined &&
         !('malformed' in decoded) &&
@@ -4253,7 +4496,7 @@ export function containerConnectorOf(
       const connectionId = dependencies.newConnectionId();
       handedOver = {identity: key, connectionId};
       await withinRequest(
-        dependencies.shutdown.send({
+        shutdownOf().send({
           type: 'register',
           connectionId,
           identity,

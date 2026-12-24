@@ -75,11 +75,28 @@ function eventOf(
 }
 
 describe('the "Configuring..." terminal (card containers-20)', () => {
-  it('F-0415 AC-35: no events, no terminal and no S085', () => {
+  it('F-0415 AC-35: no events, no terminal; S085 still marks the background stage', () => {
     const scene = sceneOf();
     scene.presenter.backgroundStarted('terminal');
     scene.presenter.ended();
-    deepStrictEqual(scene.record, []);
+    deepStrictEqual(scene.record, [
+      'show Configuring Dev Container (show log)',
+      'hide',
+    ]);
+  });
+
+  it('F-1007 5.0 step 5, 7.E8: S085 shows from the background’s start, before any output, until the run ends', () => {
+    const scene = sceneOf();
+    scene.presenter.backgroundStarted('terminal');
+    const started = [...scene.record];
+    scene.presenter.ended();
+    deepStrictEqual(
+      [started, scene.record],
+      [
+        ['show Configuring Dev Container (show log)'],
+        ['show Configuring Dev Container (show log)', 'hide'],
+      ],
+    );
   });
 
   it('F-0415 AC-35: the terminal opens on the first raw or start, once, and writes what came before it', () => {
@@ -426,7 +443,7 @@ describe('the "Configuring..." terminal (card containers-20)', () => {
     ]);
   });
 
-  it('F-0415 AC-6, AC-38: S085 shows from the background’s first output until the run ends, and a run that never ends keeps it', () => {
+  it('F-0415 AC-6, AC-38: S085 shows from the background’s start until the run ends, and a run that never ends keeps it', () => {
     const ending = sceneOf();
     ending.presenter.backgroundStarted('terminal');
     const beforeOutput = [...ending.record];
@@ -443,7 +460,7 @@ describe('the "Configuring..." terminal (card containers-20)', () => {
         unfinished.record.filter(line => !line.startsWith('write')),
       ],
       [
-        [],
+        ['show Configuring Dev Container (show log)'],
         [
           'show Configuring Dev Container (show log)',
           'open Configuring...',
@@ -582,7 +599,7 @@ describe('the "Configuring..." terminal (card containers-20)', () => {
 });
 
 describe("an attached container's background run, logOnly (card #4423, F-0602 AC-32)", () => {
-  it('card #4423: S085 shows from the first output until the run ends, and no terminal opens or is written', () => {
+  it('card #4423: S085 shows from the background’s start until the run ends, and no terminal opens or is written', () => {
     const scene = sceneOf();
     scene.presenter.backgroundStarted('logOnly');
     scene.presenter.output(
@@ -603,6 +620,8 @@ describe("an attached container's background run, logOnly (card #4423, F-0602 AC
     scene.presenter.ended();
     scene.presenter.output(eventOf('raw', 'a\n'), 0);
     deepStrictEqual(scene.record, [
+      'show Configuring Dev Container (show log)',
+      'hide',
       'open Configuring...',
       `write ${JSON.stringify('a\r\n')}`,
     ]);

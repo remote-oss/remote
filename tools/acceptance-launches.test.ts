@@ -186,7 +186,9 @@ function labelsFromExplorer(): string[] {
   return [
     'wsl-linux',
     'wsl-linux-web',
+    'wsl-mac',
     'wsl',
+    'wsl-trust',
     'wsl-absent',
     'wsl-nodistro',
     'windows-host',
@@ -195,6 +197,7 @@ function labelsFromExplorer(): string[] {
     'containers-wsl',
     'containers-distro-only',
     'containers-desktop',
+    'containers-desktop-tr',
     'wsl-linux-standdown',
     'explorer',
     'explorer-alone',
@@ -243,8 +246,11 @@ const CONTAINERS_LAUNCHES = [
   'containers-user-engine',
   'containers-user-shell',
   'containers-agent',
+  'containers-agent-keyboxd',
   'containers-agent-none',
   'containers-agent-dead',
+  'containers-a-composename',
+  'containers-a-composefile',
   'containers-volume',
   'containers-first-clone',
   'containers-first-pr',
@@ -268,6 +274,7 @@ const CONTAINERS_LAUNCHES = [
   'containers-env-ctx',
   'containers-env-socket',
   'containers-git',
+  'containers-creds',
   'containers-display',
   'containers-ssh-engine',
   'containers-ssh-env-host',
@@ -598,7 +605,7 @@ describe('the launches of the VSCodium run', () => {
     );
   });
 
-  it('D-85: the labels are local, remote, reconnect, agent, agent-off, x11, x11-noxauth, the failing connects in the order of the cases file, then terminal, socket, slow, the client searches, terminal-pick, windows, terminal-login, passphrase-input, terminal-odd, passphrase-late, login-shells and its Ubuntu part, preconnect, default-ports, no-proposals, cli-path, the two wsl-linux launches, wsl, wsl-linux-standdown, the nine explorer launches, the three trust launches, the five containers launches, containers-podman, the ports cases in the order of theirs and the six genuine launches last, and containers-view last, because its rows empty the run’s daemon', () => {
+  it('D-85: the labels are local, remote, reconnect, agent, agent-off, x11, x11-noxauth, the failing connects in the order of the cases file, then terminal, socket, slow, the client searches, terminal-pick, windows, terminal-login, passphrase-input, terminal-odd, passphrase-late, login-shells and its Ubuntu part, preconnect, default-ports, no-proposals, cli-path, the two wsl-linux launches, wsl-mac, wsl, wsl-linux-standdown, the nine explorer launches, the three trust launches, the five containers launches, containers-podman, the ports cases in the order of theirs and the six genuine launches last, and containers-view last, because its rows empty the run’s daemon', () => {
     deepStrictEqual(
       launches.map(launch => launch.label),
       [
@@ -666,6 +673,20 @@ describe('the launches of the VSCodium run', () => {
         HARNESS_RUN_PATH: '<path>',
         DOCKER_HOST: '',
         VSCODE_CLI: '1',
+      },
+    );
+  });
+
+  it('F-1004 (#5878): the ssh-containers-exec launch gives the editor the run’s GnuPG home on top of the ssh-engine environment, so that no keyring of the machine’s user is copied into a container', () => {
+    deepStrictEqual(
+      launches.find(launch => launch.label === 'ssh-containers-exec')
+        ?.environment,
+      {
+        PATH: '<run>/ssh-only-bin<powershell-path>',
+        HARNESS_RUN_PATH: '<path>',
+        DOCKER_HOST: '',
+        VSCODE_CLI: '1',
+        GNUPGHOME: '<run>/gnupg',
       },
     );
   });
@@ -826,7 +847,9 @@ describe('the launches of the VSCodium run', () => {
         ['cli-licence', undefined, true, undefined],
         ['wsl-linux', ['remote-oss.remote-wsl'], true, undefined],
         ['wsl-linux-web', ['remote-oss.remote-wsl'], true, undefined],
+        ['wsl-mac', ['remote-oss.remote-wsl'], true, undefined],
         ['wsl', ['remote-oss.remote-wsl'], true, undefined],
+        ['wsl-trust', ['remote-oss.remote-wsl'], true, undefined],
         ['wsl-absent', ['remote-oss.remote-wsl'], true, undefined],
         ['wsl-nodistro', ['remote-oss.remote-wsl'], true, undefined],
         ['windows-host', undefined, true, undefined],
@@ -841,6 +864,12 @@ describe('the launches of the VSCodium run', () => {
         ],
         [
           'containers-desktop',
+          ['remote-oss.remote-containers'],
+          true,
+          undefined,
+        ],
+        [
+          'containers-desktop-tr',
           ['remote-oss.remote-containers'],
           true,
           undefined,
@@ -928,6 +957,12 @@ describe('the launches of the VSCodium run', () => {
         ],
         ['containers-agent', ['remote-oss.remote-containers'], true, undefined],
         [
+          'containers-agent-keyboxd',
+          ['remote-oss.remote-containers'],
+          true,
+          undefined,
+        ],
+        [
           'containers-agent-none',
           ['remote-oss.remote-containers'],
           true,
@@ -935,6 +970,18 @@ describe('the launches of the VSCodium run', () => {
         ],
         [
           'containers-agent-dead',
+          ['remote-oss.remote-containers'],
+          true,
+          undefined,
+        ],
+        [
+          'containers-a-composename',
+          ['remote-oss.remote-containers'],
+          true,
+          undefined,
+        ],
+        [
+          'containers-a-composefile',
           ['remote-oss.remote-containers'],
           true,
           undefined,
@@ -1072,6 +1119,7 @@ describe('the launches of the VSCodium run', () => {
           undefined,
         ],
         ['containers-git', ['remote-oss.remote-containers'], true, undefined],
+        ['containers-creds', ['remote-oss.remote-containers'], true, undefined],
         [
           'containers-display',
           ['remote-oss.remote-containers'],
@@ -1166,6 +1214,13 @@ describe('the launches of the VSCodium run', () => {
           undefined,
           undefined,
         ],
+        [
+          'containers-desktop-tr',
+          'containers-desktop-trust',
+          {...shared, 'security.workspace.trust.startupPrompt': 'never'},
+          undefined,
+          undefined,
+        ],
         ...['containers-a', 'containers-b', 'containers-home'].map(label => [
           label,
           'containers',
@@ -1231,6 +1286,13 @@ describe('the launches of the VSCodium run', () => {
         ],
         ['containers-agent', 'containers-agent', shared, undefined, undefined],
         [
+          'containers-agent-keyboxd',
+          'containers-agent',
+          shared,
+          undefined,
+          undefined,
+        ],
+        [
           'containers-agent-none',
           'containers-agent',
           shared,
@@ -1240,6 +1302,20 @@ describe('the launches of the VSCodium run', () => {
         [
           'containers-agent-dead',
           'containers-agent',
+          shared,
+          undefined,
+          undefined,
+        ],
+        [
+          'containers-a-composename',
+          'containers-config',
+          shared,
+          undefined,
+          undefined,
+        ],
+        [
+          'containers-a-composefile',
+          'containers-config',
           shared,
           undefined,
           undefined,
@@ -1400,6 +1476,13 @@ describe('the launches of the VSCodium run', () => {
         ],
         ['containers-git', 'containers-git', shared, undefined, undefined],
         [
+          'containers-creds',
+          'containers',
+          {...shared, 'workbench.commandPalette.history': 0},
+          undefined,
+          undefined,
+        ],
+        [
           'containers-display',
           'containers-display',
           shared,
@@ -1516,6 +1599,7 @@ describe('the launches of the VSCodium run', () => {
         'containers-wsl',
         'containers-distro-only',
         'containers-desktop',
+        'containers-desktop-tr',
         ...CONTAINERS_LAUNCHES,
         'extensionpack',
         'extensionpack-german',
@@ -1547,6 +1631,16 @@ describe('the launches of the VSCodium run', () => {
       ),
       [
         [
+          'wsl-trust',
+          true,
+          {
+            'window.title': '[${rootName}]',
+            'window.dialogStyle': 'custom',
+            'workbench.commandPalette.history': 0,
+            'security.workspace.trust.startupPrompt': 'never',
+          },
+        ],
+        [
           'wsl-absent',
           true,
           {
@@ -1561,6 +1655,18 @@ describe('the launches of the VSCodium run', () => {
           {
             'window.title': '[${rootName}]',
             'window.dialogStyle': 'custom',
+            'security.workspace.trust.startupPrompt': 'never',
+          },
+        ],
+        [
+          'containers-desktop-tr',
+          true,
+          {
+            'window.title': '[${rootName}]',
+            'window.dialogStyle': 'custom',
+            'files.simpleDialog.enable': true,
+            'remote.serverDownloadBaseUrl': '${HARNESS_DOWNLOADS_LOCAL}/ok',
+            'workbench.startupEditor': 'none',
             'security.workspace.trust.startupPrompt': 'never',
           },
         ],
@@ -1936,7 +2042,7 @@ describe('the launches of the VSCodium run', () => {
     );
   });
 
-  it('tooling-51, connect-84, containers-101, tooling-168, #2355: socket-prime (a part of socket), the containers-podman launch, ssh-containers-exec, cli-path, wsl, the ports and install primers and the six genuine launches are named only, and only the genuine ones start VS Code', () => {
+  it('tooling-51, connect-84, containers-101, tooling-168, #2355: socket-prime (a part of socket), the containers-podman launch, ssh-containers-exec, cli-path, wsl-mac, wsl, the ports and install primers and the six genuine launches are named only, and only the genuine ones start VS Code', () => {
     deepStrictEqual(
       launches
         .filter(
@@ -1951,7 +2057,9 @@ describe('the launches of the VSCodium run', () => {
         'ssh-first-clone',
         'cli-path',
         'cli-licence',
+        'wsl-mac',
         'wsl',
+        'wsl-trust',
         'wsl-absent',
         'wsl-nodistro',
         'windows-host',
@@ -1960,6 +2068,7 @@ describe('the launches of the VSCodium run', () => {
         'containers-wsl',
         'containers-distro-only',
         'containers-desktop',
+        'containers-desktop-tr',
         'containers-podman',
         'ports-reuse-prime',
         'install-install-present-prime',
@@ -2140,7 +2249,11 @@ describe('the launches of the VSCodium run', () => {
               JSON.stringify([...(launch.files ?? [])].sort()),
         ),
       ],
-      [['containers-a', 'containers-b', 'containers-home'], [], true],
+      [
+        ['containers-a', 'containers-b', 'containers-home', 'containers-creds'],
+        [],
+        true,
+      ],
     );
   });
 
@@ -3598,6 +3711,12 @@ describe('the platform cases (card coverage-12)', () => {
             PATH: 'C:\\Program Files\\Docker\\Docker\\resources\\bin<pathsep><path>',
           },
         ],
+        [
+          'containers-desktop-tr',
+          {
+            PATH: 'C:\\Program Files\\Docker\\Docker\\resources\\bin<pathsep><path>',
+          },
+        ],
         ['containers-a', {PATH: '<run>/browser-bin<pathsep><path>'}],
         ['containers-b', {PATH: '<run>/browser-bin<pathsep><path>'}],
         [
@@ -3674,12 +3793,24 @@ describe('the platform cases (card coverage-12)', () => {
             DOCKER_HOST: '',
           },
         ],
+        ['containers-agent', {GNUPGHOME: '<run>/gnupg'}],
+        ['containers-agent-keyboxd', {GNUPGHOME: '<run>/gnupg-keyboxd'}],
         ['containers-agent-dead', {SSH_AUTH_SOCK: '<run>/dead-agent.sock'}],
+        ['containers-a-composename', {COMPOSE_PROJECT_NAME: 'c5850-process'}],
+        [
+          'containers-a-composefile',
+          {
+            COMPOSE_FILE: ['docker-compose.yml', 'proc-override.yml'].join(
+              path.delimiter,
+            ),
+          },
+        ],
         [
           'containers-volume',
           {
             REMOTE_OSS_GITHUB_API: '${HARNESS_DOWNLOADS_LOCAL}/github',
             REMOTE_OSS_GITHUB_CLONE: '${HARNESS_DOWNLOADS_BRIDGE}/git',
+            GNUPGHOME: '<run>/gnupg',
           },
         ],
         [
@@ -3751,6 +3882,14 @@ describe('the platform cases (card coverage-12)', () => {
             XDG_CONFIG_HOME: '<run>/git-home/.config',
             GIT_SSL_CAINFO: '<run>/git-ca.pem',
             DOCKER_CONFIG: hostDockerConfig(),
+          },
+        ],
+        [
+          'containers-creds',
+          {
+            HOME: '<run>/creds-home',
+            DOCKER_CONFIG: '<run>/creds-docker-config',
+            HARNESS_HOST_DOCKER_CONFIG: hostDockerConfig(),
           },
         ],
         ['containers-display', {WAYLAND_DISPLAY: '<run>/wayland-c184.sock'}],

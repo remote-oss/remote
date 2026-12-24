@@ -11,8 +11,10 @@ const DISPLAY_TEMPLATES = {
   S097: 'Could not connect to {0} on {1} host ({2}). Make sure the service is running.',
   S122: 'Dismiss',
   x11Display: 'X11 display',
+  gpgAgent: 'gpg-agent',
   localHost: 'local',
   wslHost: 'WSL',
+  sshHost: 'SSH',
 } as const;
 
 /** The name of a text of display forwarding. */

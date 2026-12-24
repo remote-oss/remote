@@ -4,6 +4,7 @@
  * secrets before they leave. Nothing here shows anything or decides anything about reuse.
  */
 
+import path from 'node:path';
 import type {Logger} from 'lib-log';
 import {
   applyTemplateArguments,
@@ -27,6 +28,10 @@ import {
   type CliFailure,
   type ConfigurationResult,
   daemonRefusalOf,
+  namesObsoleteDebian,
+  NO_DEBIAN_TEXTS,
+  withDebianTexts,
+  type DebianTexts,
   type DaemonRefusal,
   type OutdatedResult,
   readStderrLine,
@@ -46,6 +51,15 @@ import {
 import {linkedAbort} from '../linked-abort.ts';
 import {rawHoldOf} from './cli-raw-lines.ts';
 import {referencedSecrets, scrubbed, type Secret} from './cli-secrets.ts';
+import {
+  composeFileEnvironmentOf,
+  WINDOWS_DELIMITER,
+} from '../compose/compose-file-list.ts';
+import {
+  composeFileNamesOf,
+  isComposeConfiguration,
+  parseConfiguration,
+} from '../config/configuration-text.ts';
 import {dropsImage, overrideText} from './override-pre-pass.ts';
 import type {OverrideStore} from './override-files.ts';
 import {movedCwdOf, movedCwdWarning} from './spawn-cwd.ts';
@@ -144,6 +158,16 @@ function withRefusal<Result extends {kind: string}>(
     : result;
 }
 
+/** A failed build's result marked when its output named the archived Debian 8 update repository; any other result as it is. */
+function withBuildOutput<Result extends {kind: string}>(
+  result: Result,
+  seen: DebianTexts,
+): Result {
+  return result.kind === 'buildFailed' && namesObsoleteDebian(seen)
+    ? {...result, obsoleteDebian: true}
+    : result;
+}
+
 /** The client's files the bridge reads. */
 export interface BridgeFiles {
   readText(file: string): Promise<string>;
@@ -186,7 +210,9 @@ function firstLine(text: string): string {
 
 /**
  * The CLI bridge over its host, the client's files, the override store and the editor's environment; `rewrite` gives the
- * override text of a configuration, or none to let the CLI read the file itself.
+ * override text of a configuration, or none to let the CLI read the file itself. `composeDelimiter` is the delimiter of
+ * the platform the CLI runs on: with it, a configuration that names no Compose file gets its `COMPOSE_FILE` list split
+ * on `COMPOSE_PATH_SEPARATOR` for the CLI; without it, nothing is added.
  */
 export function cliBridgeOf(
   host: CliHost,
@@ -196,7 +222,33 @@ export function cliBridgeOf(
   logger: Logger,
   rewrite: (configText: string) => string | undefined = configText =>
     overrideText(configText, editorEnvironment),
+  composeDelimiter?: string,
 ): CliBridge {
+  /** Whether `configText` is a Compose configuration that names no Compose file. */
+  function namesNoComposeFile(configText: string): boolean {
+    const configuration = parseConfiguration(configText);
+    return (
+      configuration !== undefined &&
+      isComposeConfiguration(configuration) &&
+      composeFileNamesOf(configuration.dockerComposeFile)?.length === 0
+    );
+  }
+
+  /** The `COMPOSE_FILE` the CLI is given for the workspace `workspaceFolder`, with its `.env` read at the path the platform of `delimiter` writes. */
+  async function composeEnvironmentOf(
+    workspaceFolder: string,
+    delimiter: string,
+  ): Promise<Readonly<Record<string, string>>> {
+    const hostPath = delimiter === WINDOWS_DELIMITER ? path.win32 : path.posix;
+    return composeFileEnvironmentOf({
+      processEnvironment: editorEnvironment,
+      envText: await files
+        .readText(hostPath.join(workspaceFolder, '.env'))
+        .catch(() => undefined),
+      delimiter,
+    });
+  }
+
   /** One run of the CLI with `cliArguments`: events to `onEvent`, the secrets scrubbed, the result read by `read`. */
   async function runCli<Result extends {kind: string}>(
     cliArguments: string[],
@@ -210,6 +262,7 @@ export function cliBridgeOf(
     const {own, release} = linkedAbort(cancellation);
     let lastError: string | undefined;
     let refusal: DaemonRefusal | undefined;
+    let debianTexts = NO_DEBIAN_TEXTS;
     const rawHold = rawHoldOf(secrets);
     function deliver(unscrubbed: CliEvent): void {
       const event = scrubbedEvent(unscrubbed, secrets);
@@ -219,6 +272,9 @@ export function cliBridgeOf(
         refusal =
           (event.channel === undefined ? refusalIn(event.text) : undefined) ??
           refusal;
+        if (event.channel === undefined) {
+          debianTexts = withDebianTexts(debianTexts, event.text);
+        }
       }
       onEvent(event);
     }
@@ -266,7 +322,13 @@ export function cliBridgeOf(
         return {kind: 'cancelled'};
       }
       return scrubbedResult(
-        withRefusal(read(finished.result, finished.status, lastError), refusal),
+        withBuildOutput(
+          withRefusal(
+            read(finished.result, finished.status, lastError),
+            refusal,
+          ),
+          debianTexts,
+        ),
         secrets,
       );
     } finally {
@@ -324,9 +386,15 @@ export function cliBridgeOf(
         overrideFile === undefined
           ? target
           : {...target, overrideConfigFile: overrideFile};
+      const composeEnvironment =
+        composeDelimiter !== undefined && namesNoComposeFile(configText)
+          ? await composeEnvironmentOf(target.workspaceFolder, composeDelimiter)
+          : undefined;
       return await runCli(
         argumentsOf(prepared),
-        prepared.environment,
+        composeEnvironment === undefined
+          ? prepared.environment
+          : {...composeEnvironment, ...prepared.environment},
         secrets,
         read,
         onEvent,

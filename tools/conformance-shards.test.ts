@@ -16,6 +16,7 @@ import {
   merge,
   mergeFolder,
   outcomeOf,
+  platformOfArch,
   readCases,
   repeatedKeys,
   replayable,
@@ -75,7 +76,30 @@ describe('the conformance replay workflow', () => {
       suiteCase('F-0201-AC1-2', ['linux/arm64', 'linux/x86_64']),
       suiteCase('F-0201-AC1-3', ['linux/x86_64']),
     ];
-    deepStrictEqual(replayable(cases), ['F-0201-AC1-2', 'F-0201-AC1-3']);
+    deepStrictEqual(replayable(cases, 'linux/x86_64'), [
+      'F-0201-AC1-2',
+      'F-0201-AC1-3',
+    ]);
+  });
+
+  it('#5707: on linux/arm64 the cases recorded there are listed, and one recorded on x86_64 alone is not', () => {
+    const cases = [
+      suiteCase('F-4001-AC1-1', ['linux/arm64']),
+      suiteCase('F-4001-AC1-2', ['linux/arm64', 'linux/x86_64']),
+      suiteCase('F-4001-AC1-3', ['linux/x86_64']),
+    ];
+    deepStrictEqual(replayable(cases, 'linux/arm64'), [
+      'F-4001-AC1-1',
+      'F-4001-AC1-2',
+    ]);
+  });
+
+  it("#5707: a machine's platform is the runner's name for its architecture, and linux/<arch> for any other", () => {
+    deepStrictEqual(['x64', 'arm64', 'riscv64'].map(platformOfArch), [
+      'linux/x86_64',
+      'linux/arm64',
+      'linux/riscv64',
+    ]);
   });
 
   it('tooling-49: only recorded and flaky cases are listed', () => {
@@ -84,7 +108,10 @@ describe('the conformance replay workflow', () => {
       suiteCase('F-0201-AC2-2', ['linux/x86_64'], 'flaky'),
       suiteCase('F-0201-AC2-3', ['linux/x86_64']),
     ];
-    deepStrictEqual(replayable(cases), ['F-0201-AC2-2', 'F-0201-AC2-3']);
+    deepStrictEqual(replayable(cases, 'linux/x86_64'), [
+      'F-0201-AC2-2',
+      'F-0201-AC2-3',
+    ]);
   });
 
   it("tooling-49: a case's platforms are recorded.platform and each confirmed platform, once", () => {
@@ -194,6 +221,36 @@ describe('the conformance replay workflow', () => {
       )?.groups?.version;
     const digest = /VSCODE_RPM_SHA256: '[0-9a-f]{64}'/u.test(workflow);
     deepStrictEqual([rpmVersion, digest], [version, true]);
+  });
+
+  it("#5707: the workflow's x64 and arm64 debs are the pinned version, each with its sha256 pinned", () => {
+    const workflow = readFileSync(
+      join(
+        import.meta.dirname,
+        '..',
+        '.github',
+        'workflows',
+        'conformance.yml',
+      ),
+      'utf8',
+    );
+    const version = /VSCODE_VERSION: '(?<version>[\d.]+)'/u.exec(workflow)
+      ?.groups?.version;
+    const debs = [
+      /VSCODE_DEB: 'code_(?<version>[\d.]+)-\d+_amd64\.deb'/u,
+      /VSCODE_DEB_ARM64: 'code_(?<version>[\d.]+)-\d+_arm64\.deb'/u,
+    ].map(pattern => pattern.exec(workflow)?.groups?.version);
+    const digests = [
+      /VSCODE_DEB_SHA256: '[0-9a-f]{64}'/u,
+      /VSCODE_DEB_ARM64_SHA256: '[0-9a-f]{64}'/u,
+    ].map(pattern => pattern.test(workflow));
+    deepStrictEqual(
+      [debs, digests],
+      [
+        [version, version],
+        [true, true],
+      ],
+    );
   });
 
   it('tooling-49: shard summaries merge: counts add per feature, and the failing cases carry their first difference', () => {
@@ -346,6 +403,7 @@ describe('the conformance replay workflow', () => {
         text => {
           warned += text;
         },
+        'x64',
       );
       return [
         listStatus,
@@ -359,7 +417,11 @@ describe('the conformance replay workflow', () => {
     });
     deepStrictEqual(outcome, [
       0,
-      {shards: [['F-0201-AC1-1', 'F-0201-AC1-2']], count: 2},
+      {
+        shards: [['F-0201-AC1-1', 'F-0201-AC1-2']],
+        count: 2,
+        platform: 'linux/x86_64',
+      },
       `${join('suite', 'F-0201', 'F-0201-AC1-1.yaml')} repeats the key "status": its last value is read, as the runner reads it\n` +
         `${join('suite', 'F-0201', 'F-0201-AC1-1.yaml')} repeats the key "a.txt": its last value is read, as the runner reads it\n`,
       ['name', 'item'],
@@ -544,9 +606,10 @@ describe('the conformance replay workflow', () => {
           listed += text;
         },
         discard,
+        'x64',
       );
       const otherPin = thrown(() =>
-        main(['list', root, '2', '1.140.0', 'F-0201'], discard, discard),
+        main(['list', root, '2', '1.140.0', 'F-0201'], discard, discard, 'x64'),
       );
       writeUnder(
         root,
@@ -560,6 +623,7 @@ describe('the conformance replay workflow', () => {
           table += text;
         },
         discard,
+        'x64',
       );
       writeUnder(
         root,
@@ -570,6 +634,7 @@ describe('the conformance replay workflow', () => {
         ['merge', join(root, 'results')],
         discard,
         discard,
+        'x64',
       );
       return [
         listStatus,
@@ -582,7 +647,11 @@ describe('the conformance replay workflow', () => {
     });
     deepStrictEqual(outcome, [
       0,
-      {shards: [['F-0201-AC1-1'], ['F-0201-AC1-2']], count: 2},
+      {
+        shards: [['F-0201-AC1-1'], ['F-0201-AC1-2']],
+        count: 2,
+        platform: 'linux/x86_64',
+      },
       "the workflow pins VS Code 1.140.0, the suite's cases were recorded on 1.139.1",
       0,
       true,
@@ -590,12 +659,38 @@ describe('the conformance replay workflow', () => {
     ]);
   });
 
+  it('#5707: list on an arm64 machine counts the cases recorded on linux/arm64 alone, and on x64 it counts none of them', () => {
+    const outcome = inFolder(root => {
+      writeUnder(
+        root,
+        'suite/F-4001/F-4001-AC1-1.yaml',
+        'status: recorded\nrecorded:\n  platform: linux/arm64\n  vscode_version: 1.139.1\n',
+      );
+      return ['arm64', 'x64'].map(arch => {
+        let listed = '';
+        main(
+          ['list', root, '2', '1.139.1', 'F-4001'],
+          text => {
+            listed += text;
+          },
+          discard,
+          arch,
+        );
+        return JSON.parse(listed) as unknown;
+      });
+    });
+    deepStrictEqual(outcome, [
+      {shards: [['F-4001-AC1-1']], count: 1, platform: 'linux/arm64'},
+      {shards: [[]], count: 0, platform: 'linux/x86_64'},
+    ]);
+  });
+
   it('tooling-49: a command line without its arguments throws its usage', () => {
     deepStrictEqual(
       [
-        thrown(() => main(['list', 'suite'], discard, discard)),
-        thrown(() => main(['merge'], discard, discard)),
-        thrown(() => main([], discard, discard)),
+        thrown(() => main(['list', 'suite'], discard, discard, 'x64')),
+        thrown(() => main(['merge'], discard, discard, 'x64')),
+        thrown(() => main([], discard, discard, 'x64')),
       ],
       [
         'usage: list <suite> <shards> <pinned VS Code version> <feature>...',

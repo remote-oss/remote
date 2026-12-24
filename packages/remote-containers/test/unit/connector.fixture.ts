@@ -15,6 +15,9 @@ import type {
   AttachedCliTarget,
   CliTarget,
 } from '../../src/cli/cli-arguments.ts';
+import type {KeyringFile} from '../../src/personalization/gpg-agent.ts';
+import type {GpgAgentLaunch} from '../../src/relays/host-gpg.ts';
+import type {SshGnupg} from '../../src/relays/ssh-gnupg.ts';
 import type {BootstrapCli} from '../../src/cli/bootstrap-cli.ts';
 import type {NodeCliPorts} from '../../src/cli/node-cli-ports.ts';
 import type {ContainerEnvironment} from '../../src/relays/container-environment.ts';
@@ -216,6 +219,8 @@ export interface Scene {
   stopped: number;
   /** The lifecycle's runs after `prepare`, in order: `blocking`, then `background`. */
   lifecycleRuns: string[];
+  /** The dotfiles each background start was given. */
+  backgroundDotfiles: unknown[];
   /** How many engine calls had been made when each blocking lifecycle command run began. */
   callsBeforeBlocking: number[];
   /** The `postStartStage` flags `adopt` was called with, in order. */
@@ -248,6 +253,51 @@ export interface Scene {
   hostAgentPath: string | undefined;
   /** The bytes of the machine's `known_hosts`, or none. */
   hostKnownHosts: Buffer | undefined;
+  /** The text of the host's Docker configuration file, none when it is absent. */
+  hostDockerConfiguration: string | undefined;
+  /** The UUID the connection's Docker credential helper takes its value from. */
+  uuid: string;
+  /** How many times the remote user's `PATH` was asked for a `docker`, and what the answer's exit status is (none: the process is cut by a signal). */
+  dockerChecks: number;
+  dockerStatus: number | undefined;
+  /** The remote user's home folder, the text of the Docker configuration file there (none when absent) and the exit status of its reading. */
+  dockerHome: string;
+  dockerConfigFile: string | undefined;
+  dockerReadStatus: number;
+  /** The exit statuses of the scripts that make the Docker helper and write the Docker configuration file. */
+  dockerHelperStatus: number;
+  dockerFileStatus: number;
+  /** Those two scripts, in order, each with its docker exec command line and environment. */
+  dockerScripts: string[];
+  /** The exit status of the script that asks the container for its GnuPG (3: none there), and the agent socket and home it names. */
+  gpgStatus: number;
+  gpgSocket: string;
+  gpgHome: string;
+  /** The keyboxd socket the container's gpgconf names, or none. */
+  gpgKeyboxdSocket: string | undefined;
+  /** Whether the machine's GnuPG is in keyboxd mode, and the paths the `keyboxd` kind was made for. */
+  hostKeyboxd: boolean;
+  keyboxdKindsAsked: string[];
+  /** The lines the reading of the container's GnuPG home prints, the host's exported keys (none by default) and how often they were asked, the exit status of the import and the imports' scripts, and the order of the reading, the copies and the import. */
+  containerGnupg: string[];
+  hostKeysText: string | undefined;
+  hostKeysAsked: number;
+  gpgImportStatus: number;
+  gpgImports: string[];
+  gpgOrder: string[];
+  /** How many times the container was asked, the exit status of each copy of a keyring file, and those scripts with their command line and environment. */
+  gpgAsks: number;
+  gpgCopyStatus: number;
+  gpgCopies: string[];
+  /** The files of the machine's keyring, and the paths the `gpg` kind was made for. */
+  hostKeyring: KeyringFile[];
+  gpgKindsAsked: string[];
+  /** The SSH host each ask for the `gpg` kind and the `keyboxd` kind named, in order: none when the kind is for this machine. */
+  gpgKindHosts: Array<SshGnupg | undefined>;
+  keyboxdKindHosts: Array<SshGnupg | undefined>;
+  /** What starting the machine's GnuPG agent comes to, and how many times it was asked to. */
+  gpgLaunch: GpgAgentLaunch;
+  gpgLaunches: number;
   /** The `containerEnv` of each ask for the relay kinds, in order. */
   relayKindsAsked: ContainerEnvironment[];
   /** The display mounts a container the connector creates gets; none by default. */
@@ -592,6 +642,7 @@ export function sceneOf(
     relays: [],
     stopped: 0,
     lifecycleRuns: [],
+    backgroundDotfiles: [],
     callsBeforeBlocking: [],
     adoptedStages: [],
     attachConfig: undefined,
@@ -608,6 +659,37 @@ export function sceneOf(
     relayKinds: [],
     hostAgentPath: undefined,
     hostKnownHosts: undefined,
+    hostDockerConfiguration: undefined,
+    uuid: '3526aaa4-84e7-483c-9907-b150715f1e47',
+    dockerChecks: 0,
+    dockerStatus: 0,
+    dockerHome: '/home/node',
+    dockerConfigFile: undefined,
+    dockerReadStatus: 0,
+    dockerHelperStatus: 0,
+    dockerFileStatus: 0,
+    dockerScripts: [],
+    gpgStatus: 3,
+    gpgSocket: '/home/node/.gnupg/S.gpg-agent',
+    gpgHome: '/home/node/.gnupg',
+    gpgKeyboxdSocket: undefined,
+    hostKeyboxd: false,
+    keyboxdKindsAsked: [],
+    containerGnupg: [],
+    hostKeysText: undefined,
+    hostKeysAsked: 0,
+    gpgImportStatus: 0,
+    gpgImports: [],
+    gpgOrder: [],
+    gpgAsks: 0,
+    gpgCopyStatus: 0,
+    gpgCopies: [],
+    hostKeyring: [],
+    gpgKindsAsked: [],
+    gpgKindHosts: [],
+    keyboxdKindHosts: [],
+    gpgLaunch: {kind: 'launched'},
+    gpgLaunches: 0,
     relayKindsAsked: [],
     displayMounts: [],
     displayMountsAsked: [],
@@ -615,7 +697,7 @@ export function sceneOf(
     relayHostRequests: [],
     relayHostStart: {
       kind: 'started',
-      host: {variables: {}, dispose: () => undefined},
+      host: {variables: {}, kinds: [], dispose: () => undefined},
     },
     relayHostsEnded: 0,
     relayHostHold: undefined,
@@ -656,8 +738,12 @@ export function sceneOf(
     personalization: {
       copyGitConfig: undefined,
       deprecatedCopyGitConfig: undefined,
+      dockerCredentialHelper: undefined,
       gitCredentialHelperConfigLocation: undefined,
       deprecatedGitCredentialHelperConfigLocation: undefined,
+      dotfilesRepository: undefined,
+      dotfilesInstallCommand: undefined,
+      dotfilesTargetPath: undefined,
     },
     machineSettingsFile: '',
     machineReads: [],
@@ -730,7 +816,7 @@ export function sceneOf(
     ...overrides,
   };
   const kills = fakeEngine(
-    ...Array.from({length: 14}, (): SpawnPlan => async process => {
+    ...Array.from({length: 24}, (): SpawnPlan => async process => {
       await process.stdinEnded;
       const script = process.stdin().toString('utf8');
       if (script.includes('remote-oss-env-probe-begin')) {
@@ -789,6 +875,81 @@ export function sceneOf(
       if (script.includes('git config --system')) {
         scene.helperScripts.push(script);
         process.exit(scene.systemHelperStatus);
+        return;
+      }
+      if (script.includes('gpgconf --list-dirs agent-socket')) {
+        scene.gpgAsks += 1;
+        if (scene.gpgStatus === 0) {
+          process.print(`socket ${scene.gpgSocket}\nhome ${scene.gpgHome}\n`);
+          if (scene.gpgKeyboxdSocket !== undefined) {
+            process.print(`keyboxd ${scene.gpgKeyboxdSocket}\n`);
+          }
+        }
+        process.exit(scene.gpgStatus);
+        return;
+      }
+      if (script.includes('public-keys.d/pubring.db')) {
+        scene.gpgOrder.push('read');
+        for (const line of scene.containerGnupg) {
+          process.print(`${line}\n`);
+        }
+        process.exit(0);
+        return;
+      }
+      if (script.includes('gpg --homedir')) {
+        scene.gpgOrder.push('import');
+        scene.gpgImports.push(
+          `${process.argv.join(' ')} ${JSON.stringify(process.environment)}\n${script}`,
+        );
+        process.exit(scene.gpgImportStatus);
+        return;
+      }
+      if (script.includes('REMOTE_OSS_GPG_FILE')) {
+        scene.gpgOrder.push(
+          `copy ${/"REMOTE_OSS_GPG_FILE":"([^"]+)"/u.exec(JSON.stringify(process.environment))?.[1] ?? ''}`,
+        );
+      }
+      if (script.includes('REMOTE_OSS_GPG_HOME')) {
+        scene.gpgCopies.push(
+          `${process.argv.join(' ')} ${JSON.stringify(process.environment)}\n${script}`,
+        );
+        process.exit(scene.gpgCopyStatus);
+        return;
+      }
+      if (script.trim() === 'command -v docker >/dev/null 2>&1') {
+        scene.dockerChecks += 1;
+        process.exit(scene.dockerStatus);
+        return;
+      }
+      if (script.trim() === 'printf "%s\\n" "$HOME"') {
+        process.print(`${scene.dockerHome}\n`);
+        process.exit(0);
+        return;
+      }
+      if (
+        script.includes('echo file:present') &&
+        script.includes('.docker/config.json')
+      ) {
+        if (scene.dockerConfigFile !== undefined) {
+          process.print(
+            `file:present\n${Buffer.from(scene.dockerConfigFile, 'utf8').toString('base64')}\n`,
+          );
+        }
+        process.exit(scene.dockerReadStatus);
+        return;
+      }
+      if (
+        script.includes('cat > "$REMOTE_OSS_HELPER.part"') ||
+        script.includes('cat > "$REMOTE_OSS_FILE"')
+      ) {
+        scene.dockerScripts.push(
+          `${process.argv.join(' ')} ${JSON.stringify(process.environment)}\n${script}`,
+        );
+        process.exit(
+          script.includes('REMOTE_OSS_HELPER')
+            ? scene.dockerHelperStatus
+            : scene.dockerFileStatus,
+        );
         return;
       }
       if (script.includes('relay-ipc-')) {
@@ -997,10 +1158,11 @@ export function sceneOf(
       scene.lifecycleRuns.push(`blocking ${JSON.stringify(remoteEnvironment)}`);
       return Promise.resolve(scene.blockingResult);
     },
-    startBackground: (remoteEnvironment, personalize) => {
+    startBackground: (remoteEnvironment, personalize, dotfiles) => {
       scene.lifecycleRuns.push(
         `background ${JSON.stringify(remoteEnvironment)}`,
       );
+      scene.backgroundDotfiles.push(dotfiles);
       scene.personalize = personalize;
     },
     stopBackground: () => {
@@ -1246,6 +1408,40 @@ export function sceneOf(
     hostKnownHosts: () => Promise.resolve(scene.hostKnownHosts),
     agentRelay: () => ({kind: AGENT_KIND, hostAgentPath: scene.hostAgentPath}),
     randomName: () => `n${String((scene.names += 1))}`,
+    randomUuid: () => scene.uuid,
+    hostDockerConfiguration: () =>
+      Promise.resolve(scene.hostDockerConfiguration),
+    gpgRelayKind: (socketPath, sshGnupg) => {
+      scene.gpgKindsAsked.push(socketPath);
+      scene.gpgKindHosts.push(sshGnupg);
+      return {
+        kind: 'gpg',
+        variables: () => ({}),
+        exactPath: socketPath,
+        connect: () => Promise.reject(new Error('no host agent in a row')),
+      };
+    },
+    hostKeys: () => {
+      scene.hostKeysAsked += 1;
+      return Promise.resolve(scene.hostKeysText);
+    },
+    keyboxdRelayKind: (socketPath, sshGnupg) => {
+      scene.keyboxdKindsAsked.push(socketPath);
+      scene.keyboxdKindHosts.push(sshGnupg);
+      return {
+        kind: 'keyboxd',
+        variables: () => ({}),
+        exactPath: socketPath,
+        connect: () => Promise.reject(new Error('no host keyboxd in a row')),
+      };
+    },
+    launchGpgAgent: () => {
+      scene.gpgLaunches += 1;
+      scene.lifecycleRuns.push('gpg launch');
+      return Promise.resolve(scene.gpgLaunch);
+    },
+    hostKeyring: () =>
+      Promise.resolve({keyboxd: scene.hostKeyboxd, files: scene.hostKeyring}),
     hostGitConfig: () => {
       scene.hostConfigAsked += 1;
       return {
@@ -1292,6 +1488,7 @@ export function sceneOf(
               kind: 'started',
               host: {
                 variables: start.host.variables,
+                kinds: start.host.kinds,
                 dispose: () => {
                   scene.relayHostsEnded += 1;
                 },
@@ -1398,4 +1595,20 @@ export async function preparedAroundRegister(
   answer.give();
   await connecting;
   return [before, scene.prepared.length];
+}
+
+/** Connects the scene's connector with the standard input and returns the connection that came. */
+export async function connected(scene: Scene) {
+  const result = await scene.connector.connect(inputOf(PAYLOAD));
+  if (!('connectionToken' in result)) {
+    throw new Error(`the connect failed: ${JSON.stringify(result)}`);
+  }
+  return result;
+}
+
+/** The lines the connector logged at `level`, as their messages. */
+export function loggedAt(scene: Scene, level: string): string[] {
+  return scene.sink.lines
+    .filter(line => line.level === level)
+    .map(line => line.message);
 }

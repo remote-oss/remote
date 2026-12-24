@@ -1,5 +1,6 @@
 import {deepStrictEqual} from 'node:assert';
 import type {ChannelPort, Level, RevealableChannel} from 'lib-log';
+import {settingLines} from '../../src/diagnostics/log-content.ts';
 import {
   levelOfSetting,
   type LogEnvironment,
@@ -206,6 +207,46 @@ describe('the level the setting names', () => {
     deepStrictEqual(
       [levelOfSetting(''), levelOfSetting('info'), levelOfSetting(undefined)],
       ['debug', 'debug', 'debug'],
+    );
+  });
+});
+
+describe('the settings listing in the log (card #5828)', () => {
+  /** The line the channel holds after the settings listing wrote `entries`. */
+  function listedLine(entries: Array<readonly [string, unknown]>): string {
+    const {port, channel} = recordingPort();
+    const logChannel = openLogChannel(
+      port,
+      ENVIRONMENT,
+      () => 'info',
+      () => localTime(0, 0, 0, 0),
+    );
+    settingLines(entries).forEach(line => {
+      logChannel.logger.info(line);
+    });
+    return channel.lines.at(-1) ?? '';
+  }
+
+  it('card #5828: the settings listing keeps remote.SSH.useCurlAndWgetConfigurationFiles, a 32-character name, readable', () => {
+    deepStrictEqual(
+      listedLine([['remote.SSH.useCurlAndWgetConfigurationFiles', true]]),
+      '[00:00:00.000] remote.SSH.useCurlAndWgetConfigurationFiles = true',
+    );
+  });
+
+  it('card #5828: the settings listing marks a 32-character value and keeps its name', () => {
+    deepStrictEqual(
+      listedLine([
+        ['remote.SSH.useCurlAndWgetConfigurationFiles', 'v'.repeat(32)],
+      ]),
+      '[00:00:00.000] remote.SSH.useCurlAndWgetConfigurationFiles = "[redacted]"',
+    );
+  });
+
+  it('card #5828: the run folder in the path of remote.SSH.configFile is still marked', () => {
+    deepStrictEqual(
+      listedLine([['remote.SSH.configFile', `/tmp/${'a'.repeat(32)}/config`]]),
+      '[00:00:00.000] remote.SSH.configFile = "/tmp/[redacted]/config"',
     );
   });
 });

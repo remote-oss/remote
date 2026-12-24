@@ -67,6 +67,7 @@ import {
   acceptanceStoreOf,
   downloadPortOf,
   type ExecServer,
+  keptArchiveHashesOf,
   nodeClientFiles,
   nodeCredentialsPort,
 } from 'lib-server';
@@ -101,6 +102,7 @@ import {
   type SerializedUri,
   serializedUriOf,
   windowOriginOf,
+  windowPayloadOf,
 } from './authority/payload.ts';
 import {manifestStoreOf} from './features/manifest-store.ts';
 import {downloadTextOver} from './authoring/catalogue-download.ts';
@@ -231,6 +233,7 @@ import {
   firstCheckHostOf,
   hostCheckDependencies,
 } from './engine/first-check-host.ts';
+import {programPlatformOf as programPlatformFor} from './engine/program-platform.ts';
 import {distroReadingBridge} from './open/distro-read.ts';
 import {windowsReportOf} from './engine/windows-report.ts';
 import {heldCheckDependencies} from './engine/held-check.ts';
@@ -321,8 +324,25 @@ import {hostGitConfigOf} from './personalization/host-git-config.ts';
 import {readHostKnownHosts} from './personalization/known-hosts-copy.ts';
 import {agentRelayKind, hostAgentPath} from './relays/agent-relay.ts';
 import {connectToDisplay} from './relays/net-host-end.ts';
+import {sshRelayPartsOf} from './relays/ssh-gnupg.ts';
+import {gpgRelayKind, type GpgRelayDependencies} from './relays/gpg-relay.ts';
+import {
+  hostAgentExtraSocket,
+  type HostGnupgPorts,
+  exportHostKeys,
+  hostGnupg,
+  hostKeyboxdSocket,
+  launchHostKeyboxd,
+  launchedHostAgent,
+} from './relays/host-gpg.ts';
 import {mountWaylandSocketOf, waylandMountOf} from './relays/wayland.ts';
 import {credentialRelayKind} from './relays/credential-relay.ts';
+import {answerDockerCredential} from './relays/docker-credential-relay.ts';
+import {
+  dockerHomeOf,
+  readHostDockerConfiguration,
+  runHostDockerHelper,
+} from './relays/host-docker-credential.ts';
 import {runHostGitCredential} from './relays/host-git-credential.ts';
 import {startRelayHost} from './relays/relay-host.ts';
 import {ownText} from './surfaces/own-strings.ts';
@@ -337,7 +357,10 @@ import {runHostProgram} from './volumes/host-program.ts';
 import {precheck} from './volumes/precheck.ts';
 import {sourceRowsOf} from './volumes/source-pick.ts';
 import {githubOfferOf, pickGithubRepository} from './volumes/github-source.ts';
-import {openRecoveryContainer} from './volumes/recovery-open.ts';
+import {
+  openRecoveryContainer,
+  recoveryRetryUriOf,
+} from './volumes/recovery-open.ts';
 import {
   isRecoveryLog,
   leaveRecoveryLog,
@@ -345,7 +368,10 @@ import {
   takeRecoveryLog,
 } from './volumes/recovery-log.ts';
 import {recordRecoveryPick, recoveryPicked} from './volumes/recovery-record.ts';
-import {recoveryConfigFileOf} from './volumes/recovery-container.ts';
+import {
+  recoveryConfigFileOf,
+  recoveryWindowTargetOf,
+} from './volumes/recovery-container.ts';
 import {volumeTargetOf, windowOnVolume} from './volumes/volume-payload.ts';
 import {
   type AttachPicker,
@@ -450,7 +476,6 @@ import {
   NODE_CACHE_FOLDER_FILES,
 } from './connect/client-cache-folder.ts';
 import {nodeOwnFile} from './connect/own-file.ts';
-import {keptArchiveHashesOf} from './connect/kept-archive-hashes.ts';
 import {isIntentValue, REBUILD_INTENTS_KEY} from './open/rebuild-intent.ts';
 import {handoffKindOf} from './state/handoffs.ts';
 import {rebuildContainer} from './open/rebuild.ts';
@@ -460,6 +485,7 @@ import {
   type NotificationVariant,
   offerReopen,
   resetReopenNotification,
+  workspaceKindOf,
 } from './open/reopen-notification.ts';
 import {markdownOfText} from './explorer/markdown-text.ts';
 import {
@@ -468,6 +494,11 @@ import {
 } from './volumes/recovery-notice.ts';
 import type {RecoveryWindowPorts} from './volumes/recovery-window.ts';
 import {openFolderInContainer} from './open/open-folder.ts';
+import {
+  isNoRecentValue,
+  NO_RECENT_ENTRIES_KEY,
+  takeNoRecentEntry,
+} from './open/no-recent-entry.ts';
 import {
   inspectArguments,
   listedContainersOf,
@@ -1121,6 +1152,57 @@ function effectiveSetting(entry: SettingEntry): unknown {
   );
 }
 
+/** Where this machine starts a process: its platform and its temporary folder. */
+function spawnPlacement(): {platform: NodeJS.Platform; temporary: string} {
+  return {platform: process.platform, temporary: os.tmpdir()};
+}
+
+/** The home folder of the host's Docker configuration: the user's profile on Windows, else the home of the editor's user. */
+function dockerHome(): string {
+  return dockerHomeOf(process.platform, {
+    environment: () => os.homedir(),
+    profile: () => os.userInfo().homedir,
+  });
+}
+
+/** The value `entry` holds in the user's settings, as its pair says; none when unset, never a declared default. */
+function userSetting(entry: SettingEntry): unknown {
+  return readSetting(
+    {
+      inspectSetting: settingId => ({
+        globalValue: vscode.workspace.getConfiguration().inspect(settingId)
+          ?.globalValue,
+      }),
+    },
+    entry,
+  );
+}
+
+/** What the host's GnuPG reading needs of this machine: the user's home folder and the editor's own environment. */
+function hostGnupgPorts(): HostGnupgPorts {
+  return {host: {home: os.homedir(), environment: process.env}};
+}
+
+/** What a relay to one of this machine's GnuPG sockets needs of it; the socket's path and the user's notice are the kind's. */
+function gnupgRelayDependencies(
+  logger: Logger,
+  hostSocketPath: GpgRelayDependencies['hostSocketPath'],
+  unreachable: GpgRelayDependencies['unreachable'],
+): GpgRelayDependencies {
+  return {
+    logger,
+    platform: process.platform,
+    processId: process.pid,
+    hostSocketPath,
+    readSocketFile: file => readFile(file),
+    connectUnix: (file, cancellation) =>
+      connectToDisplay({kind: 'unix', path: file}, cancellation),
+    connectTcp: (port, cancellation) =>
+      connectToDisplay({kind: 'tcp', host: '127.0.0.1', port}, cancellation),
+    unreachable,
+  };
+}
+
 /** The sources of the effective engine, read from the editor as they are now. */
 function engineSources(): EngineSources {
   const configuration = vscode.workspace.getConfiguration();
@@ -1364,6 +1446,17 @@ export async function activate(
     }),
     hostId: randomUUID(),
   };
+  const noRecentHandoffs = {
+    ...handoffKindOf({
+      storageFolder: context.globalStorageUri.fsPath,
+      name: 'no-recent-entry',
+      earlier: context.globalState,
+      earlierKey: NO_RECENT_ENTRIES_KEY,
+      isValue: isNoRecentValue,
+      now: Date.now,
+    }),
+    hostId: rebuildHandoffs.hostId,
+  };
   const attachPickHandoffs = handoffKindOf({
     storageFolder: context.globalStorageUri.fsPath,
     name: 'attach-pick',
@@ -1476,6 +1569,16 @@ export async function activate(
   /** The SSH side of the connector, made when the extension has served; a window reached through SSH routes its commands over it. */
   let sshHosts: SshConnectDependencies | undefined;
   let wslHosts: WslConnectDependencies | undefined;
+  /** The platform the Docker program of the folder `base` runs on: Linux when the engine is in a WSL distro. */
+  function programPlatformOf(base: string | undefined): string {
+    const hosts = wslHosts;
+    return programPlatformFor(
+      base,
+      vscode.env.remoteName,
+      hosts === undefined ? undefined : () => hosts.settings(),
+      process.platform,
+    );
+  }
   let testConnection: (() => Promise<void>) | undefined;
   /** The engine the Dev Volumes view lists with, once the window's engine is known. */
   let volumeEngine: (() => EngineHost | undefined) | undefined;
@@ -1522,7 +1625,8 @@ export async function activate(
       overrideStoreOf(context.globalStorageUri.fsPath),
       environment,
       logger,
-      ...(volume === undefined ? [] : [volume.rewrite]),
+      volume?.rewrite,
+      volume === undefined ? path.delimiter : undefined,
     );
   }
   /** The clone's trust confirmation over the editor: the profile's record, its modal, and our page about it. */
@@ -1756,12 +1860,7 @@ export async function activate(
       {
         window: {
           remoteName: vscode.env.remoteName,
-          workspace:
-            vscode.workspace.workspaceFile === undefined
-              ? 'none'
-              : vscode.workspace.workspaceFile.scheme === 'file'
-                ? 'saved'
-                : 'untitled',
+          workspace: workspaceKindOf(vscode.workspace.workspaceFile),
           folders: windowFolders(),
         },
         global: context.globalState,
@@ -1904,8 +2003,9 @@ export async function activate(
             }
           : {}),
         engineFor: file =>
-          withEnvironment(nodeEngineHost(file), () =>
-            engineEnvironment(engineSources()),
+          withEnvironment(
+            nodeEngineHost(file, undefined, spawnPlacement()),
+            () => engineEnvironment(engineSources()),
           ),
         dockerPath: () => effectiveSetting(settings.dockerPath),
         dialogs: {
@@ -2145,11 +2245,10 @@ export async function activate(
             );
           },
           currentRepository: () => {
-            const authority = vscode.env.remoteAuthority ?? '';
-            return authority.startsWith('dev-container+')
-              ? volumeTargetOf(authority.slice('dev-container+'.length))
-                  ?.repositoryPath
-              : undefined;
+            const payload = windowPayloadOf(vscode.env.remoteAuthority);
+            return payload === undefined
+              ? undefined
+              : volumeTargetOf(payload)?.repositoryPath;
           },
           engine,
           externalConfiguration: async url =>
@@ -2586,13 +2685,11 @@ export async function activate(
                     prompt: cloneText('S166', translate),
                   }),
                 currentClone: () => {
-                  const authority = vscode.env.remoteAuthority ?? '';
-                  if (!authority.startsWith('dev-container+')) {
+                  const payload = windowPayloadOf(vscode.env.remoteAuthority);
+                  if (payload === undefined) {
                     return undefined;
                   }
-                  const target = volumeTargetOf(
-                    authority.slice('dev-container+'.length),
-                  );
+                  const target = volumeTargetOf(payload);
                   return target === undefined
                     ? undefined
                     : {
@@ -3004,7 +3101,8 @@ export async function activate(
           ReopenPorts,
           'hostRoute' | 'distroRoute' | 'distroRefusal'
         > = {
-          platform: process.platform,
+          platformOf: programPlatformOf,
+          clientPath: path,
           requirements: {
             daemonFigures: (base, cancellation) =>
               daemonFigures(over.preflight, base, cancellation),
@@ -3035,15 +3133,26 @@ export async function activate(
           window: {
             remoteName: () => vscode.env.remoteName,
             admits: commandId =>
-              admitsWindow(manifest, commandId, vscode.env.remoteName),
+              admitsWindow(manifest, commandId, vscode.env.remoteName, {
+                [contextKeys.isRecoveryContainer.id]:
+                  recoveryWindowTargetOf(vscode.env.remoteAuthority) !==
+                  undefined,
+              }),
             folders: windowFolders,
             workspaceFile: () => {
               const file = vscode.workspace.workspaceFile;
               return file === undefined
                 ? undefined
-                : {scheme: file.scheme, fsPath: file.fsPath};
+                : {scheme: file.scheme, fsPath: file.fsPath, path: file.path};
             },
             serializedFile: over.serializedFile,
+            recoveryRetry: () => recoveryRetryUriOf(vscode.env.remoteAuthority),
+            reopenAt: uri =>
+              vscode.commands.executeCommand(
+                'vscode.openFolder',
+                vscode.Uri.parse(uri),
+                {forceReuseWindow: true},
+              ),
           },
           informModal: text =>
             vscode.window.showInformationMessage(...modalArguments('', text)),
@@ -3437,6 +3546,18 @@ export async function activate(
             ? undefined
             : {scheme: picked.scheme, fsPath: picked.fsPath};
         },
+        noRecentHandoffs,
+        kindOf: async fsPath => {
+          try {
+            const {type} = await vscode.workspace.fs.stat(
+              vscode.Uri.file(fsPath),
+            );
+            return type & vscode.FileType.Directory ? 'folder' : 'file';
+          } catch {
+            return undefined;
+          }
+        },
+        pick: reshownPickOf(vscode.window),
       });
       const openWorkspace = openWorkspaceInContainer({
         ...reopenPorts,
@@ -3483,6 +3604,7 @@ export async function activate(
                 vscode.workspace.workspaceFile?.path,
               ),
         folderOpen: () => (vscode.workspace.workspaceFolders ?? []).length > 0,
+        attached: () => vscode.env.remoteName === 'attached-container',
         onVolume: () => windowOnVolume(vscode.env.remoteAuthority),
         onSSHVolume: () => volumeOnSSHOf(vscode.env.remoteAuthority),
         opener: reopenPorts.opener,
@@ -3583,6 +3705,9 @@ export async function activate(
             configSurfaces.dialogs.showError(message, detail, items),
           revealLog: () => {
             configSurfaces.dialogs.revealLog();
+          },
+          inform: text => {
+            void vscode.window.showInformationMessage(text);
           },
         },
         addFiles: () =>
@@ -4005,7 +4130,7 @@ export async function activate(
               const executable = executableOf(
                 route.ports.settings.dockerPath(),
                 undefined,
-                route.ports.platform,
+                route.ports.platformOf(undefined),
               );
               return executable.kind === 'spawn'
                 ? withEnvironment(
@@ -4406,7 +4531,10 @@ export async function activate(
         temporaryFolder: os.tmpdir(),
         defaultCacheFolder,
         ownFile: nodeOwnFile(process.platform, process.getuid?.()),
-        archiveHashes: keptArchiveHashesOf(context.globalState),
+        archiveHashes: keptArchiveHashesOf(
+          context.globalState,
+          'remote-oss.remote-containers.keptArchiveHashes',
+        ),
         store: acceptances,
         modal,
         download,
@@ -4481,6 +4609,9 @@ export async function activate(
           vscode.workspace
             .getConfiguration('remote.SSH')
             .get('serverInstallPath'),
+        leases: new WeakMap(),
+        acquireHelper: acquire,
+        newNonce: () => randomBytes(16).toString('hex'),
         logger,
       };
       return {
@@ -4742,7 +4873,7 @@ export async function activate(
                       {
                         docker: engine,
                         engineFor: nodeEngineHost,
-                        platform: process.platform,
+                        platform: programPlatformOf(base),
                         composePath: () =>
                           effectiveSetting(settings.dockerComposePath),
                         base: engineBaseOf({
@@ -4760,11 +4891,11 @@ export async function activate(
                           {kind: 'none'},
                           options,
                         )
-                      : nodeEngineHost(route.file).run(
-                          argv,
-                          {kind: 'none'},
-                          options,
-                        ),
+                      : nodeEngineHost(
+                          route.file,
+                          undefined,
+                          spawnPlacement(),
+                        ).run(argv, {kind: 'none'}, options),
                   readText: file => readFile(file, 'utf8'),
                   environment: process.env,
                   logger: logger.child('compose'),
@@ -4800,12 +4931,18 @@ export async function activate(
             deprecatedCopyGitConfig: configuration.inspect(
               settings.copyGitConfig.legacyId,
             )?.globalValue,
+            dockerCredentialHelper: configuration.inspect(
+              settings.dockerCredentialHelper.id,
+            )?.globalValue,
             gitCredentialHelperConfigLocation: configuration.inspect(
               settings.gitCredentialHelperConfigLocation.id,
             )?.globalValue,
             deprecatedGitCredentialHelperConfigLocation: configuration.inspect(
               settings.gitCredentialHelperConfigLocation.legacyId,
             )?.globalValue,
+            dotfilesRepository: userSetting(settings.repository),
+            dotfilesInstallCommand: userSetting(settings.installCommand),
+            dotfilesTargetPath: userSetting(settings.targetPath),
           },
         };
       },
@@ -4917,9 +5054,87 @@ export async function activate(
               home: os.homedir(),
               environment: process.env,
             }),
+          runDockerCredential: (operation, input, cancellation) =>
+            answerDockerCredential(
+              {
+                readConfiguration: () =>
+                  readHostDockerConfiguration(dockerHome()),
+                runHelper: (
+                  name,
+                  helperOperation,
+                  request,
+                  helperCancellation,
+                ) =>
+                  runHostDockerHelper(
+                    {name, operation: helperOperation, input: request},
+                    helperCancellation,
+                    {home: os.homedir(), environment: process.env},
+                  ),
+              },
+              operation,
+              input,
+              cancellation,
+            ),
         }),
       hostKnownHosts: () => readHostKnownHosts(os.homedir()),
       randomName: () => randomBytes(8).toString('hex'),
+      randomUuid: () => randomUUID(),
+      gpgRelayKind: (socketPath, sshGnupg) =>
+        gpgRelayKind(
+          {
+            ...gnupgRelayDependencies(
+              served.logger,
+              cancellation =>
+                hostAgentExtraSocket(hostGnupgPorts(), cancellation),
+              file => {
+                void vscode.window.showInformationMessage(
+                  displayText('S097', translate, [
+                    displayText('gpgAgent', translate),
+                    displayText(
+                      sshGnupg === undefined ? 'localHost' : 'sshHost',
+                      translate,
+                    ),
+                    file,
+                  ]),
+                  displayText('S122', translate),
+                );
+              },
+            ),
+            ...(sshGnupg === undefined
+              ? {
+                  launchHost: async (cancellation: AbortSignal) =>
+                    (await launchedHostAgent(hostGnupgPorts(), cancellation))
+                      .kind === 'launched',
+                }
+              : sshRelayPartsOf(sshGnupg, 'gpg')),
+          },
+          socketPath,
+        ),
+      keyboxdRelayKind: (socketPath, sshGnupg) =>
+        gpgRelayKind(
+          {
+            ...gnupgRelayDependencies(
+              served.logger,
+              cancellation => hostKeyboxdSocket(hostGnupgPorts(), cancellation),
+              () => undefined,
+            ),
+            ...(sshGnupg === undefined
+              ? {
+                  launchHost: async (cancellation: AbortSignal) => {
+                    await launchHostKeyboxd(hostGnupgPorts(), cancellation);
+                    return true;
+                  },
+                }
+              : sshRelayPartsOf(sshGnupg, 'keyboxd')),
+          },
+          socketPath,
+          'keyboxd',
+        ),
+      hostKeyring: cancellation => hostGnupg(hostGnupgPorts(), cancellation),
+      launchGpgAgent: cancellation =>
+        launchedHostAgent(hostGnupgPorts(), cancellation),
+      hostKeys: cancellation => exportHostKeys(hostGnupgPorts(), cancellation),
+      hostDockerConfiguration: () => readHostDockerConfiguration(dockerHome()),
       hostGitConfig: () =>
         hostGitConfigOf({
           home: os.homedir(),
@@ -4996,6 +5211,13 @@ export async function activate(
     );
     void vscode.commands.executeCommand(
       'setContext',
+      contextKeys.isRecoveryContainer.id,
+      served.missing.includes('resolvers')
+        ? false
+        : recoveryWindowTargetOf(vscode.env.remoteAuthority) !== undefined,
+    );
+    void vscode.commands.executeCommand(
+      'setContext',
       contextKeys.canReopenInSSH.id,
       served.missing.includes('resolvers')
         ? false
@@ -5055,6 +5277,8 @@ export async function activate(
       },
       commands: host,
       recentLabel: recentLabelPortsOf(vscode, () => os.homedir()),
+      noRecentEntry: (payload: string) =>
+        takeNoRecentEntry(noRecentHandoffs, payload),
       knownNames: context.globalState,
       recovery: recoveryWindow,
       presenter: recoveryPortsOf(vscode, {

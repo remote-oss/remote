@@ -1976,6 +1976,33 @@ describe('the dialog of a Docker program that is not there, by where the window 
     ]);
   });
 
+  it('F-0201 AC-55, F-0411 AC-23 (windows-search-distro): a name that is not on this Windows PATH is looked for there on this machine, and not for a check in the distro of executeInWSL, which runs it', async () => {
+    const results = [];
+    for (const checkHost of [undefined, 'settingsDistro'] as const) {
+      const scene = sceneOf(PASSING, {
+        values: ['docker'],
+        choices: [undefined],
+      });
+      scene.dependencies = {
+        ...scene.dependencies,
+        platform: 'win32',
+        ...(checkHost === undefined ? {} : {checkHost}),
+        programSearch: {
+          environment: {PATH: 'C:\\D'},
+          lookup: {windows: true, isFile: () => false},
+        },
+      };
+      results.push([
+        await firstCheck(scene.dependencies, undefined, NEVER_ABORTED),
+        scene.lines.filter(line => line.includes('was not found')).length,
+      ]);
+    }
+    deepStrictEqual(results, [
+      ['stopped', 1],
+      ['proceed', 0],
+    ]);
+  });
+
   it('F-0207 AC-12: no report off Windows, in a WSL window, for an engine that is there but fails, or without a report', async () => {
     let reports = 0;
     function windowsReport(): Promise<readonly string[]> {

@@ -89,6 +89,7 @@
         "containers-wsl/*.test.ts",
         "containers-wsl-distro-only/*.test.ts",
         "containers-desktop/*.test.ts",
+        "containers-desktop-trust/*.test.ts",
         "explorer-trust/*.test.ts",
         "explorer-trust-pickers/*.test.ts",
         "explorer-home/*.test.ts",
@@ -202,6 +203,8 @@
     // Mocha loads a reporter by its path and takes the module's value.
     "tools/acceptance-file-times.ts": ["exports"],
     "tools/acceptance-display-reporter.ts": ["exports"],
+    // Card #5922 part 1: the F-1005 support module's exports have no reader until parts 2 onward (#5923 to #5927) land; the last consuming part removes this entry.
+    "tests/acceptance/windows/docker-credentials-support.ts": ["exports"],
   },
   // System tools the tests and checks run, which no package provides.
   "ignoreBinaries": [

@@ -11,7 +11,7 @@ import {
 } from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
-import {localChannel} from 'lib-host';
+import {localChannel} from 'lib-host/testing/local-channel';
 import {setGlobalHelper} from '../../src/personalization/git-global-helper.ts';
 import {endingChannel} from './ending-channel.fixture.ts';
 import {

@@ -58,6 +58,7 @@ function fullParameters(): ScriptParameters {
       fileWatcherPollingMilliseconds: 500,
       useHostProxy: true,
       forceDisableUserEnv: true,
+      newSession: true,
       requirementsHelper: true,
       socketMode: true,
     },

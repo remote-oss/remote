@@ -1,7 +1,9 @@
 /**
- * @fileoverview The Reopen in Container command and its rebuild variants, for a local window with one folder or a saved workspace: it checks
- * the trust and the engine and has a configuration chosen and read, all before the reload, and reloads the same window on a
- * dev-container authority at the folder, or the workspace file, the container will show. It never creates or starts a container; the resolve does.
+ * @fileoverview The Reopen in Container command and its rebuild variants, for a local window with one folder or a saved
+ * workspace and for a Remote - SSH window with one folder or a saved workspace: it checks the trust and the engine and
+ * has a configuration chosen and read, all before the reload, and reloads the same window on a dev-container authority
+ * at the folder, or the workspace file, the container will show. It never creates or starts a container; the resolve
+ * does.
  */
 
 import {externalSourcesApply} from '../config/external-sources.ts';
@@ -63,15 +65,21 @@ export function reopenHandlersOf(
 
   /**
    * What to reopen in this window: its one `file` folder; or, in a saved workspace, whatever its roots, the folder of
-   * the workspace file and the file in it. An untitled workspace that has no single on-disk folder holding all its
-   * roots is told to save first; one with a single on-disk root takes the folder route on that root. Any other window
-   * gets nothing.
+   * the workspace file and the file in it, which on a remote window is the host's. An untitled workspace that has no
+   * single on-disk folder holding all its roots is told to save first; one with a single on-disk root takes the
+   * folder route on that root. Any other window gets nothing.
    */
   async function targetToReopen(title: string): Promise<Target | undefined> {
     const folders = window.folders();
     const [only] = folders;
     const workspaceFile = window.workspaceFile();
     if (window.remoteName() !== undefined) {
+      if (workspaceFile?.scheme === 'vscode-remote') {
+        return {
+          folder: path.posix.dirname(workspaceFile.path),
+          workspaceFile: path.posix.basename(workspaceFile.path),
+        };
+      }
       if (
         only?.scheme === 'vscode-remote' &&
         folders.length === 1 &&
@@ -121,6 +129,15 @@ export function reopenHandlersOf(
       logger.info(`${title} does nothing in this window`);
       return;
     }
+    const retry = rebuild === undefined ? window.recoveryRetry() : undefined;
+    if (retry !== undefined) {
+      logger.info(
+        `${title} builds the volume's dev container again from its working tree`,
+      );
+      await ports.shutdown.leave();
+      await window.reopenAt(retry);
+      return;
+    }
     // The window's host is reached before anything else, so a refusal leaves the window as it was.
     const remoteName = window.remoteName();
     const hostRouted =
@@ -150,7 +167,10 @@ export function reopenHandlersOf(
       target.workspaceFile !== undefined &&
       !(await workspaceFoldersAccepted(
         active,
-        path.join(folder, target.workspaceFile),
+        (remoteName === undefined ? ports.clientPath : path.posix).join(
+          folder,
+          target.workspaceFile,
+        ),
       ))
     ) {
       return;
@@ -165,7 +185,7 @@ export function reopenHandlersOf(
     const executable = executableOf(
       active.settings.dockerPath(),
       folder,
-      active.platform,
+      active.platformOf(folder),
     );
     const {choice, progress} = await chooseOrAuthor(
       active,

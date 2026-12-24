@@ -422,6 +422,13 @@ async function endpointWithin(
   return {endpoint, inTime: !deadline.timedOut()};
 }
 
+/** The platform the Docker program runs on: a distro's program of `executeInWSL` is a Linux one, whatever this machine is. */
+function programPlatformOf(dependencies: PreflightDependencies): string {
+  return dependencies.checkHost === 'settingsDistro'
+    ? 'linux'
+    : dependencies.platform;
+}
+
 /**
  * The first check, before a reload or a picker: the client version, then the structured version. It shows one modal
  * error dialog for any outcome but a pass and resolves `proceed` for a pass and for the dialog's "Ignore", `stopped`
@@ -465,7 +472,7 @@ async function endOfFirstCheck(
   const executable = executableOf(
     dependencies.dockerPath(),
     base,
-    dependencies.platform,
+    programPlatformOf(dependencies),
     undefined,
     dependencies.programSearch,
   );
@@ -748,7 +755,7 @@ async function podmanRuns(
   const podman = executableOf(
     PODMAN_PROGRAM,
     undefined,
-    dependencies.platform,
+    programPlatformOf(dependencies),
     PODMAN_PROGRAM,
     dependencies.programSearch,
   );
@@ -779,7 +786,7 @@ export async function secondCheck(
   const executable = executableOf(
     dependencies.dockerPath(),
     base,
-    dependencies.platform,
+    programPlatformOf(dependencies),
     undefined,
     dependencies.programSearch,
   );
@@ -810,7 +817,7 @@ export async function dockerResolves(
   const executable = executableOf(
     dependencies.dockerPath(),
     undefined,
-    dependencies.platform,
+    programPlatformOf(dependencies),
     undefined,
     dependencies.programSearch,
   );
@@ -832,7 +839,7 @@ async function resultOf(
   const executable = executableOf(
     dependencies.dockerPath(),
     base,
-    dependencies.platform,
+    programPlatformOf(dependencies),
     undefined,
     dependencies.programSearch,
   );
@@ -956,7 +963,7 @@ export async function contextState(
   const executable = executableOf(
     dependencies.dockerPath(),
     base,
-    dependencies.platform,
+    programPlatformOf(dependencies),
     undefined,
     dependencies.programSearch,
   );
@@ -1049,7 +1056,7 @@ export function composeRoute(
   const docker = executableOf(
     dependencies.dockerPath(),
     base,
-    dependencies.platform,
+    programPlatformOf(dependencies),
     undefined,
     dependencies.programSearch,
   );

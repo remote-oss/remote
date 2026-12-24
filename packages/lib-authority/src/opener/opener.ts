@@ -36,6 +36,8 @@ export interface OpenRequest {
   /** What `path` is, as told by the caller; never guessed here. */
   pathKind: PathKind;
   target: OpenTarget;
+  /** Set to keep the opened folder out of the editor's recent entries. */
+  noRecentEntry?: boolean;
 }
 
 /** Runs the call that asks the editor, and turns a refusal, thrown or rejected, into a value. */
@@ -86,6 +88,7 @@ export function openRemote(
       request.path,
       request.pathKind,
       request.target,
+      request.noRecentEntry,
     ),
   );
 }

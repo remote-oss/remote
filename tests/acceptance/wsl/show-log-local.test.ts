@@ -14,83 +14,34 @@ import {
 } from '../windows/harness.ts';
 import {openFolderWindow} from '../windows/folder-windows.ts';
 import {
-  activeTerminalTab,
   allQuickPickRows,
   keybindingRows,
   notifications,
-  panelShown,
   pressEscape,
-  terminalFocused,
   panelTerminalsOf,
   typeInTerminal,
   waitForQuickPick,
 } from '../windows/renderer.ts';
-import {paletteItems, runFromPalette} from '../windows/palette.ts';
+import {paletteItems} from '../windows/palette.ts';
 import {indicatorMenu} from '../windows/authoring-support.ts';
 import {runFolder} from './wsl-support.ts';
+import {
+  EMPTY_WINDOW,
+  linesSince,
+  showLog,
+  SHOW_LOG,
+  TERMINAL,
+  waitForWslActive,
+  wslFacts,
+} from './show-log-support.ts';
 
-/** The command's palette entry and the name of the terminal it shows. */
-const SHOW_LOG = 'WSL: Show Log';
-const TERMINAL = 'WSL';
-
-/** The window the harness itself opens: local, with no folder. */
-const EMPTY_WINDOW = 'local';
+/** The slack for the clock's rounding between the window's opening and its first line's time, in milliseconds. */
+const CLOCK_SLACK_MILLISECONDS = 2000;
 
 /** A line of the terminal's copy as the log paints it: the UTC time in brackets with green digits, then the text. */
 const PAINTED_LINE =
   // eslint-disable-next-line no-control-regex -- the painter's own escapes are what the row reads
   /^\[\u001b\[32m(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{3})\u001b\[0m\] /;
-
-/** Runs WSL: Show Log in window `name`. */
-function showLog(name: string): Promise<void> {
-  return runFromPalette(name, SHOW_LOG);
-}
-
-/** What window `name` shows of the WSL terminal: the panel, the active tab, the tabs and whether the keyboard is in a terminal. */
-async function wslFacts(name: string): Promise<{
-  panel: boolean;
-  active: string | undefined;
-  tabs: string[];
-  focused: boolean;
-}> {
-  const tabs = await panelTerminalsOf(name);
-  return {
-    panel: await panelShown(name),
-    // A panel with one terminal hides the tab list and names the terminal in its title: that one is the active one.
-    active:
-      (await activeTerminalTab(name)) ??
-      (tabs.length === 1 ? tabs[0] : undefined),
-    tabs,
-    focused: await terminalFocused(name),
-  };
-}
-
-/** Waits until the active terminal of window `name` is the WSL one, with the panel shown and the keyboard in it; a timeout says what the window showed. */
-async function waitForWslActive(name: string): Promise<void> {
-  let facts = await wslFacts(name);
-  const deadline = Date.now() + 30_000;
-  while (!(
-    facts.panel &&
-    (facts.active ?? '').startsWith(TERMINAL) &&
-    facts.focused
-  )) {
-    if (Date.now() > deadline) {
-      throw new Error(
-        `the WSL terminal did not become active with the focus in window ${name}: ${JSON.stringify(facts)}`,
-      );
-    }
-    await new Promise(resolve => setTimeout(resolve, 500));
-    facts = await wslFacts(name);
-  }
-}
-
-/** The lines of the terminal's copy after its first `mark` characters. */
-function linesSince(mark: number): string[] {
-  return wslTerminalText()
-    .slice(mark)
-    .split('\r\n')
-    .filter(line => line !== '');
-}
 
 /** The milliseconds of the time a painted line starts with. */
 function timeOf(line: string): number {
@@ -179,6 +130,7 @@ describe('the WSL log in a local window (card #5631, F-6002)', function () {
   });
 
   it('F-6002 AC-5, AC-6 (c5631-replay): the first WSL: Show Log of a window that activated some time ago shows lines from before the command, each led by its UTC time in brackets with the digits green', async () => {
+    const opened = Date.now();
     const name = await openFolderWindow(runFolder('c5631-replay'));
     try {
       await new Promise(resolve => setTimeout(resolve, 5000));
@@ -194,9 +146,11 @@ describe('the WSL log in a local window (card #5631, F-6002)', function () {
       deepStrictEqual(
         {
           unpainted: lines.filter(line => !PAINTED_LINE.test(line)),
-          firstBeforeTheCommand: timeOf(lines[0] ?? '') < commanded,
+          firstWithinTheWindow:
+            timeOf(lines[0] ?? '') >= opened - CLOCK_SLACK_MILLISECONDS &&
+            timeOf(lines[0] ?? '') < commanded,
         },
-        {unpainted: [], firstBeforeTheCommand: true},
+        {unpainted: [], firstWithinTheWindow: true},
       );
     } finally {
       await closeWindow(name);

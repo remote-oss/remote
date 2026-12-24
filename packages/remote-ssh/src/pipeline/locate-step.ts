@@ -21,6 +21,7 @@ import {
   parseEffectiveOptions,
   type ProcessSpawner,
   scpProgram,
+  sharingTurnedOff,
   VERSION_ARGUMENTS,
   firstOnSearchPath,
   settingOutcome,
@@ -37,6 +38,7 @@ import {
   ptySettingLine,
   rejectedLine,
   searchedLines,
+  sharingTurnedOffLine,
   usingLine,
 } from '../diagnostics/log-content.ts';
 import {sshTargetOf} from './host-settings.ts';
@@ -227,6 +229,12 @@ async function lookUp(
   if (outcome.status === 0) {
     const parsed = parseEffectiveOptions(outcome.output);
     if ('options' in parsed) {
+      const turnedOff = sharingTurnedOff(parsed.options, dependencies.platform);
+      if (turnedOff.length > 0) {
+        dependencies.logger.info(
+          sharingTurnedOffLine(turnedOff, sshTargetOf(target).host),
+        );
+      }
       return {effective: parsed.options};
     }
     dependencies.logger.warn(`ssh -G: ${parsed.parseError}`);

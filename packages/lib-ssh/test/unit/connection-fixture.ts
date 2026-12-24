@@ -3,11 +3,29 @@
  * `ssh -v` prints when the login is done.
  */
 
-import type {SshRequest} from '../../src/index.ts';
+import type {LoginTarget, SshRequest} from '../../src/index.ts';
 
 /** The line of `ssh -v` that says the login succeeded. */
 export const AUTHENTICATED =
   'Authenticated to 192.0.2.10 ([192.0.2.10]:22) using "publickey".\n';
+
+/** The target of a run that connects to it directly, the host `AUTHENTICATED` names. */
+export const DIRECT_TARGET: LoginTarget = {
+  hostName: '192.0.2.10',
+  port: '22',
+  proxied: false,
+};
+
+/** The same target reached through a jump host. */
+export const PROXIED_TARGET: LoginTarget = {...DIRECT_TARGET, proxied: true};
+
+/** The login line the jump host's own run prints before the target's questions. */
+export const HOP_AUTHENTICATED =
+  'Authenticated to 192.0.2.20 ([192.0.2.20]:2222) using "password".\n';
+
+/** The target's login line in a run through a jump host. */
+export const PROXIED_AUTHENTICATED =
+  'Authenticated to 192.0.2.10 (via proxy) using "password".\n';
 
 /** What a session reports once ssh has authenticated and the bootstrap has reached the commands. */
 export function authenticate(
@@ -28,6 +46,7 @@ export const RUN_FACTS = {
     port: '22',
     localForwards: [],
     clearAllForwardings: false,
+    proxied: false,
   },
 };
 
@@ -47,6 +66,7 @@ export const SSH_REQUEST: SshRequest = {
     port: '22',
     localForwards: [],
     clearAllForwardings: false,
+    proxied: false,
   },
   programs: {sshProgram: 'ssh', scpProgram: 'scp'},
   homeFolder: '/home/dev',

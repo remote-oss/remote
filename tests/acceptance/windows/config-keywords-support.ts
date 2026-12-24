@@ -194,10 +194,22 @@ export interface ConnectOptions {
   script?: Parameters<typeof appendScript>[0] | null;
   /** What the row does with window `name` once it is opening, before the wait for its connect or its dialog. */
   during?: (name: string) => Promise<void>;
+  /**
+   * For a failing connect: when the failure dialog does not come in time, the outcome has none, for the row's comparison
+   * to read, and the wait does not throw.
+   */
+  dialogMayBeMissing?: boolean;
 }
 
 /** The time a failing connect has to show its dialog. */
 const DIALOG_MILLISECONDS = 120_000;
+
+/**
+ * The user settings that the running connect puts back at its end. A row that mocha ends early, at its time limit or
+ * on an uncaught error, leaves its connect running with its own file in the settings (#5617); the next connect then
+ * puts back these settings rather than the ones it finds, and the late end of the earlier connect puts back nothing.
+ */
+let runningConnect: {saved: string | undefined} | undefined;
 
 /**
  * Connects window `name`, whose name is also the alias of its entry, to the entry written from `extra` with the setting pointing at its file, waits for the window to
@@ -212,7 +224,11 @@ export async function connectWith<Result>(
 ): Promise<Result> {
   const file =
     options.file ?? entryFile(name, extra, options.without, options.hosts);
-  const saved = readUserSettings();
+  const connect = {
+    saved:
+      runningConnect === undefined ? readUserSettings() : runningConnect.saved,
+  };
+  runningConnect = connect;
   await userSettings({'remote.SSH.configFile': file, ...options.settings});
   const settingsBefore = readUserSettings();
   const mark = Date.now();
@@ -233,10 +249,14 @@ export async function connectWith<Result>(
         `the failure dialog of ${name}`,
         () => shownFrom(name, mark).length > 0,
         DIALOG_MILLISECONDS,
-      );
+      ).catch((caught: unknown) => {
+        if (options.dialogMayBeMissing !== true) {
+          throw caught;
+        }
+      });
     }
     const dialog = shownFrom(name, mark)[0];
-    if (expectation === 'fails') {
+    if (expectation === 'fails' && dialog !== undefined) {
       await indicatorDisconnects(name);
     }
     return await body(
@@ -275,7 +295,10 @@ export async function connectWith<Result>(
     });
   } finally {
     await closeWindow(name).catch(() => undefined);
-    restoreUserSettings(saved);
+    if (runningConnect === connect) {
+      runningConnect = undefined;
+      restoreUserSettings(connect.saved);
+    }
   }
 }
 

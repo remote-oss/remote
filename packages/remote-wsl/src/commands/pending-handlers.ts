@@ -8,10 +8,6 @@ import type {commands} from '../identifiers.generated.ts';
 
 /** The commands still on the shared handler. */
 export const PENDING_COMMANDS = [
-  'connect',
-  'connectUsingDistro',
-  'remoteWslConnectInNewWindow',
-  'connectUsingDistroInNewWindow',
   'openFolder',
   'reopenFromRecommendation',
   'reopenInWSL',
@@ -30,7 +26,6 @@ export const PENDING_COMMANDS = [
   'setDefaultDistro',
   'deleteDistro',
   'refresh',
-  'addDistro',
 ] as const satisfies ReadonlyArray<keyof typeof commands>;
 
 /** A handler that does nothing, available when `available` says so. */

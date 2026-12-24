@@ -30,6 +30,7 @@ const EFFECTIVE: EffectiveOptions = {
   port: '22',
   localForwards: [],
   clearAllForwardings: false,
+  proxied: false,
 };
 
 const STATE: ConnectState = {

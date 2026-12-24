@@ -126,11 +126,11 @@ describe('the pending commands (wsl.package)', () => {
     deepStrictEqual(
       [
         PENDING_COMMANDS.length,
-        onWindows.connect.isAvailable?.(),
-        elsewhere.connect.isAvailable?.(),
+        onWindows.openFolder.isAvailable?.(),
+        elsewhere.openFolder.isAvailable?.(),
         onWindows.showLog.execute(),
       ],
-      [23, true, false, undefined],
+      [18, true, false, undefined],
     );
   });
 

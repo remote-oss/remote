@@ -5,6 +5,7 @@ import {wslText} from '../../../tools/acceptance-wsl.ts';
 import {closeWindow, inWindow} from '../windows/harness.ts';
 import {notificationCentre, toastFacts} from '../windows/renderer.ts';
 import {openFolderWindow} from '../windows/folder-windows.ts';
+import {pickerSeenDuring} from '../wsl/picker-support.ts';
 import {runFolder} from '../wsl/wsl-support.ts';
 import {NOT_DETECTED, NOT_INSTALLED} from '../wsl-absent/absent-support.ts';
 
@@ -17,6 +18,10 @@ const COMMANDS = [
   'remote-wsl.openFolder',
   'remote-wsl.reopenInWSL',
 ] as const;
+
+/** The notice of a connect that finds WSL with no distro. */
+const NO_DISTRO =
+  'No WSL distros found. New distros can be installed from the Microsoft Store.';
 
 /** How long a run waits for a late notification before it reads. */
 const SETTLE_MILLISECONDS = 3000;
@@ -81,6 +86,21 @@ describe('the WSL commands on a machine with WSL and no distro (card #4464, F-61
       );
     });
   }
+
+  it('F-6202 AC-19 (pick-nodistro): "Connect to WSL using Distro..." shows no picker and the "No WSL distros found..." notification, with no button', async () => {
+    await inWindow('local', 'notifications.clearAll');
+    const picker = await pickerSeenDuring('local', async () => {
+      await inWindow('local', 'remote-wsl.connectUsingDistro');
+      await delay(SETTLE_MILLISECONDS);
+    });
+    const notices = (await toastFacts('local')).filter(
+      each => each.message === NO_DISTRO,
+    );
+    deepStrictEqual(
+      [picker, notices.map(each => [each.severity, each.buttons.length])],
+      [false, [['info', 0]]],
+    );
+  });
 
   it('F-6101 AC-16 (wsl-nodistro-no-failed): with WSL and no distro no notification says "Failed to run" after any command of the list', async () => {
     const shown: string[] = [];

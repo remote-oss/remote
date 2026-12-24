@@ -127,15 +127,19 @@ function probeOf(lines: readonly string[]): Probe | undefined {
   };
 }
 
+/** What a connection logs when the container already holds a Git configuration file and nothing is written over it. */
+const KEPT_LINE = "the container's Git configuration was kept";
+
 /** The base64 of `bytes`, as one line. */
 function lineOf(name: string, bytes: Buffer): string {
   return `${name} ${bytes.toString('base64')}\n`;
 }
 
 /**
- * Copies the host's Git configuration into the container as the remote user. A target that exists is left alone; with
- * `git` missing nothing is written. A host file that exists and can't be read is logged, nothing more is written, and
- * the global helper isn't allowed (an unreadable XDG file still lets the main file land, as it was read).
+ * Copies the host's Git configuration into the container as the remote user. A target that exists is left alone. With
+ * `git` missing nothing is written, the missing git is logged and the global helper isn't allowed. A host file that
+ * exists and can't be read is logged, nothing more is written, and the global helper isn't allowed (an unreadable XDG
+ * file still lets the main file land, as it was read).
  */
 export async function copyGitConfig(
   request: GitConfigCopyRequest,
@@ -158,7 +162,14 @@ export async function copyGitConfig(
     );
     return {helperAllowed: true};
   }
-  if (!found.hasGit || (found.hasMain && found.hasXdgFile)) {
+  if (!found.hasGit) {
+    logger.info(
+      "the container has no git: the host's Git configuration is not copied and no credential helper is set",
+    );
+    return {helperAllowed: false};
+  }
+  if (found.hasMain && found.hasXdgFile) {
+    logger.info(KEPT_LINE);
     return {helperAllowed: true};
   }
   const sources = await host.sources();
@@ -215,6 +226,8 @@ export async function copyGitConfig(
       logger.info(
         `the Git configuration was copied: ${copied.map(line => line.replace('wrote ', '')).join(', ')}`,
       );
+    } else if (found.hasMain || found.hasXdgFile) {
+      logger.info(KEPT_LINE);
     }
     for (const line of written.lines) {
       if (line.startsWith('skipped allowList ')) {

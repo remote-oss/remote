@@ -44,6 +44,7 @@ function baseOptions(changes: Partial<EffectiveOptions>): EffectiveOptions {
     port: '22',
     localForwards: [],
     clearAllForwardings: false,
+    proxied: false,
   };
   if (changes.port !== undefined) {
     options.port = changes.port;
@@ -53,6 +54,12 @@ function baseOptions(changes: Partial<EffectiveOptions>): EffectiveOptions {
   }
   if (changes.remoteCommand !== undefined) {
     options.remoteCommand = changes.remoteCommand;
+  }
+  if (changes.controlMaster !== undefined) {
+    options.controlMaster = changes.controlMaster;
+  }
+  if (changes.controlPath !== undefined) {
+    options.controlPath = changes.controlPath;
   }
   return options;
 }
@@ -1028,5 +1035,132 @@ describe('buildOptionsQuery (the ssh -G run)', () => {
       buildOptionsQuery(makeQuery({target: {host: 'h1'}})).arguments.slice(-3),
       ['-G', '--', 'h1'],
     );
+  });
+
+  describe('connection sharing on a Windows client (F-2102 BR-14)', () => {
+    const OFF_OPTIONS = ['-o', 'ControlMaster=no', '-o', 'ControlPath=none'];
+
+    /** Whether `argumentList` carries the two options that turn the sharing off, in this order and together. */
+    function carriesOff(argumentList: string[]): boolean {
+      const position = argumentList.indexOf('ControlMaster=no');
+      return (
+        position > 0 &&
+        deepEqualArguments(
+          argumentList.slice(position - 1, position + 3),
+          OFF_OPTIONS,
+        )
+      );
+    }
+
+    /** Whether two argument lists are the same. */
+    function deepEqualArguments(left: string[], right: string[]): boolean {
+      return left.join('\0') === right.join('\0');
+    }
+
+    /** What each way of running ssh or scp carries, for a host with `effective` on `platform`. */
+    function carried(
+      platform: ClientPlatform,
+      effective: Partial<EffectiveOptions>,
+    ): boolean[] {
+      const requests = [
+        makeRequest({platform, effective, purpose: 'connection'}),
+        makeRequest({
+          platform,
+          effective,
+          purpose: 'tunnel',
+          forwards: [{kind: 'dynamic', localPort: 1080}],
+        }),
+        makeRequest({
+          platform,
+          effective,
+          purpose: 'oneShot',
+          remoteProgram: 'uname',
+        }),
+        makeCopyRequest({platform, effective}),
+      ];
+      return requests.map(request =>
+        carriesOff(buildInvocation(request).arguments),
+      );
+    }
+
+    it('BR-14: a connection, a tunnel, a one-shot and a copy each carry both options when ControlMaster is on', () => {
+      deepStrictEqual(carried('windows', {controlMaster: 'auto'}), [
+        true,
+        true,
+        true,
+        true,
+      ]);
+    });
+
+    it('BR-14: they carry both options when only ControlPath is set, and when ControlMaster is the yes state ssh -G prints as true', () => {
+      deepStrictEqual(
+        [
+          carried('windows', {controlMaster: 'false', controlPath: '/c/cm'}),
+          carried('windows', {controlMaster: 'true'}),
+        ],
+        [
+          [true, true, true, true],
+          [true, true, true, true],
+        ],
+      );
+    });
+
+    it('BR-14: a Windows client with sharing off carries neither option', () => {
+      deepStrictEqual(
+        [
+          carried('windows', {}),
+          carried('windows', {controlMaster: 'false'}),
+          carried('windows', {controlMaster: 'no'}),
+        ],
+        [
+          [false, false, false, false],
+          [false, false, false, false],
+          [false, false, false, false],
+        ],
+      );
+    });
+
+    it('BR-11: on Linux and macOS the same configuration adds nothing', () => {
+      deepStrictEqual(
+        [
+          carried('linux', {controlMaster: 'auto', controlPath: '/c/cm'}),
+          carried('macOS', {controlMaster: 'auto', controlPath: '/c/cm'}),
+        ],
+        [
+          [false, false, false, false],
+          [false, false, false, false],
+        ],
+      );
+    });
+
+    it('BR-14: a copy carries the options before the source and the destination, and a connection beside its other options', () => {
+      const copy = buildInvocation(
+        makeCopyRequest({
+          platform: 'windows',
+          effective: {controlMaster: 'auto'},
+        }),
+      ).arguments;
+      const connection = buildInvocation(
+        makeRequest({
+          platform: 'windows',
+          effective: {controlMaster: 'auto'},
+        }),
+      ).arguments;
+      deepStrictEqual(
+        [copy.slice(-4, -1), connection.slice(0, 7)],
+        [
+          ['ControlPath=none', '--', '/tmp/boot.sh'],
+          [
+            '-T',
+            '-v',
+            '-o',
+            'ConnectTimeout=15',
+            '-o',
+            'ControlMaster=no',
+            '-o',
+          ],
+        ],
+      );
+    });
   });
 });

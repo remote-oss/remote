@@ -36,6 +36,7 @@ export type {
   EffectiveOptionsResult,
 } from './config/effective.ts';
 export {parseEffectiveOptions} from './config/effective.ts';
+export {type SharingKeyword, sharingTurnedOff} from './config/sharing.ts';
 export type {
   ForwardingBlock,
   ForwardingPath,
@@ -160,8 +161,10 @@ export {
 export {interpreterOfPlatform} from './connection-server/powershell-session.ts';
 export {
   firstSetupMarker,
+  type LoginTarget,
   type SetupMarker,
   setupMarkerOf,
+  targetAuthenticated,
 } from './diagnostics/setup-report.ts';
 export {
   type ConnectionEvent,

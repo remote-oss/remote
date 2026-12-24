@@ -38,18 +38,28 @@ function rejecting(message: string): CommandHandler {
   };
 }
 
+/** Every command the browser answers: the pending ones, the ones that reject, and the ones the desktop builds that do nothing there. */
+const WEB_COMMANDS = [
+  ...PENDING_COMMANDS,
+  ...REJECTED_IN_WEB,
+  'addDistro',
+] as const;
+
+/** One of {@link WEB_COMMANDS}. */
+type WebCommand = (typeof WEB_COMMANDS)[number];
+
 /** The handler of every command in the browser. */
 export function webHandlers(
   translate: (text: string) => string,
-): Record<(typeof PENDING_COMMANDS)[number], CommandHandler> {
+): Record<WebCommand, CommandHandler> {
   const rejected = new Set<string>(REJECTED_IN_WEB);
   const quiet = pendingHandler(() => false);
   return Object.fromEntries(
-    PENDING_COMMANDS.map(name => [
+    [...new Set<WebCommand>(WEB_COMMANDS)].map(name => [
       name,
       rejected.has(name) ? rejecting(translate(WEB_REJECTION)) : quiet,
     ]),
-  ) as Record<(typeof PENDING_COMMANDS)[number], CommandHandler>;
+  ) as Record<WebCommand, CommandHandler>;
 }
 
 /** The handler of a runtime command in the browser, by its id. */

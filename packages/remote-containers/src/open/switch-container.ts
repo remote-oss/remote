@@ -5,7 +5,7 @@
  */
 
 import type {LastResolve} from 'lib-authority';
-import {devContainerTargetOf} from '../authority/payload.ts';
+import {devContainerTargetOf, windowPayloadOf} from '../authority/payload.ts';
 import {discoverConfigurations} from '../config/discovery.ts';
 import {programOf} from './engine-program.ts';
 import {filled} from '../surfaces/filled.ts';
@@ -16,9 +16,6 @@ import type {ReopenPorts} from './reopen-ports.ts';
 
 /** The title of the command, which the log names. */
 const TITLE = 'Switch Container';
-
-/** The dev container authority's prefix. */
-const AUTHORITY_PREFIX = 'dev-container+';
 
 /** The English templates of the dialog, by their string ids. */
 const SWITCH_TEMPLATES = {
@@ -33,7 +30,7 @@ export interface SwitchContainerPorts extends Pick<
   | 'config'
   | 'settings'
   | 'engine'
-  | 'platform'
+  | 'platformOf'
   | 'dialogs'
   | 'progress'
   | 'clock'
@@ -112,9 +109,8 @@ export function switchContainer(
       await noOther();
       return;
     }
-    const authority = window.remoteAuthority() ?? '';
     const target = devContainerTargetOf(
-      authority.slice(AUTHORITY_PREFIX.length),
+      windowPayloadOf(window.remoteAuthority()) ?? '',
     );
     if (!('hostPath' in target)) {
       logger.info(`${TITLE} does nothing in this window`);
@@ -179,6 +175,8 @@ export function switchContainer(
       await inLocalWindow();
     } else if (remote === 'dev-container') {
       await inContainerWindow();
+    } else if (remote === 'attached-container') {
+      await noOther();
     } else {
       logger.info(`${TITLE} does nothing in this window`);
     }
