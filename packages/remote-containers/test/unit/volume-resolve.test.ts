@@ -103,6 +103,8 @@ async function sceneOf(
     argvs?: string[][];
     /** The external configuration the settings give for the clone's URL. */
     derived?: ExternalConfiguration | undefined;
+    /** How copying the external configuration into the bootstrap container ends. */
+    copied?: {file: string} | {detail: string};
   } = {},
 ): Promise<SceneRecord> {
   const sink = new MemorySink();
@@ -191,6 +193,10 @@ async function sceneOf(
         );
       },
       externalConfiguration: () => Promise.resolve(options.derived),
+      copyConfiguration: (bootstrap, external) => {
+        record.push(`copy ${external.file} into ${bootstrap}`);
+        return Promise.resolve(options.copied ?? {file: COPIED_FILE});
+      },
       standInFolder: '/standin',
       prepareOnHost: (request, configText) => {
         record.push(`prepare on the host with ${configText}`);
@@ -226,6 +232,13 @@ function reasonOf(resolution: VolumeResolution): Failed['reason'] | string {
 }
 
 const UNIQUE_NAME = /^r-[0-9a-f]{64}$/;
+
+/** Where the copy of an external configuration puts its configuration file in the bootstrap container. */
+const COPIED_FILE =
+  '/tmp/external-configuration/.devcontainer/devcontainer.json';
+
+/** The text of an external Compose configuration that names no Compose file. */
+const EMPTY_COMPOSE = '{"dockerComposeFile": [], "service": "app"}';
 
 describe('the resolve of a clone in a volume (card containers-151)', () => {
   it('F-0701 5.0, F-0704: a typed source clones unpinned into a new volume, clears its record, and runs up in the bootstrap', async () => {
@@ -748,6 +761,128 @@ describe('the resolve of a clone in a volume (card containers-151)', () => {
           label: true,
         },
       },
+    );
+  });
+
+  it('F-0413 6.4a (c6013-bootstrap-route): an external configuration that names no Compose file is copied into the bootstrap container and built there with the clone’s folder as the workspace, the host keeping its own file for the runs after', async () => {
+    const mirrored =
+      '/roots/two/github.com/o/r/.devcontainer/devcontainer.json';
+    const scene = await sceneOf({
+      script: noConfiguration,
+      target: {...TARGET, externalConfiguration: mirrored},
+      derived: {file: mirrored, text: EMPTY_COMPOSE},
+    });
+    const request = scene.requests[0];
+    deepStrictEqual(
+      {
+        kind: scene.resolution.kind,
+        bootstrap:
+          scene.resolution.kind === 'prepared' && scene.resolution.bootstrap,
+        record: scene.record.filter(entry => /^(add|copy|prepare)/.test(entry)),
+        removed: scene.calls.filter(call => call === 'rm --force').length,
+        request: {
+          folder: request?.folder,
+          configFile: request?.configFile,
+          hostConfigFile: request?.hostConfigFile,
+          bootstrapConfiguration: request?.bootstrapConfiguration,
+          workspace: request?.workspace.workspaceFolder,
+          label: request?.idLabels.some(label => label.includes(mirrored)),
+        },
+      },
+      {
+        kind: 'prepared',
+        bootstrap: 'boot1',
+        record: [
+          `copy ${mirrored} into boot1`,
+          `prepare in boot1 on node with ${EMPTY_COMPOSE}`,
+        ],
+        removed: 0,
+        request: {
+          folder: '/standin',
+          configFile: mirrored,
+          hostConfigFile: true,
+          bootstrapConfiguration: {
+            folder: '/workspaces/r',
+            configFile: COPIED_FILE,
+          },
+          workspace: '/workspaces/r',
+          label: true,
+        },
+      },
+    );
+  });
+
+  it('F-0413 6.4a (c6013-host-route): an external configuration that names a Compose file, an image, or no service is still built on the host from its own file, with the bootstrap removed', async () => {
+    const mirrored =
+      '/roots/two/github.com/o/r/.devcontainer/devcontainer.json';
+    const texts = [
+      '{"dockerComposeFile": ["../compose.yml"], "service": "app"}',
+      '{"dockerComposeFile": "../compose.yml", "service": "app"}',
+      '{"dockerComposeFile": [], "image": "alpine", "service": "app"}',
+      '{"dockerComposeFile": []}',
+    ];
+    const scenes = await Promise.all(
+      texts.map(text =>
+        sceneOf({
+          script: noConfiguration,
+          target: {...TARGET, externalConfiguration: mirrored},
+          derived: {file: mirrored, text},
+        }),
+      ),
+    );
+    deepStrictEqual(
+      scenes.map(scene => [
+        scene.record.filter(entry => /^(copy|prepare)/.test(entry)),
+        scene.calls.filter(call => call === 'rm --force').length,
+        scene.requests[0]?.bootstrapConfiguration,
+      ]),
+      texts.map(text => [[`prepare on the host with ${text}`], 1, undefined]),
+    );
+  });
+
+  it('F-0413 6.4a (c6013-copy-failed): an external configuration that cannot be copied into the bootstrap container ends the clone with the generic failure, the bootstrap removed and the reason logged', async () => {
+    const mirrored =
+      '/roots/two/github.com/o/r/.devcontainer/devcontainer.json';
+    const scene = await sceneOf({
+      script: noConfiguration,
+      target: {...TARGET, externalConfiguration: mirrored},
+      derived: {file: mirrored, text: EMPTY_COMPOSE},
+      copied: {detail: 'the disk is full'},
+    });
+    deepStrictEqual(
+      [
+        reasonOf(scene.resolution),
+        scene.record.filter(entry => /^(copy|prepare)/.test(entry)),
+        scene.calls.filter(call => call === 'rm --force').length,
+        scene.logLines.includes(
+          'the external configuration could not be copied into the bootstrap container: the disk is full',
+        ),
+      ],
+      [{id: 'S034'}, [`copy ${mirrored} into boot1`], 1, true],
+    );
+  });
+
+  it('F-0413 6.4a (c6013-not-ready): a container that is not ready from the copied configuration is handed back as it is, and the bootstrap is removed', async () => {
+    const mirrored =
+      '/roots/two/github.com/o/r/.devcontainer/devcontainer.json';
+    const outcome: ContainerOutcome = {
+      kind: 'setupFailed',
+      message: 'm',
+      description: 'd',
+      containerId: undefined,
+    };
+    const scene = await sceneOf({
+      script: noConfiguration,
+      target: {...TARGET, externalConfiguration: mirrored},
+      derived: {file: mirrored, text: EMPTY_COMPOSE},
+      outcome,
+    });
+    deepStrictEqual(
+      [
+        scene.resolution,
+        scene.calls.filter(call => call === 'rm --force').length,
+      ],
+      [{kind: 'notReady', outcome}, 1],
     );
   });
 
