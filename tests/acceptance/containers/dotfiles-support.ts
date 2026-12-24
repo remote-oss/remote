@@ -144,6 +144,13 @@ export async function fileIn(
   );
 }
 
+/** The `install` lines of the order file of `containerId`: how many times the install script ran in that container. */
+export async function installsIn(containerId: string): Promise<number> {
+  return ((await fileIn(containerId, ORDER_FILE)) ?? '')
+    .split('\n')
+    .filter(line => line === 'install').length;
+}
+
 /** Stops the container `containerId`, as the daemon's `stop` does. */
 export async function stopContainer(containerId: string): Promise<void> {
   await execFileAsync('docker', ['stop', containerId]);

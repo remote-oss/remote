@@ -102,6 +102,7 @@
       "dotfiles-block.test.ts": 14,
       "dotfiles-commands.test.ts": 9,
       "dotfiles-edge.test.ts": 10,
+      "dotfiles-entry.test.ts": 1.7,
       "dotfiles-lifecycle.test.ts": 9,
       "edit-session-dormant.test.ts": 0.1,
       "extensions.test.ts": 2.6,
@@ -215,7 +216,10 @@
     },
     "containers-env-ctx": {"engine-env.test.ts": 0.1},
     "containers-env-host": {"engine-env.test.ts": 1.6},
-    "containers-display": {"display.test.ts": 7},
+    "containers-display": {
+      "display.test.ts": 7,
+      "dotfiles-display.test.ts": 0.5
+    },
     "containers-env-socket": {"own-socket.test.ts": 1.5},
     "containers-git": {
       "clone-credential.test.ts": 6.6,
@@ -377,6 +381,7 @@
       "clone-pull-request-head.test.ts": 3.2,
       "clone-requirements.test.ts": 3.2,
       "clone.test.ts": 7.1,
+      "dotfiles-volume.test.ts": 1,
       "gpg-volume.test.ts": 4,
       "history.test.ts": 8,
       "new-dev-container.test.ts": 5,
@@ -836,6 +841,7 @@
       "dotfiles-block.test.ts": "the first batch of F-1007's rows (card #5713), ten connects of about a minute each, with no hosted measurement yet",
       "dotfiles-commands.test.ts": "the install command forms and the persisting clone of F-1007 (card #5713), seven connects of about a minute each and a rebuild, with no hosted measurement yet",
       "dotfiles-edge.test.ts": "the edge rows of F-1007 (card #5713), eight connects of about a minute each and a reload, with no hosted measurement yet",
+      "dotfiles-entry.test.ts": "the Open Folder and Compose rows of F-1007 AC-33 (card #5941): two connects, measured locally at 97 seconds, with no hosted measurement yet",
       "dotfiles-lifecycle.test.ts": "the rebuild, attach and shorthand rows of F-1007 (card #5713): two rebuilds, an attach with a 20 second settle and two connects, with no hosted measurement yet",
       "host-compose.test.ts": "not measured: one row of F-0206 AC-19 that reopens an image folder and a Compose folder to their host-requirements dialogs, cancels both, then continues into the Compose container (card #5566), with no hosted measurement yet",
       "host-dialog-lines.test.ts": "not measured: an estimate for the ten rows of F-0206 AC-10 to AC-47 (card #5545), each opening a window and reopening a folder to its host-requirements dialog, two of them going on to a container, with no hosted measurement yet",
