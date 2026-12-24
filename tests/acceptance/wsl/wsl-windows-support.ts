@@ -36,13 +36,18 @@ export function terminate(distro: string): void {
   runCommand('wsl.exe', ['--terminate', distro]);
 }
 
-/** Whether `distro` is running, from `wsl -l --running`. */
-export function running(distro: string): boolean {
+/** The names of the distros that are running, from `wsl -l --running`. */
+export function runningNames(): string[] {
   const result = runCommand('wsl.exe', ['-l', '--running', '--quiet']);
   return wslText(result.stdout)
     .split(/\r?\n/u)
     .map(line => line.trim())
-    .includes(distro);
+    .filter(line => line !== '');
+}
+
+/** Whether `distro` is running, from `wsl -l --running`. */
+export function running(distro: string): boolean {
+  return runningNames().includes(distro);
 }
 
 /**

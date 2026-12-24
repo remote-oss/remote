@@ -1,30 +1,41 @@
 import {deepStrictEqual} from 'node:assert';
 import {
   editorProduct,
+  extensionActive,
   inWindow,
   reloadWindow,
   RESOLVING_INDICATOR,
+  terminalFacts,
+  trustSettled,
   waitFor,
   windowEvents,
   windowState,
   wslTerminalText,
 } from '../windows/harness.ts';
+import {activationsOf, windowWithLog} from '../windows/activation-support.ts';
 import {openAddress} from '../windows/explorer-folders.ts';
 import {changedKeys, extensionStateOf} from '../windows/global-state.ts';
 import {
   dialogOf,
+  dialogTextAt,
   pageAddresses,
+  pageText,
   statusBarText,
   toastFacts,
+  toastFactsAt,
   toastsSeenAt,
   watchToastsAt,
 } from '../windows/renderer.ts';
+import {setWorkspaceTrust} from '../windows/trust-setting.ts';
+import {setUserSetting} from '../windows/folder-windows.ts';
+import {pickedInto} from './picker-support.ts';
 import {
   closedQuietly,
   distros,
   indicatorFor,
   inDistro,
   running,
+  runningNames,
   terminate,
 } from './wsl-windows-support.ts';
 
@@ -102,7 +113,45 @@ async function connectedTo(name: string, authority: string): Promise<string> {
   return indicator;
 }
 
-/** A line of a page's toast record, `message | bar`, as a stage: `message [bar]`. */
+/** The stage text of a connect to a stopped distro while its Linux subsystem starts. */
+const STARTING_STAGE = 'Starting Linux Subsystem';
+
+/** What the first toast with {@link STARTING_STAGE} showed: its severity, its button count and its links' addresses, decoded. */
+interface StartingToast {
+  severity: string;
+  buttons: number;
+  links: string[];
+}
+
+/** A stage as the record gives it: the toast's message, its progress bar and the width of a discrete bar in percent. */
+interface Stage {
+  message: string;
+  progress: string;
+  worked: number | undefined;
+}
+
+/** The stages of a connect in the order sampled, from the record's lines `message [bar width]`. */
+function stagesOf(lines: readonly string[]): Stage[] {
+  return lines.flatMap(line => {
+    const match = /^(.*) \[(infinite|discrete|none) (\d+|-)\]$/u.exec(line);
+    return match === null
+      ? []
+      : [
+          {
+            message: match[1] ?? '',
+            progress: match[2] ?? '',
+            worked: match[3] === '-' ? undefined : Number(match[3]),
+          },
+        ];
+  });
+}
+
+/** Whether `indicator` reads exactly `WSL: <distro>` once its icon is dropped. */
+function readsExactly(indicator: string, distro: string): boolean {
+  return indicator.trim().replace(/^[^A-Za-z]+/u, '') === indicatorFor(distro);
+}
+
+/** A line of a page's toast record, `message | bar width`, as a stage: `message [bar width]`. */
 function stageOf(recorded: string): string {
   return recorded.replace(/ \| ([^|]*)$/u, ' [$1]');
 }
@@ -124,6 +173,9 @@ async function connectWatched(
   stages: string[];
   seconds: number;
   recordingAfterSeconds: number | undefined;
+  firstStageAfterSeconds: number | undefined;
+  starting: StartingToast | undefined;
+  dialogs: string[];
 }> {
   const authority = `wsl+${authorityName}`;
   const stages = new Set<string>();
@@ -132,6 +184,9 @@ async function connectWatched(
   const misses: string[] = [];
   const watched: number[] = [];
   const recording: number[] = [];
+  const starting: StartingToast[] = [];
+  const firstStage: number[] = [];
+  const dialogs = new Set<string>();
   const pagesBefore = await pageAddresses();
   let page: string | undefined;
   async function recorded(): Promise<void> {
@@ -148,11 +203,28 @@ async function connectWatched(
     if (page === undefined) {
       return;
     }
-    if ((await watchToastsAt(page, '')) && recording.length === 0) {
+    if ((await watchToastsAt(page, '', true)) && recording.length === 0) {
       recording.push((Date.now() - started) / 1000);
     }
     for (const each of await toastsSeenAt(page)) {
       stages.add(stageOf(each));
+    }
+    if (stages.size > 0 && firstStage.length === 0) {
+      firstStage.push((Date.now() - started) / 1000);
+    }
+    const first = (await toastFactsAt(page)).find(each =>
+      each.message.includes(STARTING_STAGE),
+    );
+    if (first !== undefined && starting.length === 0) {
+      starting.push({
+        severity: first.severity,
+        buttons: first.buttons.length,
+        links: first.links.map(link => decodeURIComponent(link.href)),
+      });
+    }
+    const dialog = await dialogTextAt(page);
+    if (dialog !== undefined) {
+      dialogs.add(dialog);
     }
   }
   function missed(caught: unknown): void {
@@ -195,6 +267,9 @@ async function connectWatched(
       stages: [...stages],
       seconds: (Date.now() - started) / 1000,
       recordingAfterSeconds: recording[0],
+      firstStageAfterSeconds: firstStage[0],
+      starting: starting[0],
+      dialogs: [...dialogs],
     };
   } finally {
     gate.done = true;
@@ -228,22 +303,58 @@ async function unknownNotices(
 describe('the WSL connect (card #5226)', function () {
   this.timeout(900_000);
 
-  it('F-6201 AC-5, AC-2, AC-4 (con6-fresh): a stopped distro with no server starts, shows "Starting Linux Subsystem" with an indefinite bar, then installs the server of the commit and connects', async () => {
+  it('F-6201 AC-5, AC-2, AC-4 (con6-fresh): a stopped distro with no server starts, shows "Starting Linux Subsystem" with an indefinite bar and no button, then unpacks the server of the commit under a rising bar and connects, to a window that shows "Connected to remote." with no folder', async () => {
     const {ubuntu2} = distros();
     inDistro(ubuntu2, 'rm', '-rf', serverFolderOf());
     const folder = folderIn(ubuntu2, 'c6-fresh');
     terminate(ubuntu2);
     const label = 'c6-fresh';
+    const title = titleOf(ubuntu2);
     try {
-      const {indicator, stages} = await connectWatched(
-        ubuntu2,
-        ubuntu2,
-        folder,
-        label,
+      const {
+        indicator,
+        stages: lines,
+        starting,
+        dialogs,
+      } = await connectWatched(ubuntu2, ubuntu2, folder, label);
+      const stages = stagesOf(lines);
+      const after = stages.slice(
+        stages.findLastIndex(each => each.message.includes(STARTING_STAGE)) + 1,
       );
+      const unpacking = stages.filter(each =>
+        /: Unpacking: \d+%$/u.test(each.message),
+      );
+      const afterUnpacking = stages.slice(
+        stages.findLastIndex(each => /: Unpacking: \d+%$/u.test(each.message)) +
+          1,
+      );
+      const empty = await pickedInto(
+        'local',
+        'remote-wsl.connectUsingDistroInNewWindow',
+        ubuntu2,
+      );
+      let welcome: {folders: string[]; connected: boolean};
+      try {
+        await inWindow(empty, 'workbench.view.explorer');
+        let text = '';
+        await waitFor(
+          `the explorer of window ${empty} to say it is connected`,
+          async () => {
+            text = await pageText(empty);
+            return text.includes('Connected to remote.');
+          },
+          60_000,
+        );
+        welcome = {
+          folders: (await windowState(empty)).folders,
+          connected: text.includes('Connected to remote.'),
+        };
+      } finally {
+        await closedQuietly(empty);
+      }
       deepStrictEqual(
         {
-          indicator: indicator.includes(indicatorFor(ubuntu2)),
+          indicator: readsExactly(indicator, ubuntu2),
           running: running(ubuntu2),
           server: inDistro(
             ubuntu2,
@@ -253,45 +364,91 @@ describe('the WSL connect (card #5226)', function () {
           ),
           subsystem: stages.some(
             each =>
-              each.startsWith(titleOf(ubuntu2)) &&
-              each.includes('Starting Linux Subsystem') &&
-              each.endsWith('[infinite]'),
+              each.message === `${title}: ${STARTING_STAGE}` &&
+              each.progress === 'infinite' &&
+              each.worked === undefined,
+          ),
+          starting: starting && {
+            severity: starting.severity,
+            buttons: starting.buttons,
+          },
+          dialogs,
+          welcome,
+          discreteAfter:
+            after.length > 0 &&
+            after.every(each => each.progress === 'discrete'),
+          firstWidth: (after[0]?.worked ?? 100) <= 2,
+          unpacking:
+            unpacking.length > 0 &&
+            unpacking.every(
+              each => (each.worked ?? 0) >= 1 && (each.worked ?? 100) <= 50,
+            ),
+          titleAlone: afterUnpacking.some(
+            each =>
+              each.message === title &&
+              (each.worked ?? 0) >= 40 &&
+              (each.worked ?? 100) <= 50,
           ),
         },
-        {indicator: true, running: true, server: 'yes', subsystem: true},
-        [...stages, ...(await wslLogOf(label))].join('\n'),
+        {
+          indicator: true,
+          running: true,
+          server: 'yes',
+          subsystem: true,
+          starting: {severity: 'info', buttons: 0},
+          dialogs: [],
+          welcome: {folders: [], connected: true},
+          discreteAfter: true,
+          firstWidth: true,
+          unpacking: true,
+          titleAlone: true,
+        },
+        [...lines, ...(await wslLogOf(label))].join('\n'),
       );
     } finally {
       await closedQuietly(label);
     }
   });
 
-  it('F-6201 AC-7 (con6-installed): a stopped distro whose server is installed connects with no download or unpack stage', async () => {
+  it('F-6201 AC-7, AC-4 (con6-installed): a stopped distro whose server is installed connects with no download or unpack stage, the title alone under a bar near its end, within seconds', async () => {
     const {ubuntu2} = distros();
     const folder = folderIn(ubuntu2, 'c6-installed');
     terminate(ubuntu2);
     const label = 'c6-installed';
+    const title = titleOf(ubuntu2);
     try {
-      const {stages, seconds, recordingAfterSeconds} = await connectWatched(
-        ubuntu2,
-        ubuntu2,
-        folder,
-        label,
+      const {
+        stages: lines,
+        seconds,
+        firstStageAfterSeconds,
+        recordingAfterSeconds,
+      } = await connectWatched(ubuntu2, ubuntu2, folder, label);
+      const stages = stagesOf(lines);
+      const measured = seconds - (firstStageAfterSeconds ?? seconds);
+      console.log(
+        `${label}: connected ${String(measured)} s after the first stage`,
       );
       deepStrictEqual(
         {
           recording: recordingAfterSeconds !== undefined,
-          stages: stages.filter(each => /Downloading|Unpacking/u.test(each)),
+          stages: lines.filter(each => /Downloading|Unpacking/u.test(each)),
+          titleAlone: stages.some(
+            each =>
+              each.message === title &&
+              (each.worked ?? 0) >= 80 &&
+              (each.worked ?? 0) <= 100,
+          ),
+          fast: measured <= 10,
         },
-        {recording: true, stages: []},
-        `${stages.join('\n')}; connected in ${String(seconds)} s`,
+        {recording: true, stages: [], titleAlone: true, fast: true},
+        `${lines.join('\n')}; connected ${String(measured)} s after the first stage`,
       );
     } finally {
       await closedQuietly(label);
     }
   });
 
-  it('F-6201 AC-27 (con6-running): a running distro with its server connects with no download or unpack stage', async () => {
+  it('F-6201 AC-27 (con6-running): a running distro with its server connects within 5 s with no download or unpack stage', async () => {
     const {ubuntu2} = distros();
     const folder = folderIn(ubuntu2, 'c6-running');
     const label = 'c6-running';
@@ -302,12 +459,14 @@ describe('the WSL connect (card #5226)', function () {
         folder,
         label,
       );
+      console.log(`${label}: connected ${String(seconds)} s after the ask`);
       deepStrictEqual(
         {
           recording: recordingAfterSeconds !== undefined,
           stages: stages.filter(each => /Downloading|Unpacking/u.test(each)),
+          fast: seconds <= 5,
         },
-        {recording: true, stages: []},
+        {recording: true, stages: [], fast: true},
         `${stages.join('\n')}; connected in ${String(seconds)} s`,
       );
     } finally {
@@ -315,28 +474,36 @@ describe('the WSL connect (card #5226)', function () {
     }
   });
 
-  it('F-6201 AC-12 (con6-case): a distro named in another letter case connects to the registered one, whose spelling the indicator shows', async () => {
+  it('F-6201 AC-12 (con6-case): a distro named in another letter case connects to the registered one, and the progress title and the indicator show the registered spelling', async () => {
     const {ubuntu2} = distros();
+    const typed = ubuntu2.toUpperCase();
     const folder = folderIn(ubuntu2, 'c6-case');
+    terminate(ubuntu2);
     const label = 'c6-case';
     try {
-      const {indicator} = await connectWatched(
-        ubuntu2.toUpperCase(),
+      const {indicator, stages} = await connectWatched(
+        typed,
         ubuntu2,
         folder,
         label,
       );
+      const messages = stagesOf(stages).map(each => each.message);
       deepStrictEqual(
-        indicator.includes(indicatorFor(ubuntu2)),
-        true,
-        indicator,
+        {
+          differs: typed !== ubuntu2,
+          registered: messages.some(each => each.startsWith(titleOf(ubuntu2))),
+          typed: messages.filter(each => each.startsWith(titleOf(typed))),
+          indicator: readsExactly(indicator, ubuntu2),
+        },
+        {differs: true, registered: true, typed: [], indicator: true},
+        `${indicator}; ${stages.join('\n')}`,
       );
     } finally {
       await closedQuietly(label);
     }
   });
 
-  it('F-6201 AC-10, AC-28 (con6-wsl1): a WSL 1 distro connects with no visible "Starting Linux Subsystem" wait', async () => {
+  it('F-6201 AC-10, AC-28 (con6-wsl1): a WSL 1 distro connects like a fresh one, with the server in place, and shows no "Starting Linux Subsystem" stage', async () => {
     const {ubuntu1} = distros();
     const folder = folderIn(ubuntu1, 'c6-wsl1');
     const label = 'c6-wsl1';
@@ -349,13 +516,24 @@ describe('the WSL connect (card #5226)', function () {
       );
       deepStrictEqual(
         {
-          connected: indicator.includes(indicatorFor(ubuntu1)),
-          recording: recordingAfterSeconds !== undefined,
-          subsystem: stages.filter(each =>
-            each.includes('Starting Linux Subsystem'),
+          connected: readsExactly(indicator, ubuntu1),
+          running: running(ubuntu1),
+          server: inDistro(
+            ubuntu1,
+            'sh',
+            '-c',
+            `test -d '${serverFolderOf()}' && echo yes`,
           ),
+          recording: recordingAfterSeconds !== undefined,
+          subsystem: stages.filter(each => each.includes(STARTING_STAGE)),
         },
-        {connected: true, recording: true, subsystem: []},
+        {
+          connected: true,
+          running: true,
+          server: 'yes',
+          recording: true,
+          subsystem: [],
+        },
         `${indicator}; ${stages.join('\n')}`,
       );
     } finally {
@@ -363,21 +541,126 @@ describe('the WSL connect (card #5226)', function () {
     }
   });
 
-  it('F-6201 AC-13 (con6-unknown): a distro no registered one matches shows "Unknown distro: <name>" with no button and no dialog', async () => {
+  it('F-6201 AC-13 (con6-unknown): a distro no registered one matches shows "Unknown distro: <name>" with no button and no dialog, starts no distro, and leaves the window unconnected', async () => {
     const label = 'c6-unknown';
     const typed = 'no-such-distro';
+    const runningBefore = runningNames();
     try {
       await openAddress(
         `vscode-remote://wsl+${typed}/home/user/${label}`,
         label,
       );
       const facts = await unknownNotices(label);
+      const indicator = await statusBarText(label, 'status.host').catch(
+        () => '',
+      );
+      console.log(`${label}: the indicator reads ${JSON.stringify(indicator)}`);
       deepStrictEqual(
-        {facts, dialog: (await dialogOf(label)) !== undefined},
+        {
+          facts,
+          dialog: (await dialogOf(label)) !== undefined,
+          running: runningNames(),
+          authority: folderAuthorityOf((await windowState(label)).folders[0]),
+          unconnected:
+            !indicator.includes('WSL: ') && indicator !== RESOLVING_INDICATOR,
+        },
         {
           facts: [{message: `Unknown distro: ${typed}`, buttons: 0}],
           dialog: false,
+          running: runningBefore,
+          authority: `wsl+${typed}`,
+          unconnected: true,
         },
+        indicator,
+      );
+    } finally {
+      await closedQuietly(label);
+    }
+  });
+
+  it('F-6201 AC-1 (con6-restricted): a window opened in Restricted Mode still has the extension resolve its authority, on the activation event the manifest names, and connects', async () => {
+    const {ubuntu2} = distros();
+    const folder = folderIn(ubuntu2, 'c6-restricted');
+    const label = 'c6-restricted';
+    try {
+      await setWorkspaceTrust(true);
+      await setUserSetting('security.workspace.trust.startupPrompt', 'never');
+      let indicator = '';
+      const {logFile} = await windowWithLog(async () => {
+        ({indicator} = await connectWatched(ubuntu2, ubuntu2, folder, label));
+        return label;
+      });
+      deepStrictEqual(
+        {
+          trusted: await trustSettled(label, false),
+          indicator: readsExactly(indicator, ubuntu2),
+          active: await extensionActive(label, 'remote-oss.remote-wsl'),
+          event: activationsOf(logFile).find(
+            each => each.id === 'remote-oss.remote-wsl',
+          )?.event,
+        },
+        {
+          trusted: false,
+          indicator: true,
+          active: true,
+          event: 'onResolveRemoteAuthority:wsl',
+        },
+        indicator,
+      );
+    } finally {
+      await closedQuietly(label);
+      await setUserSetting('security.workspace.trust.startupPrompt', undefined);
+      await setWorkspaceTrust(undefined);
+    }
+  });
+
+  it('F-6201 AC-3 (con6-show-log): the progress notification links to the command remote-wsl.showLog, and running it shows the WSL log', async () => {
+    const {ubuntu2} = distros();
+    const folder = folderIn(ubuntu2, 'c6-show-log');
+    terminate(ubuntu2);
+    const label = 'c6-show-log';
+    try {
+      const started = Date.now();
+      const {starting} = await connectWatched(ubuntu2, ubuntu2, folder, label);
+      await inWindow(label, 'workbench.action.terminal.new');
+      const plain = await terminalFacts(label);
+      const asked = Date.now();
+      await inWindow(label, 'remote-wsl.showLog');
+      let shown = await terminalFacts(label);
+      await waitFor(
+        `the WSL terminal of window ${label} to be the active one`,
+        async () => {
+          shown = await terminalFacts(label);
+          return shown.active === 'WSL';
+        },
+        30_000,
+      ).catch(() => undefined);
+      const stamps = (shown.text ?? '')
+        .split('\n')
+        .map(
+          line =>
+            /^\[(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{3})\] .*server listening on 127\.0\.0\.1:\d+ in the distro/u.exec(
+              line,
+            )?.[1],
+        )
+        .flatMap(stamp =>
+          stamp === undefined
+            ? []
+            : [Date.parse(`${stamp.replace(' ', 'T')}Z`)],
+        );
+      deepStrictEqual(
+        {
+          link: (starting?.links ?? []).some(
+            address => address === 'command:remote-wsl.showLog',
+          ),
+          plainFirst: plain.active !== null && plain.active !== 'WSL',
+          active: shown.active,
+          ofThisConnect:
+            stamps.length > 0 &&
+            stamps.every(time => time >= started - 2000 && time <= asked),
+        },
+        {link: true, plainFirst: true, active: 'WSL', ofThisConnect: true},
+        JSON.stringify({starting, plain, shown}),
       );
     } finally {
       await closedQuietly(label);
