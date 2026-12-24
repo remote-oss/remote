@@ -328,12 +328,19 @@ describe('the reconnection loop of a window whose host stops answering (card #27
       if (
         reconnectedAfter === undefined &&
         (await statusBarText(name, 'status.host').catch(() => '')) ===
-          'SSH: harness' &&
-        localSshOfHarness().some(
-          each => !before.some(earlier => earlier.processId === each.processId),
-        )
+          'SSH: harness'
       ) {
-        reconnectedAfter = Date.now() - began;
+        // The time is the status read's: the process listing that follows takes about half a second on Windows, which is
+        // the row's own cost and not the window's (card #6010).
+        const shownAt = Date.now() - began;
+        if (
+          localSshOfHarness().some(
+            each =>
+              !before.some(earlier => earlier.processId === each.processId),
+          )
+        ) {
+          reconnectedAfter = shownAt;
+        }
       }
       await new Promise(resolve => setTimeout(resolve, 50));
     }
