@@ -273,6 +273,35 @@ describe('Explore a Volume in a Dev Container (card containers-155)', function (
     );
   });
 
+  it('F-0504 AC-12 (c-5769-explore-empty): exploring an empty volume opens the folder volume, the status bar reads Inspect Volume, and File > Open Recent has the entry volume [Dev Container]', async () => {
+    const empty = runScopedName('c5769-empty');
+    volumes.push(empty);
+    await docker('volume', 'create', empty);
+    await explored(empty);
+    const status = (await statusItem(WINDOW, 'status.host')).text;
+    const title = await windowTitle(WINDOW);
+    await startInWindow(WINDOW, 'workbench.action.openRecent');
+    await waitForQuickPick(WINDOW, 30_000);
+    await new Promise(resolve => setTimeout(resolve, 2000));
+    const recents = (await detailedQuickPickRows(WINDOW)).map(
+      entry => entry.label,
+    );
+    await pressEscape(WINDOW);
+    await closeWindow(WINDOW);
+    deepStrictEqual(
+      {
+        status: status.replace(/^[^A-Za-z]+/u, ''),
+        folder: title.includes(EXPLORE_TITLE),
+        recent: recents[0],
+      },
+      {
+        status: 'Inspect Volume',
+        folder: true,
+        recent: 'volume [Dev Container]',
+      },
+    );
+  });
+
   it('F-0705 AC-31 (c155-trust-again): a volume whose window was trusted opens trusted again in a new container after its stopped container is removed, and another volume still opens in Restricted Mode', async () => {
     const trusted = runScopedName('c155-trusted');
     const other = runScopedName('c155-untrusted');

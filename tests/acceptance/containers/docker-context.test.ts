@@ -1,13 +1,17 @@
 import {deepStrictEqual} from 'node:assert';
 import path from 'node:path';
+import {editorFolderOf} from '../windows/editor-folder.ts';
 import {CONTEXT, contextDocker} from '../windows/context-docker.ts';
+import {engineSettingsAre, socketProxy} from '../windows/engine-fixture.ts';
 import {
   closeWindow,
   devContainerFolder,
   devContainersOf,
   recentlyOpenedIn,
   reloadWindow,
+  readUserSettings,
   reopenInContainer,
+  restoreUserSettings,
   startInWindow,
 } from '../windows/harness.ts';
 import {
@@ -132,6 +136,39 @@ describe('The Docker context in a dev container window (card coverage-74)', func
     } finally {
       await setUserSetting('dev.containers.dockerPath', undefined);
       docker.remove();
+      await removeContainers(folder);
+    }
+  });
+
+  it('F-0504 AC-33 (c-5769-host-route-recent): a folder connected while the engine comes from docker.host, with no Docker context, leaves a File > Open Recent entry that ends [Dev Container] without the configuration’s name, and that holds the folder to reopen in its container', async () => {
+    const folder = devContainerFolder('c-5769-host-route', {
+      name: 'Name Not In The Label',
+    });
+    const saved = readUserSettings();
+    const proxy = await socketProxy();
+    try {
+      await engineSettingsAre(saved, {'docker.host': proxy.address});
+      const first = await openFolderWindow(folder);
+      await reopenInContainer(first);
+      await closeWindow(first);
+      const second = await openFolderWindow(folder);
+      const entries = await entriesOf(second, folder);
+      await closeWindow(second);
+      deepStrictEqual(
+        {
+          labels: entries.map(entry =>
+            entry.label?.endsWith(' [Dev Container]'),
+          ),
+          named: entries.some(entry =>
+            entry.label?.includes('Name Not In The Label'),
+          ),
+          folders: entries.map(entry => entry.payload.hostPath),
+        },
+        {labels: [true], named: false, folders: [editorFolderOf(folder)]},
+      );
+    } finally {
+      restoreUserSettings(saved);
+      await proxy.close();
       await removeContainers(folder);
     }
   });

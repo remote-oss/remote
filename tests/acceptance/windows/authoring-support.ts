@@ -34,6 +34,8 @@ import {
   dismissClosing,
   moveQuickPickFocus,
   notificationCentre,
+  groupedQuickPickRows,
+  type GroupedQuickPickRow,
   pressEscape,
   quickPickFacts,
   quickPickOf,
@@ -522,8 +524,10 @@ export function filesIn(folder: string): string[] {
 /** The item of the command in the remote indicator's menu and the palette. */
 export const ADD_ITEM = 'Add Dev Container Configuration Files...';
 
-/** The labels of the remote indicator's menu in window `name`. */
-export async function indicatorMenu(name: string): Promise<string[]> {
+/** The rows of the remote indicator's menu in window `name`, each with the separator that opens its group. */
+export async function indicatorRows(
+  name: string,
+): Promise<GroupedQuickPickRow[]> {
   void inWindow(name, 'workbench.action.remote.showMenu').catch(
     () => undefined,
   );
@@ -534,9 +538,62 @@ export async function indicatorMenu(name: string): Promise<string[]> {
       (await quickPickRows(name).catch(() => [])).length > 0,
     30_000,
   );
-  const labels = (await quickPickRows(name)).map(entry => entry.label);
+  const rows = await groupedQuickPickRows(name);
   await pressEscape(name);
-  return labels;
+  return rows;
+}
+
+/** The items the remote indicator's menu can have from this extension, whichever group of the menu they stand in. */
+const OWN_MENU_ITEMS: readonly string[] = [
+  'Open Container Configuration File',
+  'New Dev Container...',
+  'Attach to Running Container...',
+  'Clone Repository in Container Volume...',
+  'Open Folder in Container...',
+  'Add Dev Container Configuration Files...',
+  'Reopen in Container',
+  'Configure Container Features...',
+  'Rebuild Container',
+  'Reopen Folder Locally',
+];
+
+/**
+ * Our part of the remote indicator's menu `rows`: the run of our items that starts at the first of them, whatever the
+ * separator above it says, and the items of ours that stand anywhere else in the menu. The rest is VS Code core's and
+ * the other remote extensions': the Install section, the totals and the focus are read in core's own code
+ * (`remoteIndicator.ts:745-763`, editor limitation #5811).
+ */
+export function ownMenuPartOf(rows: readonly GroupedQuickPickRow[]): {
+  group: string[];
+  elsewhere: string[];
+} {
+  const start = rows.findIndex(entry => OWN_MENU_ITEMS.includes(entry.label));
+  const group: string[] = [];
+  for (const [index, entry] of rows.slice(Math.max(start, 0)).entries()) {
+    if (
+      start < 0 ||
+      !OWN_MENU_ITEMS.includes(entry.label) ||
+      (index > 0 && entry.separator !== undefined && entry.separator !== '')
+    ) {
+      break;
+    }
+    group.push(entry.label);
+  }
+  return {
+    group,
+    elsewhere: rows
+      .map(entry => entry.label)
+      .filter(
+        (label, index) =>
+          OWN_MENU_ITEMS.includes(label) &&
+          (start < 0 || index < start || index >= start + group.length),
+      ),
+  };
+}
+
+/** The labels of the remote indicator's menu in window `name`. */
+export async function indicatorMenu(name: string): Promise<string[]> {
+  return (await indicatorRows(name)).map(entry => entry.label);
 }
 
 /** Where `ADD_ITEM` is in `menu`, between which neighbours. */

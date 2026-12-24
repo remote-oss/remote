@@ -1006,21 +1006,21 @@ F-0503.AC-55	acceptance
 F-0504.AC-1	acceptance	
 F-0504.AC-2	acceptance	
 F-0504.AC-3	unit	
-F-0504.AC-4	todo	
-F-0504.AC-5	todo	
-F-0504.AC-6	todo	
-F-0504.AC-7	todo	
-F-0504.AC-8	todo	
-F-0504.AC-9	todo	
-F-0504.AC-10	todo	
-F-0504.AC-11	todo	
-F-0504.AC-12	todo	
+F-0504.AC-4	open	(c-5769-menu-empty): our Dev Containers group whole and no Close Remote Connection; core's Install section, its total and its first-item focus are core's (remoteIndicator.ts:745-763), Editor limitation #5811
+F-0504.AC-5	open	(c-5769-menu-folder): our Dev Containers group whole, with and without a devcontainer.json; core's Install section, its total and its first-item focus are core's (remoteIndicator.ts:745-763), Editor limitation #5811
+F-0504.AC-6	open	(c-5769-menu-connected): our Dev Containers group whole and Close Remote Connection; core's Install section, its total and its first-item focus are core's (remoteIndicator.ts:745-763), Editor limitation #5811
+F-0504.AC-7	open	(c-5769-menu-clone): our Dev Containers group whole and Close Remote Connection; core's Install section, its total and its first-item focus are core's (remoteIndicator.ts:745-763), Editor limitation #5811, and the Git item is core's Git extension's (#5811)
+F-0504.AC-8	open	(c-5769-menu-attach): our Dev Containers group whole, Close Remote Connection and no Dev Container wording; core's Install section, its total and its first-item focus are core's (remoteIndicator.ts:745-763), Editor limitation #5811
+F-0504.AC-9	acceptance	
+F-0504.AC-10	acceptance	
+F-0504.AC-11	acceptance	
+F-0504.AC-12	acceptance	
 F-0504.AC-13	todo	
-F-0504.AC-14	todo	
+F-0504.AC-14	open	(c-5769-recovery-menu): the status text Recovery Container and our Dev Containers group whole; core's Install section, its total and its first-item focus are core's (remoteIndicator.ts:745-763), Editor limitation #5811, and the Git item is core's Git extension's (#5811)
 F-0504.AC-15	acceptance	
 F-0504.AC-16	open	(c5826-explore-palette), (c5826-explore-row)
 F-0504.AC-17	core	core: the status bar truncates the label and its aria-label
-F-0504.AC-18	todo	
+F-0504.AC-18	acceptance	
 F-0504.AC-19	acceptance	
 F-0504.AC-20	open	(c5812-ssh-menu): core's Install section and the total, Editor limitation #5811
 F-0504.AC-21	todo	
@@ -1035,7 +1035,7 @@ F-0504.AC-29	unit
 F-0504.AC-30	unit	
 F-0504.AC-31	unit	
 F-0504.AC-32	acceptance	
-F-0504.AC-33	todo	
+F-0504.AC-33	acceptance	
 F-0505.AC-1	open	(gate-row-12), (c5497-no-install-progress)
 F-0505.AC-2	acceptance	
 F-0505.AC-3	acceptance	

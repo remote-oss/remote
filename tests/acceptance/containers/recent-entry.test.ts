@@ -5,6 +5,7 @@ import {promisify} from 'node:util';
 import {
   closeWindow,
   connectedToContainer,
+  nextEmptyWindow,
   containersLog,
   devContainerFolder,
   devContainersOf,
@@ -22,6 +23,11 @@ import {
   type StatesRead,
 } from '../windows/command-text.ts';
 import {editorFolderOf} from '../windows/editor-folder.ts';
+import {
+  indicatorRows,
+  ownMenuPartOf,
+  withWindow,
+} from '../windows/authoring-support.ts';
 import {openFolderWindow, removeContainers} from '../windows/folder-windows.ts';
 
 const execFileAsync = promisify(execFile);
@@ -48,6 +54,7 @@ import {
   pressEscape,
   primaryButtonOf,
   quickPickRows,
+  rememberPage,
   statusItem,
   statusItemText,
   waitForDialog,
@@ -95,8 +102,13 @@ async function statesDifference(
   return differenceText(first, second, events, labelled, logLines);
 }
 
+/** The remote indicator's item that ends a connection. */
+const CLOSE_REMOTE = 'Close Remote Connection';
+
 describe('The Open Recent entry and the label of a connected window (cards containers-43 and coverage-74)', function () {
   this.timeout(600_000);
+
+  before(() => rememberPage('local'));
 
   it('F-0502 AC-23 (ruling-1053-folder): picking a stored dev-container entry whose host folder was deleted makes no connection and creates nothing, shows the remembered title and indicator, the setup error with its buttons and Retry primary, More Actions... with its four items, the same error again after Retry and after Reload Window, and, once the dialog is dismissed, the Disconnected status with the container named', async () => {
     const folder = devContainerFolder('c43-recent', {
@@ -205,6 +217,92 @@ describe('The Open Recent entry and the label of a connected window (cards conta
       deepStrictEqual(
         rows.slice(0, 2).map(entry => entry.label),
         ['c74-static-label [Dev Container]', 'c74-static-label'],
+      );
+    } finally {
+      await removeContainers(folder);
+    }
+  });
+
+  it('F-0504 AC-4 (c-5769-menu-empty): the menu of a local window with no folder holds our five items in order and no other item of ours, and no Close Remote Connection', async () => {
+    const empty = await nextEmptyWindow(() =>
+      inWindow('local', 'workbench.action.newWindow'),
+    );
+    await rememberPage(empty);
+    try {
+      // The Install section, the total and the focused item are core's (remoteIndicator.ts:745-763, #5811).
+      const rows = await indicatorRows(empty);
+      deepStrictEqual(
+        [ownMenuPartOf(rows), rows.some(entry => entry.label === CLOSE_REMOTE)],
+        [
+          {
+            group: [
+              'Open Container Configuration File',
+              'New Dev Container...',
+              'Attach to Running Container...',
+              'Clone Repository in Container Volume...',
+              'Open Folder in Container...',
+            ],
+            elsewhere: [],
+          },
+          false,
+        ],
+      );
+    } finally {
+      await closeWindow(empty).catch(() => undefined);
+    }
+  });
+
+  it('F-0504 AC-5 (c-5769-menu-folder): with a folder open, with and without a devcontainer.json, the menu holds our group with Add Dev Container Configuration Files... and Reopen in Container in place of the clone and open-folder items, and no other item of ours', async () => {
+    const seen: Record<string, unknown> = {};
+    const folder = devContainerFolder('c-5769-menu-folder');
+    try {
+      const window = await openFolderWindow(folder);
+      // The Install section, the total and the focused item are core's (remoteIndicator.ts:745-763, #5811).
+      seen.withFile = ownMenuPartOf(await indicatorRows(window));
+      await closeWindow(window);
+    } finally {
+      await removeContainers(folder);
+    }
+    await withWindow('c-5769-menu-bare', {}, async window => {
+      seen.withoutFile = ownMenuPartOf(await indicatorRows(window));
+    });
+    const own = {
+      group: [
+        'Open Container Configuration File',
+        'New Dev Container...',
+        'Attach to Running Container...',
+        'Add Dev Container Configuration Files...',
+        'Reopen in Container',
+      ],
+      elsewhere: [],
+    };
+    deepStrictEqual(seen, {withFile: own, withoutFile: own});
+  });
+
+  it('F-0504 AC-6 (c-5769-menu-connected): a window connected through a plain non-git folder holds our three opening items, Configure Container Features..., Rebuild Container and Reopen Folder Locally, no other item of ours, and Close Remote Connection last', async () => {
+    const folder = devContainerFolder('c-5769-menu-connected');
+    try {
+      const window = await openFolderWindow(folder);
+      await reopenInContainer(window);
+      // The Install section and the total are core's (remoteIndicator.ts:745-763, #5811).
+      const rows = await indicatorRows(window);
+      await closeWindow(window);
+      deepStrictEqual(
+        [ownMenuPartOf(rows), rows.at(-1)?.label],
+        [
+          {
+            group: [
+              'Open Container Configuration File',
+              'New Dev Container...',
+              'Attach to Running Container...',
+              'Configure Container Features...',
+              'Rebuild Container',
+              'Reopen Folder Locally',
+            ],
+            elsewhere: [],
+          },
+          CLOSE_REMOTE,
+        ],
       );
     } finally {
       await removeContainers(folder);
