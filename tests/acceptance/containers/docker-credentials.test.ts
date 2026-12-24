@@ -9,8 +9,38 @@ import {mkdirSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
 import {promisify} from 'node:util';
 import {
+  closeWindow,
+  connectedToContainer,
+  devContainerFolder,
+  devContainersOf,
+  reopenInContainer,
+  reopenStarted,
+  runLabelArguments,
+  variable,
+  waitFor,
+  writeSetting,
+} from '../windows/harness.ts';
+import {
+  docker,
+  openedTerminal,
+  terminalOutput,
+} from '../windows/attach-support.ts';
+import {folderOf, portsWindows} from '../windows/connected-windows.ts';
+import {
+  openFolderWindow,
+  removeContainers,
+  setUserSetting,
+} from '../windows/folder-windows.ts';
+import {
+  imageBuiltFrom,
+  imageWithUser,
+  VSCODE_METADATA_LINE,
+  VSCODE_USER_LINE,
+} from '../windows/user-image.ts';
+import {
   containerDockerFile,
   containerDockerFolder,
+  helperRunInWindow,
   HELPER_CREDENTIAL,
   HELPER_NOT_FOUND,
   HELPER_SERVER,
@@ -21,23 +51,6 @@ import {
   writeDockerConfigFolder,
   writeHostConfig,
 } from '../windows/docker-credentials-support.ts';
-import {
-  closeWindow,
-  devContainerFolder,
-  devContainersOf,
-  reopenInContainer,
-  runLabelArguments,
-  variable,
-  waitFor,
-} from '../windows/harness.ts';
-import {docker} from '../windows/attach-support.ts';
-import {
-  openFolderWindow,
-  removeContainers,
-  setUserSetting,
-} from '../windows/folder-windows.ts';
-import {imageWithUser} from '../windows/user-image.ts';
-import {folderOf, portsWindows} from '../windows/connected-windows.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -88,6 +101,9 @@ function imageWith(kind: DockerKind): Promise<string> {
   }
   return image;
 }
+
+/** The socket of the Docker daemon the run's containers are on, which the CLI in a container reaches its daemon by. */
+const DOCKER_SOCKET = '/var/run/docker.sock';
 
 /** What the host configuration's write and read say on Windows. */
 const WINDOWS_REFUSAL =
@@ -812,5 +828,285 @@ describe('the shapes of the container’s Docker configuration (F-1005, card #59
         newValue: true,
       },
     );
+  });
+});
+
+/** `text` parsed as JSON; the text itself when it is not JSON, so a row compares it instead of throwing. */
+function parsedOrText(text: string): unknown {
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    return text;
+  }
+}
+
+/** The setting that turns the Docker credential helper of a connection off when it is `false`. */
+const HELPER_SETTING = 'dev.containers.dockerCredentialHelper';
+
+/**
+ * Sets the helper setting for the connections to come, or removes it for `undefined`, and gives the editor a moment to
+ * read its file. The setting is machine-scoped, so a window in a container never reads the local user's value, and the
+ * wait of `setUserSetting` for every open window to read it would not end.
+ */
+async function setHelperSetting(value: boolean | undefined): Promise<void> {
+  await writeSetting(HELPER_SETTING, value);
+  await new Promise(resolve => setTimeout(resolve, 3_000));
+}
+
+/** The host's Docker configuration that names the host helper as its `credsStore`. */
+const HOST_STORE = JSON.stringify({credsStore: HOST_HELPER});
+
+/** The size and the modification time (seconds) of `file` in the container, none when it is not there. */
+async function stampOf(
+  containerId: string,
+  file: string,
+): Promise<string | undefined> {
+  return docker('exec', containerId, 'stat', '-c', '%s %Y', file).then(
+    stamp => stamp.trim(),
+    () => undefined,
+  );
+}
+
+/** What the credentials step left in the container: its helpers, and the remote user's configuration file with its stamp. */
+async function leftIn(
+  containerId: string,
+  home: string,
+): Promise<{
+  helpers: Awaited<ReturnType<typeof helpersOf>>;
+  file: Awaited<ReturnType<typeof containerDockerFile>>;
+  stamp: string | undefined;
+}> {
+  return {
+    helpers: await helpersOf(containerId),
+    file: await containerDockerFile(containerId, home),
+    stamp: await stampOf(containerId, `${home}/.docker/config.json`),
+  };
+}
+
+describe('the Docker credentials of a connection: the setting, reconnects, a real Docker CLI and DOCKER_CONFIG (F-1005 part D, card #5925)', function () {
+  this.timeout(900_000);
+  const {connectedWith, closeNow} = portsWindows();
+  const reopened: string[] = [];
+  let withCli = '';
+
+  before(async () => {
+    prepareCredentialsLaunch();
+    withCli = await imageBuiltFrom('c5925-cli', [
+      'RUN apk add --no-cache docker-cli',
+    ]);
+  });
+
+  afterEach(async () => {
+    for (const window of reopened.splice(0)) {
+      await closeWindow(window);
+    }
+    await setHelperSetting(undefined);
+    writeHostConfig(undefined);
+  });
+
+  /**
+   * Connects the folder `name` and waits up to 60 s for the connection to leave a helper, then up to 15 s for the
+   * remote user's file in `home`: a connection that leaves either elsewhere or not at all then shows as a difference in
+   * what a row reads, not as a timeout. Gives the window and the container.
+   */
+  async function connectedConfigured(
+    name: string,
+    configuration: Readonly<Record<string, unknown>>,
+    home: string,
+  ): Promise<{window: string; containerId: string}> {
+    const window = await connectedWith(name, configuration);
+    const containerId = await containerOf(name);
+    await waitFor(
+      `the helper of the connection in ${name}`,
+      async () => (await helpersOf(containerId)).length > 0,
+      60_000,
+    ).catch(() => undefined);
+    await waitFor(
+      `the file of the connection in ${home} of ${name}`,
+      async () => (await containerDockerFile(containerId, home)) !== undefined,
+      15_000,
+    ).catch(() => undefined);
+    return {window, containerId};
+  }
+
+  /** The container of the folder `name`. */
+  async function containerOf(name: string): Promise<string> {
+    const [containerId = ''] = await devContainersOf(folderOf(name));
+    return containerId;
+  }
+
+  /** Closes `window` and opens its folder again in a window that connects to the same container; gives the new window. */
+  async function reconnected(window: string, name: string): Promise<string> {
+    await closeNow(window);
+    const later = await openFolderWindow(folderOf(name));
+    reopened.push(later);
+    await reopenStarted(later);
+    await connectedToContainer(later);
+    return later;
+  }
+
+  /** Whether the credential helper in `left` is the one the file in it names as its `credsStore`. */
+  function fileNamesHelper(left: Awaited<ReturnType<typeof leftIn>>): boolean {
+    const [helper] = left.helpers;
+    const store = (JSON.parse(left.file?.text ?? '{}') as {credsStore?: string})
+      .credsStore;
+    return (
+      helper !== undefined &&
+      store !== undefined &&
+      helper.name === `docker-credential-${store}`
+    );
+  }
+
+  it('F-1005 AC-42 (c5925-setting-off): with the setting changed to false, nothing in the container changes, and a reconnect adds no helper and keeps the file and the helper', async () => {
+    writeHostConfig(HOST_STORE);
+    const {window, containerId} = await connectedConfigured(
+      'c5925-setting-off',
+      {image: withCli},
+      '/root',
+    );
+    const before = await leftIn(containerId, '/root');
+    await setHelperSetting(false);
+    const afterChange = await leftIn(containerId, '/root');
+    await reconnected(window, 'c5925-setting-off');
+    const afterReconnect = await leftIn(containerId, '/root');
+    deepStrictEqual(
+      {
+        configured: [before.helpers.length, fileNamesHelper(before)],
+        afterChange,
+        afterReconnect,
+      },
+      {
+        configured: [1, true],
+        afterChange: before,
+        afterReconnect: before,
+      },
+    );
+  });
+
+  it('F-1005 AC-45 (c5925-earlier-helper): a later window that connects without writing still has the earlier helper answer get from its integrated terminal', async () => {
+    writeHostConfig(HOST_STORE);
+    const {window, containerId} = await connectedConfigured(
+      'c5925-earlier-helper',
+      {image: withCli},
+      '/root',
+    );
+    const [earlier] = await helpersOf(containerId);
+    await setHelperSetting(false);
+    const later = await reconnected(window, 'c5925-earlier-helper');
+    await openedTerminal(later);
+    const answered = await helperRunInWindow(
+      later,
+      earlier?.name ?? '',
+      'get',
+      `${HELPER_SERVER}\n`,
+    );
+    deepStrictEqual(
+      {
+        helpers: (await helpersOf(containerId)).map(helper => helper.name),
+        exit: answered.exit,
+        answer: parsedOrText(answered.stdout),
+      },
+      {
+        helpers: [earlier?.name],
+        exit: 0,
+        answer: HELPER_CREDENTIAL,
+      },
+    );
+  });
+
+  it('F-1005 AC-43 (c5925-terminal-pull): from an integrated terminal a docker pull passes the credential lookup as no credential and fails at the registry, with no lookup error', async () => {
+    writeHostConfig(HOST_STORE);
+    const {window, containerId} = await connectedConfigured(
+      'c5925-terminal-pull',
+      {
+        image: withCli,
+        mounts: [
+          {
+            type: 'bind',
+            source: DOCKER_SOCKET,
+            target: '/var/run/docker.sock',
+          },
+        ],
+      },
+      '/root',
+    );
+    const printed = await terminalOutput(
+      window,
+      containerId,
+      'printed=$(docker pull other.invalid/none 2>&1; echo "exit:$?"); echo "$printed"',
+    );
+    const notFound = printed.indexOf(HELPER_NOT_FOUND);
+    deepStrictEqual(
+      {
+        exit: Number(/exit:(\d+)\s*$/u.exec(printed)?.[1]),
+        notFoundThenRegistry:
+          notFound >= 0 && printed.indexOf('lookup other.invalid') > notFound,
+        lookupError: printed.includes('error getting credentials'),
+      },
+      {exit: 1, notFoundThenRegistry: true, lookupError: false},
+    );
+  });
+
+  it('F-1005 AC-46 (c5925-docker-config-env): a DOCKER_CONFIG of the container leaves the write in the remote user’s .docker, and an own file in that folder keeps its size and time', async () => {
+    const dockerCli = 'RUN apk add --no-cache docker-cli';
+    const fresh = await imageBuiltFrom('c5925-user', [
+      VSCODE_USER_LINE,
+      dockerCli,
+      VSCODE_METADATA_LINE,
+    ]);
+    const own = await imageBuiltFrom('c5925-own', [
+      VSCODE_USER_LINE,
+      dockerCli,
+      'RUN mkdir /home/vscode/.dcfg && printf \'{"credsStore":"r15-own"}\' > /home/vscode/.dcfg/config.json && chown -R vscode:vscode /home/vscode/.dcfg',
+      VSCODE_METADATA_LINE,
+    ]);
+    const ownFolder = '/home/vscode/.dcfg';
+    const ownFile = `${ownFolder}/config.json`;
+    async function ownBefore(entry: string): Promise<string> {
+      return (
+        await docker('run', '--rm', own, 'stat', '-c', '%s %Y', entry)
+      ).trim();
+    }
+    writeHostConfig(HOST_STORE);
+    const environment = {DOCKER_CONFIG: '/home/vscode/.dcfg'};
+    const read = [];
+    for (const [name, image] of [
+      ['c5925-env-fresh', fresh],
+      ['c5925-env-own', own],
+    ] as const) {
+      const {containerId} = await connectedConfigured(
+        name,
+        {image, containerEnv: environment},
+        '/home/vscode',
+      );
+      const left = await leftIn(containerId, '/home/vscode');
+      read.push({
+        file: {
+          mode: left.file?.mode,
+          owner: left.file?.owner,
+          bytes: Number(left.stamp?.split(' ')[0]),
+        },
+        helperMatches: fileNamesHelper(left),
+        helperOwner: left.helpers.map(helper => helper.owner),
+        ownFolder: await stampOf(containerId, ownFolder),
+        ownFile: await stampOf(containerId, ownFile),
+      });
+    }
+    deepStrictEqual(read, [
+      {
+        file: {mode: '644', owner: 'vscode:vscode', bytes: 74},
+        helperMatches: true,
+        helperOwner: ['root:root'],
+        ownFolder: undefined,
+        ownFile: undefined,
+      },
+      {
+        file: {mode: '644', owner: 'vscode:vscode', bytes: 74},
+        helperMatches: true,
+        helperOwner: ['root:root'],
+        ownFolder: await ownBefore(ownFolder),
+        ownFile: await ownBefore(ownFile),
+      },
+    ]);
   });
 });
