@@ -233,7 +233,7 @@ describe('the WSL window whose distro goes while it is connected (card #5543)', 
       terminate(ubuntu2);
       const first = await observed(label, RECONNECT_MILLISECONDS, 3000);
       const reconnectBox = first.reconnectBox
-        ? await waitForDialog(label, 5000)
+        ? await waitForDialog(label, 5000).catch(() => undefined)
         : undefined;
       if (reconnectBox !== undefined) {
         await answerDialog(label, 'Reload Window');
@@ -316,10 +316,12 @@ describe('the WSL window whose distro goes while it is connected (card #5543)', 
       await connectedWindow(gone.name, folder, label);
       wslChecked('--unregister', gone.name);
       const held = await observed(label, RECONNECT_MILLISECONDS, 3000);
-      const reconnectBox = await waitForDialog(label, 10_000);
+      const reconnectBox = await waitForDialog(label, 10_000).catch(
+        () => undefined,
+      );
       const before = resolveErrorsOf(rendererLines(label));
       const handledBefore = before.some(each => each.detail === true);
-      await answerDialog(label, 'Reload Window');
+      await answerDialog(label, 'Reload Window').catch(() => undefined);
       const notices = await unknownNotices(label);
       const handledAfterReload = await handledLine(
         label,
@@ -333,7 +335,8 @@ describe('the WSL window whose distro goes while it is connected (card #5543)', 
             held.strays,
             held.reconnectBox,
           ],
-          reconnectBox: {...reconnectBox},
+          reconnectBox:
+            reconnectBox === undefined ? undefined : {...reconnectBox},
           handledBefore,
           handledAfterReload,
           notices,

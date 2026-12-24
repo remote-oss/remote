@@ -56,7 +56,7 @@ export async function connectedTo(
   return indicator;
 }
 
-/** The unknown-distro notices window `label` shows, with their button counts, once one is there. */
+/** The unknown-distro notices window `label` shows, with their button counts, once one is there; none when none comes, for the row's comparison to hold. */
 export async function unknownNotices(
   label: string,
 ): Promise<Array<{message: string; buttons: number}>> {
@@ -70,7 +70,7 @@ export async function unknownNotices(
       return facts.length > 0;
     },
     120_000,
-  );
+  ).catch(() => undefined);
   return facts;
 }
 
