@@ -569,7 +569,9 @@ describe('the Dev Volumes view (card containers-167)', function () {
     const lines = await tooltipOf(volume);
     await rowMenuAction('local', VOLUMES, volume, 'Remove');
     const asked = await waitForDialog('local', 60_000).catch(() => undefined);
-    await answerDialog('local', 'Cancel').catch(() => undefined);
+    await answerDialog('local', 'Cancel')
+      .catch(() => answerDialog('local', 'OK'))
+      .catch(() => undefined);
     deepStrictEqual(
       {
         containerLine: lines.at(-1),
