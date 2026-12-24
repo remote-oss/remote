@@ -704,6 +704,7 @@ const LAUNCH_ORDER = [
     'containers-agent-keyboxd',
     'containers-agent-none',
     'containers-agent-dead',
+    'containers-a-composename',
     'containers-volume',
     'containers-first-clone',
     'containers-first-pr',
@@ -729,6 +730,7 @@ const LAUNCH_ORDER = [
   'containers-env-ctx',
   'containers-env-socket',
   'containers-git',
+  'containers-creds',
   'containers-display',
   'containers-ssh-engine',
   'containers-ssh-env-host',
@@ -1991,6 +1993,7 @@ describe('acceptance', () => {
             'containers-agent-keyboxd',
             'containers-agent-none',
             'containers-agent-dead',
+            'containers-a-composename',
             'containers-volume',
             'containers-first-clone',
             'containers-first-pr',
@@ -2091,6 +2094,7 @@ describe('acceptance', () => {
             'containers-env-ctx',
             'containers-env-socket',
             'containers-git',
+            'containers-creds',
             'containers-display',
             'containers-ssh-engine',
             'containers-ssh-env-host',
@@ -6334,7 +6338,12 @@ describe('acceptance', () => {
             'genuine-accept-a',
             'genuine-accept-b',
           ],
-          ['containers-a', 'containers-b', 'containers-home'],
+          [
+            'containers-a',
+            'containers-b',
+            'containers-home',
+            'containers-creds',
+          ],
         ],
       );
     });
@@ -6353,12 +6362,22 @@ describe('acceptance', () => {
             label.startsWith('containers-'),
           ).length,
           labels(['@containers', '!containers']).some(label =>
-            ['containers-a', 'containers-b', 'containers-home'].includes(label),
+            [
+              'containers-a',
+              'containers-b',
+              'containers-home',
+              'containers-creds',
+            ].includes(label),
           ),
           labels(['containers-b']),
         ],
         [
-          ['containers-a', 'containers-b', 'containers-home'],
+          [
+            'containers-a',
+            'containers-b',
+            'containers-home',
+            'containers-creds',
+          ],
           ['containers-a', 'containers-b'],
           launches.filter(
             launch =>

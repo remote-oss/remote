@@ -44,7 +44,13 @@ const HOST_PORTS: NodeCliPorts = {
 /** A scene whose SSH side makes a host of each exec server it is given, or fails with `failure`; with volumes, a clone can connect. */
 function sshScene(failure?: string, volumes = false, attached = false) {
   const seen: Seen = {servers: [], dockerPaths: [], hostShutdown: []};
-  const hostFolders: {exists: boolean} = {exists: true};
+  const hostFolders: {
+    exists: boolean;
+    dockerConfiguration: string | undefined;
+  } = {
+    exists: true,
+    dockerConfiguration: undefined,
+  };
   const routeCalls: string[] = [];
   const standIns = {disposeFails: false};
   const scene = sceneOf(
@@ -72,6 +78,8 @@ function sshScene(failure?: string, volumes = false, attached = false) {
             },
             cliPorts: HOST_PORTS,
             pathExists: () => Promise.resolve(hostFolders.exists),
+            dockerConfiguration: () =>
+              Promise.resolve(hostFolders.dockerConfiguration),
             cliFor: environment => {
               routeCalls.push(
                 `cliFor ${String(environment.REMOTE_OSS_INSPECT_VOLUME)}`,
@@ -233,6 +241,45 @@ describe('the connector nested in an SSH window (card #3245)', () => {
       ],
       ['devbox', undefined],
     );
+  });
+
+  /** An SSH-routed scene whose relay host started with the `ipc` variable, with the Docker configurations of this machine and the host. */
+  function dockerSshScene(local: string | undefined, host: string | undefined) {
+    const made = sshScene();
+    made.scene.relayHostStart = {
+      kind: 'started',
+      host: {
+        variables: {REMOTE_CONTAINERS_IPC: '/tmp/i.sock'},
+        kinds: [],
+        dispose: () => undefined,
+      },
+    };
+    made.scene.hostDockerConfiguration = local;
+    made.hostFolders.dockerConfiguration = host;
+    return made;
+  }
+
+  it('F-1005 AC-19, AC-40: in a window that goes through an SSH host, a credential source on this machine or on the SSH host is enough, and with neither nothing is made', async () => {
+    const SOURCE = '{"credsStore": "desktop"}';
+    const results = [];
+    for (const [local, host] of [
+      [undefined, SOURCE],
+      [SOURCE, undefined],
+      ['{}', '{"auths": {"r": {"auth": "x"}}}'],
+      ['{}', '{}'],
+      [undefined, undefined],
+    ] as const) {
+      const {scene} = dockerSshScene(local, host);
+      await scene.connector.connect(nestedInput({}));
+      results.push(scene.dockerScripts.length);
+    }
+    deepStrictEqual(results, [2, 2, 2, 0, 0]);
+  });
+
+  it('F-1005 AC-19: a window with no SSH host reads this machine’s configuration alone', async () => {
+    const {scene} = dockerSshScene(undefined, '{"credsStore": "desktop"}');
+    await scene.connector.connect(inputOf(PAYLOAD));
+    deepStrictEqual(scene.dockerScripts, []);
   });
 
   it('F-1302 BR-4: a folder that is not on the SSH host fails the connect, whatever this machine has', async () => {

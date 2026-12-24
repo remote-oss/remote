@@ -9,11 +9,13 @@ import path from 'node:path';
 import * as launchTable from './acceptance-launches.ts';
 import {type Launch, launchesOf} from './acceptance-launches.ts';
 import {
+  fileMinutesOf,
   heldTogether,
   PARTS_TABLE,
   type Part,
   partsOfTable,
   type PartsTable,
+  runsOf,
   suiteFilesIn,
 } from './acceptance-parts.ts';
 import {
@@ -125,6 +127,13 @@ export interface PullRequestPlan {
 export const FILE_PART_MINUTES = 120;
 
 /**
+ * The measured minutes a part that runs some files of one launch holds at most: three quarters of its limit, so its rows
+ * can run a third over the table's minutes and still end inside it (#5903: 36 files of 112.9 minutes, about 6 % over,
+ * cancelled at 120).
+ */
+export const FILE_PART_MEASURED_MINUTES = 90;
+
+/**
  * The part a narrowed pull request runs beside its file parts, so a narrow selection still starts the editor: an
  * activation (`local`), a plain connect (`remote`) and a Reopen Folder Locally (`c101-reopen-locally`), about three
  * minutes of rows.
@@ -137,14 +146,16 @@ export const SMOKE_PART: Part = {
 
 /**
  * The parts of a test-only change: each changed test file of a plain launch's suite runs in every launch that runs it, a
- * launch's files together as one part in the change's order, then the smoke part, which a change that only removes test
- * files runs alone. Undefined when the change is not test-only, when a test file belongs to a launch run in the editor,
+ * launch's files in the change's order cut into parts of at most `FILE_PART_MEASURED_MINUTES` of the minutes `minutesOf`
+ * gives, a file over it alone in its part, then the smoke part, which a change that only removes test files runs alone.
+ * A file without minutes counts as none, so the files of a launch the table measures whole share one part. Undefined when the change is not test-only, when a test file belongs to a launch run in the editor,
  * or when no launch runs it: its launches' parts run then. Documentation and unit tests alone run nothing.
  */
 export function narrowedParts(
   changed: readonly string[],
   launches: readonly Launch[],
   exists: (file: string) => boolean,
+  minutesOf: (label: string, file: string) => number | undefined,
 ): Part[] | undefined {
   const byLaunch = new Map<string, string[]>();
   let touchesTests = false;
@@ -181,14 +192,20 @@ export function narrowedParts(
       ]);
     }
   }
-  const parts = [...byLaunch].map(([label, files]) => {
-    const launchesOfPart = `${label}:${files.join('+')}`;
-    return {
-      name: launchesOfPart,
-      launches: launchesOfPart,
-      minutes: FILE_PART_MINUTES,
-    };
-  });
+  const parts = [...byLaunch].flatMap(([label, files]) =>
+    runsOf(
+      files,
+      file => minutesOf(label, file) ?? 0,
+      FILE_PART_MEASURED_MINUTES,
+    ).map(stretch => {
+      const launchesOfPart = `${label}:${stretch.members.join('+')}`;
+      return {
+        name: launchesOfPart,
+        launches: launchesOfPart,
+        minutes: FILE_PART_MINUTES,
+      };
+    }),
+  );
   return touchesTests ? [...parts, SMOKE_PART] : [];
 }
 
@@ -231,7 +248,8 @@ function isLaunchTest(file: string, launches: readonly Launch[]): boolean {
  * file of a launch that runs only with others (`held`) runs in the table's part of that launch instead, so it keeps the
  * launch before it. A pull request's parts name only the launches some part of the table makes, the Linux run's: a
  * launch the table leaves out (a Windows or macOS client or host, WSL, the genuine group) runs in the platform workflow
- * or the genuine job at night, so a test file only such launches run plans nothing, and reaches no smoke part.
+ * or the genuine job at night, so a test file only such launches run plans nothing, and reaches no smoke part. The
+ * narrowed parts cut a launch's files by `minutesOf`, the table's minutes of each.
  */
 export function planOfChange(
   changed: readonly string[],
@@ -241,6 +259,8 @@ export function planOfChange(
   exists: (file: string) => boolean,
   measured: ReadonlyMap<string, readonly string[]> = new Map(),
   held: (launch: Launch) => boolean = () => false,
+  minutesOf: (label: string, file: string) => number | undefined = () =>
+    undefined,
 ): PullRequestPlan {
   if (full) {
     return {
@@ -268,6 +288,7 @@ export function planOfChange(
     tests,
     launches.filter(launch => onLinux.has(launch.label)),
     exists,
+    minutesOf,
   );
   if (narrowed === undefined) {
     return {
@@ -365,6 +386,7 @@ export async function repositoryPlan(
     file => existsSync(path.join(REPOSITORY_ROOT, file)),
     measured,
     heldTogether(table),
+    fileMinutesOf(table),
   );
 }
 

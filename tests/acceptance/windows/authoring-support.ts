@@ -118,9 +118,13 @@ export async function chooseWorkspace(window: string): Promise<void> {
   await waitForPickAfterLocation(window);
 }
 
-/** Starts the wizard in `window`, takes the workspace and picks the From row of `entry`. */
-export async function fromEntry(window: string, entry: string): Promise<void> {
-  await startCommand(window);
+/** Starts the wizard in `window` by `start` (the command by its id, unless a row says otherwise), takes the workspace and picks the From row of `entry`. */
+export async function fromEntry(
+  window: string,
+  entry: string,
+  start: (window: string) => Promise<void> = startCommand,
+): Promise<void> {
+  await start(window);
   await chooseWorkspace(window);
   await chooseQuickPickRow(window, `From '${entry}'`);
 }

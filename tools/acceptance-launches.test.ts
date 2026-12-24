@@ -249,6 +249,7 @@ const CONTAINERS_LAUNCHES = [
   'containers-agent-keyboxd',
   'containers-agent-none',
   'containers-agent-dead',
+  'containers-a-composename',
   'containers-volume',
   'containers-first-clone',
   'containers-first-pr',
@@ -272,6 +273,7 @@ const CONTAINERS_LAUNCHES = [
   'containers-env-ctx',
   'containers-env-socket',
   'containers-git',
+  'containers-creds',
   'containers-display',
   'containers-ssh-engine',
   'containers-ssh-env-host',
@@ -972,6 +974,12 @@ describe('the launches of the VSCodium run', () => {
           undefined,
         ],
         [
+          'containers-a-composename',
+          ['remote-oss.remote-containers'],
+          true,
+          undefined,
+        ],
+        [
           'containers-volume',
           ['remote-oss.remote-containers'],
           true,
@@ -1104,6 +1112,7 @@ describe('the launches of the VSCodium run', () => {
           undefined,
         ],
         ['containers-git', ['remote-oss.remote-containers'], true, undefined],
+        ['containers-creds', ['remote-oss.remote-containers'], true, undefined],
         [
           'containers-display',
           ['remote-oss.remote-containers'],
@@ -1291,6 +1300,13 @@ describe('the launches of the VSCodium run', () => {
           undefined,
         ],
         [
+          'containers-a-composename',
+          'containers-config',
+          shared,
+          undefined,
+          undefined,
+        ],
+        [
           'containers-volume',
           'containers-volume',
           shared,
@@ -1445,6 +1461,13 @@ describe('the launches of the VSCodium run', () => {
           undefined,
         ],
         ['containers-git', 'containers-git', shared, undefined, undefined],
+        [
+          'containers-creds',
+          'containers',
+          {...shared, 'workbench.commandPalette.history': 0},
+          undefined,
+          undefined,
+        ],
         [
           'containers-display',
           'containers-display',
@@ -2212,7 +2235,11 @@ describe('the launches of the VSCodium run', () => {
               JSON.stringify([...(launch.files ?? [])].sort()),
         ),
       ],
-      [['containers-a', 'containers-b', 'containers-home'], [], true],
+      [
+        ['containers-a', 'containers-b', 'containers-home', 'containers-creds'],
+        [],
+        true,
+      ],
     );
   });
 
@@ -3755,11 +3782,13 @@ describe('the platform cases (card coverage-12)', () => {
         ['containers-agent', {GNUPGHOME: '<run>/gnupg'}],
         ['containers-agent-keyboxd', {GNUPGHOME: '<run>/gnupg-keyboxd'}],
         ['containers-agent-dead', {SSH_AUTH_SOCK: '<run>/dead-agent.sock'}],
+        ['containers-a-composename', {COMPOSE_PROJECT_NAME: 'c5850-process'}],
         [
           'containers-volume',
           {
             REMOTE_OSS_GITHUB_API: '${HARNESS_DOWNLOADS_LOCAL}/github',
             REMOTE_OSS_GITHUB_CLONE: '${HARNESS_DOWNLOADS_BRIDGE}/git',
+            GNUPGHOME: '<run>/gnupg',
           },
         ],
         [
@@ -3831,6 +3860,14 @@ describe('the platform cases (card coverage-12)', () => {
             XDG_CONFIG_HOME: '<run>/git-home/.config',
             GIT_SSL_CAINFO: '<run>/git-ca.pem',
             DOCKER_CONFIG: hostDockerConfig(),
+          },
+        ],
+        [
+          'containers-creds',
+          {
+            HOME: '<run>/creds-home',
+            DOCKER_CONFIG: '<run>/creds-docker-config',
+            HARNESS_HOST_DOCKER_CONFIG: hostDockerConfig(),
           },
         ],
         ['containers-display', {WAYLAND_DISPLAY: '<run>/wayland-c184.sock'}],

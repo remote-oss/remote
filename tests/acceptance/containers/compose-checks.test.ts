@@ -49,6 +49,7 @@ import {
   removeComposeContainers,
   serviceLines,
   volumeNamesOf,
+  withComposeString,
 } from '../windows/compose-support.ts';
 import {coreButtons} from '../windows/platform-forms.ts';
 import {recoveryButtons} from '../windows/dialog-reading.ts';
@@ -293,6 +294,14 @@ describe('the checks of a Compose configuration before and while it connects (ca
   it('F-0301 AC-12, F-0410 AC-13, F-0413 AC-2, AC-11, AC-13, AC-14, AC-15, AC-53 (c143-failures): a missing compose file, a YAML error, a model Compose rejects, a service the model lacks and no service at all each give the generic dialog, with no container and no text of Compose’s own', async () => {
     const cases: Array<[string, Partial<ComposeFolderOptions>]> = [
       ['missing-file', {configuration: {dockerComposeFile: 'missing.yml'}}],
+      [
+        'missing-member',
+        {
+          configuration: {
+            dockerComposeFile: ['docker-compose.yml', 'missing.yml'],
+          },
+        },
+      ],
       ['yaml-error', {composeText: 'services: [unclosed\n'}],
       ['bad-model', {composeText: 'services:\n  - app\n  - db\n'}],
       ['scalar-model', {composeText: 'services: nope\n'}],
@@ -300,7 +309,13 @@ describe('the checks of a Compose configuration before and while it connects (ca
       ['no-service', {configuration: {service: undefined}}],
     ];
     const results: Array<
-      [string, {text: string; messageLine: boolean}, string[], string[]]
+      [
+        string,
+        {text: string; messageLine: boolean},
+        string[],
+        string[],
+        string[],
+      ]
     > = [];
     const started = containersLog().length;
     const slow: string[] = [];
@@ -333,24 +348,20 @@ describe('the checks of a Compose configuration before and while it connects (ca
             ...(await composeNetworks()),
             ...(await derivedImagesOf(`c143-fail-${label}`)),
           ],
+          (await notifications(name)).filter(withComposeString),
         ]);
       } finally {
         await closeWindow(name).catch(() => undefined);
       }
     }
     deepStrictEqual(
-      [
-        results,
-        slow,
-        containersLog()
-          .slice(started)
-          .filter(line => line.includes('Docker Compose returned an error.')),
-      ],
+      [results, slow, containersLog().slice(started).filter(withComposeString)],
       [
         cases.map(([label]) => [
           label,
           {text: GENERIC_DIALOG, messageLine: false},
           [...recoveryButtons()].sort(),
+          [],
           [],
         ]),
         [],

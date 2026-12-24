@@ -4,11 +4,19 @@
  */
 
 import {execFile} from 'node:child_process';
-import {chmodSync, mkdirSync, writeFileSync} from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import path from 'node:path';
 import {promisify} from 'node:util';
 import {
   containersLog,
+  containersStorage,
   devContainersOf,
   reopenInContainer,
   variable,
@@ -62,8 +70,8 @@ const PLACES: Readonly<
   root: {folder: '.', reference: 'docker-compose.yml', workspace: '.'},
 };
 
-/** The labels that make the run's clean-up find a service's container. */
-function runLabels(): string {
+/** The labels, as the lines of a service's `labels:` list, that make the run's clean-up find its container. */
+export function runLabels(): string {
   return [
     `remote-oss.acceptance.run=${variable('HARNESS_RUN_ID')}`,
     'remote-oss.acceptance.devcontainer=1',
@@ -390,4 +398,29 @@ export async function printedIn(
 /** Runs `docker` with `parameters` and gives what it printed, trimmed. */
 export function dockerRun(...parameters: string[]): Promise<string> {
   return docker(...parameters);
+}
+
+/** The path of the newest override file the extension generated for a Compose project, in the launch's global storage; nothing when there is none. */
+export function newestOverridePath(): string | undefined {
+  const folder = containersStorage('data', 'docker-compose');
+  if (!existsSync(folder)) {
+    return undefined;
+  }
+  const [newest] = readdirSync(folder)
+    .filter(file => file.endsWith('.yml'))
+    .map(file => path.join(folder, file))
+    .sort((left, right) => statSync(right).mtimeMs - statSync(left).mtimeMs);
+  return newest;
+}
+
+/** The beginnings of the three Compose strings (S135, S211, S358) that no surface shows. */
+const COMPOSE_STRINGS = [
+  'Docker Compose returned an error',
+  'Invalid docker-compose file',
+  'The following referenced docker compose files do not exist',
+];
+
+/** Whether `text` holds one of the three Compose strings. */
+export function withComposeString(text: string): boolean {
+  return COMPOSE_STRINGS.some(prefix => text.includes(prefix));
 }

@@ -5,7 +5,14 @@
 
 import {deepStrictEqual} from 'node:assert';
 import path from 'node:path';
-import {closeWindow, waitFor} from '../windows/harness.ts';
+import {
+  closeWindow,
+  containersLog,
+  containersLogSince,
+  launchSetting,
+  userSettings,
+  waitFor,
+} from '../windows/harness.ts';
 import {
   composeContainersOfRun,
   composeFolder,
@@ -81,6 +88,31 @@ function composeTextOf(
   ].join('\n');
 }
 
+/**
+ * The lines of `service`'s `environment:` list in the override file the log shows, without their indentation; none when
+ * the log has no such file. The service's entry ends at the next service's or the next top-level key; the entrypoint's
+ * script runs over lines of its own at no indentation, so indentation alone does not end it.
+ */
+function overrideEnvironmentOf(log: string[], service: string): string[] {
+  const start = log.findIndex(line =>
+    line.includes('Docker Compose override file for creating container:'),
+  );
+  const own = log.indexOf(`  '${service}':`, start + 1);
+  if (start < 0 || own < 0) {
+    return [];
+  }
+  const after = log.slice(own + 1);
+  const end = after.findIndex(line => /^(?: {2}'[^']+'|[a-z]+):$/u.test(line));
+  const entry = end < 0 ? after : after.slice(0, end);
+  const list = entry.indexOf('    environment:');
+  if (list < 0) {
+    return [];
+  }
+  const entries = entry.slice(list + 1);
+  const stop = entries.findIndex(line => !line.startsWith('      - '));
+  return (stop < 0 ? entries : entries.slice(0, stop)).map(line => line.trim());
+}
+
 describe('what a Compose configuration starts (card #5840)', function () {
   this.timeout(300_000);
 
@@ -140,7 +172,7 @@ describe('what a Compose configuration starts (card #5840)', function () {
     );
   });
 
-  it('F-0413 AC-9 (c5840-name-sources-part): a .env beside the compose file that sets COMPOSE_PROJECT_NAME wins over the compose file’s top-level name', async () => {
+  it('F-0413 AC-9 (c5840-name-sources-env): a .env beside the compose file that sets COMPOSE_PROJECT_NAME wins over the compose file’s top-level name', async () => {
     const folder = composeFolder({
       name: 'c5840-name-sources',
       place: 'devcontainer',
@@ -179,16 +211,30 @@ describe('what a Compose configuration starts (card #5840)', function () {
     );
   });
 
-  it('F-0413 AC-21 (c5840-container-env-part): a containerEnv entry of a Compose configuration is in the picked container’s environment verbatim', async () => {
+  it('F-0413 AC-21 (c5850-container-env): a containerEnv entry of a Compose configuration is in the picked container’s environment verbatim, and the override file in the Dev Containers log lists it under the picked service’s environment', async () => {
     const folder = composeFolder({
-      name: 'c5840-container-env',
+      name: 'c5850-container-env',
       place: 'devcontainer',
       configuration: {containerEnv: {C0413_ENV: 'a b=c'}},
     });
-    const {name, containerId} = await openedCompose(folder);
-    const printed = await environmentOf(containerId, 'C0413_ENV');
-    await closeWindow(name);
-    deepStrictEqual(printed, 'a b=c');
+    // The launch's editor logs at info, below the level that holds the CLI's override file; the setting's own default is debug.
+    const level = launchSetting('dev.containers.logLevel');
+    try {
+      await userSettings({'dev.containers.logLevel': 'debug'});
+      const mark = containersLog().length;
+      const {name, containerId} = await openedCompose(folder);
+      const printed = await environmentOf(containerId, 'C0413_ENV');
+      await closeWindow(name);
+      deepStrictEqual(
+        {
+          printed,
+          listed: overrideEnvironmentOf(containersLogSince(mark), 'app'),
+        },
+        {printed: 'a b=c', listed: ["- 'C0413_ENV=a b=c'"]},
+      );
+    } finally {
+      await userSettings({'dev.containers.logLevel': level});
+    }
   });
 
   it('F-0413 AC-28 (c5840-disjoint): runServices naming a service other than the primary starts both and no other, and closing the window stops both', async () => {
