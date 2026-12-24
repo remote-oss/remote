@@ -40,6 +40,6 @@ export function containerCliHost(
         },
       },
     ),
-    onClient: false,
+    onClient: true,
   };
 }
