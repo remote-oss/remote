@@ -43,6 +43,10 @@
       "setter": "extension"
     },
     {
+      "id": "isRecoveryContainer",
+      "setter": "extension"
+    },
+    {
       "id": "remote-containers:needsDockerStartOrInstall",
       "setter": "extension"
     },

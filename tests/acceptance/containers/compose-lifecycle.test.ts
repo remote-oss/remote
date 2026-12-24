@@ -11,13 +11,10 @@ import path from 'node:path';
 import {
   closeWindow,
   connectedToContainer,
-  containersLog,
   containersStorage,
-  reloadingCommand,
   reopenStarted,
   variable,
   waitFor,
-  withLogTail,
 } from '../windows/harness.ts';
 import {openFolderWindow} from '../windows/folder-windows.ts';
 import {answerDialog, dialogOf, waitForDialog} from '../windows/renderer.ts';
@@ -26,13 +23,12 @@ import {
   dockerRun,
   openedCompose,
   printedIn,
+  REBUILD_MILLISECONDS,
+  rebuiltPrimary,
   removeComposeContainers,
   runningServicesOf,
   serviceContainerOf,
 } from '../windows/compose-support.ts';
-
-/** How long a rebuild may take. */
-const REBUILD_MILLISECONDS = 240_000;
 
 /** The ids of the containers of the primary service `app` and of `db` in `project`. */
 async function idsOf(
@@ -210,33 +206,18 @@ describe('the containers of a Compose project that a window finds again (card co
         ],
       };
     }
-    async function rebuild(command: string): Promise<void> {
-      const before = await serviceContainerOf(connected.project, 'app');
-      await reloadingCommand(connected.name, command);
-      try {
-        await waitFor(
-          'the rebuild to make a new primary container',
-          async () => {
-            const now = await serviceContainerOf(connected.project, 'app');
-            return now !== '' && now !== before;
-          },
-          REBUILD_MILLISECONDS,
-        );
-      } catch (caught) {
-        throw new Error(
-          withLogTail(
-            `${caught instanceof Error ? caught.message : String(caught)}\ndialog: ${JSON.stringify(await dialogOf(connected.name).catch(() => 'unreadable'))}`,
-            containersLog(),
-          ),
-          {cause: caught},
-        );
-      }
-      await connectedToContainer(connected.name, REBUILD_MILLISECONDS);
-    }
     const original = await readState();
-    await rebuild('remote-containers.rebuildContainerNoCache');
+    await rebuiltPrimary(
+      connected.name,
+      connected.project,
+      'remote-containers.rebuildContainerNoCache',
+    );
     const clean = await readState();
-    await rebuild('remote-containers.rebuildContainer');
+    await rebuiltPrimary(
+      connected.name,
+      connected.project,
+      'remote-containers.rebuildContainer',
+    );
     const cached = await readState();
     const dangling = await dockerRun(
       'images',
