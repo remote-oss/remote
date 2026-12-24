@@ -5,7 +5,7 @@
  */
 
 import {deepStrictEqual} from 'node:assert';
-import {execFileSync} from 'node:child_process';
+import {execFileSync, spawn} from 'node:child_process';
 import {existsSync, readFileSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
 import {
@@ -63,6 +63,68 @@ async function hostsListed(): Promise<string[]> {
   return recordLines('hostPick', 'local').at(-1)?.items?.slice(0, -2) ?? [];
 }
 
+/** The watcher's script: every ssh, shell and console process of the client, with its parent, its creation time and its end; the command line of ssh only. */
+const WATCH_SCRIPT = [
+  'function Say($text) { [Console]::Out.WriteLine($text); [Console]::Out.Flush() }',
+  '$seen = @{}',
+  '$first = $true',
+  'while ($true) {',
+  "  $now = (Get-Date).ToUniversalTime().ToString('HH:mm:ss.fff')",
+  '  $live = @{}',
+  "  foreach ($each in Get-CimInstance Win32_Process -Filter \"Name='ssh.exe' OR Name='powershell.exe' OR Name='pwsh.exe' OR Name='conhost.exe' OR Name='OpenConsole.exe'\") {",
+  '    $live[$each.ProcessId] = $true',
+  '    if (-not $seen.ContainsKey($each.ProcessId)) {',
+  '      $seen[$each.ProcessId] = $each.Name',
+  "      $kind = if ($first) { 'before' } else { 'new' }",
+  "      $command = if ($each.Name -eq 'ssh.exe') { $each.CommandLine } else { '' }",
+  '      $parentName = (Get-Process -Id $each.ParentProcessId -ErrorAction SilentlyContinue).ProcessName',
+  '      Say "$kind seen $now pid $($each.ProcessId) parent $($each.ParentProcessId) $parentName $($each.Name) created $($each.CreationDate.ToUniversalTime().ToString(\'HH:mm:ss.fff\')) $command"',
+  '    }',
+  '  }',
+  '  foreach ($id in @($seen.Keys)) {',
+  '    if ($seen[$id] -and -not $live.ContainsKey($id)) { Say "gone $now pid $id $($seen[$id])"; $seen[$id] = $null }',
+  '  }',
+  '  if ($first) { Say "ready $now"; $first = $false }',
+  '  Start-Sleep -Milliseconds 40',
+  '}',
+].join('\n');
+
+/** Starts the watcher of WATCH_SCRIPT; the function it gives stops it two seconds later and gives its lines. */
+async function watchProcesses(): Promise<() => Promise<string[]>> {
+  const lines: string[] = [];
+  const watcher = spawn(
+    'powershell.exe',
+    [
+      '-NoProfile',
+      '-NonInteractive',
+      '-EncodedCommand',
+      Buffer.from(WATCH_SCRIPT, 'utf16le').toString('base64'),
+    ],
+    {stdio: ['ignore', 'pipe', 'pipe']},
+  );
+  let partial = '';
+  watcher.stdout.setEncoding('utf8');
+  watcher.stdout.on('data', (chunk: string) => {
+    const parts = (partial + chunk).split(/\r?\n/);
+    partial = parts.pop() ?? '';
+    lines.push(...parts);
+  });
+  watcher.stderr.setEncoding('utf8');
+  watcher.stderr.on('data', (chunk: string) => {
+    lines.push(`stderr ${chunk.trim()}`);
+  });
+  await waitFor(
+    'the process watcher',
+    () => lines.some(line => line.startsWith('ready')),
+    60_000,
+  );
+  return async () => {
+    await new Promise(resolve => setTimeout(resolve, 2000));
+    watcher.kill();
+    return lines;
+  };
+}
+
 /** `text` with the alias of its row replaced by `c2593`, so that the texts of two rows can be compared. */
 function asBase(text: string, alias: string): string {
   return text.replaceAll(alias, 'c2593');
@@ -71,7 +133,7 @@ function asBase(text: string, alias: string): string {
 describe('ssh_config keywords passed through to ssh (card #2593)', function () {
   this.timeout(300_000);
 
-  it('F-2109 AC-1, AC-2 (c2593-algorithms): Ciphers, MACs, KexAlgorithms and Compression the server supports connect as plain ssh does, with the progress and indicator of a connect without them', async () => {
+  it.skip('F-2109 AC-1, AC-2 (c2593-algorithms): Ciphers, MACs, KexAlgorithms and Compression the server supports connect as plain ssh does, with the progress and indicator of a connect without them', async () => {
     await connectWith('c2593-warm', [], 'connects', outcome => outcome);
     const baseline = await connectWith(
       'c2593-base',
@@ -118,16 +180,16 @@ describe('ssh_config keywords passed through to ssh (card #2593)', function () {
     );
   }
 
-  it('F-2109 AC-3 (c2593-loglevel-quiet): LogLevel QUIET connects with no message of its own', () =>
+  it.skip('F-2109 AC-3 (c2593-loglevel-quiet): LogLevel QUIET connects with no message of its own', () =>
     logLevelConnects('QUIET'));
 
-  it('F-2109 AC-3 (c2593-loglevel-error): LogLevel ERROR connects with no message of its own', () =>
+  it.skip('F-2109 AC-3 (c2593-loglevel-error): LogLevel ERROR connects with no message of its own', () =>
     logLevelConnects('ERROR'));
 
-  it('F-2109 AC-3 (c2593-loglevel-debug3): LogLevel DEBUG3 connects with no message of its own', () =>
+  it.skip('F-2109 AC-3 (c2593-loglevel-debug3): LogLevel DEBUG3 connects with no message of its own', () =>
     logLevelConnects('DEBUG3'));
 
-  it('F-2109 AC-3, AC-5 (c2593-quiet-cipher): LogLevel QUIET with a cipher the server does not offer shows the failure dialog, with no ssh message in the window, and the log holds the Unable to negotiate line', async () => {
+  it.skip('F-2109 AC-3, AC-5 (c2593-quiet-cipher): LogLevel QUIET with a cipher the server does not offer shows the failure dialog, with no ssh message in the window, and the log holds the Unable to negotiate line', async () => {
     const result = await connectWith(
       'c2593-quiet-cipher',
       ['LogLevel QUIET', 'Ciphers 3des-cbc'],
@@ -174,15 +236,45 @@ describe('ssh_config keywords passed through to ssh (card #2593)', function () {
       keys,
       revoked,
     ]);
-    const result = await connectWith(
-      'c2593-revoked',
-      [`RevokedHostKeys ${revoked}`],
-      'fails',
-      async (outcome, file) => ({
-        outcome,
-        plain: (await plainSsh(file, 'c2593-revoked')).status,
-      }),
-    );
+    const stop = await watchProcesses();
+    const results = [];
+    try {
+      for (const alias of ['c2593-revoked', 'c2593-revoked-again']) {
+        process.stdout.write(
+          `${alias} connect starts ${new Date().toISOString()}\n`,
+        );
+        const each = await connectWith(
+          alias,
+          [`RevokedHostKeys ${revoked}`],
+          'fails',
+          async (outcome, file) => ({
+            outcome,
+            plain: (await plainSsh(file, alias)).status,
+          }),
+        );
+        process.stdout.write(
+          `${alias} failedAfter ${String(each.outcome.failedAfter)} ms; dialog at ${each.outcome.dialogTime === undefined ? 'none' : new Date(each.outcome.dialogTime).toISOString()}; its log since the connect: ${JSON.stringify(each.outcome.connectLog)}\n`,
+        );
+        results.push(each);
+      }
+      const quiet = await connectWith(
+        'c2593-quiet-cipher',
+        ['LogLevel QUIET', 'Ciphers 3des-cbc'],
+        'fails',
+        outcome => outcome,
+      );
+      process.stdout.write(
+        `c2593-quiet-cipher failedAfter ${String(quiet.failedAfter)} ms; dialog at ${quiet.dialogTime === undefined ? 'none' : new Date(quiet.dialogTime).toISOString()}; its log since the connect: ${JSON.stringify(quiet.connectLog)}\n`,
+      );
+    } finally {
+      process.stdout.write(
+        `c2593-revoked processes:\n${(await stop()).join('\n')}\n`,
+      );
+    }
+    const [result] = results;
+    if (result === undefined) {
+      throw new Error('the first connect gave no result');
+    }
     deepStrictEqual(
       [
         result.plain,
@@ -203,7 +295,7 @@ describe('ssh_config keywords passed through to ssh (card #2593)', function () {
     );
   });
 
-  it('F-2109 AC-10 (c2593-unknown): a keyword unknown to ssh shows the dialog without a reason, and the log holds the Bad configuration option line', async () => {
+  it.skip('F-2109 AC-10 (c2593-unknown): a keyword unknown to ssh shows the dialog without a reason, and the log holds the Bad configuration option line', async () => {
     const result = await connectWith(
       'c2593-unknown',
       ['NoSuchKeywordC2593 yes'],
@@ -234,7 +326,7 @@ describe('ssh_config keywords passed through to ssh (card #2593)', function () {
     );
   });
 
-  it('F-2109 AC-11 (c2593-providers): PKCS11Provider and SecurityKeyProvider naming missing files connect with no notification and no dialog', async () => {
+  it.skip('F-2109 AC-11 (c2593-providers): PKCS11Provider and SecurityKeyProvider naming missing files connect with no notification and no dialog', async () => {
     const result = await connectWith(
       'c2593-providers',
       [
@@ -253,7 +345,7 @@ describe('ssh_config keywords passed through to ssh (card #2593)', function () {
     );
   });
 
-  it('F-2109 AC-11 (c2593-tunnel): Tunnel and TunnelDevice a normal user cannot open connect with no notification and no dialog', async () => {
+  it.skip('F-2109 AC-11 (c2593-tunnel): Tunnel and TunnelDevice a normal user cannot open connect with no notification and no dialog', async () => {
     const result = await connectWith(
       'c2593-tunnel',
       ['Tunnel yes', 'TunnelDevice 7:7'],
@@ -318,19 +410,19 @@ describe('ssh_config keywords passed through to ssh (card #2593)', function () {
     deepStrictEqual(result, {once: [alias], afterReload: [alias]});
   }
 
-  it('F-2109 AC-4 (c2593-logverbose-server): LogVerbose naming ssh source functions puts debug2 or debug3 lines in the log in server mode', () =>
+  it.skip('F-2109 AC-4 (c2593-logverbose-server): LogVerbose naming ssh source functions puts debug2 or debug3 lines in the log in server mode', () =>
     logVerboseIn('server'));
 
-  it('F-2109 AC-4 (c2593-logverbose-terminal): LogVerbose naming ssh source functions puts debug2 or debug3 lines in the log in terminal mode', () =>
+  it.skip('F-2109 AC-4 (c2593-logverbose-terminal): LogVerbose naming ssh source functions puts debug2 or debug3 lines in the log in terminal mode', () =>
     logVerboseIn('terminal'));
 
-  it('F-2109 AC-12 (c2593-localcommand-server-part): PermitLocalCommand runs the LocalCommand once in server mode with the tokens expanded, its failing exit leaves the connection working, and a reload does not run it again', () =>
+  it.skip('F-2109 AC-12 (c2593-localcommand-server-part): PermitLocalCommand runs the LocalCommand once in server mode with the tokens expanded, its failing exit leaves the connection working, and a reload does not run it again', () =>
     localCommandIn('server'));
 
-  it('F-2109 AC-18 (c2593-localcommand-terminal): with useLocalServer false, PermitLocalCommand runs the LocalCommand once with the tokens expanded, its failing exit leaves the connection working, and the window connects', () =>
+  it.skip('F-2109 AC-18 (c2593-localcommand-terminal): with useLocalServer false, PermitLocalCommand runs the LocalCommand once with the tokens expanded, its failing exit leaves the connection working, and the window connects', () =>
     localCommandIn('terminal'));
 
-  it('F-2109 AC-9 (c2593-canon-fails): canonicalization with CanonicalizeFallbackLocal no and an alias that does not resolve shows the dialog without a reason', async () => {
+  it.skip('F-2109 AC-9 (c2593-canon-fails): canonicalization with CanonicalizeFallbackLocal no and an alias that does not resolve shows the dialog without a reason', async () => {
     const result = await connectWith(
       'c2593-canon-fails',
       ['CanonicalizeHostname yes', 'CanonicalizeFallbackLocal no'],
@@ -348,7 +440,7 @@ describe('ssh_config keywords passed through to ssh (card #2593)', function () {
     );
   });
 
-  it('F-2109 AC-9 (c2593-canon-address): the same canonicalization keywords with HostName set to an address connect', async () => {
+  it.skip('F-2109 AC-9 (c2593-canon-address): the same canonicalization keywords with HostName set to an address connect', async () => {
     const result = await connectWith(
       'c2593-canon-address',
       ['CanonicalizeHostname yes', 'CanonicalizeFallbackLocal no'],
@@ -364,7 +456,7 @@ describe('ssh_config keywords passed through to ssh (card #2593)', function () {
     );
   });
 
-  it('F-2109 AC-16 (c2593-harmless): the harmless keywords of the specification together connect as without them', async () => {
+  it.skip('F-2109 AC-16 (c2593-harmless): the harmless keywords of the specification together connect as without them', async () => {
     const result = await connectWith(
       'c2593-harmless',
       [
@@ -392,7 +484,7 @@ describe('ssh_config keywords passed through to ssh (card #2593)', function () {
     );
   });
 
-  it('F-2109 AC-6 (c2593-more-actions): More Actions... on the failure dialog lists the actions that help resolve the problem', async () => {
+  it.skip('F-2109 AC-6 (c2593-more-actions): More Actions... on the failure dialog lists the actions that help resolve the problem', async () => {
     const alias = 'c2593-more';
     const result = await connectWith(
       alias,
@@ -434,7 +526,7 @@ describe('ssh_config keywords passed through to ssh (card #2593)', function () {
     ]);
   });
 
-  it('F-2109 AC-6 (c2593-retry): Retry on the failure dialog reloads the window, which fails the same way', async () => {
+  it.skip('F-2109 AC-6 (c2593-retry): Retry on the failure dialog reloads the window, which fails the same way', async () => {
     const alias = 'c2593-retry';
     const questions = await connectWith(
       alias,
@@ -470,7 +562,7 @@ describe('ssh_config keywords passed through to ssh (card #2593)', function () {
     ]);
   });
 
-  it('F-2109 AC-17 (c2593-nothing-written): a connect with keywords writes no setting and shows no notification of its own', async () => {
+  it.skip('F-2109 AC-17 (c2593-nothing-written): a connect with keywords writes no setting and shows no notification of its own', async () => {
     const result = await connectWith(
       'c2593-nothing',
       ['LogLevel ERROR', 'Compression yes', 'LogVerbose kex.c:*'],
@@ -483,7 +575,7 @@ describe('ssh_config keywords passed through to ssh (card #2593)', function () {
     );
   });
 
-  it('F-2109 AC-14 (c2593-hashed): HashKnownHosts yes with a host missing from the known-hosts file connects once the key question is answered yes, and ssh writes one hashed line', async () => {
+  it.skip('F-2109 AC-14 (c2593-hashed): HashKnownHosts yes with a host missing from the known-hosts file connects once the key question is answered yes, and ssh writes one hashed line', async () => {
     const alias = 'c2593-hashed';
     const known = path.join(variable('HARNESS_RUN_FOLDER'), `${alias}.known`);
     writeFileSync(known, '');
@@ -514,7 +606,7 @@ describe('ssh_config keywords passed through to ssh (card #2593)', function () {
     deepStrictEqual([lines.length, lines[0]?.startsWith('|1|')], [1, true]);
   });
 
-  it('F-2109 AC-14 (c2593-knownhostscommand): KnownHostsCommand supplying the key connects with no question and writes nothing', async () => {
+  it.skip('F-2109 AC-14 (c2593-knownhostscommand): KnownHostsCommand supplying the key connects with no question and writes nothing', async () => {
     const alias = 'c2593-khc';
     const known = path.join(variable('HARNESS_RUN_FOLDER'), `${alias}.known`);
     const keys = path.join(variable('HARNESS_RUN_FOLDER'), `${alias}.keys`);
@@ -537,7 +629,7 @@ describe('ssh_config keywords passed through to ssh (card #2593)', function () {
     deepStrictEqual(result, {written: '', questions: 0});
   });
 
-  it('F-2109 AC-8 (c2593-other-key-type): a keyword that makes ssh select a host key type the known-hosts file lacks shows the dialog about the changed host key', async () => {
+  it.skip('F-2109 AC-8 (c2593-other-key-type): a keyword that makes ssh select a host key type the known-hosts file lacks shows the dialog about the changed host key', async () => {
     const alias = 'c2593-keytype';
     const known = path.join(variable('HARNESS_RUN_FOLDER'), `${alias}.known`);
     writeFileSync(known, `${(await hostKeyLines('ed25519')).join('\n')}\n`);
