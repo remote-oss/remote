@@ -173,7 +173,7 @@ export function loginTerminalsOf(
         if (event.terminal === target.terminal) {
           appendFileSync(
             join(tmpdir(), 'c6010-hop3.txt'),
-            `hop3 ${String(Date.now())} ${String(event.data.length)} ${[...event.data.matchAll(/c6010-stamp (\d+) (\w+)/g)].map(found => `${found[1] ?? ''}:${found[2] ?? ''}`).join(',')}\n`,
+            `hop3 ${String(Date.now())} ${String(event.data.length)} ${[...event.data.matchAll(/c6010-host (\w+) (start|end) ([\d.]+)/g)].map(found => `${found[1] ?? ''}:${found[2] ?? ''}:${found[3] ?? ''}`).join(',')}\n`,
           );
           stream.write(event.data);
         }
@@ -219,6 +219,10 @@ export function loginTerminalsOf(
           stream.onEnd(listener);
         },
         send: text => {
+          appendFileSync(
+            join(tmpdir(), 'c6010-hop3.txt'),
+            `send ${String(Date.now())} ${String(text.length)} ${text.includes(':st') ? 'run' : ''}\n`,
+          );
           created.sendText(text, false);
         },
         reveal: () => {

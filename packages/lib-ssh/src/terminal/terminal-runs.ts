@@ -60,9 +60,6 @@ export class TerminalSessionRunner implements SessionRunner {
         return;
       }
       ready = event.kind === 'ready';
-      if (ready) {
-        terminal.send('stty -echo\n');
-      }
       options.onBootstrap(event);
     });
     terminal.onOutput(text => {

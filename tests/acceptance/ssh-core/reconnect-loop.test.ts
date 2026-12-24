@@ -525,7 +525,7 @@ describe('the reconnection loop of a window whose host stops answering (card #27
           .filter(
             line =>
               !line.includes('Searched for ssh in') &&
-              (!line.includes('] [remote] ') || line.includes('c6010-stamp')),
+              (!line.includes('] [remote] ') || line.includes('c6010-host')),
           )
           .slice(0, 400)
           .join('\n')}\n`,
