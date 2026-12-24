@@ -48,9 +48,6 @@ function ToCommandLine([string[]]$items) {
 $status = 127
 try {
   $text = [string](Get-Content -LiteralPath $argvFile -Raw -Encoding UTF8)
-  if ($text -notmatch '\\x00\\z') {
-    throw 'the argument file is empty or cut short'
-  }
   $parts = $text -split '\\x00'
   $items = [string[]]@($parts[0..($parts.Count - 2)])
   $rest = [string[]]@()
