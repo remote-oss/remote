@@ -455,15 +455,26 @@ describe('the reconnection loop of a window whose host stops answering (card #27
       for (const text of await notifications(name).catch(() => [])) {
         toasts.add(text);
       }
-      if (
-        reconnectedAfter === undefined &&
-        (await statusBarText(name, 'status.host').catch(() => '')) ===
-          'SSH: harness' &&
-        localSshOfHarness().some(
-          each => !before.some(earlier => earlier.processId === each.processId),
-        )
-      ) {
-        reconnectedAfter = Date.now() - began;
+      if (reconnectedAfter === undefined) {
+        const readAt = Date.now();
+        const text = await statusBarText(name, 'status.host').catch(() => '');
+        const readEnd = Date.now();
+        if (text === 'SSH: harness') {
+          const listed = localSshOfHarness().some(
+            each =>
+              !before.some(earlier => earlier.processId === each.processId),
+          );
+          const listEnd = Date.now();
+          process.stdout.write(
+            `${name} c6010-measure: status read at +${String(readAt - began)} ms took ${String(readEnd - readAt)} ms and matched; the process listing took ${String(listEnd - readEnd)} ms and ${listed ? 'found' : 'did not find'} a new ssh\n`,
+          );
+          if (listed) {
+            reconnectedAfter = listEnd - began;
+            process.stdout.write(
+              `${name} c6010-measure: the measure without the listing is ${String(readEnd - began)} ms\n`,
+            );
+          }
+        }
       }
       await new Promise(resolve => setTimeout(resolve, 50));
     }

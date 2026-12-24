@@ -51,7 +51,7 @@ export class TerminalSessionRunner implements SessionRunner {
         terminal.dispose();
       },
     });
-    terminal.send(options.prelude);
+    terminal.send(`stty -echo\n${options.prelude}`);
     let ready = false;
     const output = new LineSplitter(line => {
       const event = ready ? undefined : bootstrapEventOf(line);
