@@ -2883,7 +2883,7 @@ export function containerConnectorOf(
       logger.warn(`the docker program was not looked for: ${found.detail}`);
       return false;
     }
-    return found.value;
+    return true;
   }
 
   /**
