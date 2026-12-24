@@ -114,12 +114,8 @@ function writeFolderFile(text: string | undefined): void {
   );
 }
 
-/**
- * Makes the launch ready for a row: the home's `.docker` folder, the Docker configuration folder holding the account's
- * contexts (the engine may be reached through one) and its `currentContext` only, and the host helper in the folder of
- * the run's stand-in programs. A row calls it in `before`.
- */
-export function prepareCredentialsLaunch(): void {
+/** Makes the home's `.docker` folder and the Docker configuration folder holding the account's contexts and its `currentContext` only. */
+export function prepareDockerFolders(): void {
   mkdirSync(path.dirname(hostConfigFile()), {recursive: true});
   const contexts = path.join(
     variable('HARNESS_HOST_DOCKER_CONFIG'),
@@ -131,6 +127,15 @@ export function prepareCredentialsLaunch(): void {
     });
   }
   writeFolderFile(undefined);
+}
+
+/**
+ * Makes the launch ready for a row: the home's `.docker` folder, the Docker configuration folder holding the account's
+ * contexts (the engine may be reached through one) and its `currentContext` only, and the host helper in the folder of
+ * the run's stand-in programs. A row calls it in `before`.
+ */
+export function prepareCredentialsLaunch(): void {
+  prepareDockerFolders();
   const folder = variable('HARNESS_PATH_EXTRA');
   mkdirSync(folder, {recursive: true});
   const script = path.join(folder, `docker-credential-${HOST_HELPER}.cjs`);

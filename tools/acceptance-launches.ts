@@ -1977,6 +1977,13 @@ export function launchesOf(root: string): Launch[] {
       ...CONTAINERS_LAUNCH,
       label: 'containers-desktop',
       suite: 'containers-desktop',
+      files: [
+        'desktop-engine.test.ts',
+        'docker-credentials-windows.test.ts',
+        'docker-credentials-wsl.test.ts',
+        'docker-desktop.test.ts',
+        'missing-docker.test.ts',
+      ],
       namedOnly: true,
       windowsClient: true,
       // The rows print the fresh-open check's step stamps, which are debug lines.
@@ -1987,6 +1994,23 @@ export function launchesOf(root: string): Launch[] {
       // The image's own docker.exe drives Windows containers, so Docker Desktop's client comes first.
       environment: {
         PATH: 'C:\\Program Files\\Docker\\Docker\\resources\\bin<pathsep><path>',
+      },
+    },
+    // The Docker Desktop launch with a profile and a Docker configuration folder of the run's, and no Docker Desktop
+    // credential helper on the PATH: its row copies Docker Desktop's docker.exe into the run's stand-in
+    // folder, which comes first. Its label is short because the editor's socket path in the run folder counts it.
+    {
+      ...CONTAINERS_LAUNCH,
+      label: 'containers-desktop-pf',
+      suite: 'containers-desktop',
+      files: ['docker-credentials-profile.test.ts'],
+      namedOnly: true,
+      windowsClient: true,
+      environment: {
+        HOME: `${RUN_FOLDER_TOKEN}/profile-home`,
+        USERPROFILE: `${RUN_FOLDER_TOKEN}/profile-home`,
+        DOCKER_CONFIG: `${RUN_FOLDER_TOKEN}/profile-docker-config`,
+        HARNESS_HOST_DOCKER_CONFIG: hostDockerConfig(),
       },
     },
     // The same Docker Desktop launch with workspace trust on and core's startup prompt off (#5551): a folder opens
