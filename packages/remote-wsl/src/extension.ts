@@ -140,9 +140,7 @@ function editorLogPortOf(): EditorLogPort {
             early.push(text);
           }
         },
-        show: preserveFocus => {
-          terminal.show(preserveFocus);
-        },
+        show: () => undefined,
         onDidClose: listener => {
           closeListeners.push(listener);
         },
