@@ -21,6 +21,7 @@ import {
   rowDetails,
   type RowDetails,
   rowMenuAction,
+  rowTooltipLines,
   waitForDialog,
 } from '../windows/renderer.ts';
 
@@ -32,6 +33,10 @@ const VOLUMES = 'Dev Volumes';
 /** The label that makes a volume the extension's own unique one, and the one that names its repository. */
 const UNIQUE = 'vsch.local.repository.unique';
 const REPOSITORY = 'vsch.local.repository';
+
+/** The labels that carry a volume's pull request and branch. */
+const PULL_REQUEST = 'vsch.local.repository.pullRequestId';
+const BRANCH = 'vsch.local.repository.branch';
 
 /** What `docker <argv>` printed, trimmed. */
 async function docker(...argv: string[]): Promise<string> {
@@ -294,6 +299,120 @@ describe('the Dev Volumes view (card containers-167)', function () {
         shapes.map(() => 'Octocat/Linguist'),
         keptSpecs.map(([base]) => runScopedName(base)).sort(),
       ],
+    );
+  });
+
+  it('F-0904 AC-23 (c6070-pull-request): a GitHub unique volume with a pull request label, and a branch label too, is labelled owner/repo with the description #<n> from the label, and its tooltip has the #<n> line after the source line and before the time line', async () => {
+    await new Promise(resolve => setTimeout(resolve, 1500));
+    await volumeMade('c6070-pull-request', {
+      [UNIQUE]: 'true',
+      [REPOSITORY]: 'https://github.com/Octocat/Linguist',
+      [BRANCH]: 'feature/y',
+      [PULL_REQUEST]: '42',
+    });
+    const rows = await listing('Octocat/Linguist');
+    const own = rows.find(each => each.label === 'Octocat/Linguist');
+    const lines = await rowTooltipLines('local', VOLUMES, 'Octocat/Linguist');
+    deepStrictEqual(
+      {
+        label: own?.label,
+        description: own?.description,
+        lines: lines.map(line => (line.endsWith(' ago') ? '<age>' : line)),
+      },
+      {
+        label: 'Octocat/Linguist',
+        description: '#42',
+        lines: [
+          'https://github.com/Octocat/Linguist',
+          'feature/y',
+          '#42',
+          '<age>',
+          'None',
+        ],
+      },
+    );
+  });
+
+  it('F-0904 AC-31 (c6070-branch): a unique volume with a branch label and no pull request has the branch as its description when GitHub-recognized and none otherwise, a branch line after the source line for both, and a devVolume has neither', async () => {
+    await new Promise(resolve => setTimeout(resolve, 1500));
+    const branch = {[BRANCH]: 'feature/x'};
+    await volumeMade('c6070-branch-github', {
+      [UNIQUE]: 'true',
+      [REPOSITORY]: 'https://github.com/Octocat/Linguist',
+      ...branch,
+    });
+    const elsewhere = await volumeMade('c6070-branch-elsewhere', {
+      [UNIQUE]: 'true',
+      [REPOSITORY]: 'https://example.com/team/app.git',
+      ...branch,
+    });
+    const plain = await volumeMade('c6070-branch-plain', {
+      [REPOSITORY]: 'https://github.com/Octocat/Linguist',
+      ...branch,
+    });
+    const labels = ['Octocat/Linguist', elsewhere, plain];
+    const rows = await rowsWhen(shown =>
+      labels.every(label => shown.some(each => each.label === label)),
+    );
+    const branchLines: boolean[] = [];
+    for (const label of labels) {
+      const lines = await rowTooltipLines('local', VOLUMES, label);
+      branchLines.push(lines[1] === 'feature/x');
+    }
+    deepStrictEqual(
+      {
+        descriptions: labels.map(
+          label => rows.find(each => each.label === label)?.description,
+        ),
+        branchLines,
+      },
+      {
+        descriptions: ['feature/x', '', ''],
+        branchLines: [true, true, false],
+      },
+    );
+  });
+
+  it('F-0904 AC-32 (c6070-age): a volume made seconds ago has a tooltip time line of seconds below 30, and starting a container on it does not reset the age', async () => {
+    await new Promise(resolve => setTimeout(resolve, 1500));
+    const volume = await volumeMade('c6070-age');
+    await listing(volume);
+    function ageLine(lines: readonly string[]): string {
+      return lines.find(line => line.endsWith(' ago')) ?? '';
+    }
+    function secondsOf(line: string): number {
+      return Number(/^(\d+) seconds ago$/u.exec(line)?.[1] ?? Number.NaN);
+    }
+    const first = ageLine(await rowTooltipLines('local', VOLUMES, volume));
+    const container = (
+      await docker(
+        'run',
+        '-d',
+        '--rm',
+        ...runLabelArguments(),
+        '-v',
+        `${volume}:/data`,
+        variable('HARNESS_DEVCONTAINER_IMAGE'),
+        'sleep',
+        '60',
+      )
+    ).split('\n')[0];
+    containers.push(String(container));
+    await new Promise(resolve => setTimeout(resolve, 2000));
+    const second = ageLine(await rowTooltipLines('local', VOLUMES, volume));
+    deepStrictEqual(
+      {
+        phrases: [
+          /^\d+ seconds ago$/u.test(first),
+          /^\d+ seconds ago$/u.test(second),
+        ],
+        underThirty: secondsOf(first) < 30,
+        notReset: [
+          secondsOf(second) >= secondsOf(first),
+          secondsOf(second) - secondsOf(first) < 10,
+        ],
+      },
+      {phrases: [true, true], underThirty: true, notReset: [true, true]},
     );
   });
 

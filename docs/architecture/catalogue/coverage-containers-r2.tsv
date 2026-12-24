@@ -1659,7 +1659,7 @@ F-0904.AC-19	todo
 F-0904.AC-20	todo	
 F-0904.AC-21	todo	
 F-0904.AC-22	todo	
-F-0904.AC-23	todo	
+F-0904.AC-23	acceptance	
 F-0904.AC-24	todo	
 F-0904.AC-25	todo	
 F-0904.AC-26	todo	
@@ -1667,8 +1667,8 @@ F-0904.AC-27	todo
 F-0904.AC-28	acceptance	
 F-0904.AC-29	todo	
 F-0904.AC-30	todo	
-F-0904.AC-31	todo	
-F-0904.AC-32	todo	
+F-0904.AC-31	acceptance	
+F-0904.AC-32	open	(c6070-age), (relative-time.test.ts)
 F-0904.AC-33	acceptance	
 F-0904.AC-34	todo	
 F-0904.AC-35	todo	
