@@ -216,15 +216,7 @@ export function rowActionsOf(ports: RowActionPorts): RowActions {
         chainedVolumeOf(containerId, containers, volumes),
       () => undefined,
     );
-    return volume !== undefined &&
-      (await ports.confirm({
-        message: translate(ACTION_TEMPLATES.S347),
-        detail: translate(ACTION_TEMPLATES.S133),
-        accept: translate(ACTION_TEMPLATES.remove),
-        severity: 'info',
-      }))
-      ? volume
-      : undefined;
+    return volume;
   }
 
   /** Starts the container of the target, and says whether it is started. */
