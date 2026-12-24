@@ -132,7 +132,7 @@ describe('Rebuild Container', () => {
     );
   });
 
-  it('F-1302 AC-4: in a window nested in an SSH host, both variants store the intent under the whole payload, the host hop included, and reload', async () => {
+  it('F-1302 AC-4: in a window nested in an SSH host, both variants store the intent under the container’s own payload, without the host hop, and reload', async () => {
     const stored: unknown[] = [];
     for (const buildNoCache of [false, true]) {
       const state = setup();
@@ -144,7 +144,7 @@ describe('Rebuild Container', () => {
       [
         [
           [
-            'payload@ssh-remote+devbox',
+            'payload',
             {
               removeExistingContainer: true,
               buildNoCache: false,
@@ -157,7 +157,7 @@ describe('Rebuild Container', () => {
       [
         [
           [
-            'payload@ssh-remote+devbox',
+            'payload',
             {removeExistingContainer: true, buildNoCache: true, hostId: 'host'},
           ],
         ],
@@ -166,7 +166,7 @@ describe('Rebuild Container', () => {
     ]);
   });
 
-  it('F-1302 AC-4: the key the nested window stores is the rawHostString its resolve is given, so the resolve takes the intent', async () => {
+  it('F-1302 AC-4: the key the nested window stores is the rawHostString its resolve is given, its own segment of the chain, so the resolve takes the intent', async () => {
     const authority = 'dev-container+payload@ssh-remote+devbox';
     const files = new MemoryFiles();
     const handler = rebuildContainer(
@@ -183,7 +183,10 @@ describe('Rebuild Container', () => {
       {buildNoCache: true},
     );
     await handler();
-    const decoded = decodeAuthority(authority);
+    // Core resolves a chain one segment at a time and gives each resolver only its own ([oss]
+    // src/vs/workbench/api/common/extHostExtensionService.ts, $resolveAuthority).
+    const [ownSegment = ''] = authority.split('@', 1);
+    const decoded = decodeAuthority(ownSegment);
     const taken = takeRebuildIntent(
       rebuildHandoffsOn(files, undefined, 'after the reload'),
       'malformed' in decoded ? '' : decoded.rawHostString,
