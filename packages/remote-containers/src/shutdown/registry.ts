@@ -138,6 +138,7 @@ export function createShutdownRegistry(ports: RegistryPorts): ShutdownRegistry {
   ): Promise<void> {
     const obligation = new Promise<void>(resolve => {
       ports.setTimer(milliseconds, () => {
+        pending.delete(obligation);
         void work().then(resolve);
       });
     });
