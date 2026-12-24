@@ -4,6 +4,7 @@
  * secrets before they leave. Nothing here shows anything or decides anything about reuse.
  */
 
+import {applyEdits, modify} from 'jsonc-parser';
 import type {Logger} from 'lib-log';
 import {
   applyTemplateArguments,
@@ -198,6 +199,14 @@ function firstLine(text: string): string {
   return end < 0 ? text : text.slice(0, end);
 }
 
+/** The configuration text without the members `keys`. */
+function withoutKeys(configText: string, keys: readonly string[]): string {
+  return keys.reduce(
+    (text, key) => applyEdits(text, modify(text, [key], undefined, {})),
+    configText,
+  );
+}
+
 /**
  * The CLI bridge over its host, the client's files, the override store and the editor's environment; `rewrite` gives the
  * override text of a configuration, or none to let the CLI read the file itself.
@@ -209,7 +218,9 @@ export function cliBridgeOf(
   editorEnvironment: Readonly<Record<string, string | undefined>>,
   logger: Logger,
   rewrite: (configText: string) => string | undefined = configText =>
-    overrideText(configText, editorEnvironment),
+    withoutKeys(overrideText(configText, editorEnvironment) ?? configText, [
+      'overrideCommand',
+    ]),
 ): CliBridge {
   /** One run of the CLI with `cliArguments`: events to `onEvent`, the secrets scrubbed, the result read by `read`. */
   async function runCli<Result extends {kind: string}>(
