@@ -60,16 +60,22 @@ import {
 import {runFromPalette} from '../windows/palette.ts';
 import {installBrowser, openedUrls} from '../windows/web-ui-support.ts';
 import {
+  bootstrapContainers,
   clonedVolumes,
+  containersWith,
   dockerLines,
   FOLDER as REPOSITORY_FOLDER,
   recoveryContainers,
   REPOSITORY,
   removeClone,
+  sampledWindow,
   startClone,
 } from './volume-clones.ts';
 
 const execFileAsync = promisify(execFile);
+
+/** What a window that shows no dialog reads as, for a wait that is a value. */
+const NO_DIALOG: ShownDialog = {message: '', details: '', buttons: []};
 
 /** The folder of the clone of `broken.git`, and of `broken-two.git`: the windows' names. */
 const FIRST = 'broken';
@@ -910,5 +916,43 @@ describe('The recovery container (card containers-160, part A)', function () {
   it('F-0404 AC-32 (c3256-volume-recovery): in a Recovery Container window, Open Workspace in Container starts its file dialog at the local home and lists its entries, never /workspaces, and Escape changes nothing', async () => {
     await reachRecovery(repository.url, FIRST);
     deepStrictEqual(await volumeStartIn(FIRST), expectedVolumeStart());
+  });
+
+  it('F-0410 AC-32 (c6018-stopped-reload): a recovery container stopped from outside is started again by Reload Window on core’s Cannot reconnect dialog, with no new container, volume, clone, build or dialog', async () => {
+    await reachRecovery(repository.url, FIRST);
+    const volume = await volumeOf(repository.url);
+    const [container = ''] = await recoveryContainers(volume);
+    const image = await inspected(container, '{{.Image}}');
+    const allBefore = await containersWith(`vsch.local.volume=${volume}`);
+    const volumesBefore = await clonedVolumes(repository.url);
+    await execFileAsync('docker', ['stop', container]);
+    const core = await waitForDialog(FIRST, 120_000).catch(() => NO_DIALOG);
+    const stop = sampledWindow(FIRST);
+    await answerDialog(FIRST, 'Reload Window').catch(() => undefined);
+    await connectedToContainer(FIRST, 900_000).catch(() => undefined);
+    const seen = await stop();
+    deepStrictEqual(
+      {
+        core: core.details,
+        containers: await recoveryContainers(volume),
+        running: await inspected(container, '{{.State.Running}}'),
+        image: await inspected(container, '{{.Image}}'),
+        all: await containersWith(`vsch.local.volume=${volume}`),
+        volumes: await clonedVolumes(repository.url),
+        bootstraps: (await bootstrapContainers()).length,
+        dialogs: seen.dialogs,
+      },
+      {
+        core: 'Cannot reconnect. Please reload the window.',
+        containers: [container],
+        running: 'true',
+        image,
+        all: allBefore,
+        volumes: volumesBefore,
+        bootstraps: 0,
+        dialogs: [],
+      },
+    );
+    await closeWindow(FIRST);
   });
 });
