@@ -710,7 +710,7 @@ F-0413.AC-8	acceptance
 F-0413.AC-9	open	(c5840-name-sources-env), (c5850-name-sources)
 F-0413.AC-10	acceptance	
 F-0413.AC-11	acceptance	
-F-0413.AC-12	todo	
+F-0413.AC-12	acceptance	
 F-0413.AC-13	open	(c143-failures), (c5894-wizard-yaml)
 F-0413.AC-14	acceptance	
 F-0413.AC-15	acceptance	
@@ -725,7 +725,7 @@ F-0413.AC-23	acceptance
 F-0413.AC-24	acceptance	
 F-0413.AC-25	todo	
 F-0413.AC-26	acceptance	
-F-0413.AC-27	todo	
+F-0413.AC-27	acceptance	
 F-0413.AC-28	acceptance	
 F-0413.AC-29	todo	
 F-0413.AC-30	acceptance	
@@ -750,7 +750,7 @@ F-0413.AC-48	todo
 F-0413.AC-49	todo	
 F-0413.AC-50	acceptance	
 F-0413.AC-51	acceptance	
-F-0413.AC-52	todo	
+F-0413.AC-52	acceptance	
 F-0413.AC-53	todo	
 F-0413.AC-54	acceptance	
 F-0413.AC-55	acceptance	
@@ -760,7 +760,7 @@ F-0413.AC-58	acceptance
 F-0413.AC-59	acceptance	
 F-0413.AC-60	acceptance	
 F-0413.AC-61	acceptance	
-F-0413.AC-62	todo	
+F-0413.AC-62	acceptance	
 F-0413.AC-63	acceptance	
 F-0413.AC-64	acceptance	
 F-0413.AC-65	acceptance	
@@ -1842,7 +1842,7 @@ F-1004.AC-17	acceptance
 F-1004.AC-18	acceptance	
 F-1004.AC-19	acceptance	
 F-1004.AC-20	acceptance	
-F-1004.AC-21	todo	
+F-1004.AC-21	acceptance	
 F-1004.AC-22	acceptance	
 F-1004.AC-23	todo	
 F-1004.AC-24	todo	
@@ -1855,18 +1855,18 @@ F-1004.AC-30	acceptance
 F-1004.AC-31	acceptance	
 F-1004.AC-32	acceptance	
 F-1004.AC-33	todo	
-F-1005.AC-1	todo	
-F-1005.AC-2	todo	
-F-1005.AC-3	todo	
-F-1005.AC-4	todo	
-F-1005.AC-5	todo	
+F-1005.AC-1	acceptance	
+F-1005.AC-2	acceptance	
+F-1005.AC-3	acceptance	
+F-1005.AC-4	acceptance	
+F-1005.AC-5	acceptance	
 F-1005.AC-6	acceptance	
 F-1005.AC-7	acceptance	
 F-1005.AC-8	acceptance	
 F-1005.AC-9	acceptance	
-F-1005.AC-10	todo	
+F-1005.AC-10	acceptance	
 F-1005.AC-11	todo	
-F-1005.AC-12	todo	
+F-1005.AC-12	acceptance	
 F-1005.AC-13	todo	
 F-1005.AC-14	todo	
 F-1005.AC-15	todo	
@@ -1875,14 +1875,14 @@ F-1005.AC-17	acceptance
 F-1005.AC-18	todo	
 F-1005.AC-19	todo	
 F-1005.AC-20	todo	
-F-1005.AC-21	todo	
+F-1005.AC-21	acceptance	
 F-1005.AC-22	todo	
 F-1005.AC-23	todo	
 F-1005.AC-24	todo	
 F-1005.AC-25	todo	
-F-1005.AC-26	todo	
-F-1005.AC-27	todo	
-F-1005.AC-28	todo	
+F-1005.AC-26	acceptance	
+F-1005.AC-27	acceptance	
+F-1005.AC-28	acceptance	
 F-1005.AC-29	acceptance	
 F-1005.AC-30	acceptance	
 F-1005.AC-31	acceptance	
@@ -1896,11 +1896,11 @@ F-1005.AC-38	todo
 F-1005.AC-39	todo	
 F-1005.AC-40	todo	
 F-1005.AC-41	todo	
-F-1005.AC-42	todo	
+F-1005.AC-42	acceptance	
 F-1005.AC-43	todo	
 F-1005.AC-44	todo	
-F-1005.AC-45	todo	
-F-1005.AC-46	todo	
+F-1005.AC-45	acceptance	
+F-1005.AC-46	acceptance	
 F-1006.AC-1	todo	
 F-1006.AC-2	todo	
 F-1006.AC-3	todo	
@@ -1967,7 +1967,7 @@ F-1007.AC-35	open	(c5713-agent-clone), (c5713-agent-none)
 F-1007.AC-36	acceptance	
 F-1007.AC-37	acceptance	
 F-1007.AC-38	acceptance	
-F-1007.AC-39	todo	
+F-1007.AC-39	acceptance	
 F-1007.AC-40	acceptance	
 F-1007.AC-41	acceptance	
 F-1008.AC-1	todo	

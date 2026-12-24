@@ -59,6 +59,11 @@ export function containersWith(label: string): Promise<string[]> {
   return dockerLines('ps', '-a', '-q', '--filter', `label=${label}`);
 }
 
+/** The recovery containers of `volume`, in any state, as ids. */
+export function recoveryContainers(volume: string): Promise<string[]> {
+  return containersWith(`vsch.local.volume=${volume}`);
+}
+
 /** Docker's words for a container whose removal another process already started, or that is already gone. */
 const REMOVED_ELSEWHERE =
   /removal of container \S+ is already in progress|No such container/;

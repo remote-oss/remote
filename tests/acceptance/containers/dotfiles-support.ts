@@ -30,6 +30,9 @@ const execFileAsync = promisify(execFile);
 /** The file the install scripts of the rows add a line to, as the run's container sees the order of the steps. */
 export const ORDER_FILE = '/tmp/c1007-order';
 
+/** The file whose number is the seconds the `slow` repository's install script sleeps; none means 180. */
+export const SLEEP_FILE = '/tmp/c1007-sleep';
+
 /** The marker the CLI writes when the dotfiles block has run, in the remote user's home. */
 export const MARKER = '.devcontainer/.dotfilesMarker';
 
@@ -115,6 +118,15 @@ export const REPOSITORIES: readonly RepositorySpec[] = [
     files: {
       'install.sh': '#!/bin/sh\necho "c1007 second install in $(pwd)"\n',
       '.vimrc': 'second vimrc\n',
+    },
+    executable: ['install.sh'],
+  },
+  // An install script that runs for the seconds in `SLEEP_FILE` of the container (180 when it has none), with the time it
+  // started and the time it ended, each in epoch seconds.
+  {
+    name: 'slow',
+    files: {
+      'install.sh': `#!/bin/sh\necho "install-start $(date +%s)" >> ${ORDER_FILE}\nsleep "$(cat ${SLEEP_FILE} 2>/dev/null || echo 180)"\necho "install-end $(date +%s)" >> ${ORDER_FILE}\n`,
     },
     executable: ['install.sh'],
   },
@@ -276,6 +288,11 @@ export interface Dotfiles {
     name: string,
     configuration: Readonly<Record<string, unknown>>,
   ): Promise<{window: string; containerId: string; log: string[]}>;
+  /** Connects a window like `connected`, and gives it as soon as it is connected, while the background commands go on. */
+  opened(
+    name: string,
+    configuration: Readonly<Record<string, unknown>>,
+  ): Promise<{window: string; containerId: string}>;
   /** Closes `window` now. */
   closeNow(window: string): Promise<void>;
 }
@@ -289,6 +306,10 @@ export function dotfilesWindows(): Dotfiles {
       const window = await connectedWith(name, configuration);
       const log = await endedSince(mark);
       return {window, containerId: await containerOf(name), log};
+    },
+    opened: async (name, configuration) => {
+      const window = await connectedWith(name, configuration);
+      return {window, containerId: await containerOf(name)};
     },
     closeNow,
   };

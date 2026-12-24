@@ -61,9 +61,9 @@ import {runFromPalette} from '../windows/palette.ts';
 import {installBrowser, openedUrls} from '../windows/web-ui-support.ts';
 import {
   clonedVolumes,
-  containersWith,
   dockerLines,
   FOLDER as REPOSITORY_FOLDER,
+  recoveryContainers,
   REPOSITORY,
   removeClone,
   startClone,
@@ -217,11 +217,6 @@ async function recoveryRowReads(
 
 /** The form of the recovery image's reference: `vsc-<version>-<64 hex digits>` (F-0410 BR-7). */
 const LABEL_FORM = /^vsc-\d+\.\d+\.\d+-[0-9a-f]{64}$/;
-
-/** The recovery containers of the volume, in any state, as ids. */
-async function recoveryContainers(volume: string): Promise<string[]> {
-  return containersWith(`vsch.local.volume=${volume}`);
-}
 
 /** The name of the one volume the clone of `source` made. */
 async function volumeOf(source: string): Promise<string> {

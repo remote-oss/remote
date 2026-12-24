@@ -1,9 +1,5 @@
 import {deepStrictEqual} from 'node:assert';
-import type {Connected, DecodedTarget, Failed} from 'lib-authority';
-import type {ExecServer} from 'lib-server';
-import type {SshHost} from '../../src/connect/ssh-connect.ts';
-import type {ShutdownRequest} from '../../src/shutdown/protocol.ts';
-import type {NodeCliPorts} from '../../src/cli/node-cli-ports.ts';
+import type {Connected, Failed} from 'lib-authority';
 import {volumePayloadOf} from '../../src/volumes/volume-payload.ts';
 import {attachedPayloadOf} from '../../src/attach/payload.ts';
 import {attachPickKeyOf} from '../../src/attach/pick-record.ts';
@@ -15,128 +11,16 @@ import {
   sceneOf,
 } from './connector.fixture.ts';
 import {handoffFolderOf} from './handoff-kinds.fixture.ts';
+import {
+  HOST_PORTS,
+  nestedInput,
+  OUTER,
+  sshScene,
+} from './connector-ssh.fixture.ts';
 
 /** What a connect's failure is, or `connected`. */
 function failedKind(result: Connected | Failed): string {
   return 'kind' in result ? result.kind : 'connected';
-}
-
-const OUTER: DecodedTarget = {
-  family: 'ssh-remote',
-  target: {kind: 'plain', text: 'devbox'},
-  rawHostString: 'devbox',
-};
-
-/** What a scene's SSH side saw: the exec servers it was handed, and the docker files its engines were made for. */
-interface Seen {
-  servers: unknown[];
-  dockerPaths: string[];
-  /** What the SSH host's shutdown helper was told, in order. */
-  hostShutdown: ShutdownRequest[];
-}
-
-/** The system calls of the SSH host, which the routed bootstrap's CLI must be started with. */
-const HOST_PORTS: NodeCliPorts = {
-  spawn: () => Promise.resolve({kind: 'failed', message: 'the host'}),
-  killGroup: () => undefined,
-};
-
-/** A scene whose SSH side makes a host of each exec server it is given, or fails with `failure`; with volumes, a clone can connect. */
-function sshScene(failure?: string, volumes = false, attached = false) {
-  const seen: Seen = {servers: [], dockerPaths: [], hostShutdown: []};
-  const hostFolders: {
-    exists: boolean;
-    dockerConfiguration: string | undefined;
-  } = {
-    exists: true,
-    dockerConfiguration: undefined,
-  };
-  const routeCalls: string[] = [];
-  const standIns = {disposeFails: false};
-  const scene = sceneOf(
-    {},
-    {
-      volumes,
-      attached,
-      sshHosts: (engine, bridge) => ({
-        hostOf: (server: ExecServer) => {
-          seen.servers.push(server);
-          if (failure !== undefined) {
-            return Promise.resolve({kind: 'failed' as const, detail: failure});
-          }
-          const host: SshHost = {
-            alias: 'devbox',
-            shutdown: {
-              send: request => {
-                seen.hostShutdown.push(request);
-                return Promise.resolve();
-              },
-            },
-            engineFor: dockerPath => {
-              seen.dockerPaths.push(dockerPath);
-              return engine;
-            },
-            cliPorts: HOST_PORTS,
-            pathExists: () => Promise.resolve(hostFolders.exists),
-            dockerConfiguration: () =>
-              Promise.resolve(hostFolders.dockerConfiguration),
-            cliFor: environment => {
-              routeCalls.push(
-                `cliFor ${String(environment.REMOTE_OSS_INSPECT_VOLUME)}`,
-              );
-              return bridge;
-            },
-            volumeBridgeFor: (environment, volume) => {
-              routeCalls.push(
-                `volumeBridgeFor ${volume.configText} ${JSON.stringify(environment)}`,
-              );
-              return bridge;
-            },
-            standIn: () => {
-              routeCalls.push('standIn');
-              return Promise.resolve({
-                folder: '/tmp/host-stand-in',
-                dispose: () => {
-                  routeCalls.push('standIn disposed');
-                  return standIns.disposeFails
-                    ? Promise.reject(new Error('the exec server is closed'))
-                    : Promise.resolve();
-                },
-              });
-            },
-            exploreStorage: () => {
-              routeCalls.push('exploreStorage');
-              return Promise.resolve({
-                storageFolder: '/home/dev/.local/state/remote-oss',
-                join: (...parts: string[]) => parts.join('/'),
-                exists: () => Promise.resolve(true),
-                write: () => Promise.resolve(),
-              });
-            },
-            buildContext: sources => {
-              routeCalls.push(`buildContext ${sources.dockerfile}`);
-              return Promise.resolve({
-                folder: '/tmp/host-context',
-                dispose: () => Promise.resolve(),
-              });
-            },
-          };
-          return Promise.resolve(host);
-        },
-        engineSettings: () => ({}),
-      }),
-    },
-  );
-  return {scene, seen, hostFolders, routeCalls, standIns};
-}
-
-/** A connect of the folder's payload nested in `outer`, handed `execServer`. */
-function nestedInput(execServer: object | undefined, outer = OUTER) {
-  return {
-    ...inputOf(PAYLOAD),
-    target: {payload: PAYLOAD, outer},
-    ...(execServer === undefined ? {} : {execServer}),
-  };
 }
 
 /** A scene that connected over the SSH host's engine, and one that made the same connect on this machine. */

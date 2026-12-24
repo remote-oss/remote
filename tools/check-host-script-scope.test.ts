@@ -26,7 +26,7 @@ const FILE = 'packages/lib-server/test/unit/sample.test.ts';
 const RUNNER_IMPORT = "import {runScript} from './fake-host.ts';\n";
 
 const RUNNER_LIST =
-  'runScript, shellChannel, localChannel, localProcesses, localExecServer, localExecServer, nodeProcessSpawner, localHostChannel, realProcess, tools/acceptance-clients.ts, tools/script-machine.ts) and starts no shell (sh, /bin/sh, bash) through node:child_process, nor a host script of the product (RELAY_HOST_SCRIPT, RELAY_IPC_SCRIPT, RELAY_TEXT) through process.execPath';
+  'runScript, shellChannel, localChannel, localChannel, localProcesses, localExecServer, localExecServer, nodeProcessSpawner, localHostChannel, realProcess, tools/acceptance-clients.ts, tools/script-machine.ts) and starts no shell (sh, /bin/sh, bash) through node:child_process, nor a host script of the product (RELAY_HOST_SCRIPT, RELAY_IPC_SCRIPT, RELAY_TEXT) through process.execPath';
 
 /** A scope of `file` with the fields `fields` changes. */
 function scopeWith(fields: Partial<FileScope>, file = FILE): FileScope {
@@ -175,7 +175,7 @@ describePlayedWindowsHost('two', () => {
         [
           "import {runScript} from './fake-host.ts';",
           "import {runScript as run} from './fake-host.ts';",
-          "import {localChannel} from 'lib-host';",
+          "import {localChannel} from 'lib-host/testing/local-channel';",
           "import {writeClients} from '../../../../tools/acceptance-clients.ts';",
           "import {buildMachine} from '../../../../tools/script-machine.ts';",
           "import {runScript} from './other-host.ts';",
@@ -782,7 +782,7 @@ describe('s', () => {
       mkdirSync(path.join(root, 'packages'));
       write(
         'packages/a/test/unit/x.test.ts',
-        "import {localChannel} from 'lib-host';\ndescribeHostScriptRuns('s', () => {\n  it('a', () => {});\n});\n",
+        "import {localChannel} from 'lib-host/testing/local-channel';\ndescribeHostScriptRuns('s', () => {\n  it('a', () => {});\n});\n",
       );
       write(
         SCOPE_FILE,
