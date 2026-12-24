@@ -361,7 +361,6 @@ async function preparedVolume(
     configText,
   );
   if (outcome.kind !== 'ready') {
-    await removeBootstrap(ports, bootstrap);
     return {kind: 'notReady', outcome};
   }
   return {
