@@ -385,7 +385,7 @@ describe('the windows of a dev container opened through the engine settings (car
         },
         {
           before: {local: 'absent', second: 'absent'},
-          secondMount: 'vscode',
+          secondMount: 'vscode-x',
           secondVolume: true,
           localSame: true,
           localContainer: false,
