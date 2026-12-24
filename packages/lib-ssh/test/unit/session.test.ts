@@ -472,7 +472,7 @@ describe('Node.js process spawner', () => {
         return false;
       }
     })();
-    process.stderr.write(`c5985-holder-alive: ${holderAlive}\n`);
+    process.stderr.write(`c5985-holder-alive: ${String(holderAlive)}\n`);
     deepStrictEqual(
       [status, elapsed < 250, released],
       [undefined, true, ['stderr', 'stdin', 'stdout']],
