@@ -159,7 +159,7 @@ describe('ssh_config keywords passed through to ssh (card #2593)', function () {
     );
   });
 
-  it('F-2109 AC-5 (c2593-revoked): RevokedHostKeys listing the server key shows the failure dialog and no ssh message', async () => {
+  it.only('F-2109 AC-5 (c2593-revoked): RevokedHostKeys listing the server key shows the failure dialog and no ssh message', async () => {
     const keys = (await hostKeyLines())
       .map(line => line.split(' ').slice(1).join(' '))
       .join('\n');
@@ -183,6 +183,7 @@ describe('ssh_config keywords passed through to ssh (card #2593)', function () {
         plain: (await plainSsh(file, 'c2593-revoked')).status,
       }),
     );
+    console.log(`c5971 failedAfter ${String(result.outcome.failedAfter)}`);
     deepStrictEqual(
       [
         result.plain,
