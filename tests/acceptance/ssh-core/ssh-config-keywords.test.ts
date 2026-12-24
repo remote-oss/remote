@@ -63,7 +63,7 @@ async function hostsListed(): Promise<string[]> {
   return recordLines('hostPick', 'local').at(-1)?.items?.slice(0, -2) ?? [];
 }
 
-/** The watcher's script: every ssh, shell and console process of the client, with its creation time and its end. */
+/** The watcher's script: every ssh, shell and console process of the client, with its parent, its creation time and its end; the command line of ssh only. */
 const WATCH_SCRIPT = [
   'function Say($text) { [Console]::Out.WriteLine($text); [Console]::Out.Flush() }',
   '$seen = @{}',
@@ -76,7 +76,9 @@ const WATCH_SCRIPT = [
   '    if (-not $seen.ContainsKey($each.ProcessId)) {',
   '      $seen[$each.ProcessId] = $each.Name',
   "      $kind = if ($first) { 'before' } else { 'new' }",
-  '      Say "$kind seen $now pid $($each.ProcessId) parent $($each.ParentProcessId) $($each.Name) created $($each.CreationDate.ToUniversalTime().ToString(\'HH:mm:ss.fff\')) $($each.CommandLine)"',
+  "      $command = if ($each.Name -eq 'ssh.exe') { $each.CommandLine } else { '' }",
+  '      $parentName = (Get-Process -Id $each.ParentProcessId -ErrorAction SilentlyContinue).ProcessName',
+  '      Say "$kind seen $now pid $($each.ProcessId) parent $($each.ParentProcessId) $parentName $($each.Name) created $($each.CreationDate.ToUniversalTime().ToString(\'HH:mm:ss.fff\')) $command"',
   '    }',
   '  }',
   '  foreach ($id in @($seen.Keys)) {',
