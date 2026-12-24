@@ -24,6 +24,7 @@ import {
   rowMenuAction,
   rowTooltipLines,
   waitForDialog,
+  welcomeText,
 } from '../windows/renderer.ts';
 
 const execFileAsync = promisify(execFile);
@@ -157,6 +158,15 @@ async function rowsWhen(
 /** Waits until the view lists a row labelled `label`. */
 function listing(label: string): Promise<RowDetails[]> {
   return rowsWhen(rows => rows.some(each => each.label === label));
+}
+
+/** The rows of the view once `ready` accepts them, or the rows it shows after 15 seconds when it never does: a wait that is a value. */
+function rowsOrShown(
+  ready: (rows: RowDetails[]) => boolean,
+): Promise<RowDetails[]> {
+  return rowsWhen(ready, 15_000).catch(() =>
+    rowDetails('local', VOLUMES).then(shown => shown ?? []),
+  );
 }
 
 /** Whether `rows` hold the view's reference row `sentinel`: a negative read needs it, since an empty view lists no row at all. */
@@ -336,6 +346,108 @@ describe('the Dev Volumes view (card containers-167)', function () {
     );
     const labels = rows.map(each => each.label);
     deepStrictEqual(labels.indexOf(second) < labels.indexOf(first), true);
+  });
+
+  it('F-0904 AC-2 (c6071-non-github): a volume made with the labels of a clone from a source that is not GitHub is one row, the file-symlink-directory icon and its raw name as the label, with no welcome content', async () => {
+    await new Promise(resolve => setTimeout(resolve, 1500));
+    const volume = await volumeMade('c6071-non-github', {
+      [UNIQUE]: 'true',
+      [REPOSITORY]: 'https://example.com/team/app.git',
+    });
+    const rows = await rowsOrShown(shown =>
+      shown.some(each => each.label === volume),
+    );
+    const own = rows.find(each => each.label === volume);
+    deepStrictEqual(
+      {
+        label: own?.label,
+        icon: own?.icon,
+        welcome: await welcomeText('local', VOLUMES),
+      },
+      {label: volume, icon: 'file-symlink-directory', welcome: undefined},
+    );
+  });
+
+  it('F-0904 AC-15 (c6071-same-second): volumes created in the same second are listed in ascending order of their raw names, whatever their labels', async () => {
+    const bases = ['c6071-same-c', 'c6071-same-a', 'c6071-same-b'];
+    const labelsOf: Array<Record<string, string>> = [
+      {},
+      {[REPOSITORY]: 'https://example.com/team/app.git'},
+      {[UNIQUE]: 'true', [REPOSITORY]: 'https://example.com/team/app.git'},
+    ];
+    let names: string[] = [];
+    let stamps: string[] = [];
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      await new Promise(resolve => setTimeout(resolve, 1500));
+      names = await Promise.all(
+        bases.map((base, index) => volumeMade(base, labelsOf[index])),
+      );
+      stamps = await Promise.all(
+        names.map(name =>
+          docker('volume', 'inspect', '-f', '{{.CreatedAt}}', name),
+        ),
+      );
+      if (new Set(stamps).size === 1) {
+        break;
+      }
+      for (const volume of volumes.splice(0)) {
+        await docker('volume', 'rm', '-f', volume);
+      }
+    }
+    if (new Set(stamps).size !== 1) {
+      console.log(
+        `AC-15: the creation times of the last try: ${stamps.join(' ')}`,
+      );
+    }
+    const rows = await rowsOrShown(shown =>
+      names.every(label => shown.some(each => each.label === label)),
+    );
+    deepStrictEqual(
+      {
+        sameSecond: new Set(stamps).size === 1,
+        order: rows
+          .map(each => each.label)
+          .filter(label => names.includes(label)),
+      },
+      {sameSecond: true, order: [...names].sort()},
+    );
+  });
+
+  it('F-0904 AC-22 (c6071-outside): volumes made outside the extension, with no label, with a repository label and no unique one, and with unique=false, are rows with their raw names, and one with the repository label and unique=true is the row of an extension-made volume, owner/repo, all with the file-symlink-directory icon', async () => {
+    await new Promise(resolve => setTimeout(resolve, 1500));
+    const github = 'https://github.com/Octocat/Linguist';
+    const unlabelled = await volumeMade('c6071-outside-none');
+    const repository = await volumeMade('c6071-outside-repository', {
+      [REPOSITORY]: github,
+    });
+    const notUnique = await volumeMade('c6071-outside-not-unique', {
+      [REPOSITORY]: github,
+      [UNIQUE]: 'false',
+    });
+    await volumeMade('c6071-outside-unique', {
+      [REPOSITORY]: github,
+      [UNIQUE]: 'true',
+    });
+    // The unique one is the row an extension-made volume with these labels shows (c167-labels): owner/repo.
+    const labels = [unlabelled, repository, notUnique, 'Octocat/Linguist'];
+    const rows = await rowsOrShown(shown =>
+      labels.every(label => shown.some(each => each.label === label)),
+    );
+    deepStrictEqual(
+      labels.map(label => {
+        const own = rows.find(each => each.label === label);
+        return {
+          label: own?.label,
+          description: own?.description,
+          icon: own?.icon,
+        };
+      }),
+      labels.map(label => ({
+        label,
+        description: '',
+        icon: 'file-symlink-directory',
+      })),
+    );
   });
 
   it('F-0904 AC-33 (c167-names): no row for vscode, and none for a name of exactly 64 hexadecimal digits in any case, while 63 digits, a prefix before 64 digits and a normal name with the anonymous label are rows', async () => {
