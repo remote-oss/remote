@@ -1023,7 +1023,7 @@ export function containerLifecycleOf(dependencies: {
       // The cache volume exists once a connect has passed trust and the pre-flight, whatever the build does next.
       const created = await askEngine(
         engine,
-        ['volume', 'create', VOLUME_NAME],
+        ['--context', 'default', 'volume', 'create', VOLUME_NAME],
         cancellation,
       );
       // A volume that is already there is what creating it was for: Podman, unlike Docker, fails to create one.
