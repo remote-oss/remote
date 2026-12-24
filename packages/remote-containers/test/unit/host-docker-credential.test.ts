@@ -9,7 +9,7 @@ import {
 } from 'node:fs';
 import {tmpdir, userInfo} from 'node:os';
 import path from 'node:path';
-import {localChannel} from 'lib-host';
+import {localChannel} from 'lib-host/testing/local-channel';
 import {describeHostScriptRuns} from '../../../../tools/platform-scope.ts';
 import {
   dockerHomeOf,

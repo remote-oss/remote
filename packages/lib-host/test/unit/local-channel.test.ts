@@ -13,11 +13,11 @@ import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {describeHostScriptRuns} from '../../../../tools/platform-scope.ts';
 import {
-  localChannel,
   type HostChannel,
   type ScriptOutcome,
   type ScriptRequest,
 } from '../../src/index.ts';
+import {localChannel} from '../../src/testing/local-channel.ts';
 
 const LINUX = {identity: 'this-machine', platform: 'linux'} as const;
 
