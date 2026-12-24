@@ -1144,6 +1144,11 @@ function effectiveSetting(entry: SettingEntry): unknown {
   );
 }
 
+/** Where this machine starts a process: its platform and its temporary folder. */
+function spawnPlacement(): {platform: NodeJS.Platform; temporary: string} {
+  return {platform: process.platform, temporary: os.tmpdir()};
+}
+
 /** The home folder of the host's Docker configuration: the user's profile on Windows, else the home of the editor's user. */
 function dockerHome(): string {
   return dockerHomeOf(process.platform, {
@@ -1989,8 +1994,9 @@ export async function activate(
             }
           : {}),
         engineFor: file =>
-          withEnvironment(nodeEngineHost(file), () =>
-            engineEnvironment(engineSources()),
+          withEnvironment(
+            nodeEngineHost(file, undefined, spawnPlacement()),
+            () => engineEnvironment(engineSources()),
           ),
         dockerPath: () => effectiveSetting(settings.dockerPath),
         dialogs: {
@@ -4868,11 +4874,11 @@ export async function activate(
                           {kind: 'none'},
                           options,
                         )
-                      : nodeEngineHost(route.file).run(
-                          argv,
-                          {kind: 'none'},
-                          options,
-                        ),
+                      : nodeEngineHost(
+                          route.file,
+                          undefined,
+                          spawnPlacement(),
+                        ).run(argv, {kind: 'none'}, options),
                   readText: file => readFile(file, 'utf8'),
                   environment: process.env,
                   logger: logger.child('compose'),

@@ -246,7 +246,7 @@ describe('the engine host through WSL (card containers-203, F-0207 BR-15)', () =
       {kind: 'none'},
       {workingDirectory: '/home/u/w', cancellation: NEVER},
     );
-    deepStrictEqual(seen.fake.started[0]?.programArguments?.slice(0, 4), [
+    deepStrictEqual(seen.fake.started[0]?.programArguments.slice(0, 4), [
       '-d',
       'Ubuntu',
       '--cd',

@@ -7,7 +7,6 @@ import {
   type ChildProcessByStdio,
   spawn as spawnProcess,
 } from 'node:child_process';
-import {tmpdir} from 'node:os';
 import type {Readable, Writable} from 'node:stream';
 import {spawnDirectoryOf} from 'lib-host';
 import type {
@@ -40,16 +39,22 @@ function processOf(child: Child): EngineProcess {
 /**
  * The `docker` at `dockerPath` over `child_process.spawn` (`start`), which runs it without a shell. A program the
  * platform refuses to start that way, such as a `.cmd` file on Windows, for which Node throws EINVAL at once, fails the
- * spawn as a missing program's start does. A run that names a working directory starts in it, except on Windows, in a
- * folder it cannot be started in (a segment ending in a dot or a space, or a path too long), where it starts in
- * `temporary`.
+ * spawn as a missing program's start does. A run that names a working directory starts in it; given `placement`, a
+ * folder the platform cannot start a process in (on Windows, a segment ending in a dot or a space, or a path too long)
+ * is replaced by the temporary folder.
  */
 export function nodeEngineHost(
   dockerPath: string,
   start: typeof spawnProcess = spawnProcess,
-  platform: NodeJS.Platform = process.platform,
-  temporary: string = tmpdir(),
+  placement?: {platform: NodeJS.Platform; temporary: string},
 ): EngineHost {
+  function startFolderOf(folder: string): string {
+    return placement === undefined
+      ? folder
+      : (spawnDirectoryOf(folder, placement.platform, placement.temporary)
+          .cwd ?? folder);
+  }
+
   function spawn(
     argv: readonly string[],
     options: EngineOptions,
@@ -64,14 +69,7 @@ export function nodeEngineHost(
           env: {...process.env, ...options.environment},
           ...(options.workingDirectory === undefined
             ? {}
-            : {
-                cwd:
-                  spawnDirectoryOf(
-                    options.workingDirectory,
-                    platform,
-                    temporary,
-                  ).cwd ?? options.workingDirectory,
-              }),
+            : {cwd: startFolderOf(options.workingDirectory)}),
         });
       } catch (refused) {
         resolve({kind: 'failed', detail: (refused as Error).message});

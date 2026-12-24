@@ -32,21 +32,21 @@ describe('the Docker CLI over child_process.spawn', () => {
     );
   });
 
-  /** What `spawn` was given as its options for a run on `platform` that names `workingDirectory`. */
+  /** What `spawn` was given as its options for a run that names `workingDirectory`, started with `placement`. */
   async function optionsOf(
     workingDirectory: string | undefined,
-    platform: NodeJS.Platform,
+    placement?: {platform: NodeJS.Platform; temporary: string},
   ): Promise<Record<string, unknown>> {
     let seen: Record<string, unknown> = {};
     const capturing = ((
-      _program: string,
-      _arguments: string[],
+      program: string,
+      argumentList: string[],
       given: object,
     ) => {
       seen = {...given};
       throw new Error('stop');
     }) as unknown as typeof spawn;
-    await nodeEngineHost('docker', capturing, platform, 'C:\\Temp').run(
+    await nodeEngineHost('docker', capturing, placement).run(
       ['version'],
       {kind: 'none'},
       {
@@ -58,18 +58,20 @@ describe('the Docker CLI over child_process.spawn', () => {
   }
 
   it('F-0413 AC-67: a run that names a working directory starts in it, and one that names none starts where the editor is', async () => {
-    const named = await optionsOf('/w', 'linux');
-    const none = await optionsOf(undefined, 'linux');
+    const named = await optionsOf('/w');
+    const none = await optionsOf(undefined);
     deepStrictEqual([named.cwd, 'cwd' in none], ['/w', false]);
   });
 
   it('F-0413 AC-67: on Windows a folder the system cannot start a process in is replaced by the temporary folder, and one it can is kept', async () => {
-    const trimmed = await optionsOf('C:\\work\\dir.', 'win32');
-    const long = await optionsOf(`C:\\${'a'.repeat(300)}`, 'win32');
-    const fine = await optionsOf('C:\\work\\dir', 'win32');
+    const windows = {platform: 'win32', temporary: 'C:\\Temp'} as const;
+    const trimmed = await optionsOf('C:\\work\\dir.', windows);
+    const long = await optionsOf(`C:\\${'a'.repeat(300)}`, windows);
+    const fine = await optionsOf('C:\\work\\dir', windows);
+    const linux = await optionsOf('/w', {platform: 'linux', temporary: '/tmp'});
     deepStrictEqual(
-      [trimmed.cwd, long.cwd, fine.cwd],
-      ['C:\\Temp', 'C:\\Temp', 'C:\\work\\dir'],
+      [trimmed.cwd, long.cwd, fine.cwd, linux.cwd],
+      ['C:\\Temp', 'C:\\Temp', 'C:\\work\\dir', '/w'],
     );
   });
 });
