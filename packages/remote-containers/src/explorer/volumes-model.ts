@@ -157,7 +157,7 @@ function rowOf(
         ? {
             icon: 'git-pull-request',
             text: `#${pullRequest}`,
-            link: `${pullAddress}/pull/${pullRequest}`,
+            link: `${pullAddress}/pulls/${pullRequest}`,
           }
         : {icon: 'git-pull-request', text: `#${pullRequest}`},
     );
