@@ -916,7 +916,7 @@
         {
           "command": "remote-containers.reopenInSSH",
           "group": "remote_30_dev-container_2_actions@7",
-          "when": "canReopenInSSH && !hideConnectCommands && !remote-containers:standingDown"
+          "when": "canReopenInSSH && !hideConnectCommands && !remote-containers:standingDown && false"
         },
         {
           "command": "remote-containers.reopenInTunnel",
