@@ -847,7 +847,7 @@ export async function runServerSteps(
   const installed = await installRelayScript(channel, dataFolder, cancellation);
   if (installed.kind === 'failed') {
     logger.info(`the relay script was not installed: ${installed.detail}`);
-    return failedWith(serverFailed());
+    return failedWith(cancelled());
   }
   const settingsWrite = await writeMachineSettings(
     channel,
