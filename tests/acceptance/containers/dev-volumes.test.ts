@@ -12,6 +12,7 @@ import {
 } from '../windows/harness.ts';
 import {
   answerDialog,
+  hoverCleared,
   notificationCentre,
   paneBodyHeight,
   paneExpanded,
@@ -21,6 +22,7 @@ import {
   rowDetails,
   type RowDetails,
   rowMenuAction,
+  rowTooltipLines,
   waitForDialog,
 } from '../windows/renderer.ts';
 
@@ -167,6 +169,12 @@ async function notified(start: string): Promise<boolean> {
   return (await notificationCentre('local')).some(text =>
     text.startsWith(start),
   );
+}
+
+/** The lines of the tooltip of the row `label`, read with no hover of an earlier look still shown. */
+async function tooltipOf(label: string): Promise<string[]> {
+  await hoverCleared('local', VOLUMES);
+  return rowTooltipLines('local', VOLUMES, label);
 }
 
 describe('the Dev Volumes view (card containers-167)', function () {
@@ -540,5 +548,84 @@ describe('the Dev Volumes view (card containers-167)', function () {
         ],
       ],
     );
+  });
+
+  it('F-0904 AC-7 (c6080-tooltip): the tooltip of a row has the source line of its kind, the age and the container line, and no other line', async () => {
+    // One second apart, so that no volume of an earlier row ties with these in the view's order.
+    await new Promise(resolve => setTimeout(resolve, 1500));
+    await volumeMade('c6080-github', {
+      [UNIQUE]: 'true',
+      [REPOSITORY]: 'https://github.com/Octocat/Linguist',
+    });
+    const webVolume = await volumeMade('c6080-web', {
+      [UNIQUE]: 'true',
+      [REPOSITORY]: 'https://example.com/team/app.git',
+    });
+    const gitVolume = await volumeMade('c6080-git', {
+      [UNIQUE]: 'true',
+      [REPOSITORY]: 'git://example.com/team/app.git',
+    });
+    const plain = await volumeMade('c6080-plain');
+    const labels = ['Octocat/Linguist', webVolume, gitVolume, plain];
+    await rowsWhen(
+      shown => labels.every(label => shown.some(each => each.label === label)),
+      60_000,
+    );
+    const read: Array<[string, boolean, ...string[]]> = [];
+    for (const label of labels) {
+      const [source = '', created = '', ...rest] = await tooltipOf(label);
+      read.push([source, created.endsWith(' ago'), ...rest]);
+    }
+    deepStrictEqual(read, [
+      ['https://github.com/Octocat/Linguist', true, 'None'],
+      ['https://example.com/team/app', true, 'None'],
+      ['git://example.com/team/app.git)', true, 'None'],
+      [plain, true, 'None'],
+    ]);
+  });
+
+  it('F-0904 AC-27 (c6080-mounting): the container line of a volume that several containers mount lists every one, the one made last first, a created one and a stopped one included', async () => {
+    const volume = await volumeMade('c6080-mounting');
+    const names = ['a', 'b', 'c'].map(each => runScopedName(`c6080-${each}`));
+    const mount = ['-v', `${volume}:/data`];
+    const image = variable('HARNESS_DEVCONTAINER_IMAGE');
+    containers.push(...names);
+    await docker(
+      'create',
+      '--name',
+      names[0] ?? '',
+      ...runLabelArguments(),
+      ...mount,
+      image,
+      'true',
+    );
+    await new Promise(resolve => setTimeout(resolve, 1500));
+    await docker(
+      'run',
+      '-d',
+      '--name',
+      names[1] ?? '',
+      ...runLabelArguments(),
+      ...mount,
+      image,
+      'sleep',
+      '600',
+    );
+    await docker('stop', '-t', '0', names[1] ?? '');
+    await new Promise(resolve => setTimeout(resolve, 1500));
+    await docker(
+      'run',
+      '-d',
+      '--name',
+      names[2] ?? '',
+      ...runLabelArguments(),
+      ...mount,
+      image,
+      'sleep',
+      '600',
+    );
+    await listing(volume);
+    const lines = await tooltipOf(volume);
+    deepStrictEqual(lines.at(-1), [...names].reverse().join(', '));
   });
 });
