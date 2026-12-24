@@ -12,7 +12,7 @@ import {launcherPath} from './paths.ts';
 export function launcherText(runtime: string, program: string): string {
   return [
     '#!/bin/sh',
-    `ELECTRON_RUN_AS_NODE=1 exec ${posixQuote(runtime)} ${posixQuote(program)} "$@"`,
+    `ELECTRON_RUN_AS_NODE=1 exec ${posixQuote(runtime)} ${posixQuote(program)} `,
     '',
   ].join('\n');
 }
