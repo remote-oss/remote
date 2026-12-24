@@ -4,6 +4,10 @@
  * server: a host is built from the one it is given, for that resolve alone.
  */
 
+import {
+  POSIX_DELIMITER,
+  WINDOWS_DELIMITER,
+} from '../compose/compose-file-list.ts';
 import {readdir, readFile} from 'node:fs/promises';
 import path from 'node:path';
 import type {DecodedTarget} from 'lib-authority';
@@ -175,6 +179,10 @@ export async function sshHostOf(
     return {kind: 'failed', detail: 'the SSH host names no user'};
   }
   const remoteUser: string = named;
+  const delimiter =
+    hostEnvironment.osPlatform === 'win32'
+      ? WINDOWS_DELIMITER
+      : POSIX_DELIMITER;
   const alias =
     outer !== undefined && 'kind' in outer.target
       ? hostAlias(outer.target)
@@ -247,7 +255,8 @@ export async function sshHostOf(
       hostOverrideStoreOf(channel, ports.newToken, NEVER),
       environment,
       logger,
-      ...(volume === undefined ? [] : [volume.rewrite]),
+      volume?.rewrite,
+      volume === undefined ? delimiter : undefined,
     );
   }
 

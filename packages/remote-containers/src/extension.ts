@@ -1619,7 +1619,8 @@ export async function activate(
       overrideStoreOf(context.globalStorageUri.fsPath),
       environment,
       logger,
-      ...(volume === undefined ? [] : [volume.rewrite]),
+      volume?.rewrite,
+      volume === undefined ? path.delimiter : undefined,
     );
   }
   /** The clone's trust confirmation over the editor: the profile's record, its modal, and our page about it. */
