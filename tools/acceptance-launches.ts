@@ -2353,6 +2353,7 @@ export function launchesOf(root: string): Launch[] {
       files: [
         'agent-reachable.test.ts',
         'agent-reconnect.test.ts',
+        'dotfiles-agent.test.ts',
         'gpg-agent.test.ts',
       ],
       environment: {GNUPGHOME: `${RUN_FOLDER_TOKEN}/gnupg`},
