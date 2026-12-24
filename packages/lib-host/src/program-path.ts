@@ -143,6 +143,27 @@ export function programOnPath(
 }
 
 /**
+ * Whether a folder of `PATH` holds the program `name`: on Windows, as `programOnPath` finds it; elsewhere, a regular file
+ * `name` in an absolute folder of `PATH`, never the current folder. Whether the file can be run is not asked.
+ */
+export function programFoundOnPath(
+  name: string,
+  environment: ProgramEnvironment,
+  lookup: ProgramLookup = NODE_PROGRAM_LOOKUP,
+): boolean {
+  if (lookup.windows) {
+    return programOnPath(name, environment, lookup) !== undefined;
+  }
+  if (name === '' || name.includes('/')) {
+    return false;
+  }
+  return (environment.PATH ?? '')
+    .split(':')
+    .filter(folder => path.posix.isAbsolute(folder))
+    .some(folder => lookup.isFile(path.posix.join(folder, name)));
+}
+
+/**
  * The program a setting names: an absolute path as given, a bare name as `programOnPath` finds it or not found, and
  * anything else relative, which is refused. A client that is not Windows starts the value as given.
  */

@@ -109,6 +109,7 @@ import {
   type HostProcess,
 } from './process-table.ts';
 import {progressStepOf, type WaitProgress} from './wait-progress.ts';
+import {posixPath} from './platform-forms.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -209,6 +210,8 @@ export interface AgentEvent {
   exitCode?: number | null;
   /** The names of the window's terminals, in order, as a `terminalNames` event listed them. */
   names?: string[];
+  /** The names of those terminals that are shown to the user, in order: a terminal made hidden counts once it is shown. */
+  shown?: string[];
   /** The window's untitled documents, as an `untitledDocuments` event read them. */
   documents?: UntitledDocument[];
   /** The window's forwarded ports, as a `tunnels` event listed them: environment tunnels are not among them. */
@@ -807,6 +810,23 @@ export function hostConnections(): Promise<
   );
 }
 
+/**
+ * Ends every `ssh` of this machine that holds a connection to the host container, as a lost connection ends it: the
+ * local connection server's in the shared mode, each window's own in the terminal mode, so the windows reconnect by
+ * themselves on every client. It gives how many it ended.
+ */
+export async function endHostSsh(): Promise<number> {
+  const ended = new Set(
+    (await hostConnections())
+      .filter(connection => connection.program === 'ssh')
+      .map(connection => connection.processId),
+  );
+  for (const processId of ended) {
+    process.kill(processId);
+  }
+  return ended.size;
+}
+
 /** Cuts the host container's network, as a lost network is cut; a row that cuts restores it in a `finally`. */
 export function cutHostNetwork(): void {
   cutNetwork(runCommand, variable('HARNESS_CONTAINER'));
@@ -1013,17 +1033,26 @@ export async function runShellTask(
   );
 }
 
+/** The `terminalNames` event of window `name`, which lists its terminals. */
+function terminalLists(name: string): Promise<AgentEvent | undefined> {
+  return readOnlyReport(
+    name,
+    'terminalNames',
+    'acceptance.agent.terminalNames',
+  );
+}
+
 /** The names of window `name`'s terminals, in order, as a `terminalNames` event listed them. */
 export async function terminalNames(name: string): Promise<string[]> {
-  return (
-    (
-      await readOnlyReport(
-        name,
-        'terminalNames',
-        'acceptance.agent.terminalNames',
-      )
-    )?.names ?? []
-  );
+  return (await terminalLists(name))?.names ?? [];
+}
+
+/**
+ * The names of the terminals of window `name` that are shown to the user, in order: the list of terminal tabs, without
+ * a terminal the extension made hidden, as its login terminal in the terminal mode is until it is shown.
+ */
+export async function shownTerminalNames(name: string): Promise<string[]> {
+  return (await terminalLists(name))?.shown ?? [];
 }
 
 /** The untitled documents of window `name`, in the order the editor lists them, as an `untitledDocuments` event read them. */
@@ -2650,6 +2679,16 @@ export function withoutActivity(state: {
 export async function activeEditorOf(name: string): Promise<string | null> {
   const file = (await reportedState(name))?.activeEditor;
   return file === undefined || file === null ? null : harnessFolderOf(file);
+}
+
+/**
+ * The path on the host of the file of window `name`'s active text editor as it reports now, or `null` when it has none.
+ * The window reports the file's fsPath, which is written with the client's separator, so a remote file reads
+ * `\home\harness\…` on a Windows client; its `/` form is the host's path on every client.
+ */
+export async function activeHostFileOf(name: string): Promise<string | null> {
+  const file = (await reportedState(name))?.activeEditor;
+  return file === undefined || file === null ? null : posixPath(file);
 }
 
 /** Whether window `name`'s workspace is trusted, as it reports now; it does not wait for the window's connect. */

@@ -31,6 +31,7 @@ const DONE_RESULT = {kind: 'done'} as const;
 /** A bridge whose attached runs are recorded in `calls` and done; it answers nothing else. */
 function recordingBridge(calls: AttachedCall[]): CliBridge {
   return {
+    onClient: true,
     // eslint-disable-next-line id-length -- the bridge's method is named up
     up: () => Promise.reject(new Error('the row never runs up')),
     runUserCommands: () =>

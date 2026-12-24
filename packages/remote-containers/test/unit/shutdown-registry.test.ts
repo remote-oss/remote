@@ -580,6 +580,27 @@ describe('the shutdown registry (card containers-68)', () => {
     );
   });
 
+  it('F-0410 6.1 step 5, AC-30 (card #6075): the end of a recovery connection stops the recovery container after the check, without removing it, though a clone connection on the same volume holds its dev container', async () => {
+    const {registry, advance, runs} = scene();
+    connect(
+      registry,
+      1,
+      'recovery',
+      {volumeName: 'broken', configFile: '/r/broken/.devcontainer.json'},
+      STOP,
+    );
+    connect(
+      registry,
+      2,
+      'reopened',
+      {volumeName: 'broken', folder: 'broken'},
+      {containerId: BEEF_ID, action: 'stop'},
+    );
+    registry.leasesChanged([2]);
+    await advance(CHECK_MILLISECONDS);
+    deepStrictEqual(runs, [`10s stop ${COFFEE_ID}`]);
+  });
+
   it('F-0705 BR-7 (card containers-155): an explored volume is looked up by its volume and the shared configuration, held by a connection of the same volume only, and never taken for another volume’s', async () => {
     const explored = {volumeName: 'data', configFile: '/t/devcontainer.json'};
     const other = {volumeName: 'more', configFile: '/t/devcontainer.json'};

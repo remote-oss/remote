@@ -161,6 +161,11 @@ export async function plainSsh(
   }
 }
 
+/** The dialog without a reason that a failed connect of `alias` shows. */
+export function reasonless(alias: string): string {
+  return `Could not establish connection to "${alias}".`;
+}
+
 /** What the user sees of a window after its connect: connected, the remote indicator, the toasts and the failure dialog. */
 export interface Outcome {
   connected: boolean;

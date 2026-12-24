@@ -1,5 +1,6 @@
 import {deepStrictEqual} from 'node:assert';
 import {setUserSetting} from '../windows/folder-windows.ts';
+import {skipWhereNoLocalServer} from '../windows/client-skips.ts';
 import {
   connectionLog,
   closeContained,
@@ -190,18 +191,6 @@ async function withConnectionLog<Result>(
 
 /** The name of the terminal that a failed attempt with an error hint leaves (F-2605). */
 const TROUBLESHOOTING = 'Session Troubleshooting';
-
-/**
- * Skips the row on a Windows client, which never uses the shared local connection server: the extension reads
- * `remote.SSH.useLocalServer` as false there, so a row about that mode would meet the terminal mode instead (its
- * questions are asked in the editor through each window's own ssh). That is Windows limitation #3943: the skip goes
- * when it lifts.
- */
-function skipWhereNoLocalServer(context: Mocha.Context): void {
-  if (process.platform === 'win32') {
-    context.skip();
-  }
-}
 
 describe('the login terminal of the terminal mode (card coverage-82)', function () {
   this.timeout(300_000);

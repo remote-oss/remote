@@ -53,6 +53,7 @@ import {
   wholeTableOf,
 } from '../windows/troubleshooting-support.ts';
 import {hintRecords, waitForRecords} from '../windows/hint-store.ts';
+import {skipWhereNoLocalServer} from '../windows/client-skips.ts';
 
 /** The setting that names the install folder. */
 const SETTING = 'remote.SSH.serverInstallPath';
@@ -822,7 +823,8 @@ describe('the install location the user setting picks (card #2487)', function ()
     }
   });
 
-  it('F-2407 AC-15 (c2487-inertchange-part): a changed value at a connected window shows nothing and creates nothing, and a reload while the connection server runs keeps the old folder', async () => {
+  it('F-2407 AC-15 (c2487-inertchange-part): a changed value at a connected window shows nothing and creates nothing, and a reload while the connection server runs keeps the old folder', async function () {
+    skipWhereNoLocalServer(this);
     await freshHost();
     const prior = `${HOME}/cust15`;
     const now = `${HOME}/cust15b`;
@@ -863,7 +865,8 @@ describe('the install location the user setting picks (card #2487)', function ()
     }
   });
 
-  it('F-2407 AC-16 (c2487-newvalue): after the connection server for the host is ended, the reconnect checks and uses the new value, and the old folder is still on the host', async () => {
+  it('F-2407 AC-16 (c2487-newvalue): after the connection server for the host is ended, the reconnect checks and uses the new value, and the old folder is still on the host', async function () {
+    skipWhereNoLocalServer(this);
     await freshHost();
     const prior = `${HOME}/cust16`;
     const now = `${HOME}/cust16b`;
@@ -1304,7 +1307,8 @@ describe('the install location the user setting picks (card #2487)', function ()
     });
   });
 
-  it('F-2407 AC-23 (c2487-reconnectcheck-part): the reconnect at a value that fails the check makes no SSH connection, opens the troubleshooting terminal, shows no refusal dialog, and gives core NotAvailable, not handled', async () => {
+  it('F-2407 AC-23 (c2487-reconnectcheck-part): the reconnect at a value that fails the check makes no SSH connection, opens the troubleshooting terminal, shows no refusal dialog, and gives core NotAvailable, not handled', async function () {
+    skipWhereNoLocalServer(this);
     await freshHost();
     const good = `${HOME}/cust23`;
     const refused = 'relative/inst';
