@@ -4,13 +4,18 @@
  */
 
 import {deepStrictEqual} from 'node:assert';
-import {closeWindow, commandsOf, variable} from '../windows/harness.ts';
+import {
+  closeWindow,
+  commandsOf,
+  windowNames,
+  variable,
+} from '../windows/harness.ts';
 import {
   DESKTOP_DISTRO,
+  indicatorSettled,
   inDesktopDistro,
-  wslFolderWindow,
+  openWslFolder,
 } from './desktop-wsl-support.ts';
-import {indicatorOf} from '../wsl/wsl-windows-support.ts';
 
 describe('Dev Containers in a Remote - WSL window on Docker Desktop (card #5944)', function () {
   this.timeout(900_000);
@@ -30,31 +35,38 @@ describe('Dev Containers in a Remote - WSL window on Docker Desktop (card #5944)
       'cat "$HOME/.docker/config.json" 2>/dev/null || echo none',
     );
     console.log(`the distro's ~/.docker/config.json: ${configuration}`);
-    let name: string | undefined;
+    const window = 'c5944-desktop-wsl';
     try {
-      name = await wslFolderWindow(folder);
-      deepStrictEqual(
-        {
-          engine: inDesktopDistro(
-            'docker',
-            'info',
-            '--format',
-            '{{.OperatingSystem}}',
-          ),
-          indicator: await indicatorOf(name),
-          reopens: (await commandsOf(name, 'remote-containers.')).includes(
+      let opened = true;
+      const name = await openWslFolder(folder).catch(() => {
+        opened = false;
+        return undefined;
+      });
+      const read = {
+        engine: inDesktopDistro(
+          'docker',
+          'info',
+          '--format',
+          '{{.OperatingSystem}}',
+        ),
+        opened,
+        indicator: name === undefined ? '' : await indicatorSettled(name),
+        reopens:
+          name !== undefined &&
+          (await commandsOf(name, 'remote-containers.')).includes(
             'remote-containers.reopenInContainer',
           ),
-        },
-        {
-          engine: 'Docker Desktop',
-          indicator: `WSL: ${DESKTOP_DISTRO}`,
-          reopens: true,
-        },
-      );
+      };
+      console.log(`what the window read: ${JSON.stringify(read)}`);
+      deepStrictEqual(read, {
+        engine: 'Docker Desktop',
+        opened: true,
+        indicator: `WSL: ${DESKTOP_DISTRO}`,
+        reopens: true,
+      });
     } finally {
-      if (name !== undefined) {
-        await closeWindow(name);
+      if (windowNames().includes(window)) {
+        await closeWindow(window);
       }
       inDesktopDistro('rm', '-rf', folder);
     }

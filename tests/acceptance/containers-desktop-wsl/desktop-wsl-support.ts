@@ -23,18 +23,38 @@ export function inDesktopDistro(...command: string[]): string {
   return inDistro(DESKTOP_DISTRO, ...command);
 }
 
-/**
- * Opens `folder` of the Docker Desktop distro in a new Remote - WSL window, named by the folder's last part, and waits
- * until the window's indicator names the distro; gives the window's name.
- */
-export async function wslFolderWindow(folder: string): Promise<string> {
+/** Starts opening `folder` of the Docker Desktop distro in a new Remote - WSL window, named by the folder's last part, and waits for the window's agent; gives the window's name. */
+export async function openWslFolder(folder: string): Promise<string> {
   const name = path.posix.basename(folder);
   await openAddress(`vscode-remote://wsl+${DESKTOP_DISTRO}${folder}`, name);
+  return name;
+}
+
+/** Waits until the indicator of window `name` names the Docker Desktop distro, and fails when it does not within the connect time. */
+async function connectedToDesktopDistro(name: string): Promise<void> {
   await waitFor(
     `window ${name} to connect to ${DESKTOP_DISTRO}`,
     async () =>
       (await indicatorOf(name)).includes(indicatorFor(DESKTOP_DISTRO)),
     CONNECT_MILLISECONDS,
   );
+}
+
+/**
+ * The indicator of window `name` once it names the Docker Desktop distro, or what it reads after the connect time: a
+ * value for a row to compare, never a failure of its own.
+ */
+export async function indicatorSettled(name: string): Promise<string> {
+  await connectedToDesktopDistro(name).catch(() => undefined);
+  return indicatorOf(name);
+}
+
+/**
+ * Opens `folder` of the Docker Desktop distro in a new Remote - WSL window and waits until its indicator names the
+ * distro; gives the window's name. A row whose Given is the connection uses this and fails where it does not connect.
+ */
+export async function wslFolderWindow(folder: string): Promise<string> {
+  const name = await openWslFolder(folder);
+  await connectedToDesktopDistro(name);
   return name;
 }

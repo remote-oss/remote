@@ -206,6 +206,10 @@
     "tools/acceptance-display-reporter.ts": ["exports"],
     // Card #5922 part 1: the F-1005 support module's exports have no reader until parts 2 onward (#5923 to #5927) land; the last consuming part removes this entry.
     "tests/acceptance/windows/docker-credentials-support.ts": ["exports"],
+    // Card #5944: `wslFolderWindow` has no reader until the rows of #5927 and #5943 land on the launch `containers-dwsl`; the last of them removes this entry.
+    "tests/acceptance/containers-desktop-wsl/desktop-wsl-support.ts": [
+      "exports",
+    ],
   },
   // System tools the tests and checks run, which no package provides.
   "ignoreBinaries": [
