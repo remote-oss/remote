@@ -1361,6 +1361,19 @@ helper's record (the claim is atomic and the starter's hello window counts as al
   run the action, before the action, so a hello during it is answered `ending`. `actionBound` is the longest the action
   may take. Area C uses about 10 s and an `actionBound` of 12 s, the register answer's bound (F-0417 AC-43,
   ruling-2645-register-reply). `graceAfterLastLease` and `idleAfterLastLease` have no action: their bound is 0.
+  - **Pending work keeps the helper serving** (ruling on #6051; shape agreed with proteus on the card). A message
+    handler may report pending work through an optional `pending?(): boolean`. A handler without it is never pending.
+    When the check comes due and `pending()` is true, the helper doesn't commit to ending:
+    - it arms the same wait again;
+    - it goes on welcoming hellos and serving leases, so a new lease lands in the same handler and the pending work
+      sees it;
+    - it logs each re-arm with its count.
+
+    The helper commits only when a check finds no lease and nothing pending. The action then has nothing left to wait
+    for, and it ends within `actionBound`, the wait a refused client relies on before it starts another helper.
+  - **The handler bounds its own pending work:** `pending()` turns false within the handler's own bound, and lib-helper
+    sets no ceiling. Area C's shutdown handler is pending while a check or a lookup is scheduled, and its bound is the
+    lookup's 12 attempts 10 s apart, 120 s. It's the only handler with `pending`, so SSH and WSL end as before.
 - `idleAfterLastLease(ms)`: as the grace, for the relay's 30 to 60 s (F-8103 BR-6).
 
 ### X3 registry (pure decisions, file access through a port)
