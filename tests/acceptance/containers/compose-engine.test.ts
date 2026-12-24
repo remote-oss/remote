@@ -98,7 +98,7 @@ describe('the Compose that a connect runs with (card containers-143, part B)', f
     );
   });
 
-  it('F-0201 AC-44, AC-45, AC-51 (c143-dialogs): with no plugin, the default program missing shows the single line, another missing program is named as written, one that cannot run shows S135, and no container, volume or window change follows', async function () {
+  it('F-0201 AC-44, AC-45, AC-51, F-0413 AC-25 (c143-dialogs): with no plugin, the default program missing shows the single line, another missing program is named as written, one that cannot run shows S135, and no container, volume or window change follows', async function () {
     skipUntilEngineFakes(this);
     await setUserSetting(DOCKER_PATH, dockerWithoutPlugin());
     const folder = composeFolder({name: 'c143-dialogs', place: 'devcontainer'});
@@ -135,6 +135,10 @@ describe('the Compose that a connect runs with (card containers-143, part B)', f
         ]),
         afterwards,
         shown[0]?.kind,
+        shown[1]?.kind,
+        [shown[1]?.message ?? '', shown[1]?.details ?? ''].every(
+          line => !line.includes('Docker Compose returned an error.'),
+        ),
       ],
       [
         [
@@ -182,6 +186,8 @@ describe('the Compose that a connect runs with (card containers-143, part B)', f
         ],
         {remote: null, containers: []},
         'error',
+        'error',
+        true,
       ],
     );
   });
