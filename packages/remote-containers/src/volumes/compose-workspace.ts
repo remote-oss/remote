@@ -10,16 +10,16 @@ import {
 } from '../config/configuration-text.ts';
 
 /**
- * The `--mount` values of `up` for the configuration `configText` of a clone: for a Compose configuration the volume
- * at the workspace, as a volume of the host and not of the project; none for any other, whose `workspaceMount` the
- * rewrite sets.
+ * The `--mount` of `up` for the configuration `configText` of a clone: for a Compose configuration the volume at the
+ * workspace, as a volume of the host and not of the project; none for any other, whose `workspaceMount` the rewrite
+ * sets.
  */
-export function composeWorkspaceMountsOf(
+export function composeWorkspaceMountOf(
   configText: string,
   workspace: VolumeWorkspace,
-): string[] {
+): string | undefined {
   const configuration = parseConfiguration(configText);
   return configuration !== undefined && isComposeConfiguration(configuration)
-    ? [`${workspace.workspaceMount},external=true`]
-    : [];
+    ? `${workspace.workspaceMount},external=true`
+    : undefined;
 }
