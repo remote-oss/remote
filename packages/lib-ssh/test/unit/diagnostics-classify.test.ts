@@ -295,6 +295,32 @@ describe('classify (the kind, reason and hints of one failed run)', () => {
     );
   });
 
+  it("F-2105.AC-14 (BR-10), F-2310 AC-12: in a terminal, ssh's own banner timeout line, with or without scp's prefix, names the timeout reason, and the connection's own line, which has not the words Connection timed out, and the banner words inside another line do not", () => {
+    const named = [
+      'Connection timed out during banner exchange',
+      'scp: Connection timed out during banner exchange',
+    ];
+    const unnamed = [
+      'Connection to 127.0.0.1 port 2222 timed out',
+      'Connection to UNKNOWN port 65535 timed out',
+      'Proceed? Connection timed out during banner exchange',
+    ];
+    deepStrictEqual(
+      [
+        ...named.map(line =>
+          classifyRun([line], 255, 'connection', 'terminal'),
+        ),
+        ...unnamed.map(line =>
+          classifyRun([line], 255, 'connection', 'terminal'),
+        ),
+      ],
+      [
+        ...named.map(() => offline('timeout', 'S137')),
+        ...unnamed.map(() => classifyRun([], 255, 'connection', 'terminal')),
+      ],
+    );
+  });
+
   it('F-2105.AC-14: the other-case text gives no timeout reason', () => {
     deepStrictEqual(
       classifyRun(

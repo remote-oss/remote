@@ -12,6 +12,7 @@ import {
   inWindow,
   isOpen,
   openWindowNames,
+  relaunchEditor,
   runScopedName,
   waitFor,
 } from '../windows/harness.ts';
@@ -23,9 +24,42 @@ import {
   toastsOfPages,
   viewRows,
 } from '../windows/renderer.ts';
+import {
+  fillVolume,
+  surfaceTexts,
+  VOLUME_CONTENTS,
+} from '../windows/volume-contents.ts';
 
 /** The explore window is named after the folder `/volume`. */
 const WINDOW = 'volume';
+
+/** Waits until the Volumes view of window `name` lists `volume`. */
+async function listed(volume: string, name: string): Promise<void> {
+  await waitFor(
+    `the Volumes view to list ${volume}`,
+    async () => {
+      await inWindow(name, `${VOLUMES_VIEW.id}.focus`);
+      return ((await viewRows(name, VOLUMES_VIEW.title)) ?? []).some(shown =>
+        shown.label.includes(volume),
+      );
+    },
+    120_000,
+  );
+}
+
+/** Removes the explore containers of `volume`, then the volume. */
+async function removed(volume: string): Promise<void> {
+  const explorers = await docker(
+    'ps',
+    '-aq',
+    '--filter',
+    `label=vsch.local.volume=${volume}`,
+  );
+  if (explorers !== '') {
+    await docker('rm', '-f', ...explorers.split('\n'));
+  }
+  await docker('volume', 'rm', '-f', volume);
+}
 
 describe('F-0603 Explore in a Dev Container from a volume row (#3826)', function () {
   this.timeout(1_800_000);
@@ -40,16 +74,7 @@ describe('F-0603 Explore in a Dev Container from a volume row (#3826)', function
     const volume = runScopedName('c3826-explore');
     await docker('volume', 'create', volume);
     try {
-      await waitFor(
-        `the Volumes view to list ${volume}`,
-        async () => {
-          await inWindow('local', `${VOLUMES_VIEW.id}.focus`);
-          return ((await viewRows('local', VOLUMES_VIEW.title)) ?? []).some(
-            shown => shown.label.includes(volume),
-          );
-        },
-        120_000,
-      );
+      await listed(volume, 'local');
       await inWindow('local', 'notifications.clearAll');
       const before = openWindowNames().length;
       await rowMenuAction('local', VOLUMES_VIEW.title, volume, EXPLORE);
@@ -99,16 +124,43 @@ describe('F-0603 Explore in a Dev Container from a volume row (#3826)', function
         ['Inspect Volume', true, ['Connecting to Dev Container (show log)']],
       );
     } finally {
-      const explorers = await docker(
-        'ps',
-        '-aq',
-        '--filter',
-        `label=vsch.local.volume=${volume}`,
-      );
-      if (explorers !== '') {
-        await docker('rm', '-f', ...explorers.split('\n'));
-      }
-      await docker('volume', 'rm', '-f', volume);
+      await removed(volume);
     }
+  });
+
+  it('F-0504 AC-16 (c5826-explore-row): Explore in Dev Container on a Dev Volumes row, for each of the five contents, shows no text with "Inspect Dev Container"', async () => {
+    const shown: Array<[string, string[]]> = [];
+    for (const [kind, script] of VOLUME_CONTENTS) {
+      const local = await relaunchEditor(
+        {},
+        'a local window with the Volumes view, since an explore window takes the one before away',
+      );
+      const volume = runScopedName(`c-5826-${kind}`);
+      await docker('volume', 'create', volume);
+      try {
+        await fillVolume(volume, script);
+        await listed(volume, local);
+        await rowMenuAction(local, VOLUMES_VIEW.title, volume, EXPLORE);
+        await waitFor(
+          'the explore window to open',
+          () => Promise.resolve(isOpen(WINDOW)),
+          300_000,
+        );
+        await connectedToContainer(WINDOW, 900_000);
+        shown.push([
+          kind,
+          (await surfaceTexts(WINDOW)).filter(text =>
+            text.includes('Inspect Dev Container'),
+          ),
+        ]);
+        await closeWindow(WINDOW);
+      } finally {
+        await removed(volume);
+      }
+    }
+    deepStrictEqual(
+      shown,
+      VOLUME_CONTENTS.map(([kind]) => [kind, []]),
+    );
   });
 });

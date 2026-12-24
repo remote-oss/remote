@@ -39,6 +39,8 @@ export interface RelayRequest {
   dialer?: Dialer;
   /** Told each time a relayed connection ends, once the relay is open. */
   onConnectionClosed: () => void;
+  /** Told each time a connection through the open relay reaches the container, with its number: 1 for the first. */
+  onConnectionOpened: (ordinal: number) => void;
 }
 
 /** An open relay. */
@@ -55,12 +57,18 @@ function watchedDialer(
   dialer: Dialer,
   armed: () => boolean,
   onConnectionClosed: () => void,
+  onConnectionOpened: (ordinal: number) => void,
 ): Dialer {
+  let opened = 0;
   return {
     dial: async target => {
       // A connection dialed while the relay was still being proven is a probe, whenever it ends.
       const counts = armed();
       const connection = await dialer.dial(target);
+      if (counts) {
+        opened += 1;
+        onConnectionOpened(opened);
+      }
       connection.onClose(() => {
         if (counts) {
           onConnectionClosed();
@@ -116,6 +124,7 @@ export async function openHostRelay(
       ),
     () => armed,
     request.onConnectionClosed,
+    request.onConnectionOpened,
   );
   const skipped = new Set<number>();
   for (let attempt = 0; ; attempt++) {

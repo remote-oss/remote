@@ -327,6 +327,7 @@ describe("the lookup of the host's configuration", () => {
       port: '22',
       localForwards: [],
       clearAllForwardings: false,
+      proxied: false,
     });
   });
 

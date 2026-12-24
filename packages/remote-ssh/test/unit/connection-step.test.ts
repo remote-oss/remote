@@ -60,6 +60,7 @@ const RUN_FACTS = {
     port: '22',
     localForwards: [],
     clearAllForwardings: false,
+    proxied: false,
   },
 };
 
