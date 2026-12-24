@@ -23,7 +23,7 @@ interface Scripted {
 /** What the editor was asked to show. */
 interface ShownRequest {
   kind: 'pick' | 'input';
-  request: PickRequest | {placeholder: string};
+  request: PickRequest | {placeholder: string; message?: string};
   signal: AbortSignal;
 }
 
@@ -50,7 +50,7 @@ class ScriptedEditor implements PromptEditor {
   }
 
   maskedInput(
-    request: {placeholder: string},
+    request: {placeholder: string; message?: string},
     cancellation: AbortSignal,
   ): Promise<string | undefined> {
     return this.answer('input', request, cancellation);
@@ -140,6 +140,29 @@ describe('the login terminal questions: shown to the user', () => {
     deepStrictEqual(
       [context.editor.shown[0]?.kind, context.editor.shown[0]?.request],
       ['input', {placeholder: '<Enter password for alex@dev>'}],
+    );
+  });
+
+  it("F-2310 AC-7: a password asked again after ssh's deny line has that line as its message, past a debug line, while the first and another host's have none", async () => {
+    const context = setup([{value: 'a'}, {value: 'b'}, {value: 'c'}]);
+    context.onQuestion(PASSWORD_TEXT);
+    await until(() => context.sent.length === 1);
+    context.onQuestion(
+      `\nPermission denied, please try again.\ndebug1: next\n${PASSWORD_TEXT}`,
+    );
+    await until(() => context.sent.length === 2);
+    context.onQuestion("\nbob@other's password: ");
+    await until(() => context.sent.length === 3);
+    deepStrictEqual(
+      context.editor.shown.map(each => each.request),
+      [
+        {placeholder: '<Enter password for alex@dev>'},
+        {
+          placeholder: '<Enter password for alex@dev>',
+          message: 'Permission denied, please try again.',
+        },
+        {placeholder: '<Enter password for bob@other>'},
+      ],
     );
   });
 

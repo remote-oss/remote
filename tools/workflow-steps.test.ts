@@ -1,5 +1,11 @@
 import {deepStrictEqual} from 'node:assert';
-import {runStepScript, stepScript, workflowText} from './workflow-steps.ts';
+import {
+  nonEmptyLines,
+  runPowerShellStepScript,
+  runStepScript,
+  stepScript,
+  workflowText,
+} from './workflow-steps.ts';
 
 /** A workflow of two jobs, one without steps, whose named steps are a script, a second of that name, and an action. */
 const WORKFLOW = [
@@ -39,6 +45,16 @@ describe("a workflow step's script, read by its name", () => {
   });
 });
 
+describe('the non-empty lines of a text', () => {
+  it('splits on LF and on CR LF, as pwsh writes its lines on Windows, and drops the empty lines', () => {
+    deepStrictEqual(nonEmptyLines('one\r\ntwo\n\r\nthree\n'), [
+      'one',
+      'two',
+      'three',
+    ]);
+  });
+});
+
 describe("a step's script, run over stand-ins", () => {
   it('runs in bash -e after its stand-ins, which record their calls, with the environment given', () => {
     deepStrictEqual(
@@ -53,6 +69,29 @@ describe("a step's script, run over stand-ins", () => {
 
   it('gives no calls when the script calls no stand-in', () => {
     deepStrictEqual(runStepScript('', 'echo alone', {}), {
+      status: 0,
+      lines: ['alone'],
+      calls: [],
+    });
+  });
+});
+
+describe("a pwsh step's script, run over stand-ins", function () {
+  this.timeout(30_000);
+
+  it("runs in pwsh with $ErrorActionPreference 'stop' after its stand-ins, which record their calls, with the environment given", () => {
+    deepStrictEqual(
+      runPowerShellStepScript(
+        "function tool { Add-Content -LiteralPath $env:PROBE_CALLS -Value ($args -join ' '); $env:GREETING }",
+        "tool one two\nGet-Item -LiteralPath (Join-Path $env:PROBE_CALLS 'nowhere')\n'never'",
+        {GREETING: 'hello'},
+      ),
+      {status: 1, lines: ['hello'], calls: ['one two']},
+    );
+  });
+
+  it('gives no calls when the script calls no stand-in', () => {
+    deepStrictEqual(runPowerShellStepScript('', "'alone'", {}), {
       status: 0,
       lines: ['alone'],
       calls: [],

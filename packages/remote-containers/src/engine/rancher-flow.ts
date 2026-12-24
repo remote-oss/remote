@@ -70,6 +70,12 @@ async function rancherFlowOnce(
   if ((await rancherOffer(offer, mode)) !== 'startRancher') {
     return 'declined';
   }
-  const ended = await startRancher(rancher, check, errorText, cancellation);
+  const ended = await startRancher(
+    rancher,
+    check,
+    errorText,
+    cancellation,
+    rancher.now(),
+  );
   return ended.kind === 'ok' ? 'started' : 'declined';
 }

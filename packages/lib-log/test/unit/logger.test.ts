@@ -68,4 +68,15 @@ describe('logger (card log-01 table)', () => {
     logger.info('pw hunter2');
     strictEqual(sink.lines[0]?.message, 'pw [redacted]');
   });
+
+  it('card #5828: logger with readable: () => [name]; info(name = value) keeps the name of 32 characters and marks the value', () => {
+    const sink = new MemorySink();
+    const name = `remote.SSH.${'k'.repeat(32)}`;
+    const logger = createLogger(sink, {
+      minimumLevel: () => 'trace',
+      readable: () => [name],
+    });
+    logger.info(`${name} = "${'v'.repeat(32)}"`);
+    strictEqual(sink.lines[0]?.message, `${name} = "[redacted]"`);
+  });
 });

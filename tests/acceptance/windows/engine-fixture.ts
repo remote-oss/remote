@@ -4,6 +4,7 @@
  */
 
 import {type ChildProcess, execFile, spawn} from 'node:child_process';
+import {userInfo} from 'node:os';
 import * as network from 'node:net';
 import {
   chmodSync,
@@ -17,7 +18,15 @@ import {
 } from 'node:fs';
 import path from 'node:path';
 import {promisify} from 'node:util';
-import {downloadHostArguments} from '../../../tools/acceptance-downloads.ts';
+import {
+  DOWNLOADS_LOOPBACK_LINE,
+  downloadHostArguments,
+  downloadsNamePinCommand,
+  undoneOnFailure,
+} from '../../../tools/acceptance-downloads.ts';
+import {pinnedSshServer} from '../../../tools/acceptance-ssh-client.ts';
+import {runCommand} from '../../../tools/command-runner.ts';
+import {REPOSITORY_ROOT} from '../../../tools/repository.ts';
 import {SECOND_ENGINE_IMAGE} from '../../../tools/acceptance-second-engine.ts';
 import {rowsWhen, VIEW} from './dev-containers-view.ts';
 import {enginePublication} from './engine-publish.ts';
@@ -36,6 +45,7 @@ import {
   inWindow,
   onContainerAs,
   openWindow,
+  windowEvents,
   restoreUserSettings,
   runLabelArguments,
   runScopedName,
@@ -1038,5 +1048,198 @@ export async function sshEngineHost(): Promise<SshEngineHost> {
       writeFileSync(config, original);
       await engine.stop();
     },
+  };
+}
+
+/** A host of a Remote - SSH window that is the machine of the run itself: a pinned sshd, run as the run's user. */
+export interface RunnerSshHost {
+  /** The `Host` name of the run's ssh_config that reaches the runner. */
+  alias: string;
+  /** The folder of window `name` on the runner. */
+  folderOf(name: string): string;
+  /** Opens window `name`, on `folderOf(name)`, from the local window. */
+  open(name: string): Promise<void>;
+  /** The output of `command` run on the runner. */
+  inHost(...command: string[]): Promise<string>;
+  /** The last lines of the sshd's own log. */
+  sshdLog(): string[];
+  /** Stops the sshd and puts the run's ssh_config back. */
+  stop(): Promise<void>;
+}
+
+/** The `Host` name `runnerSshHost` gives the runner in the run's ssh_config. */
+const RUNNER_HOST_ALIAS = 'runner-host';
+
+/** A port nothing listens on at the moment: the system's own choice on the loopback. */
+function freeLoopbackPort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const probe = network.createServer();
+    probe.once('error', reject);
+    probe.listen(0, '127.0.0.1', () => {
+      const {port} = probe.address() as network.AddressInfo;
+      probe.close(() => {
+        resolve(port);
+      });
+    });
+  });
+}
+
+/** Whether something accepts a connection on the loopback at `port`. */
+function listensOn(port: number): Promise<boolean> {
+  return new Promise(resolve => {
+    const probe = network.connect(port, '127.0.0.1');
+    probe.once('connect', () => {
+      probe.destroy();
+      resolve(true);
+    });
+    probe.once('error', () => {
+      resolve(false);
+    });
+  });
+}
+
+/**
+ * Makes the download host's name resolve on the runner, which is the client and the host at once: the CLI-source editor's
+ * template names the host as `downloads`, a name only the engine's containers get through `--add-host`. Writes a line to
+ * the run's output for the change and for its undoing, and gives the function that puts the hosts file back.
+ */
+async function pinDownloadsName(): Promise<() => Promise<void>> {
+  async function change(pinned: boolean): Promise<void> {
+    await execFileAsync('sudo', [
+      '-n',
+      'sh',
+      '-c',
+      downloadsNamePinCommand(pinned),
+    ]);
+    console.log(
+      pinned
+        ? `the runner's /etc/hosts gained "${DOWNLOADS_LOOPBACK_LINE}": the CLI template's name for the download host`
+        : `the runner's /etc/hosts lost "${DOWNLOADS_LOOPBACK_LINE}"`,
+    );
+  }
+  await change(true);
+  return () => change(false);
+}
+
+/**
+ * Starts the pinned OpenSSH server as the run's user on the loopback, authorising the run's key for that user, and adds
+ * a `Host` block for it to the run's ssh_config. A window opened on the alias is a Remote - SSH window whose host is the
+ * runner: its folders are the runner's, and the Docker its commands reach is the runner's own.
+ */
+export async function runnerSshHost(): Promise<RunnerSshHost> {
+  const unpinDownloads = await pinDownloadsName();
+  return undoneOnFailure(unpinDownloads, () =>
+    startRunnerSshHost(unpinDownloads),
+  );
+}
+
+/** The sshd and the `Host` block of `runnerSshHost`, started once the download host's name is pinned. */
+async function startRunnerSshHost(
+  unpinDownloads: () => Promise<void>,
+): Promise<RunnerSshHost> {
+  const runFolder = variable('HARNESS_RUN_FOLDER');
+  const folder = path.join(runFolder, 'runner-sshd');
+  mkdirSync(folder, {recursive: true});
+  const sshd = pinnedSshServer(runCommand, REPOSITORY_ROOT);
+  const hostKey = path.join(folder, 'host_ed25519');
+  await execFileAsync(path.join(path.dirname(sshd), 'ssh-keygen'), [
+    '-q',
+    '-t',
+    'ed25519',
+    '-N',
+    '',
+    '-f',
+    hostKey,
+  ]);
+  const authorizedKeys = path.join(folder, 'authorized_keys');
+  copyFileSync(path.join(runFolder, 'id_ed25519.pub'), authorizedKeys);
+  const port = await freeLoopbackPort();
+  const sshdConfig = path.join(folder, 'sshd_config');
+  writeFileSync(
+    sshdConfig,
+    [
+      `Port ${String(port)}`,
+      'ListenAddress 127.0.0.1',
+      `HostKey ${hostKey}`,
+      `PidFile ${folder}/sshd.pid`,
+      `AuthorizedKeysFile ${authorizedKeys}`,
+      'StrictModes no',
+      'PasswordAuthentication no',
+      'PubkeyAuthentication yes',
+      '',
+    ].join('\n'),
+  );
+  const server = spawn(
+    sshd,
+    ['-D', '-f', sshdConfig, '-E', path.join(folder, 'sshd.log')],
+    {stdio: 'ignore'},
+  );
+  const config = variable('HARNESS_SSH_CONFIG');
+  const original = readFileSync(config, 'utf8');
+  const forwardSlashes = runFolder.replaceAll('\\', '/');
+  async function stop(): Promise<void> {
+    writeFileSync(config, original);
+    server.kill();
+    await unpinDownloads();
+  }
+  try {
+    await waitFor(
+      'the runner’s sshd to accept connections',
+      () => listensOn(port),
+      30_000,
+    );
+  } catch (error) {
+    await stop();
+    throw error;
+  }
+  writeFileSync(
+    config,
+    `${original}${original.endsWith('\n') ? '' : '\n'}${[
+      `Host ${RUNNER_HOST_ALIAS}`,
+      '  HostName 127.0.0.1',
+      `  Port ${String(port)}`,
+      `  User ${userInfo().username}`,
+      `  IdentityFile ${forwardSlashes}/id_ed25519`,
+      '  IdentitiesOnly yes',
+      '  IdentityAgent none',
+      '  StrictHostKeyChecking accept-new',
+      '  BatchMode yes',
+      '  ConnectTimeout 10',
+      `  UserKnownHostsFile ${forwardSlashes}/known_hosts_runner_host`,
+      '',
+    ].join('\n')}`,
+  );
+  function folderOf(name: string): string {
+    return path.posix.join(forwardSlashes, 'runner-host-folders', name);
+  }
+  return {
+    alias: RUNNER_HOST_ALIAS,
+    folderOf,
+    open: async name => {
+      mkdirSync(folderOf(name), {recursive: true});
+      await inWindow(
+        'local',
+        'acceptance.agent.openWindow',
+        `vscode-remote://ssh-remote+${RUNNER_HOST_ALIAS}${folderOf(name)}`,
+      );
+      await waitFor(
+        `window ${name} to activate its agent`,
+        () => windowEvents(name).some(each => each.event === 'activated'),
+        120_000,
+      );
+    },
+    inHost: async (...command) => {
+      const [program, ...programArguments] = command;
+      if (program === undefined) {
+        throw new Error('a command to run on the runner');
+      }
+      const {stdout} = await execFileAsync(program, programArguments);
+      return stdout;
+    },
+    sshdLog: () =>
+      readFileSync(path.join(folder, 'sshd.log'), 'utf8')
+        .split('\n')
+        .slice(-30),
+    stop,
   };
 }

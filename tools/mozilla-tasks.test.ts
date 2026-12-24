@@ -5,11 +5,12 @@
  */
 
 import {deepStrictEqual} from 'node:assert';
-import {spawnSync} from 'node:child_process';
-import {existsSync, mkdtempSync, readFileSync, rmSync} from 'node:fs';
-import {tmpdir} from 'node:os';
-import path from 'node:path';
-import {stepScript, workflowText} from './workflow-steps.ts';
+import {
+  runPowerShellStepScript,
+  stepScript,
+  workflowText,
+  type StepEnd,
+} from './workflow-steps.ts';
 
 /** The step's name in platform.yml. */
 const STEP_NAME = "Mozilla's scheduled tasks are disabled for the launches";
@@ -31,19 +32,11 @@ interface FakeTask {
   Holds?: boolean;
 }
 
-/** How the step ended, what it printed, and the scheduler and process calls it made, in order. */
-interface StepEnd {
-  status: number | null;
-  lines: string[];
-  calls: string[];
-}
-
 /**
  * Stand-ins for the commands the step calls, as the scheduler behaves: disabling a task doesn't end a running
  * instance, so its State stays Running, and stopping one leaves it Ready, or Disabled when it is disabled.
  */
 const STAND_INS = [
-  "$ErrorActionPreference = 'stop'",
   '$global:Scheduled = @(ConvertFrom-Json $env:PROBE_TASKS)',
   'function Write-Call([string]$Text) { Add-Content -LiteralPath $env:PROBE_CALLS -Value $Text }',
   'function Find-Entry([string]$Name) { $global:Scheduled | Where-Object { $_.Name -eq $Name } }',
@@ -87,40 +80,11 @@ const STAND_INS = [
 
 /** Runs the step over the stand-ins, with `tasks` under \Mozilla\ and default-browser-agent processes `agents`. */
 function runStep(tasks: FakeTask[], agents: number[] = []): StepEnd {
-  const folder = mkdtempSync(path.join(tmpdir(), 'mozilla-tasks-'));
-  const callsFile = path.join(folder, 'calls.txt');
-  try {
-    const ended = spawnSync(
-      'pwsh',
-      [
-        '-NoLogo',
-        '-NoProfile',
-        '-NonInteractive',
-        '-Command',
-        `${STAND_INS}\n${stepScript(PLATFORM_WORKFLOW, STEP_NAME)}`,
-      ],
-      {
-        encoding: 'utf8',
-        env: {
-          ...process.env,
-          PROBE_TASKS: JSON.stringify(tasks),
-          PROBE_AGENTS: agents.join(','),
-          PROBE_CALLS: callsFile,
-        },
-      },
-    );
-    return {
-      status: ended.status,
-      lines: ended.stdout.split(/\r?\n/u).filter(line => line !== ''),
-      calls: existsSync(callsFile)
-        ? readFileSync(callsFile, 'utf8')
-            .split(/\r?\n/u)
-            .filter(line => line !== '')
-        : [],
-    };
-  } finally {
-    rmSync(folder, {recursive: true, force: true});
-  }
+  return runPowerShellStepScript(
+    STAND_INS,
+    stepScript(PLATFORM_WORKFLOW, STEP_NAME),
+    {PROBE_TASKS: JSON.stringify(tasks), PROBE_AGENTS: agents.join(',')},
+  );
 }
 
 /** The Default Browser Agent's task, as the Windows image names it. */

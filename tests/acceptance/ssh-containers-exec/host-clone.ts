@@ -35,7 +35,7 @@ export async function originWindow(host: SshEngineHost): Promise<void> {
 
 /** The host's lines of `docker` for `argv`, without empty ones. */
 export async function hostLines(
-  host: SshEngineHost,
+  host: Pick<SshEngineHost, 'inHost'>,
   ...argv: string[]
 ): Promise<string[]> {
   return (await host.inHost('docker', ...argv))

@@ -426,6 +426,20 @@ describe('the SSH side of the connector (card #3245)', () => {
       return {host, tree};
     }
 
+    it('F-1005 AC-19, AC-40: the Docker configuration of the host is the text of `.docker/config.json` in the home of the host’s user, and none when the file is not there', async () => {
+      const {host} = await hostOnThisMachine();
+      const absent = await host.dockerConfiguration(NEVER);
+      mkdirSync(path.join(temporary, '.docker'));
+      writeFileSync(
+        path.join(temporary, '.docker', 'config.json'),
+        '{"credsStore": "desktop"}',
+      );
+      deepStrictEqual(
+        [absent, await host.dockerConfiguration(NEVER)],
+        [undefined, '{"credsStore": "desktop"}'],
+      );
+    });
+
     it('F-1302 AC-12: a stand-in is a new folder of the host user alone, made by the host’s shell, never the same twice, never through mkdirp, and removed through the exec server', async () => {
       const {host, tree} = await hostOnThisMachine();
       const first = await host.standIn();

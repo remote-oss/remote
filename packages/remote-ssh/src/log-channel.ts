@@ -13,6 +13,15 @@ import {
   type Logger,
   type LogLine,
 } from 'lib-log';
+import {settings} from './identifiers.generated.ts';
+
+/**
+ * The ids of the extension's own settings, which the log's settings listing writes as keys: names from the manifest
+ * that are not secrets, so the run rule leaves them readable even when one is 32 characters long.
+ */
+const SETTING_IDS: readonly string[] = Object.values(settings).map(
+  entry => entry.id,
+);
 
 /** What the first lines of the log say about the window. */
 export interface LogEnvironment {
@@ -84,7 +93,7 @@ export function openLogChannel(
         channel.appendLine(text);
       },
     },
-    {minimumLevel: readLevel, clock},
+    {minimumLevel: readLevel, clock, readable: () => SETTING_IDS},
   );
   let windowStarted = false;
   logger.info(`Log level: ${readLevel()}`);
