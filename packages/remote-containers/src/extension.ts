@@ -4839,7 +4839,6 @@ export async function activate(
           logger,
           presenter,
           clock: Date.now,
-          userDataFolder: path.join(context.globalStorageUri.fsPath, 'data'),
           ...(backgroundStage === undefined
             ? {
                 compose: composeResolverOf({
