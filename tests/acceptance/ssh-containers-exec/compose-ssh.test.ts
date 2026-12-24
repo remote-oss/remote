@@ -145,7 +145,11 @@ describe('VS-1’s Compose configuration reopened from a window on an SSH host (
         240_000,
       );
       await startInWindow(FOLDER, 'remote-containers.reopenInContainer');
-      await connectedToContainer(FOLDER, 900_000);
+      // A value, so that a window that never connects fails the comparison and not a thrown wait.
+      const connected = await connectedToContainer(FOLDER, 900_000).then(
+        () => true,
+        () => false,
+      );
       const suffix = `@ ${engineHost().alias}`;
       const indicator = await statusItemText(
         FOLDER,
@@ -169,6 +173,7 @@ describe('VS-1’s Compose configuration reopened from a window on an SSH host (
         .split(',');
       deepStrictEqual(
         {
+          connected,
           titleHost: title.includes(suffix),
           indicatorHost: indicator.includes(suffix),
           services: services.sort(),
@@ -179,6 +184,7 @@ describe('VS-1’s Compose configuration reopened from a window on an SSH host (
             ?.startsWith(`/tmp/devcontainercli-${LOGIN_USER}/docker-compose/`),
         },
         {
+          connected: true,
           titleHost: true,
           indicatorHost: true,
           services: ['app running', 'db running'],
