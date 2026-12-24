@@ -6,19 +6,24 @@
  */
 
 import {deepStrictEqual} from 'node:assert';
+import {execFile} from 'node:child_process';
+import {promisify} from 'node:util';
 import {
   appendScript,
   connectedEmpty,
+  connectionLog,
   connectedWithin,
   hexOf,
   hostAliases,
   hostAnswer,
   hostPort,
   inWindow,
+  listedPagesNow,
   nextEmptyName,
   nextEmptyWindow,
   openWindow,
   recordLines,
+  rememberNewPage,
   userSettings,
   waitFor,
   windowEvents,
@@ -36,6 +41,7 @@ import {
   detailedQuickPickRows,
   dialogOf,
   groupedQuickPickRows,
+  pageHasFocus,
   pageText,
   pressEnter,
   pressEscape,
@@ -43,6 +49,83 @@ import {
   statusBarText,
 } from '../windows/renderer.ts';
 import {PLATFORMS} from '../windows/tunnel-support.ts';
+
+const execFileAsync = promisify(execFile);
+
+/**
+ * What the dialog says of a connection that the local ssh client fails for the text it prints, first match first: F-2105
+ * BR-10 and 7.E1 (S137) and F-2603 BR-3 (S140, S097 and S014). A text that none matches gives no reason.
+ */
+const FAILURE_REASONS = [
+  {
+    source: 'S137, F-2105 BR-10, 7.E1',
+    text: 'Connection timed out',
+    reason: 'The connection timed out.',
+  },
+  {
+    source: 'S140, F-2603 BR-3',
+    text: 'Operation timed out',
+    reason: 'The operation timed out.',
+  },
+  {
+    source: 'S097, F-2603 BR-3',
+    text: 'No route to host',
+    reason: 'No route to host.',
+  },
+  {
+    source: 'S014, F-2603 BR-3',
+    text: "Can't assign requested address",
+    reason: "Can't assign requested address.",
+  },
+] as const;
+
+/** The dialog's question for host `host` when the local ssh client's own failure prints `stderr`, with the table's source of it. */
+function expectedFailureOf(host: string, stderr: string) {
+  const matched = FAILURE_REASONS.find(each => stderr.includes(each.text));
+  return {
+    question:
+      matched === undefined
+        ? `Could not establish connection to "${host}".`
+        : `Could not establish connection to "${host}": ${matched.reason}`,
+    source: matched?.source ?? 'no reason',
+  };
+}
+
+/** What the local ssh client, the program the connection log says the extension used, prints on failing to reach `address`. */
+async function sshFailureOf(
+  address: string,
+  logged: readonly string[],
+): Promise<string> {
+  const program = logged
+    .map(line => /Using ssh client: (.+)$/u.exec(line)?.[1])
+    .findLast(found => found !== undefined);
+  if (program === undefined) {
+    throw new Error(
+      `the connection log names no ssh client; its first lines: ${JSON.stringify(logged.slice(0, 10))}`,
+    );
+  }
+  try {
+    await execFileAsync(
+      program,
+      [
+        '-F',
+        'none',
+        '-o',
+        'BatchMode=yes',
+        '-o',
+        'ConnectTimeout=15',
+        '-p',
+        '22',
+        `harness@${address}`,
+        'exit',
+      ],
+      {timeout: 30_000},
+    );
+  } catch (caught) {
+    return String((caught as {stderr?: unknown}).stderr ?? caught).trim();
+  }
+  throw new Error(`ssh reached ${address}, which the row expects to fail`);
+}
 
 /** The command of "Connect to Host...". */
 const CONNECT = 'opensshremotes.openEmptyWindow';
@@ -299,11 +382,17 @@ describe('Connect to Host... opens a new window (audit #3861, F-2301)', function
   });
 
   // AC-31's other host, a port over 65535, reaches no failure dialog yet (#3949), so only this half has a row.
-  it('F-2301 AC-31 (c3861-bracket-part): a typed bracketed address with a user and a port opens a new window whose dialog names the address and gives no reason', async () => {
+  it('F-2301 AC-31 (c3861-bracket-part): a typed bracketed address with a user and a port opens a new window whose dialog names the address and gives the reason of the local ssh client’s own failure, none where that failure has no reason', async () => {
+    const mark = connectionLog().length;
     const failed = await failingWindowOf('harness@[fe80::1]:22');
+    const stderr = await sshFailureOf('fe80::1', connectionLog().slice(mark));
+    const expected = expectedFailureOf('fe80::1', stderr);
+    process.stdout.write(
+      `the local ssh's failure for fe80::1: ${JSON.stringify(stderr)}, so the dialog says ${JSON.stringify(expected.question)} (${expected.source})\n`,
+    );
     deepStrictEqual(
-      failed.question,
-      'Could not establish connection to "fe80::1".',
+      [failed.question, expected.source, stderr],
+      [expected.question, expected.source, stderr],
     );
   });
 
@@ -348,24 +437,34 @@ describe('Connect to Host... opens a new window (audit #3861, F-2301)', function
     );
   });
 
-  it('F-2301 AC-14, AC-15 (c3861-from-ssh): the pick of a window on a host lists the local client’s hosts, a host picked opens another new window while that window stays connected, and the same host picked again opens a further window and leaves the existing one unfocused', async function () {
-    // The focused window is read with the X11 tools, which the Windows and macOS runs do not have.
-    if (process.platform !== 'linux') {
-      this.skip();
-    }
+  it('F-2301 AC-14, AC-15 (c3861-from-ssh): the pick of a window on a host lists the local client’s hosts, a host picked opens another new window while that window stays connected, and the same host picked again opens a further window and leaves the existing one unfocused', async () => {
     await openWindow('harness', 'c3861-ssh');
     await connectedWithin('c3861-ssh', 120_000);
     const before = await snapshot('c3861-ssh');
     appendScript([hostAnswer('c3861-ssh', {label: 'noforward'})]);
+    const pagesBeforeOther = await listedPagesNow();
     const other = await nextEmptyWindow(() => inWindow('c3861-ssh', CONNECT));
+    await rememberNewPage(other, pagesBeforeOther);
     const listed = recordLines('hostPick', 'c3861-ssh')[0]?.items;
     appendScript([hostAnswer('c3861-ssh', {label: 'harness'})]);
+    const pagesBeforeAgain = await listedPagesNow();
     const again = await nextEmptyWindow(() => inWindow('c3861-ssh', CONNECT));
+    await rememberNewPage(again, pagesBeforeAgain);
     await connectedEmpty(again, 'harness', 90_000);
-    const active = await activeWindowName();
-    process.stdout.write(
-      `the active window after the second pick: ${active}\n`,
+    await waitFor(
+      'the page of the new window to hold the focus',
+      () => pageHasFocus(again),
+      30_000,
     );
+    // The display's active window is read with the X11 tools, which only Linux has; every client reads the pages' own focus.
+    const displayUnfocused: boolean[] = [];
+    if (process.platform === 'linux') {
+      const active = await activeWindowName();
+      process.stdout.write(
+        `the active window after the second pick: ${active}\n`,
+      );
+      displayUnfocused.push(active !== '[c3861-ssh]');
+    }
     deepStrictEqual(
       [
         listed,
@@ -374,7 +473,9 @@ describe('Connect to Host... opens a new window (audit #3861, F-2301)', function
         new Set([other, again]).size,
         await snapshot('c3861-ssh'),
         await connectedWithin('c3861-ssh', 30_000).then(() => true),
-        active !== '[c3861-ssh]',
+        await pageHasFocus('c3861-ssh'),
+        await pageHasFocus(again),
+        ...displayUnfocused,
       ],
       [
         [...hostAliases(), ...FIXED_ROWS],
@@ -383,7 +484,9 @@ describe('Connect to Host... opens a new window (audit #3861, F-2301)', function
         2,
         before,
         true,
+        false,
         true,
+        ...(process.platform === 'linux' ? [true] : []),
       ],
     );
   });

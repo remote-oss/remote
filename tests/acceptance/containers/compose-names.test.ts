@@ -1,20 +1,28 @@
 import {deepStrictEqual} from 'node:assert';
-import {rmSync} from 'node:fs';
+import {existsSync, readdirSync, rmSync} from 'node:fs';
 import path from 'node:path';
 import {
   closeWindow,
   devContainersOf,
   reopenStarted,
+  containersStorage,
   variable,
 } from '../windows/harness.ts';
 import {openFolderWindow} from '../windows/folder-windows.ts';
 import {waitForDialog} from '../windows/renderer.ts';
 import {
+  composeContainersOfRun,
   composeFolder,
+  type ComposeFolderOptions,
+  composeNetworks,
   type ComposePlace,
+  derivedImageIds,
+  FEW_SECONDS,
   openedCompose,
   removeComposeContainers,
   runningServicesOf,
+  serviceContainerOf,
+  docker,
 } from '../windows/compose-support.ts';
 
 /** The generic dialog of a setup that fails (F-0410's). */
@@ -29,6 +37,22 @@ async function projectOfFolder(
   const services = await runningServicesOf(project);
   await closeWindow(name);
   return {project, services};
+}
+
+/** The names in `folder`, sorted; none when it does not exist. */
+function listed(folder: string): string[] {
+  return existsSync(folder) ? readdirSync(folder).sort() : [];
+}
+
+/** The last entry of the `config_files` label of Compose's project on container `container`. */
+async function lastConfigFile(container: string): Promise<string> {
+  const files = await docker(
+    'inspect',
+    '-f',
+    '{{index .Config.Labels "com.docker.compose.project.config_files"}}',
+    container,
+  );
+  return files.split(',').at(-1) ?? '';
 }
 
 describe('the Compose project of a configuration (card containers-143)', function () {
@@ -143,6 +167,100 @@ describe('the Compose project of a configuration (card containers-143)', functio
       );
     } finally {
       await closeWindow(name).catch(() => undefined);
+    }
+  });
+
+  it('F-0413 AC-57 (c5898-invalid-sources): a .env beside the compose file with a name that is not valid, and a folder named +++ with no other source, each fail with the generic dialog within a few seconds and create no container, network or derived image', async () => {
+    const cases: Array<
+      [string, Partial<ComposeFolderOptions> & {name: string}]
+    > = [
+      [
+        'env-spaces',
+        {
+          name: 'c5898-env-spaces',
+          place: 'devcontainer',
+          composeEnv: 'COMPOSE_PROJECT_NAME=F0413 Proc.Caps\n',
+        },
+      ],
+      [
+        'env-caps',
+        {
+          name: 'c5898-env-caps',
+          place: 'workspace',
+          composeEnv: 'COMPOSE_PROJECT_NAME=F0413ProcCaps\n',
+        },
+      ],
+      ['folder', {name: '+++', place: 'workspace'}],
+    ];
+    const results: Array<[string, string, boolean, string[]]> = [];
+    for (const [label, options] of cases) {
+      const folder = composeFolder({place: 'workspace', ...options});
+      const imagesBefore = await derivedImageIds();
+      const window = await openFolderWindow(folder);
+      try {
+        const began = Date.now();
+        await reopenStarted(window);
+        const dialog = await waitForDialog(window, 90_000);
+        results.push([
+          label,
+          dialog.details,
+          Date.now() - began > FEW_SECONDS,
+          [
+            ...(await devContainersOf(folder)),
+            ...(await composeContainersOfRun()),
+            ...(await composeNetworks()),
+            ...(await derivedImageIds()).filter(
+              each => !imagesBefore.includes(each),
+            ),
+          ],
+        ]);
+      } finally {
+        await closeWindow(window).catch(() => undefined);
+      }
+    }
+    deepStrictEqual(
+      results,
+      cases.map(([label]) => [label, GENERIC_DIALOG, false, []]),
+    );
+  });
+
+  it('F-0413 AC-51 (c5895-override-file): a local connect writes the generated override file under the extension’s global storage, last in config_files, and only the picked container has the local-folder label', async () => {
+    const storage = containersStorage('data', 'docker-compose');
+    const before = listed(storage);
+    const folder = composeFolder({
+      name: 'c5895-override-file',
+      place: 'devcontainer',
+    });
+    const opened = await openedCompose(folder);
+    try {
+      const added = listed(storage).filter(file => !before.includes(file));
+      const dbContainer = await serviceContainerOf(opened.project, 'db');
+      const labelsOfDb = JSON.parse(
+        await docker('inspect', '-f', '{{json .Config.Labels}}', dbContainer),
+      ) as Record<string, string>;
+      deepStrictEqual(
+        {
+          added: added.map(file =>
+            /^docker-compose\.devcontainer\.containerFeatures-\d+-[0-9a-f-]{36}\.yml$/u.test(
+              file,
+            ),
+          ),
+          last: await lastConfigFile(opened.containerId),
+          dbLast: await lastConfigFile(dbContainer),
+          dbLocalFolder: Object.keys(labelsOfDb).includes(
+            'devcontainer.local_folder',
+          ),
+        },
+        {
+          added: [true],
+          last: path.join(storage, added[0] ?? 'none'),
+          dbLast: path.join(storage, added[0] ?? 'none'),
+          dbLocalFolder: false,
+        },
+      );
+    } finally {
+      await closeWindow(opened.name);
+      await removeComposeContainers();
     }
   });
 });

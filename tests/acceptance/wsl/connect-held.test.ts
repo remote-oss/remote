@@ -27,10 +27,8 @@ import {
   CONNECT_MILLISECONDS,
   connectedTo,
   folderIn,
-  folderRead,
-  unknownNotices,
-  wslLogOf,
-} from './wsl-rows.ts';
+} from './wsl-connect-support.ts';
+import {folderRead, unknownNotices, wslLogOf} from './wsl-rows.ts';
 import {
   closedQuietly,
   distros,

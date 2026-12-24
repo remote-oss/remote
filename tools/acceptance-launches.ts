@@ -564,12 +564,16 @@ const CONTAINERS_A_FILES: readonly string[] = [
   'authoring.test.ts',
   'cache-volume.test.ts',
   'compose-checks.test.ts',
+  'compose-commands.test.ts',
   'compose-dialog-actions.test.ts',
+  'compose-empty-lists.test.ts',
   'compose-engine.test.ts',
   'compose-foreign.test.ts',
   'compose-images.test.ts',
   'compose-lifecycle.test.ts',
   'compose-names.test.ts',
+  'compose-override.test.ts',
+  'compose-start.test.ts',
   'compose-view.test.ts',
   'compose-volume.test.ts',
   'config-watch-compose.test.ts',
@@ -596,7 +600,9 @@ const CONTAINERS_A_FILES: readonly string[] = [
   'docker-down-surfaces.test.ts',
   'dockerfile.test.ts',
   'dotfiles-block.test.ts',
+  'dotfiles-commands.test.ts',
   'dotfiles-edge.test.ts',
+  'dotfiles-lifecycle.test.ts',
   'dotless-configuration.test.ts',
   'edit-session-dormant.test.ts',
   'engine-dialogs.test.ts',
@@ -1730,11 +1736,18 @@ export function launchesOf(root: string): Launch[] {
       suite: 'ssh-containers-exec',
       cliSource: true as const,
       namedOnly: true,
+      // The editor's own GnuPG home is the run's, empty: a connect copies no keyring of the machine's user.
+      environment: {
+        ...SSH_ENGINE_LAUNCH.environment,
+        GNUPGHOME: `${RUN_FOLDER_TOKEN}/gnupg`,
+      },
       files: [
         'attach.test.ts',
         'clean-up.test.ts',
         'clone.test.ts',
+        'dotfiles-ssh.test.ts',
         'explore-volume.test.ts',
+        'gpg-ssh.test.ts',
         'host-requirements-ssh.test.ts',
         'host-shutdown.test.ts',
         'missing-docker.test.ts',
@@ -1841,6 +1854,7 @@ export function launchesOf(root: string): Launch[] {
         'distros.test.ts',
         'picker.test.ts',
         'quiet-start.test.ts',
+        'show-log.test.ts',
       ],
       withExtensions: ['remote-oss.remote-wsl'],
       namedOnly: true,
@@ -2342,9 +2356,20 @@ export function launchesOf(root: string): Launch[] {
       files: [
         'agent-reachable.test.ts',
         'agent-reconnect.test.ts',
+        'dotfiles-agent.test.ts',
         'gpg-agent.test.ts',
       ],
       environment: {GNUPGHOME: `${RUN_FOLDER_TOKEN}/gnupg`},
+    },
+    // The same rows with the run's GnuPG home in keyboxd mode, which is a home of its own.
+    {
+      ...CONTAINERS_LAUNCH,
+      label: 'containers-agent-keyboxd',
+      suite: 'containers-agent',
+      files: ['gpg-keyboxd.test.ts'],
+      environment: {GNUPGHOME: `${RUN_FOLDER_TOKEN}/gnupg-keyboxd`},
+      // The launch's label would put the editor's socket past the length the editor warns at.
+      userDataFolder: 'user-data-kbxd',
     },
     {
       ...CONTAINERS_LAUNCH,
@@ -2360,6 +2385,16 @@ export function launchesOf(root: string): Launch[] {
       files: ['agent-dead.test.ts'],
       environment: {SSH_AUTH_SOCK: `${RUN_FOLDER_TOKEN}/dead-agent.sock`},
     },
+    // The editor's own process environment names the Compose project, which only the row of AC-9's second half reads.
+    {
+      ...CONTAINERS_LAUNCH,
+      label: 'containers-a-composename',
+      suite: 'containers-config',
+      files: ['compose-name-process.test.ts'],
+      environment: {COMPOSE_PROJECT_NAME: 'c5850-process'},
+      // The launch's label would put the editor's socket past the length the editor warns at.
+      userDataFolder: 'user-data-cname',
+    },
     {
       ...CONTAINERS_LAUNCH,
       label: 'containers-volume',
@@ -2369,6 +2404,8 @@ export function launchesOf(root: string): Launch[] {
         REMOTE_OSS_GITHUB_API: '${HARNESS_DOWNLOADS_LOCAL}/github',
         // The base repository of a pull request is cloned from the download host's git stand-in, by the address a container reaches.
         REMOTE_OSS_GITHUB_CLONE: '${HARNESS_DOWNLOADS_BRIDGE}/git',
+        // The run's GnuPG home is the editor's own, where the row on GnuPG starts its agent.
+        GNUPGHOME: `${RUN_FOLDER_TOKEN}/gnupg`,
       },
       files: [
         'bootstrap-clone.test.ts',
@@ -2378,6 +2415,7 @@ export function launchesOf(root: string): Launch[] {
         'clone-pull-request-head.test.ts',
         'clone-requirements.test.ts',
         'clone.test.ts',
+        'gpg-volume.test.ts',
         'history.test.ts',
         'new-dev-container.test.ts',
         'ownership.test.ts',
@@ -2424,6 +2462,17 @@ export function launchesOf(root: string): Launch[] {
       ...CONTAINERS_LAUNCH,
       label: 'containers-config',
       suite: 'containers-config',
+      // Its own file, below, runs in a launch whose editor environment names a Compose project.
+      files: [
+        'failures.test.ts',
+        'image-label.test.ts',
+        'label.test.ts',
+        'lifecycle-substitution.test.ts',
+        'no-name-errors.test.ts',
+        'relay-host.test.ts',
+        'substitution-setups.test.ts',
+        'substitution.test.ts',
+      ],
       // The harness's echo relay is on only here, so the relay host runs only for this launch's connects.
       environment: {
         C112_SET: 'from-host',
@@ -2594,6 +2643,24 @@ export function launchesOf(root: string): Launch[] {
         XDG_CONFIG_HOME: `${RUN_FOLDER_TOKEN}/git-home/.config`,
         GIT_SSL_CAINFO: `${RUN_FOLDER_TOKEN}/git-ca.pem`,
         DOCKER_CONFIG: hostDockerConfig(),
+      },
+    },
+    // The editor starts with a home of the run's own, so that the host's Docker configuration the product reads is the
+    // file a row writes in it, and a Docker configuration folder of the run's, which the engine's contexts are copied
+    // into (the account's folder is named by `HARNESS_HOST_DOCKER_CONFIG`), so that the product's own `docker` calls
+    // reach the engine. The host's credential helper `docker-credential-acc-creds` is written into the run's stand-in
+    // folder, first on the PATH, by the rows' `before`.
+    {
+      ...CONTAINERS_LAUNCH,
+      label: 'containers-creds',
+      suite: 'containers',
+      files: ['docker-credentials.test.ts'],
+      partOf: 'containers',
+      settings: {...CONTAINERS_LAUNCH.settings, ...PALETTE_HISTORY_OFF},
+      environment: {
+        HOME: `${RUN_FOLDER_TOKEN}/creds-home`,
+        DOCKER_CONFIG: `${RUN_FOLDER_TOKEN}/creds-docker-config`,
+        HARNESS_HOST_DOCKER_CONFIG: hostDockerConfig(),
       },
     },
     // The editor starts with the harness's own X display and an absolute WAYLAND_DISPLAY naming a socket the rows make before

@@ -28,6 +28,9 @@ import {describeHostScriptRuns} from '../../../../tools/platform-scope.ts';
 
 const NEVER = new AbortController().signal;
 
+/** What a connection logs when the container's file is there and the host's is not written over it. */
+const KEPT_MESSAGE = "the container's known_hosts file was kept";
+
 describe('the known_hosts copy into the container (F-1003 5.0 step 4, BR-11, BR-12)', () => {
   describeHostScriptRuns('run by a real shell', () => {
     let folder = '';
@@ -119,8 +122,8 @@ describe('the known_hosts copy into the container (F-1003 5.0 step 4, BR-11, BR-
       writeFileSync(target(), 'baked in\n');
       await copy(Buffer.from('host\n'));
       deepStrictEqual(
-        [readFileSync(target(), 'utf8'), sink.lines],
-        ['baked in\n', []],
+        [readFileSync(target(), 'utf8'), sink.lines.map(line => line.message)],
+        ['baked in\n', [KEPT_MESSAGE]],
       );
     });
 
@@ -129,8 +132,11 @@ describe('the known_hosts copy into the container (F-1003 5.0 step 4, BR-11, BR-
       symlinkSync(path.join(folder, 'nowhere'), target());
       await copy(Buffer.from('host\n'));
       deepStrictEqual(
-        [existsSync(path.join(folder, 'nowhere')), sink.lines],
-        [false, []],
+        [
+          existsSync(path.join(folder, 'nowhere')),
+          sink.lines.map(line => line.message),
+        ],
+        [false, [KEPT_MESSAGE]],
       );
     });
 
@@ -138,8 +144,11 @@ describe('the known_hosts copy into the container (F-1003 5.0 step 4, BR-11, BR-
       writeFileSync(path.join(remote, '.ssh'), 'a file\n');
       await copy(Buffer.from('host\n'));
       deepStrictEqual(
-        [readFileSync(path.join(remote, '.ssh'), 'utf8'), sink.lines],
-        ['a file\n', []],
+        [
+          readFileSync(path.join(remote, '.ssh'), 'utf8'),
+          sink.lines.map(line => line.message),
+        ],
+        ['a file\n', [KEPT_MESSAGE]],
       );
     });
   });

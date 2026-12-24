@@ -8,6 +8,7 @@ import {
   existsSync,
   mkdirSync,
   readFileSync,
+  renameSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
@@ -15,12 +16,15 @@ import path from 'node:path';
 import {promisify} from 'node:util';
 import {attachedWindowOpening} from '../windows/attach-support.ts';
 import {dockerWrapper} from '../windows/dev-containers-view.ts';
-import {setUserSetting} from '../windows/folder-windows.ts';
+import {removeContainers, setUserSetting} from '../windows/folder-windows.ts';
 import {
+  closeWindow,
   devContainerFolder,
   openWindowNames,
+  runLabelArguments,
   variable,
 } from '../windows/harness.ts';
+import {containerOf, inContainer, reopened} from './support.ts';
 import {
   askedFileOf,
   releasedPinentry,
@@ -30,9 +34,17 @@ import {
 
 const execFileAsync = promisify(execFile);
 
+/** The folder of the run that is the host's GnuPG home, which is the `GNUPGHOME` of the launch's editor. */
+let homeFolder = 'gnupg';
+
+/** Takes the folder `folder` of the run as the host's GnuPG home, for the launch that sets it as the editor's. */
+export function useHostHome(folder: string): void {
+  homeFolder = folder;
+}
+
 /** The host's GnuPG home of the run: the `GNUPGHOME` of the launch's editor. */
 function hostHome(): string {
-  return path.join(variable('HARNESS_RUN_FOLDER'), 'gnupg');
+  return path.join(variable('HARNESS_RUN_FOLDER'), homeFolder);
 }
 
 /** Runs the host's `gpg` with `parameters` in the run's home and gives its standard output. */
@@ -136,17 +148,26 @@ export function ownertrustLines(text: string): string[] {
   return text.split('\n').filter(line => line !== '' && !line.startsWith('#'));
 }
 
-/** Makes the run's home mode 0700 with one key that has no passphrase, starts its agent, and gives the key's fingerprint. */
-export async function hostKey(): Promise<string> {
+/**
+ * Makes the run's home mode 0700 with one key that has no passphrase, starts its agent, and gives the key's
+ * fingerprint. With `keyboxd` the home's `common.conf` has `use-keyboxd` before the first key, which puts its GnuPG in
+ * keyboxd mode, and its keyboxd is started too.
+ */
+export async function hostKey(keyboxd = false): Promise<string> {
   mkdirSync(hostHome(), {recursive: true, mode: 0o700});
   writeAgentConf(true);
+  if (keyboxd) {
+    writeFileSync(path.join(hostHome(), 'common.conf'), 'use-keyboxd\n');
+  }
   const fingerprint = await hostKeyOf(
     'Dev Containers Row <c5719@example.invalid>',
     '',
   );
-  await execFileAsync('gpgconf', ['--launch', 'gpg-agent'], {
-    env: {...process.env, GNUPGHOME: hostHome()},
-  });
+  for (const program of keyboxd ? ['gpg-agent', 'keyboxd'] : ['gpg-agent']) {
+    await execFileAsync('gpgconf', ['--launch', program], {
+      env: {...process.env, GNUPGHOME: hostHome()},
+    });
+  }
   return fingerprint;
 }
 
@@ -170,11 +191,19 @@ export function validityOf(colons: string): string | undefined {
     ?.split(':')[1];
 }
 
-/** Stops the agent of the run's home. */
+/** Stops the keyboxd of the run's home, as it is when no one has used it for a while; the next use starts it. */
+export async function stopHostKeyboxd(): Promise<void> {
+  await execFileAsync('gpgconf', ['--kill', 'keyboxd'], {
+    env: {...process.env, GNUPGHOME: hostHome()},
+  });
+}
+
+/** Stops the agent of the run's home, and its keyboxd. */
 export async function stopHostAgent(): Promise<void> {
   await execFileAsync('gpgconf', ['--kill', 'gpg-agent'], {
     env: {...process.env, GNUPGHOME: hostHome()},
   });
+  await stopHostKeyboxd().catch(() => undefined);
 }
 
 /**
@@ -201,6 +230,37 @@ export function gpgFolder(
 
 /** The lines that give an image GnuPG. */
 export const WITH_GNUPG = 'RUN apk add --no-cache --upgrade gnupg';
+
+/** The lines that give an image GnuPG and its keyboxd program, the way an image that is set up for keyboxd has them. */
+export const WITH_KEYBOXD_GNUPG =
+  'RUN apk add --no-cache --upgrade gnupg gnupg-keyboxd';
+
+/** The lines of an image that bakes a `common.conf` for keyboxd, with a line of its own that the extension's would lack, into root's home. */
+export const BAKED_COMMON_CONF =
+  "RUN mkdir -m 700 /root/.gnupg && printf 'use-keyboxd\\n# baked by the image\\n' > /root/.gnupg/common.conf";
+
+/** The `common.conf` that {@link BAKED_COMMON_CONF} bakes. */
+export const BAKED_COMMON_CONF_TEXT = 'use-keyboxd\n# baked by the image\n';
+
+/** Opens `folder`, reopens it in its container and runs `rows` with the container and window names; the window is closed after. */
+export async function withContainer(
+  folder: string,
+  rows: (containerId: string, windowName: string) => Promise<void>,
+): Promise<void> {
+  let name = '';
+  try {
+    name = await reopened(folder);
+    await rows(await containerOf(folder), name);
+  } finally {
+    await closeWindow(name).catch(() => undefined);
+    await removeContainers(folder).catch(() => undefined);
+  }
+}
+
+/** How many keyboxd processes run in container `containerId`, as root sees them. */
+export function keyboxdProcesses(containerId: string): Promise<string> {
+  return inContainer(containerId, 'root', 'ps | grep -c "[k]eyboxd" || true');
+}
 
 /** What `docker inspect --format <format>` prints for `subject`. */
 export async function inspected(
@@ -253,4 +313,67 @@ export async function attachedTo(containerId: string): Promise<string> {
 /** Gives the attach picker back its own listing. */
 export function unlistedAttach(): Promise<void> {
   return setUserSetting('dev.containers.dockerPath', undefined);
+}
+
+/** The path of the extra socket of the host agent that `gpgconf` names for the run's home, which exists or not. */
+export async function hostExtraSocket(): Promise<string> {
+  const {stdout} = await execFileAsync(
+    'gpgconf',
+    ['--list-dirs', 'agent-extra-socket'],
+    {env: {...process.env, GNUPGHOME: hostHome()}},
+  );
+  return stdout.trim();
+}
+
+/**
+ * Runs `rows` with the host's agent stopped and the run's GnuPG home moved aside, so that the home does not exist at
+ * all, and puts both back after: the home as it was, the agent not running.
+ */
+export async function withoutHostHome<Result>(
+  rows: () => Promise<Result>,
+): Promise<Result> {
+  const aside = `${hostHome()}.aside`;
+  await stopHostAgent();
+  rmSync(aside, {recursive: true, force: true});
+  renameSync(hostHome(), aside);
+  try {
+    return await rows();
+  } finally {
+    rmSync(hostHome(), {recursive: true, force: true});
+    renameSync(aside, hostHome());
+  }
+}
+
+/**
+ * A running container with GnuPG that no `devcontainer.json` belongs to, named `name`, from the run's image: its
+ * labels are the run's, so that a run's clean-up finds it. Its id.
+ */
+export async function plainContainer(name: string): Promise<string> {
+  const folder = path.join(variable('HARNESS_RUN_FOLDER'), name);
+  mkdirSync(folder, {recursive: true});
+  writeFileSync(
+    path.join(folder, 'Dockerfile'),
+    `FROM ${variable('HARNESS_DEVCONTAINER_IMAGE')}\n${WITH_GNUPG}\n`,
+  );
+  await execFileAsync('docker', ['build', '-t', `${name}-image`, folder]);
+  const {stdout} = await execFileAsync('docker', [
+    'run',
+    '-d',
+    '--name',
+    name,
+    ...runLabelArguments(),
+    `${name}-image`,
+    'tail',
+    '-f',
+    '/dev/null',
+  ]);
+  return stdout.trim();
+}
+
+/** Removes the container `name` that {@link plainContainer} made, and its image. */
+export async function removedPlainContainer(name: string): Promise<void> {
+  await execFileAsync('docker', ['rm', '-f', name]).catch(() => undefined);
+  await execFileAsync('docker', ['rmi', '-f', `${name}-image`]).catch(
+    () => undefined,
+  );
 }

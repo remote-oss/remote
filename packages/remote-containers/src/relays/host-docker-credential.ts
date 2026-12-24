@@ -16,6 +16,17 @@ const HOST_DOCKER_MILLISECONDS = 5 * 60_000;
 /** What a helper's name may hold: the letters, digits and signs the published helpers' names use. */
 const HELPER_NAME = /^[A-Za-z0-9._+-]+$/u;
 
+/**
+ * The home folder whose `.docker/config.json` the host check reads: on Windows the folder of the user's profile, which
+ * a window's `USERPROFILE` does not move, and elsewhere the home of the user running the editor.
+ */
+export function dockerHomeOf(
+  platform: NodeJS.Platform,
+  homes: {environment: () => string; profile: () => string},
+): string {
+  return platform === 'win32' ? homes.profile() : homes.environment();
+}
+
 /** The text of the host's Docker configuration, `.docker/config.json` in `home`; nothing when it can't be read. */
 export async function readHostDockerConfiguration(
   home: string,
