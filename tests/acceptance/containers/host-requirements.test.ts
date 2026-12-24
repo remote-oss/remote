@@ -1,5 +1,6 @@
 import {deepStrictEqual} from 'node:assert';
-import {execFile} from 'node:child_process';
+import {type ChildProcess, execFile, spawn} from 'node:child_process';
+import {readFileSync} from 'node:fs';
 import {mkdtemp, rm, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
@@ -23,6 +24,8 @@ import {
   chooseQuickPickRow,
   detailedQuickPickRows,
   dialogOf,
+  dialogText,
+  pageTitles,
   notificationCentre,
   pressEscape,
   rowMenuAction,
@@ -42,6 +45,62 @@ import {stateOf, VIEW, viewed} from '../windows/dev-containers-view.ts';
 import {recoveryButtons} from '../windows/dialog-reading.ts';
 
 const execFileAsync = promisify(execFile);
+
+/** Proof only (card #6051): whether the dialog a window shows is printed whole. */
+const PROBE = {on: false};
+
+/** Proof only (card #6051): the container events seen since the last report. */
+const PROBE_EVENTS: string[] = [];
+
+/** Proof only (card #6051): follows the engine's container events into PROBE_EVENTS. */
+function startEventWatcher(): ChildProcess {
+  const watcher = spawn('docker', [
+    'events',
+    '--filter',
+    'type=container',
+    '--format',
+    '{{json .}}',
+  ]);
+  watcher.stdout.on('data', (chunk: Buffer) => {
+    for (const line of chunk.toString().split('\n').filter(Boolean)) {
+      try {
+        const event = JSON.parse(line) as {
+          Action?: string;
+          timeNano?: number;
+          Actor?: {Attributes?: Record<string, string>};
+        };
+        PROBE_EVENTS.push(
+          `${new Date((event.timeNano ?? 0) / 1_000_000).toISOString()} ${String(event.Action).slice(0, 60)} name=${String(event.Actor?.Attributes?.name)} signal=${String(event.Actor?.Attributes?.signal)}`,
+        );
+      } catch {
+        PROBE_EVENTS.push(`unparsed ${line.slice(0, 80)}`);
+      }
+    }
+  });
+  return watcher;
+}
+
+/** Proof only (card #6051): prints the events since the last report and the end of the shutdown helper's log. */
+async function printProbe(label: string): Promise<void> {
+  process.stderr.write(
+    `c6051-events[${label}]: ${JSON.stringify(PROBE_EVENTS.splice(0))}\n`,
+  );
+  try {
+    const {stdout} = await execFileAsync('find', [
+      '/tmp/colima',
+      '-name',
+      'shutdown-helper.log',
+    ]);
+    const [found = ''] = stdout.split('\n').filter(Boolean);
+    process.stderr.write(
+      `c6051-helper[${label}]: ${JSON.stringify(readFileSync(found, 'utf8').split('\n').slice(-80))}\n`,
+    );
+  } catch (caught) {
+    process.stderr.write(
+      `c6051-helper[${label}]: unreadable ${String(caught).slice(0, 80)}\n`,
+    );
+  }
+}
 
 /** The key the dev container format gives the GPU requirement, which is shorter than a name may be. */
 const GPU_KEY = 'gpu';
@@ -91,6 +150,11 @@ async function dialogBefore(
     for (const name of names) {
       const shown = await dialogOf(name).catch(() => undefined);
       if (shown !== undefined) {
+        if (PROBE.on) {
+          process.stderr.write(
+            `c6051-dialog: window=${name} shown=${JSON.stringify(shown)} text=${JSON.stringify(await dialogText(name).catch(() => 'unreadable'))} titles=${JSON.stringify(await pageTitles().catch(() => []))} windows=${JSON.stringify(windowNames())}\n`,
+          );
+        }
         await pressEscape(name);
         return [shown.message];
       }
@@ -611,26 +675,53 @@ describe('Host requirements rows (card containers-202, F-0206)', function () {
     try {
       const first = await connectedAnyway(folder);
       const [containerId = ''] = await devContainersOf(folder);
+      const watcher = startEventWatcher();
+      process.stderr.write(
+        `c6051-closing-first: ${new Date().toISOString()}\n`,
+      );
       await closeWindow(first);
+      process.stderr.write(`c6051-closed-first: ${new Date().toISOString()}\n`);
       const results: unknown[] = [];
       for (const action of [
-        'Open in Container in Current Window',
+        ...Array.from({length: 3}, () => 'Open in Container in Current Window'),
         'Open in Container in New Window',
       ]) {
+        process.stderr.write(
+          `c6051-rowstop-begin: ${new Date().toISOString()}\n`,
+        );
         await docker('stop', containerId);
+        process.stderr.write(
+          `c6051-rowstop-end: ${new Date().toISOString()}\n`,
+        );
         const starter = await openFolderWindow(
           devContainerFolder(`${label}-start-${String(results.length)}`),
         );
         starters.push(starter);
         await viewed(label, starter);
+        const logMark = containersLog().length;
+        PROBE.on = action.endsWith('Current Window');
         await rowMenuAction(starter, VIEW, label, action);
         results.push(
           await connectedWindowOf([starter, label], label, containerId),
         );
+        if (PROBE.on) {
+          PROBE.on = false;
+          const {stdout} = await execFileAsync('docker', [
+            'inspect',
+            '-f',
+            '{{.State.Status}} {{.State.ExitCode}}',
+            containerId,
+          ]);
+          process.stderr.write(
+            `c6051-after: ${new Date().toISOString()} inspect=${stdout.trim()} results=${JSON.stringify(results)} log=${JSON.stringify(containersLog().slice(logMark))}\n`,
+          );
+          await printProbe('row-open');
+        }
         await closeWindow(label).catch(() => undefined);
       }
+      watcher.kill();
       deepStrictEqual(results, [
-        [[], [], 'running'],
+        ...Array.from({length: 3}, () => [[], [], 'running']),
         [[], [], 'running'],
       ]);
     } finally {
@@ -649,9 +740,17 @@ describe('Host requirements rows (card containers-202, F-0206)', function () {
       hostRequirements: {memory: '512gb'},
     });
     const starters: string[] = [];
+    const watcher = startEventWatcher();
     try {
+      process.stderr.write(`c6051-recent-start: ${new Date().toISOString()}\n`);
       await closeWindow(await connectedAnyway(folder));
+      process.stderr.write(
+        `c6051-recent-closed: ${new Date().toISOString()}\n`,
+      );
       await removeContainers(folder);
+      process.stderr.write(
+        `c6051-recent-removed: ${new Date().toISOString()}\n`,
+      );
       const starter = await openFolderWindow(
         devContainerFolder(`${label}-start`),
       );
@@ -680,6 +779,13 @@ describe('Host requirements rows (card containers-202, F-0206)', function () {
         ).then(() => connectedToContainer(label)),
       );
       const containers = (await devContainersOf(folder)).length;
+      if (dialogs.length > 0) {
+        process.stderr.write(
+          `c6051-recent-dialog: ${new Date().toISOString()} ${JSON.stringify(dialogs)}\n`,
+        );
+      }
+      await printProbe('recent');
+      watcher.kill();
       deepStrictEqual([dialogs, containers], [[], 1]);
     } finally {
       await closeWindow(label).catch(() => undefined);
