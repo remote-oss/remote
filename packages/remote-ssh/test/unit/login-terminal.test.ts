@@ -411,7 +411,7 @@ describePosixClientPaths(
 
 describe('the end of a login terminal on the status file (card #5971)', () => {
   /** Status files whose watch hands its `onStatus` to the row, and that tell what was taken and what stopped. */
-  function watched() {
+  function watched(onTake: () => void = () => undefined) {
     const taken: string[] = [];
     const log: {onStatus: Array<(status: number) => void>; stopped: number} = {
       onStatus: [],
@@ -421,6 +421,7 @@ describe('the end of a login terminal on the status file (card #5971)', () => {
       create: () => '/run/s/status',
       take: file => {
         taken.push(file);
+        onTake();
         return 255;
       },
       watch: (file, onStatus) => {
@@ -530,6 +531,34 @@ describe('the end of a login terminal on the status file (card #5971)', () => {
     deepStrictEqual(
       {empty, written, later: seen},
       {empty: [], written: [0], later: [0]},
+    );
+  });
+
+  it('F-2109 AC-5 (c5971-close-first): a take that throws at the end on the status leaves nothing subscribed, so the close that follows ends nothing again and takes nothing', () => {
+    const made = watched(() => {
+      throw new Error('the folder cannot be removed');
+    });
+    made.log.onStatus[0]?.(255);
+    let thrown: unknown;
+    try {
+      made.clock.advance(100);
+    } catch (error) {
+      thrown = error;
+    }
+    made.close();
+    deepStrictEqual(
+      {
+        thrown: (thrown as Error).message,
+        ends: made.ends.map(end => end.code),
+        taken: made.taken,
+        stopped: made.log.stopped,
+      },
+      {
+        thrown: 'the folder cannot be removed',
+        ends: [255],
+        taken: ['/run/s/status'],
+        stopped: 1,
+      },
     );
   });
 

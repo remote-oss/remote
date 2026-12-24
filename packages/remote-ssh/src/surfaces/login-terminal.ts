@@ -249,12 +249,13 @@ export function loginTerminalsOf(
         ending.settled = true;
         ending.cancelQuiet?.();
         stream.end(code, reason);
-        if (takeAfter && statusFile !== undefined) {
-          statusFiles.take(statusFile);
-        }
         ending.watch.dispose();
         dataSubscription.dispose();
         closeSubscription.dispose();
+        // Last, so that a take that throws leaves nothing subscribed: the close that follows has nobody to tell.
+        if (takeAfter && statusFile !== undefined) {
+          statusFiles.take(statusFile);
+        }
       }
       const command =
         statusFile === undefined
