@@ -1372,8 +1372,11 @@ helper's record (the claim is atomic and the starter's hello window counts as al
     The helper commits only when a check finds no lease and nothing pending. The action then has nothing left to wait
     for, and it ends within `actionBound`, the wait a refused client relies on before it starts another helper.
   - **The handler bounds its own pending work:** `pending()` turns false within the handler's own bound, and lib-helper
-    sets no ceiling. Area C's shutdown handler is pending while a check or a lookup is scheduled, and its bound is the
-    lookup's 12 attempts 10 s apart, 120 s. It's the only handler with `pending`, so SSH and WSL end as before.
+    sets no ceiling. Area C's shutdown handler is pending exactly while its drain would wait. That runs from the moment
+    a check or a lookup is scheduled until its work is done, any `docker ps` or `docker stop` in flight included. A
+    lookup is pending through all of its attempts, not only while a timer is armed. Its bound is the lookup's 12
+    attempts 10 s apart, 120 s, with each attempt's run. It's the only handler with `pending`, so SSH and WSL end as
+    before.
 - `idleAfterLastLease(ms)`: as the grace, for the relay's 30 to 60 s (F-8103 BR-6).
 
 ### X3 registry (pure decisions, file access through a port)
