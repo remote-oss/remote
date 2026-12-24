@@ -87,7 +87,8 @@ export async function gpgTargetOf(
 }
 
 /** The files the container's GnuPG home gets: the host's keyring files and, in keyboxd mode, a `common.conf`. */
-export type KeyringFileName = 'pubring.kbx' | 'trustdb.gpg' | 'common.conf';
+export type KeyringFileName =
+  'pubring.kbx' | 'pubring.gpg' | 'trustdb.gpg' | 'common.conf';
 
 /** One file the container's GnuPG home gets. */
 export interface KeyringFile {

@@ -42,6 +42,8 @@ export interface HostSpawnRequest {
   command: readonly string[];
   /** Variables added to the host's own for this process; one with no value is left out. */
   environment: Readonly<Record<string, string | undefined>> | undefined;
+  /** The folder of the host the process starts in; the host's own when none. */
+  workingDirectory?: string;
   /** Ends the process, and ends it as soon as its id is known when it is aborted before. */
   cancellation: AbortSignal;
   /** Ends the process the host reported `processId` for; a kill without it only ends the input. */
@@ -112,7 +114,12 @@ export async function spawnOnHost(
     command = await server.spawn(
       'sh',
       ['-c', REPORTING_SCRIPT, 'sh', ...request.command],
-      {env: definedValues(request.environment)},
+      {
+        env: definedValues(request.environment),
+        ...(request.workingDirectory === undefined
+          ? {}
+          : {cwd: request.workingDirectory}),
+      },
     );
   } catch (caught) {
     return {

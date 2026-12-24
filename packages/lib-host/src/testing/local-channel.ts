@@ -23,8 +23,9 @@ import {
   type ScriptInput,
   type ScriptOutcome,
   type ScriptRequest,
-} from './host-channel.ts';
-import {BoundedLines, JOINED_ERRORS} from './channel-rules.ts';
+} from '../host-channel.ts';
+import {BoundedLines, JOINED_ERRORS} from '../channel-rules.ts';
+import {STDIO_DRAIN_MILLISECONDS} from '../stdio-drain.ts';
 
 /** What the channel is made of. */
 export interface LocalChannelOptions {
@@ -147,9 +148,6 @@ export function localChannel(options: LocalChannelOptions): HostChannel {
     },
   };
 }
-
-/** How long a process's standard streams may stay open after its exit before another process is taken to hold them. */
-export const STDIO_DRAIN_MILLISECONDS = 500;
 
 /** What a run of a script is done with. */
 interface Shell {
