@@ -73,11 +73,6 @@ export interface ContainerRequest {
    * data folder is no path in the distro.
    */
   distroFolder?: string;
-  /**
-   * Set when the CLI runs in a bootstrap container, where this machine's data folder is no path either: the CLI keeps
-   * its data, its Compose override files among them, where it chooses.
-   */
-  inBootstrap?: true;
   /** The labels that find and name the container instead of the folder's, for a clone in a volume. */
   idLabels?: readonly string[];
   /** The labels an earlier release found the same container by, tried when none carries `idLabels`. */
