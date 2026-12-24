@@ -385,6 +385,7 @@
       "clone-pull-request-head.test.ts": 3.2,
       "clone-requirements.test.ts": 3.2,
       "clone.test.ts": 7.1,
+      "compose-env.test.ts": 3,
       "compose-missing.test.ts": 9,
       "gpg-volume.test.ts": 4,
       "history.test.ts": 8,
@@ -821,6 +822,7 @@
       "dotfiles-long-script.test.ts": "the row of F-1007 AC-31 (card #5940): a script of 180 seconds that the row waits out, a connect and a copy, with no hosted measurement yet; the estimate is the script plus a connect"
     },
     "containers-volume": {
+      "compose-env.test.ts": "the two rows of card #6013 (F-0413 AC-67): two clone starts that reach a running Compose container, 32 seconds in the local run; no hosted measurement yet.",
       "compose-missing.test.ts": "the three rows of card #5957 (F-0413 AC-12, AC-52, AC-62): seven clone starts that fail at the missing Compose file, as those of recovery.test.ts do, and a recovery container; no hosted measurement yet. AC-48's row waits for card #5965."
     },
     "containers-trust": {
