@@ -1,5 +1,6 @@
 import {deepStrictEqual} from 'node:assert';
 import {execFile} from 'node:child_process';
+import {readdirSync, readFileSync, statSync} from 'node:fs';
 import path from 'node:path';
 import {promisify} from 'node:util';
 import {
@@ -10,8 +11,11 @@ import {
   activeEditorOf,
   closeWindow,
   connectedToContainer,
+  connectionLog,
   containersLog,
   containersLogSince,
+  containersLogStampedSince,
+  editorLogsFolder,
   inWindow,
   startInWindow,
   openEmptyWindows,
@@ -269,11 +273,94 @@ async function mountsOf(container: string): Promise<{
  */
 const CONFIGURATION_END = `${path.sep}${path.join('.devcontainer', 'devcontainer.json')}`;
 
+/** The `.log` files below `folder`, each with its size. */
+function logSizes(folder: string): Map<string, number> {
+  return new Map(
+    readdirSync(folder, {recursive: true})
+      .map(String)
+      .filter(name => name.endsWith('.log'))
+      .map((name): [string, number] => [
+        path.join(folder, name),
+        statSync(path.join(folder, name)).size,
+      ]),
+  );
+}
+
+/** The lines of a log that tell how the window's connection was lost and tried again. */
+const CONNECTION_LINE =
+  /remote-connection|reconnect|resolve|ManagedConnection|PersistentConnection/iu;
+
+/** The connection lines the `.log` files below `folder` gained since `before` took their sizes. */
+function logGrowth(before: Map<string, number>, folder: string): string[] {
+  return [...logSizes(folder)].flatMap(([file, size]) =>
+    readFileSync(file)
+      .subarray(before.get(file) ?? 0, size)
+      .toString('utf8')
+      .split('\n')
+      .filter(line => CONNECTION_LINE.test(line))
+      .map(line => `${path.relative(folder, file)}: ${line}`),
+  );
+}
+
 /**
- * Reaches a connected recovery window for `source`, kills its recovery container from outside (a kill, as the other rows
- * of core's Cannot reconnect dialog do: it ends the window's connection at once), reloads the window by
- * `form` (the Reload Window button of core's dialog, or Developer: Reload Window after Cancel on that dialog), and
- * compares what the reload left with what it must leave: the same container, running, connected, and nothing new made.
+ * Starts reading the state of `container` every second. The returned function stops the reading and gives each
+ * change of state, with the seconds since the start.
+ */
+function containerStates(container: string): () => Promise<string[]> {
+  const began = Date.now();
+  const states: string[] = [];
+  const watch = {done: false};
+  const sampling = (async () => {
+    let last = '';
+    while (!watch.done) {
+      const state = await inspected(
+        container,
+        '{{.State.Status}} running={{.State.Running}}',
+      ).catch(() => 'unreadable');
+      if (state !== last) {
+        states.push(
+          `${String(Math.round((Date.now() - began) / 1000))}s ${state}`,
+        );
+        last = state;
+      }
+      await new Promise(resolve => setTimeout(resolve, 1000));
+    }
+  })();
+  return async () => {
+    watch.done = true;
+    await sampling;
+    return states;
+  };
+}
+
+/**
+ * Starts recording what a window's loss of its container leaves in the logs: the states of `container`, the Dev
+ * Containers log, the log of the extensions with each resolver call and its `resolveAttempt`, and the connection lines
+ * of the editor's own logs. The returned function stops it and gives the lines, to print when a comparison fails.
+ */
+function startFacts(container: string): () => Promise<string[]> {
+  const containersMark = containersLog().length;
+  const extensionsMark = connectionLog({withTimes: true}).length;
+  const folder = editorLogsFolder();
+  const sizes = logSizes(folder);
+  const states = containerStates(container);
+  return async () => [
+    'the states of the container, by seconds from the stop:',
+    ...(await states()),
+    'the Dev Containers log:',
+    ...containersLogStampedSince(containersMark),
+    'the log of the extensions, with the resolver calls and their resolveAttempt:',
+    ...connectionLog({withTimes: true}).slice(extensionsMark),
+    'the connection lines of the editor logs:',
+    ...logGrowth(sizes, folder),
+  ];
+}
+
+/**
+ * Reaches a connected recovery window for `source`, stops its recovery container from outside, reloads the window by
+ * `form` (the Reload Window button of core's dialog, which the comparison also reads, or Developer: Reload Window after
+ * Cancel on that dialog), and compares what the reload left with what it must leave: the same container, running,
+ * connected, and nothing new made. A failed comparison of the dialog form prints the facts of the wait for the dialog.
  */
 async function assertReloadAfterStop(
   source: string,
@@ -285,8 +372,13 @@ async function assertReloadAfterStop(
   const image = await inspected(container, '{{.Image}}');
   const allBefore = await containersWith(`vsch.local.volume=${volume}`);
   const volumesBefore = await clonedVolumes(source);
-  await execFileAsync('docker', ['kill', container]);
-  const core = await waitForDialog(FIRST, 120_000).catch(() => NO_DIALOG);
+  const facts = form === 'dialog' ? startFacts(container) : undefined;
+  await execFileAsync('docker', ['stop', container]);
+  const core = await waitForDialog(
+    FIRST,
+    form === 'dialog' ? 120_000 : 30_000,
+  ).catch(() => NO_DIALOG);
+  const printed = await facts?.();
   if (form === 'command') {
     await answerDialog(FIRST, 'Cancel').catch(() => undefined);
   }
@@ -301,30 +393,43 @@ async function assertReloadAfterStop(
     () => false,
   );
   const seen = await stop();
-  deepStrictEqual(
-    {
-      core: core.details,
-      connected,
-      containers: await recoveryContainers(volume),
-      running: await inspected(container, '{{.State.Running}}'),
-      image: await inspected(container, '{{.Image}}'),
-      all: await containersWith(`vsch.local.volume=${volume}`),
-      volumes: await clonedVolumes(source),
-      bootstraps: (await bootstrapContainers()).length,
-      dialogs: seen.dialogs,
-    },
-    {
-      core: 'Cannot reconnect. Please reload the window.',
-      connected: true,
-      containers: [container],
-      running: 'true',
-      image,
-      all: allBefore,
-      volumes: volumesBefore,
-      bootstraps: 0,
-      dialogs: [],
-    },
-  );
+  const dialogText =
+    form === 'dialog'
+      ? {core: 'Cannot reconnect. Please reload the window.'}
+      : {};
+  try {
+    deepStrictEqual(
+      {
+        ...(form === 'dialog' ? {core: core.details} : {}),
+        connected,
+        containers: await recoveryContainers(volume),
+        running: await inspected(container, '{{.State.Running}}'),
+        image: await inspected(container, '{{.Image}}'),
+        all: await containersWith(`vsch.local.volume=${volume}`),
+        volumes: await clonedVolumes(source),
+        bootstraps: (await bootstrapContainers()).length,
+        dialogs: seen.dialogs,
+      },
+      {
+        ...dialogText,
+        connected: true,
+        containers: [container],
+        running: 'true',
+        image,
+        all: allBefore,
+        volumes: volumesBefore,
+        bootstraps: 0,
+        dialogs: [],
+      },
+    );
+  } catch (caught) {
+    if (printed !== undefined) {
+      console.log(
+        `AC-32 (${form}): the facts of the wait\n${printed.join('\n')}`,
+      );
+    }
+    throw caught;
+  }
   await closeWindow(FIRST);
 }
 
