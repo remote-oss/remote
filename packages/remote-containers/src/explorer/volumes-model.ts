@@ -139,8 +139,7 @@ function rowOf(
     kind === 'uniqueDevVolume' && repository !== undefined
       ? githubRepositoryOf(repository)
       : undefined;
-  const branch =
-    kind === 'uniqueDevVolume' ? volume.labels[BRANCH_LABEL] : undefined;
+  const branch = volume.labels[BRANCH_LABEL];
   const pullRequest =
     kind === 'uniqueDevVolume' ? volume.labels[PULL_REQUEST_LABEL] : undefined;
   const pullAddress =
