@@ -71,7 +71,7 @@ try {
   Set-Content -LiteralPath ($statusFile + '.error') -Value ([string]$_.Exception.Message) -NoNewline -Encoding UTF8
 }
 Set-Content -LiteralPath $statusFile -Value ([string]$status) -NoNewline -Encoding ASCII
-exit 0
+exit 1
 `;
 
 /** The text of the argument file for `items`, the program first: each one followed by a NUL; an item that holds a NUL is refused. */
