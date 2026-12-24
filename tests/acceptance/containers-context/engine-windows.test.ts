@@ -369,10 +369,7 @@ describe('the windows of a dev container opened through the engine settings (car
       deepStrictEqual(
         {
           before: {local: localBefore, second: secondBefore},
-          secondMount: await vscodeMountOf(
-            {DOCKER_HOST: second.address},
-            folder,
-          ),
+          secondMount: await vscodeMountOf(secondDocker, folder),
           secondVolume: await vscodeVolumeOn(secondDocker),
           localSame: (await localVolumeCreation()) === localBefore,
           localContainer:

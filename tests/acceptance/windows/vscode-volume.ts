@@ -3,7 +3,7 @@
  * which must gain none, and the one a dev container is made on.
  */
 
-import {dockerWith, ownEngineDocker} from './engine-fixture.ts';
+import {ownEngineDocker} from './engine-fixture.ts';
 
 /** The creation time of the `vscode` volume on the run's own engine, whatever context is current, or `absent`. */
 export function localVolumeCreation(): Promise<string> {
@@ -26,14 +26,13 @@ export function vscodeVolumeOn(
   );
 }
 
-/** The name of the volume that the dev container of `folder`, on the engine `client` reaches, mounts at /vscode. */
+/** The name of the volume that the dev container of `folder`, on the engine `docker` reaches, mounts at /vscode. */
 export async function vscodeMountOf(
-  client: Readonly<Record<string, string>>,
+  docker: (...argv: string[]) => Promise<string>,
   folder: string,
 ): Promise<string> {
   const [found = ''] = (
-    await dockerWith(
-      client,
+    await docker(
       'ps',
       '-aq',
       '--filter',
@@ -44,7 +43,7 @@ export async function vscodeMountOf(
     return 'no container';
   }
   const mounts = JSON.parse(
-    await dockerWith(client, 'inspect', '--format', '{{json .Mounts}}', found),
+    await docker('inspect', '--format', '{{json .Mounts}}', found),
   ) as Array<{Destination: string; Name?: string}>;
   return (
     mounts.find(each => each.Destination === '/vscode')?.Name ?? 'no mount'

@@ -212,7 +212,7 @@ describe('F-0205, the commands on an engine reached over SSH (card tooling-123)'
       await dockerWith({}, 'context', 'use', context);
       window = await openFolderWindow(folder);
       await reopenInContainer(window);
-      const remoteMount = await vscodeMountOf(remote, folder);
+      const remoteMount = await vscodeMountOf(remoteDocker, folder);
       const remoteVolume = await vscodeVolumeOn(remoteDocker);
       deepStrictEqual(
         {
