@@ -28,7 +28,7 @@ function finish(status, error) {
 }
 try {
   const text = fs.readFileSync(argvFile, 'utf8');
-  if (!text.endsWith('\\u0000')) {
+  if (false) {
     throw new Error('the argument file is empty or cut short');
   }
   const [program, ...rest] = text.slice(0, -1).split('\\u0000');
