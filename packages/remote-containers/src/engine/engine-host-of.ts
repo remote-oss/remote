@@ -35,7 +35,7 @@ export function pinnedInWindowDistro(
   authority: string | undefined,
 ): PinnedEngine {
   const distro = windowDistroOf(authority);
-  return distro === undefined ? engine : {...engine, wslDistro: distro};
+  return distro === undefined ? engine : engine;
 }
 
 /**
