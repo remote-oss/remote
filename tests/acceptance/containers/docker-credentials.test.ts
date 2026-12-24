@@ -514,6 +514,15 @@ describe('the shapes of the container’s Docker configuration (F-1005, card #59
   });
 });
 
+/** `text` parsed as JSON; the text itself when it is not JSON, so a row compares it instead of throwing. */
+function parsedOrText(text: string): unknown {
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    return text;
+  }
+}
+
 /** The setting that turns the Docker credential helper of a connection off when it is `false`. */
 const HELPER_SETTING = 'dev.containers.dockerCredentialHelper';
 
@@ -678,7 +687,7 @@ describe('the Docker credentials of a connection: the setting, reconnects, a rea
       {
         helpers: (await helpersOf(containerId)).map(helper => helper.name),
         exit: answered.exit,
-        answer: JSON.parse(answered.stdout) as unknown,
+        answer: parsedOrText(answered.stdout),
       },
       {
         helpers: [earlier?.name],
