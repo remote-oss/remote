@@ -21,6 +21,7 @@ import {
   type ResolverEditor,
   type ResolverEditorOptions,
 } from 'lib-authority';
+import {wslOuterOfFolder} from '../authority/reopen-in-wsl.ts';
 import {editOuterOf} from '../surfaces/failure-dialog.ts';
 import type {CommandHost} from 'lib-identifiers';
 import type {Logger} from 'lib-log';
@@ -243,7 +244,12 @@ export async function registerContainerResolver(
         decoded !== undefined && 'payload' in decoded.target
           ? decoded.target.outer
           : undefined;
-      return editOuterOf(outer);
+      const sshOuter = editOuterOf(outer);
+      const folder = decodedFolderOf(decoded);
+      return (
+        sshOuter ??
+        (folder === undefined ? undefined : wslOuterOfFolder(folder))
+      );
     },
   );
   /** The connector for the `dev-container` authority, which decodes only its own payloads: one that reads as an attached container or a pod is malformed here. */

@@ -3,12 +3,7 @@
  * its More Actions... button opens: their texts, their order and the action of each choice. Pure.
  */
 
-import {
-  type DecodedTarget,
-  encodeAuthority,
-  type Failed,
-  type WslTarget,
-} from 'lib-authority';
+import {type DecodedTarget, encodeAuthority, type Failed} from 'lib-authority';
 import type {DevContainerFolder} from '../authority/payload.ts';
 import type {Translate} from './engine-dialogs.ts';
 import {failureText, reasonText} from './failure-strings.ts';
@@ -24,19 +19,12 @@ export type EditOuter =
   | {kind: 'ssh'; authority: string}
   | {kind: 'wsl'; authority: string; distro: string};
 
-/** The remote a window was reached through, from the outer hop of its authority; none for a window with no SSH or WSL hop. */
+/** The SSH host a window was reached through, from the outer hop of its authority; none for a window with no SSH hop. */
 export function editOuterOf(
   outer: DecodedTarget | undefined,
 ): EditOuter | undefined {
-  if (outer?.family === 'ssh-remote') {
-    return {kind: 'ssh', authority: encodeAuthority(outer)};
-  }
-  return outer?.family === 'wsl'
-    ? {
-        kind: 'wsl',
-        authority: encodeAuthority(outer),
-        distro: (outer.target as WslTarget).distro,
-      }
+  return outer?.family === 'ssh-remote'
+    ? {kind: 'ssh', authority: encodeAuthority(outer)}
     : undefined;
 }
 
