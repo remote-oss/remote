@@ -48,7 +48,5 @@ export function endpointPath(
     .update(JSON.stringify([namespace, helperKey, nonce]))
     .digest('hex');
   const name = `${prefix}${digest.slice(0, NAME_DIGEST_LENGTH)}`;
-  return platform === 'win32'
-    ? `\\\\.\\pipe\\${name}`
-    : path.posix.join(folder, `${name}.sock`);
+  return path.posix.join(folder, `${name}.sock`);
 }
