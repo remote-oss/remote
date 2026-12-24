@@ -59,12 +59,10 @@ try {
   }
   $line = ToCommandLine $rest
   if ($line.Length -eq 0) {
-    $process = Start-Process -FilePath $items[0] -NoNewWindow -PassThru
+    $process = Start-Process -FilePath $items[0] -NoNewWindow -Wait -PassThru
   } else {
-    $process = Start-Process -FilePath $items[0] -ArgumentList $line -NoNewWindow -PassThru
+    $process = Start-Process -FilePath $items[0] -ArgumentList $line -NoNewWindow -Wait -PassThru
   }
-  $null = $process.Handle
-  Wait-Process -InputObject $process
   $status = $process.ExitCode
 } catch {
   $status = 127
