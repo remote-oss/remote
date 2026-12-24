@@ -13,26 +13,21 @@ import {
   devContainersOf,
   reopenInContainer,
   reopenStarted,
-  startInWindow,
   variable,
   waitFor,
   windowState,
 } from '../windows/harness.ts';
 import {folderHashOf} from '../windows/editor-folder.ts';
 import {
-  acceptQuickPick,
   answerDialog,
   dialogOf,
   editorGroups,
-  editorTabs,
   notifications,
   INDICATOR_MILLISECONDS,
   problemsOf,
-  quickPickOf,
   quickPickRows,
   statusItem,
   statusItemText,
-  typeInQuickPick,
   waitForDialog,
   waitForDialogReading,
   waitForQuickPick,
@@ -48,7 +43,11 @@ import {
   labelNote,
   userIdSyncs,
 } from '../windows/platform-forms.ts';
-import {openFolderWindow, removeContainers} from '../windows/folder-windows.ts';
+import {
+  openedByQuickOpen,
+  openFolderWindow,
+  removeContainers,
+} from '../windows/folder-windows.ts';
 import {pullsSince} from './resolve-support.ts';
 import {installBrowser, openedUrls} from '../windows/web-ui-support.ts';
 
@@ -529,25 +528,7 @@ describe('F-0412 the image and Dockerfile paths (card containers-52)', function 
       writeDockerfile(folder, `FROM ${base()}\n`);
       const name = await openFolderWindow(folder);
       try {
-        await startInWindow(name, 'workbench.action.quickOpen');
-        await typeInQuickPick(name, 'devcontainer.json');
-        await waitFor(
-          'the file in the quick open list',
-          async () =>
-            (await quickPickOf(name))?.items.some(item =>
-              item.includes('devcontainer.json'),
-            ) === true,
-          30_000,
-        );
-        await acceptQuickPick(name);
-        await waitFor(
-          'the file in an editor',
-          async () =>
-            (await editorTabs(name)).some(editor =>
-              editor.label.startsWith('devcontainer'),
-            ),
-          30_000,
-        );
+        await openedByQuickOpen(name, 'devcontainer.json');
         // The language service validates a moment after the editor opens the file.
         await new Promise(resolve => setTimeout(resolve, 8000));
         problems.push((await statusItem(name, 'status.problems')).text);

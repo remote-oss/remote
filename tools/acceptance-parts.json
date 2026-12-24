@@ -67,7 +67,7 @@
       "authoring-where.test.ts": 3,
       "authoring.test.ts": 3.9,
       "cache-volume.test.ts": 7,
-      "compose-checks.test.ts": 2.5,
+      "compose-checks.test.ts": 3.3,
       "compose-commands.test.ts": 3,
       "compose-dialog-actions.test.ts": 3,
       "compose-empty-lists.test.ts": 1,
