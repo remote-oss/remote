@@ -372,7 +372,7 @@ export function createShutdownRegistry(ports: RegistryPorts): ShutdownRegistry {
       ['ps', '-q', '--no-trunc', ...identityFilters(connection.identity)],
       '; the lookup ends',
     );
-    if (result.status !== 0) {
+    if (result.status !== 0 && result.timedOut !== true) {
       if (result.timedOut !== true) {
         ports.logLine(
           `docker ps failed with status ${String(result.status)}; the lookup ends`,
