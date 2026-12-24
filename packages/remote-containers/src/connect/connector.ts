@@ -39,6 +39,7 @@ import {
   type RunWithCopy,
 } from './attached-bridge.ts';
 import type {VolumeWorkspace} from '../cli/override-pre-pass.ts';
+import {composeWorkspaceMountsOf} from '../volumes/compose-workspace.ts';
 import type {BootstrapCli} from '../cli/bootstrap-cli.ts';
 import type {PlacedCli} from '../cli/cli-paths.ts';
 import type {NodeCliPorts} from '../cli/node-cli-ports.ts';
@@ -3636,7 +3637,7 @@ export function containerConnectorOf(
             settings.defaultFeatures,
             settings.lockfile,
           ),
-          mounts: [],
+          mounts: composeWorkspaceMountsOf(configText, request.workspace),
           logLevel: 'info',
         },
       };
