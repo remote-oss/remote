@@ -408,8 +408,17 @@ describe('the Dev Volumes view (card containers-167)', function () {
     function secondsOf(line: string): number {
       return Number(/^(\d+) seconds ago$/u.exec(line)?.[1] ?? Number.NaN);
     }
+    /** Whether `line` is a phrase of an age between `earliest` and `latest` seconds, give or take a second: seconds, or one minute from 30 seconds. */
+    function fits(line: string, earliest: number, latest: number): boolean {
+      const seconds = /^(\d+) seconds? ago$/u.exec(line)?.[1];
+      return seconds === undefined
+        ? line === '1 minute ago' && latest + 1 >= 30 && earliest - 1 < 90
+        : Number(seconds) >= Math.floor(earliest) - 1 &&
+            Number(seconds) <= Math.ceil(latest) + 1;
+    }
     const first = ageLine(await tooltipOf(volume));
     const ageAfterRead = ageSeconds();
+    const ageAtStart = ageSeconds();
     const started = (
       await docker(
         'run',
@@ -429,6 +438,7 @@ describe('the Dev Volumes view (card containers-167)', function () {
     ).replace(/^\//u, '');
     // The row is redrawn once its containers line names the started container; a wait that never sees it reads as a value.
     let lines = await tooltipOf(volume);
+    let ageAfterSecond = ageSeconds();
     for (
       let attempt = 0;
       attempt < 15 && !lines.at(-1)?.includes(container);
@@ -436,30 +446,25 @@ describe('the Dev Volumes view (card containers-167)', function () {
     ) {
       await new Promise(resolve => setTimeout(resolve, 2000));
       lines = await tooltipOf(volume);
+      ageAfterSecond = ageSeconds();
     }
     const second = ageLine(lines);
     deepStrictEqual(
       {
-        phrases: [
-          /^\d+ seconds ago$/u.test(first),
-          /^\d+ seconds ago$/u.test(second),
-        ],
+        phrase: /^\d+ seconds ago$/u.test(first),
         bounded: [
           secondsOf(first) >= Math.floor(ageBeforeDrawn) - 1,
           secondsOf(first) <= Math.ceil(ageAfterRead) + 1,
         ],
         underThirty: secondsOf(first) < 30,
-        notReset: [
-          secondsOf(second) >= secondsOf(first),
-          secondsOf(second) - secondsOf(first) < 10,
-        ],
+        notReset: fits(second, ageAtStart, ageAfterSecond),
         redrawn: lines.at(-1)?.includes(container),
       },
       {
-        phrases: [true, true],
+        phrase: true,
         bounded: [true, true],
         underThirty: true,
-        notReset: [true, true],
+        notReset: true,
         redrawn: true,
       },
     );
