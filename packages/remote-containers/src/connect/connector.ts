@@ -2808,9 +2808,7 @@ export function containerConnectorOf(
         cancellation,
       });
       const keys = plan.importKeys
-        ? await (sshGnupg === undefined
-            ? dependencies.hostKeys(cancellation)
-            : sshGnupg.exportKeys(cancellation))
+        ? await dependencies.hostKeys(cancellation)
         : undefined;
       if (keys !== undefined) {
         await importKeys({
