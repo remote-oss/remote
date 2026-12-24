@@ -6,18 +6,10 @@
  */
 
 import {execFile} from 'node:child_process';
-import {
-  helperParameters,
-  inheritedEnvironment,
-  nodeTimer,
-  runHelper,
-} from 'lib-helper';
+import {helperParameters, nodeTimer, runHelper} from 'lib-helper';
 import {helperLogLine, NODE_LOG_FILES} from '../shutdown/helper-log.ts';
-import {
-  createShutdownRegistry,
-  type DockerResult,
-} from '../shutdown/registry.ts';
-import type {EngineCoordinates} from '../shutdown/protocol.ts';
+import {runDockerOf} from '../shutdown/docker-run.ts';
+import {createShutdownRegistry} from '../shutdown/registry.ts';
 import {createShutdownHandler} from '../shutdown/shutdown-handler.ts';
 
 /** Writes a line to the helper's own log file, which the window that started it named. */
@@ -27,35 +19,10 @@ const logLine = helperLogLine(
   Date.now,
 );
 
-/** Runs the engine's `docker` with its environment added to the helper's; the result is never a rejection. */
-function runDocker(
-  engine: EngineCoordinates,
-  argv: readonly string[],
-): Promise<DockerResult> {
-  return new Promise(resolve => {
-    execFile(
-      engine.dockerPath,
-      [...argv],
-      {env: {...inheritedEnvironment(process.env), ...engine.environment}},
-      (failure, stdout) => {
-        resolve({
-          status:
-            failure === null
-              ? 0
-              : typeof failure.code === 'number'
-                ? failure.code
-                : undefined,
-          stdout,
-        });
-      },
-    );
-  });
-}
-
 runHelper(
   createShutdownHandler(
     createShutdownRegistry({
-      runDocker,
+      runDocker: runDockerOf(execFile),
       setTimer: nodeTimer,
       logLine,
       logDecision: logLine,

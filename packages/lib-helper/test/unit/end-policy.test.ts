@@ -108,6 +108,64 @@ describe('end policies (card helper-02 table)', () => {
     deepStrictEqual(outcomes, []);
   });
 
+  it('delayedCheck 10000 with a busy handler until 25000: open, close, advance 10000, 10000, 10000 -> no outcome, none, then one {runActionThenEnd} at 30000', () => {
+    const clock = new FakeClock();
+    const table = new LeaseTable(clock.now.bind(clock));
+    const outcomes: PolicyOutcome[] = [];
+    const deferred: number[] = [];
+    new EndPolicyRunner(
+      delayed,
+      table,
+      clock.scheduler(),
+      outcome => outcomes.push(outcome),
+      () => clock.now() < 25_000,
+      () => deferred.push(clock.now()),
+    );
+    table.open();
+    table.close(1);
+    const seen: PolicyOutcome[][] = [];
+    for (let step = 0; step < 3; step++) {
+      clock.advance(10_000);
+      seen.push([...outcomes]);
+    }
+    deepStrictEqual(
+      [seen, deferred],
+      [
+        [[], [], [{kind: 'runActionThenEnd', action: 'stopContainers'}]],
+        [10_000, 20_000],
+      ],
+    );
+  });
+
+  it('delayedCheck 10000 built without a busy argument: open, close, advance 10000 -> one {runActionThenEnd} at 10000 (a handler with no pending is unchanged)', () => {
+    const {clock, table, outcomes} = armed(delayed);
+    table.open();
+    table.close(1);
+    clock.advance(10_000);
+    deepStrictEqual(outcomes, [
+      {kind: 'runActionThenEnd', action: 'stopContainers'},
+    ]);
+  });
+
+  it('a lease that opens while the handler is busy disarms the re-armed timer', () => {
+    const clock = new FakeClock();
+    const table = new LeaseTable(clock.now.bind(clock));
+    const outcomes: PolicyOutcome[] = [];
+    new EndPolicyRunner(
+      delayed,
+      table,
+      clock.scheduler(),
+      outcome => outcomes.push(outcome),
+      () => true,
+    );
+    table.open();
+    table.close(1);
+    clock.advance(10_000);
+    table.open();
+    clock.advance(60_000);
+    deepStrictEqual(outcomes, []);
+  });
+
   it('two leases, close one, advance past the grace -> no outcome (a lease is live)', () => {
     const {clock, table, outcomes} = armed(grace);
     table.open();

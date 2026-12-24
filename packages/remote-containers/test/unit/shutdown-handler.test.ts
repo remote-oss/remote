@@ -40,6 +40,10 @@ function recordingRegistry(): {registry: ShutdownRegistry; calls: unknown[]} {
     leasesChanged: leases => {
       calls.push(['leases', [...leases]]);
     },
+    pending: () => {
+      calls.push(['pending']);
+      return true;
+    },
     drain: () => {
       calls.push(['drain']);
       return Promise.resolve();
@@ -145,6 +149,12 @@ describe('the shutdown handler (card containers-68)', () => {
       [calls, refused],
       [[['drain']], 'Error: the helper has no action tidy'],
     );
+  });
+
+  it('F-0417 POST-1: the handler is pending exactly as the registry says', () => {
+    const {registry, calls} = recordingRegistry();
+    const handler = createShutdownHandler(registry);
+    deepStrictEqual([handler.pending?.(), calls], [true, [['pending']]]);
   });
 
   it('F-0417 BR-3: the helper ends ten seconds after its last lease, draining first', () => {

@@ -43,6 +43,12 @@ export interface MessageHandler {
   onRequest(body: PlainData, context: RequestContext): Promise<PlainData>;
   /** Runs the action a delayed-check policy names, before the helper ends. */
   runAction(action: string): Promise<void>;
+  /**
+   * Whether the handler has work that must finish before the helper may end; consulted each time the end policy's delay
+   * runs out. Absent means never pending. The handler bounds its own pending work: `pending()` turns false within the
+   * handler's own bound.
+   */
+  pending?(): boolean;
   /** Called once, before the endpoint listens, with the helper's control. */
   attach?(control: HelperControl): void;
   /**
@@ -105,12 +111,32 @@ export async function serve(options: ServeOptions): Promise<ServeEnd> {
     );
     ending.emit('end', outcome);
   }
+  // The times the end policy's delay ran out with the handler busy, since the last lease opened.
+  let deferrals = 0;
+  /** Whether the handler has work pending; a handler that cannot say counts as idle. */
+  function busyNow(): boolean {
+    try {
+      return handler.pending?.() === true;
+    } catch (caught) {
+      logLine(
+        `the handler failed to say whether it is busy: ${failureText(caught)}`,
+      );
+      return false;
+    }
+  }
   const runner = new EndPolicyRunner(
     options.policy,
     table,
     options.scheduler,
     outcome => {
       finish(outcome);
+    },
+    busyNow,
+    () => {
+      deferrals += 1;
+      traceLine(
+        `the helper stays: its handler has work pending (re-arm ${String(deferrals)})`,
+      );
     },
   );
   function broadcast(message: HelperMessage): void {
@@ -181,6 +207,7 @@ export async function serve(options: ServeOptions): Promise<ServeEnd> {
           return;
         }
         const granted = table.open().leaseId;
+        deferrals = 0;
         lease = granted;
         traceLine(
           `lease ${String(granted)} opened; ${String(table.live().length)} live`,
