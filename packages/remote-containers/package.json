@@ -868,7 +868,7 @@
         {
           "command": "remote-containers.inspectInBasicDevContainer",
           "group": "1_volume@2",
-          "when": "view == devVolumes && viewItem =~ /(^| )(devVolume|uniqueDevVolume)( |$)/ && !remote-containers:standingDown"
+          "when": "view == devVolumes && viewItem =~ /(^| )(devVolume)( |$)/ && !remote-containers:standingDown"
         },
         {
           "command": "remote-containers.openDevContainerFile",
