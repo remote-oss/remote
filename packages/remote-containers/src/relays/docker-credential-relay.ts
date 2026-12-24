@@ -73,7 +73,7 @@ export function dockerConfigurationOf(
       typeof object.credsStore === 'string' && object.credsStore !== ''
         ? object.credsStore
         : undefined,
-    credHelpers: entriesOf(object.credHelpers, entry => entry),
+    credHelpers: new Map<string, string>(),
     auths: entriesOf(object.auths, entry =>
       typeof entry === 'object' && entry !== null
         ? (entry as {auth?: unknown}).auth
