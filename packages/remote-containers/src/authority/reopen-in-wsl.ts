@@ -5,7 +5,23 @@
 
 import {decodeAuthority} from 'lib-authority';
 import {shareToDistro} from 'lib-wsl';
-import {devContainerTargetOf} from './payload.ts';
+import {originWindowOf} from '../engine/engine-host-of.ts';
+import type {EditOuter} from '../surfaces/failure-dialog.ts';
+import {type DevContainerFolder, devContainerTargetOf} from './payload.ts';
+
+/**
+ * The WSL window a folder's dev container was opened from, read from the address of its configuration file, as the engine's choice reads it: a window
+ * already connected to a distro has no outer hop in its container's authority, and its folder's address names the
+ * distro. None for a folder of any other window.
+ */
+export function wslOuterOfFolder(
+  folder: DevContainerFolder,
+): EditOuter | undefined {
+  const {distro} = originWindowOf(folder.configFile);
+  return distro === undefined
+    ? undefined
+    : {kind: 'wsl', authority: `wsl+${distro}`, distro};
+}
 
 /** Whether the window of `authority` offers Reopen Folder in WSL. */
 export function canReopenInWSLOf(authority: string | undefined): boolean {

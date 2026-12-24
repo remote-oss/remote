@@ -17,26 +17,29 @@ export function containerCliHost(
   engineEnvironment: Readonly<Record<string, string | undefined>>,
   ports: NodeCliPorts,
 ): CliHost {
-  return nodeCliHost(
-    placedCli,
-    {},
-    {
-      spawn: (program, programArguments, options) =>
-        ports.spawn(
-          dockerPath,
-          [
-            'exec',
-            '--interactive',
-            ...Object.keys(options.env).flatMap(name => ['--env', name]),
-            container,
-            program,
-            ...programArguments,
-          ],
-          {...options, env: {...engineEnvironment, ...options.env}},
-        ),
-      killGroup: (processId, signal) => {
-        ports.killGroup(processId, signal);
+  return {
+    ...nodeCliHost(
+      placedCli,
+      {},
+      {
+        spawn: (program, programArguments, options) =>
+          ports.spawn(
+            dockerPath,
+            [
+              'exec',
+              '--interactive',
+              ...Object.keys(options.env).flatMap(name => ['--env', name]),
+              container,
+              program,
+              ...programArguments,
+            ],
+            {...options, env: {...engineEnvironment, ...options.env}},
+          ),
+        killGroup: (processId, signal) => {
+          ports.killGroup(processId, signal);
+        },
       },
-    },
-  );
+    ),
+    onClient: false,
+  };
 }

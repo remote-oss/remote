@@ -101,6 +101,11 @@ export interface ContainerRequest {
   runArgs: readonly unknown[];
   /** The `workspaceMount` of the configuration, as the CLI read it; none when it has none. */
   workspaceMount: unknown;
+  /**
+   * The `--mount` that gives the service of a Compose configuration in a volume its workspace, which the CLI takes from
+   * no `workspaceMount` there. None for every other request.
+   */
+  composeWorkspaceMount?: string;
   /** Told once the Compose project is identified, before any container is looked for or made; not called for an image. */
   composeIdentified?: (membership: ComposeMembership) => void;
   /** Takes, once, the retry the failure dialog left for the paused container `containerId`; whether there was one. */
@@ -934,15 +939,19 @@ export function containerLifecycleOf(dependencies: {
       mounts: [
         ...(request.cacheVolume
           ? [
-              composeResolution.kind === 'ready'
+              composeResolution.kind === 'ready' ||
+              request.composeWorkspaceMount !== undefined
                 ? EXTERNAL_VOLUME_MOUNT
                 : VOLUME_MOUNT,
             ]
           : []),
         ...(request.extraMounts ?? []),
+        ...(request.composeWorkspaceMount === undefined
+          ? []
+          : [request.composeWorkspaceMount]),
       ],
       logLevel: request.logLevel,
-      ...(userDataFolder === undefined || request.distroFolder !== undefined
+      ...(userDataFolder === undefined || !bridge.onClient
         ? {}
         : {userDataFolder}),
       ...(request.updateRemoteUserUidDefault === undefined

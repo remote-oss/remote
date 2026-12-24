@@ -123,7 +123,7 @@ describe('the editor adapters of the failure presenter (card containers-11)', ()
 
   it('F-0202 AC-27: opening in SSH reopens the host folder, through its authority, in this window', async () => {
     const {ports, calls} = editor();
-    await ports.openInSsh('ssh-remote+box', '/home/u/proj');
+    await ports.openInOuter('ssh-remote+box', '/home/u/proj');
     deepStrictEqual(calls, [
       [
         'executeCommand',

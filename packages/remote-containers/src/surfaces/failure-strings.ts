@@ -26,6 +26,7 @@ export const FAILURE_TEMPLATES = {
   S158: 'Edit {0} Locally',
   S159: 'Edit devcontainer.json in Recovery Container',
   S160: 'Edit {0} in SSH',
+  S162: 'Edit {0} in WSL',
   S163: 'Empty feature id',
   S176: 'Failed to checkout the repository {0}.',
   S193: 'Git clone failed. {0}',

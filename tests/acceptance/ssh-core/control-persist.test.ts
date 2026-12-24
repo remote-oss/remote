@@ -15,24 +15,12 @@ import {
   windowState,
 } from '../windows/harness.ts';
 import {connectWith, launchSsh} from '../windows/config-keywords-support.ts';
-import {clientProcesses} from '../windows/host-processes.ts';
+import {NO_CONNECTION_SHARING, skipOnWindows} from '../windows/client-skips.ts';
 
 const execFileAsync = promisify(execFile);
 
-/**
- * The ControlPersist master processes of this user, as `pid ppid pgid sid` with the command line of each; on Windows,
- * which has no process groups or sessions, as `pid ppid` from the client's process list (athena's ruling on #5197, Q5).
- */
+/** The ControlPersist master processes of this user, as `pid ppid pgid sid` with the command line of each. */
 async function masters(alias: string): Promise<string[]> {
-  if (process.platform === 'win32') {
-    return clientProcesses()
-      .filter(
-        each =>
-          each.commandLine.includes(alias) &&
-          each.commandLine.includes('[mux]'),
-      )
-      .map(each => `${each.processId} ${each.parentId} ${each.commandLine}`);
-  }
   const {stdout} = await execFileAsync('ps', [
     '-u',
     String(process.getuid?.() ?? 0),
@@ -115,7 +103,8 @@ describe('a ControlPersist master and the end of the attempt (card #2664, F-2102
     );
   }
 
-  it('card #2664 (c2664-control-persist-server): in the local-server mode the master is still running after the window ended its attempt', async () => {
+  it('card #2664 (c2664-control-persist-server): in the local-server mode the master is still running after the window ended its attempt', async function () {
+    skipOnWindows(this, NO_CONNECTION_SHARING);
     const found = await checkAfterEnd('server');
     deepStrictEqual(
       found.check.startsWith('Master running'),
@@ -124,7 +113,8 @@ describe('a ControlPersist master and the end of the attempt (card #2664, F-2102
     );
   });
 
-  it('card #2664 (c2664-control-persist-terminal): in the terminal mode the master is still running after the window ended its attempt', async () => {
+  it('card #2664 (c2664-control-persist-terminal): in the terminal mode the master is still running after the window ended its attempt', async function () {
+    skipOnWindows(this, NO_CONNECTION_SHARING);
     const found = await checkAfterEnd('terminal');
     deepStrictEqual(
       found.check.startsWith('Master running'),
@@ -133,7 +123,8 @@ describe('a ControlPersist master and the end of the attempt (card #2664, F-2102
     );
   });
 
-  it('card #2664 (c2664-control-persist-kill): Kill Local Connection Server leaves the master running and the window connected', async () => {
+  it('card #2664 (c2664-control-persist-kill): Kill Local Connection Server leaves the master running and the window connected', async function () {
+    skipOnWindows(this, NO_CONNECTION_SHARING);
     const found = await checkAfterEnd('server', 'kill');
     deepStrictEqual(
       [found.check.startsWith('Master running'), found.stillConnected],

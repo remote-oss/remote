@@ -207,6 +207,18 @@ describe('the pending edit at activation (card containers-11)', () => {
     );
   });
 
+  it('F-0410 AC-23 (c6024-wsl-window): a WSL window with one vscode-remote folder opens its pending edit through the distro, and tells it took one', async () => {
+    const seen = await activated({
+      remoteName: 'wsl',
+      storedKey: 'vscode-remote://ssh-remote+box/home/u/proj',
+      folders: [SSH_FOLDER],
+    });
+    deepStrictEqual(
+      [seen.opened, seen.taken],
+      [[['ssh-remote+box', CONFIG]], 'wsl'],
+    );
+  });
+
   it('F-1302 AC-27: the activation learns which window took an edit, an SSH one or a local one, and none when nothing was taken', async () => {
     deepStrictEqual(
       [

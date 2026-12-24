@@ -19,6 +19,7 @@ import {
   sshEnvironments,
   writeStandIns,
 } from '../windows/askpass-support.ts';
+import {skipWhereNoLocalServer} from '../windows/client-skips.ts';
 
 describe('the setting for the user’s askpass program without an SSH_ASKPASS (card #2596, F-2309)', function () {
   this.timeout(300_000);
@@ -34,7 +35,8 @@ describe('the setting for the user’s askpass program without an SSH_ASKPASS (c
     await closeAllButLocal();
   });
 
-  it('F-2309 AC-7 (c2596-absent): with the setting true and no SSH_ASKPASS in the editor’s environment, the password is asked in the VS Code input and ssh runs with the extension’s own askpass and SSH_ASKPASS_REQUIRE=force', async () => {
+  it('F-2309 AC-7 (c2596-absent): with the setting true and no SSH_ASKPASS in the editor’s environment, the password is asked in the VS Code input and ssh runs with the extension’s own askpass and SSH_ASKPASS_REQUIRE=force', async function () {
+    skipWhereNoLocalServer(this);
     clearRecords();
     await userSettings({
       'remote.SSH.externalSSH_ASKPASS': true,

@@ -1,4 +1,5 @@
 import {deepStrictEqual} from 'node:assert';
+import {readFileSync} from 'node:fs';
 import path from 'node:path';
 import {
   isOpen,
@@ -11,7 +12,8 @@ import {
   waitFor,
 } from '../windows/harness.ts';
 import {activations} from '../windows/folder-windows.ts';
-import {backLabel} from '../windows/platform-forms.ts';
+import {editorFolderOf} from '../windows/editor-folder.ts';
+import {backLabel, skipOffWindowsClient} from '../windows/platform-forms.ts';
 import {
   acceptQuickPick,
   dialogOf,
@@ -270,6 +272,51 @@ describe('Optional Files/Directories in the wizard (card containers-90)', functi
             `${STORED_NOTICE_START} Reopen folder to develop in a container (learn more).`,
           ],
         ],
+      );
+    });
+  });
+
+  it('F-0805 AC-20 (c6043-user-data-windows): on a Windows folder the user data branch writes the slot under globalStorage’s configs folder, and the marker’s rootFolder is the folder’s path with a lower-case drive and backslashes', async function () {
+    skipOffWindowsClient(this);
+    await withWindow('o90-windows-store', {}, async (window, folder) => {
+      await startCommand(window);
+      await chooseUserData(window);
+      await typeInQuickPick(window, labId('options-lab'));
+      await new Promise(resolve => setTimeout(resolve, 1500));
+      await acceptQuickPick(window);
+      await takenThrough(window, STRING_SCREENS);
+      await screenWith(window, BOOLEAN_SCREEN);
+      await pressQuickPickOk(window);
+      await screenWith(window, FEATURES_PLACEHOLDER);
+      await pressQuickPickTitleButton(window, 'Finish');
+      await screenWith(window, OPTIONAL_PLACEHOLDER);
+      await toggleQuickPickRow(window, 'alpha.txt');
+      await pressQuickPickOk(window);
+      const slot = path.join(storeRoot(), 'o90-windows-store');
+      await writtenToStore(window, path.join(slot, CONFIGURATION));
+      const marker = readFileSync(path.join(slot, STORED_MARKER), 'utf8');
+      const configs = [
+        variable('HARNESS_USER_DATA'),
+        'User',
+        'globalStorage',
+        'remote-oss.remote-containers',
+        'configs',
+      ].join(path.sep);
+      deepStrictEqual(
+        {
+          slotUnderStore: slot.startsWith(`${configs}${path.sep}`),
+          files: filesIn(slot),
+          rootFolder: (
+            JSON.parse(marker.split('\n')[1] ?? '{}') as {
+              rootFolder?: string;
+            }
+          ).rootFolder,
+        },
+        {
+          slotUnderStore: true,
+          files: [STORED_MARKER, CONFIGURATION, 'alpha.txt'].sort(),
+          rootFolder: editorFolderOf(folder),
+        },
       );
     });
   });

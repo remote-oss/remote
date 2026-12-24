@@ -37,6 +37,7 @@ import {
   waitForDialogElsewhere,
   windowTitle,
 } from '../windows/renderer.ts';
+import {forbiddenShown} from '../windows/compose-forbidden.ts';
 import {
   builtServiceLines,
   composeContainersOfRun,
@@ -312,7 +313,7 @@ describe('the checks of a Compose configuration before and while it connects (ca
     const results: Array<
       [
         string,
-        {text: string; messageLine: boolean},
+        {text: string; messageLine: boolean; forbidden: boolean},
         string[],
         string[],
         string[],
@@ -341,6 +342,7 @@ describe('the checks of a Compose configuration before and while it connects (ca
               .filter(line => line !== '')
               .join(' | '),
             messageLine: await dialogHasMessageLine(name),
+            forbidden: await forbiddenShown(name, started, dialog),
           },
           [...dialog.buttons].sort(),
           [
@@ -360,7 +362,7 @@ describe('the checks of a Compose configuration before and while it connects (ca
       [
         cases.map(([label]) => [
           label,
-          {text: GENERIC_DIALOG, messageLine: false},
+          {text: GENERIC_DIALOG, messageLine: false, forbidden: false},
           [...recoveryButtons()].sort(),
           [],
           [],
@@ -560,6 +562,7 @@ describe('a Compose start that fails (F-0413 7.E5–7.E9)', function () {
     text: string;
     details: string;
     milliseconds: number;
+    forbidden: boolean;
   }
 
   /** Opens `folder` in its container, reads the dialog the start ends in, `read`s what the host holds, and closes the window. */
@@ -570,6 +573,7 @@ describe('a Compose start that fails (F-0413 7.E5–7.E9)', function () {
     const name = await openFolderWindow(folder);
     try {
       const began = Date.now();
+      const mark = containersLog().length;
       await reopenStarted(name);
       const dialog = await waitForDialog(name, 180_000);
       return await read({
@@ -578,6 +582,7 @@ describe('a Compose start that fails (F-0413 7.E5–7.E9)', function () {
           .join(' | '),
         details: dialog.details,
         milliseconds: Date.now() - began,
+        forbidden: await forbiddenShown(name, mark, dialog),
       });
     } finally {
       await closeWindow(name).catch(() => undefined);
@@ -601,6 +606,7 @@ describe('a Compose start that fails (F-0413 7.E5–7.E9)', function () {
         ),
       ),
       afterSeveralSeconds: shown.milliseconds >= 3000,
+      forbidden: shown.forbidden,
       containers: await composeContainersOfRun(),
       networks: await composeNetworks(project),
       images: [
@@ -613,6 +619,7 @@ describe('a Compose start that fails (F-0413 7.E5–7.E9)', function () {
       text: GENERIC_DIALOG,
       pullFailed: true,
       afterSeveralSeconds: true,
+      forbidden: false,
       containers: [],
       networks: [],
       images: [],
@@ -649,12 +656,14 @@ describe('a Compose start that fails (F-0413 7.E5–7.E9)', function () {
     try {
       const read = await failing(folder, async shown => ({
         text: shown.text,
+        forbidden: shown.forbidden,
         containers: await composeContainersOfRun(),
         projectContainers: await containerNamesOf(project),
         imageRemains: (await imagesOf(`${project}*`)).length > 0,
       }));
       deepStrictEqual(read, {
         text: GENERIC_DIALOG,
+        forbidden: false,
         containers: [],
         projectContainers: [],
         imageRemains: true,
@@ -681,9 +690,9 @@ describe('a Compose start that fails (F-0413 7.E5–7.E9)', function () {
         }),
       });
       const read = await failing(folder, shown =>
-        Promise.resolve({details: shown.details}),
+        Promise.resolve({details: shown.details, forbidden: shown.forbidden}),
       );
-      deepStrictEqual(read, {details: PORT_IN_USE});
+      deepStrictEqual(read, {details: PORT_IN_USE, forbidden: false});
     } finally {
       holder.close();
     }
@@ -696,8 +705,10 @@ describe('a Compose start that fails (F-0413 7.E5–7.E9)', function () {
       place: 'devcontainer',
       composeText: composeOf(name, {command: '["sh", "-c", "exit 0"]'}),
     });
-    const read = await failing(folder, shown => Promise.resolve(shown.text));
-    deepStrictEqual(read, GENERIC_DIALOG);
+    const read = await failing(folder, shown =>
+      Promise.resolve({text: shown.text, forbidden: shown.forbidden}),
+    );
+    deepStrictEqual(read, {text: GENERIC_DIALOG, forbidden: false});
   });
 
   it('F-0413 AC-23 (c5841-unknown-service): runServices naming a service the compose file does not define ends in the generic dialog and creates no container, network or volume', async () => {
@@ -715,6 +726,7 @@ describe('a Compose start that fails (F-0413 7.E5–7.E9)', function () {
       rejected: containersLogSince(mark).some(line =>
         line.includes('no such service: nosuch'),
       ),
+      forbidden: shown.forbidden,
       containers: await composeContainersOfRun(),
       projectContainers: await containerNamesOf(project),
       networks: await composeNetworks(project),
@@ -727,6 +739,7 @@ describe('a Compose start that fails (F-0413 7.E5–7.E9)', function () {
     deepStrictEqual(read, {
       text: GENERIC_DIALOG,
       rejected: true,
+      forbidden: false,
       containers: [],
       projectContainers: [],
       networks: [],
@@ -749,7 +762,7 @@ describe('a Compose start that fails (F-0413 7.E5–7.E9)', function () {
       const mark = containersLog().length;
       await reopenStarted(name);
       // With no workspace mount the folder the configuration names is not in the container: core says so once connected.
-      await waitForDialog(name, 300_000);
+      const shown = await waitForDialog(name, 300_000);
       await answerDialog(name, 'Cancel');
       const [containerId = ''] = await devContainersOf(folder);
       deepStrictEqual(
@@ -760,6 +773,7 @@ describe('a Compose start that fails (F-0413 7.E5–7.E9)', function () {
             folderName,
             containersLogSince(mark),
           )),
+          forbidden: await forbiddenShown(name, mark, shown),
         },
         {
           problems: [
@@ -773,6 +787,7 @@ describe('a Compose start that fails (F-0413 7.E5–7.E9)', function () {
           composeStep: [],
           composeLabels: [],
           workspaceMounts: [],
+          forbidden: false,
         },
       );
     } finally {
@@ -840,6 +855,7 @@ describe('a Compose start that fails (F-0413 7.E5–7.E9)', function () {
                   details: dialog.details,
                   buttons: [...dialog.buttons].sort(),
                 },
+          forbidden: await forbiddenShown(opened, mark, dialog),
         },
         {
           problems: [
@@ -860,6 +876,7 @@ describe('a Compose start that fails (F-0413 7.E5–7.E9)', function () {
             details: 'Please select another workspace to open.',
             buttons: ['Cancel', 'Open Workspace...'],
           },
+          forbidden: false,
         },
       );
     } finally {
@@ -885,6 +902,7 @@ describe('a Compose start that fails (F-0413 7.E5–7.E9)', function () {
     const window = await openFolderWindow(folder);
     let empty: string | undefined;
     try {
+      const mark = containersLog().length;
       await reopenStarted(window);
       const reads: unknown[] = [];
       const databases: string[] = [];
@@ -904,6 +922,7 @@ describe('a Compose start that fails (F-0413 7.E5–7.E9)', function () {
           removed: kept.filter(each => !now.includes(each)),
         });
       }
+      const forbidden = await forbiddenShown(window, mark);
       const menu = await indicatorMenu(window);
       empty = await nextEmptyWindow(() =>
         inWindow(window, 'workbench.action.remote.close'),
@@ -924,6 +943,7 @@ describe('a Compose start that fails (F-0413 7.E5–7.E9)', function () {
           emptied: [state.remoteName, state.folders],
           appContainer: await serviceContainerOf(project, 'app'),
           toolsContainer: await serviceContainerOf(project, 'tools'),
+          forbidden,
         },
         {
           reads: [once, once],
@@ -932,6 +952,7 @@ describe('a Compose start that fails (F-0413 7.E5–7.E9)', function () {
           emptied: [null, []],
           appContainer: '',
           toolsContainer: '',
+          forbidden: false,
         },
       );
     } finally {

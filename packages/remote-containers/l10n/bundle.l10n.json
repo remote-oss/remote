@@ -59,6 +59,7 @@
   "A port the container is setup to bind to is already in use. See the Dev Containers terminal for details.": "A port the container is setup to bind to is already in use. See the Dev Containers terminal for details.",
   "Edit {0} Locally": "Edit {0} Locally",
   "Edit {0} in SSH": "Edit {0} in SSH",
+  "Edit {0} in WSL": "Edit {0} in WSL",
   "Learn More": "Learn More",
   "More Actions...": "More Actions...",
   "Open Documentation": "Open Documentation",

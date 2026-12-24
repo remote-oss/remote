@@ -506,6 +506,7 @@ two marker lines carrying an unguessable per-run nonce, its input as a base64 he
 `maximumInputBytes`; a larger input fails as `spawnFailed`, and a caller with such an input uses `copyToHost`
 instead); lines before the start
 marker are login noise and dropped; the script's lines go to the asking lease only; the end marker carries `$?`. The run number is allocated by the connection (one counter per lease, so two channels over one connection never collide), never by a channel; a script of 128 KiB or more is refused before the run as `spawnFailed` (it travels as one `sh -c` argument and the system's E2BIG would not reach the output the session carries; the constant is a system fact, not a policy value; amended 2026-10-08, #183 delta).
+Compressed scripts (card #6010, athena's ruling 2026-12-24, comment 8022558419): the `start` and `cleanup` scripts of a POSIX host whose probe reported `gzip` are sent as the gzip of their text in base64 lines, which the session shell decodes into the same `sh -c` word (`V=$(printf '%s' '<lines>' | base64 -d | gzip -dc && echo x) && V=${V%x} || V=`, then `sh -c "${V:-exit 125}"`, then `unset V`); the decoded text is byte-identical, the input keeps its own here-document, and the marker lines, the exit status and the 128 KiB bound (on the plain text) are as before. A decode that fails (a host without `base64`, a character of the text changed, a text cut short) runs no script: the run ends with status 125 (`UNDECODED_SCRIPT_STATUS`) and the step's log gets `the host could not decode the compressed <step> script (status 125)`. The probe goes plain, since it is what finds out, and so does every host whose probe has no `gzip` and every other step. The gzip header carries no name and no time and the system byte 3, so the same script is the same lines on every client. The terminal's echo of the decoding command's lines is dropped, so the product log holds no compressed text. A channel without a shell session ignores `ScriptRequest.compressed`. The reason: the Windows terminal carries about 21 microseconds a byte, so the bytes of the three steps of a reconnect were about 0.6 s of the reconnection.
 The shared channel's three policy values (ruled on #253 Q10 part 2, 2026-10-12), named constants in remote-ssh's
 bounds:
 - `runDeadlineMilliseconds` is **derived, not stated**: `SERVER_BOUNDS.downloadSeconds + SERVER_BOUNDS.readySeconds`
@@ -1360,6 +1361,22 @@ helper's record (the claim is atomic and the starter's hello window counts as al
   run the action, before the action, so a hello during it is answered `ending`. `actionBound` is the longest the action
   may take. Area C uses about 10 s and an `actionBound` of 12 s, the register answer's bound (F-0417 AC-43,
   ruling-2645-register-reply). `graceAfterLastLease` and `idleAfterLastLease` have no action: their bound is 0.
+  - **Pending work keeps the helper serving** (ruling on #6051; shape agreed with proteus on the card). A message
+    handler may report pending work through an optional `pending?(): boolean`. A handler without it is never pending.
+    When the check comes due and `pending()` is true, the helper doesn't commit to ending:
+    - it arms the same wait again;
+    - it goes on welcoming hellos and serving leases, so a new lease lands in the same handler and the pending work
+      sees it;
+    - it logs each re-arm with its count.
+
+    The helper commits only when a check finds no lease and nothing pending. The action then has nothing left to wait
+    for, and it ends within `actionBound`, the wait a refused client relies on before it starts another helper.
+  - **The handler bounds its own pending work:** `pending()` turns false within the handler's own bound, and lib-helper
+    sets no ceiling. Area C's shutdown handler is pending exactly while its drain would wait. That runs from the moment
+    a check or a lookup is scheduled until its work is done, any `docker ps` or `docker stop` in flight included. A
+    lookup is pending through all of its attempts, not only while a timer is armed. Its bound is the lookup's 12
+    attempts 10 s apart, 120 s, with each attempt's run. It's the only handler with `pending`, so SSH and WSL end as
+    before.
 - `idleAfterLastLease(ms)`: as the grace, for the relay's 30 to 60 s (F-8103 BR-6).
 
 ### X3 registry (pure decisions, file access through a port)

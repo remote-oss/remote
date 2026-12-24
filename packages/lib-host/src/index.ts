@@ -35,6 +35,7 @@ export {
   linesOfScript,
   type ScriptRequest,
   type SessionLock,
+  UNDECODED_SCRIPT_STATUS,
 } from './host-channel.ts';
 export {STDIO_DRAIN_MILLISECONDS} from './stdio-drain.ts';
 export {hasTrimmedSegment, spawnDirectoryOf} from './spawn-directory.ts';
@@ -42,6 +43,7 @@ export {
   type ConfiguredProgram,
   configuredProgram,
   NODE_PROGRAM_LOOKUP,
+  programFoundOnPath,
   programOnPath,
   type ProgramEnvironment,
   type ProgramLookup,

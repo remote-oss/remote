@@ -2,17 +2,11 @@
  * @fileoverview A catch-all ProxyJump that also applies to the jump alias (card #2664, F-2310 AC-32): the connect asks for no input, fails
  * with the reason-less failure dialog, and when it has failed no ssh process of the attempt is left. The ssh the product
  * starts is a wrapper that starts at most `START_LIMIT` ssh processes, because the runner's own process limit does not
- * hold for the user.
+ * hold for the user; on a Windows client it is the one of recursion-wrapper.ts that each hop comes back through.
  */
 
 import {execFile} from 'node:child_process';
-import {
-  chmodSync,
-  mkdirSync,
-  readdirSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
+import {mkdirSync, readdirSync, rmSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
 import {promisify} from 'node:util';
 import {deepStrictEqual} from 'node:assert';
@@ -30,6 +24,9 @@ import {
 import {dismissals} from '../windows/maintenance.ts';
 import {harnessLines} from '../windows/config-keywords-support.ts';
 import {clientProcesses} from '../windows/host-processes.ts';
+import {skipWhereNoLocalServer} from '../windows/client-skips.ts';
+import {windowsProgram} from '../windows/engine-fixture.ts';
+import {recursionWrapper} from '../windows/recursion-wrapper.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -83,7 +80,7 @@ describe('a ProxyJump that recurses (card #2664, F-2310 AC-32)', function () {
 
   /**
    * The attempt of `mode` over the recursing configuration. With `blocking`, the wrapper holds the ssh it is asked to
-   * start after `BLOCK_AFTER`, as a `sleep` with a marker in its arguments that ignores HUP and TERM, as a stuck ProxyCommand does, so a chain of ssh processes is alive when
+   * start after `BLOCK_AFTER`, as a stuck ProxyCommand does, so a chain of ssh processes is alive when
    * the attempt ends with its dialog; otherwise it fails them after `START_LIMIT`. Either way, no ssh process of the
    * attempt is left, and the held ones are ended at the row's end whatever its outcome.
    */
@@ -102,23 +99,17 @@ describe('a ProxyJump that recurses (card #2664, F-2310 AC-32)', function () {
     rmSync(starts, {recursive: true, force: true});
     mkdirSync(binFolder, {recursive: true});
     mkdirSync(starts, {recursive: true});
-    const real = (await execFileAsync('which', ['ssh'])).stdout.trim();
-    const wrapper = path.join(binFolder, 'ssh');
-    writeFileSync(
-      wrapper,
-      [
-        '#!/bin/bash',
-        `PATH="${binFolder}:$PATH"; export PATH`,
-        `started=$(ls "${starts}" | wc -l)`,
-        blocking
-          ? `if [ "$started" -ge ${String(BLOCK_AFTER)} ]; then trap "" HUP TERM; exec -a "ssh-${marker}" sleep 600; fi`
-          : `if [ "$started" -ge ${String(START_LIMIT)} ]; then echo "fork: Resource temporarily unavailable" >&2; exit 255; fi`,
-        `: > "${starts}/$$"`,
-        `exec -a ssh "${real}" "$@"`,
-        '',
-      ].join('\n'),
-    );
-    chmodSync(wrapper, 0o755);
+    const wrapper = recursionWrapper({
+      folder: binFolder,
+      starts,
+      real:
+        process.platform === 'win32'
+          ? windowsProgram('ssh')
+          : (await execFileAsync('which', ['ssh'])).stdout.trim(),
+      limit: blocking ? BLOCK_AFTER : START_LIMIT,
+      past: blocking ? 'hold' : 'fail',
+      marker,
+    });
     const file = path.join(runFolder, `${alias}.config`);
     writeFileSync(
       file,
@@ -188,7 +179,8 @@ describe('a ProxyJump that recurses (card #2664, F-2310 AC-32)', function () {
     }
   }
 
-  it('F-2310 AC-32 (c2664-recursion-server): in the local-server mode, with a catch-all ProxyJump that applies to the jump alias, no input is asked, the dialog has no reason and no ssh process of the attempt stays', async () => {
+  it('F-2310 AC-32 (c2664-recursion-server): in the local-server mode, with a catch-all ProxyJump that applies to the jump alias, no input is asked, the dialog has no reason and no ssh process of the attempt stays', async function () {
+    skipWhereNoLocalServer(this);
     await recursionOf('server', {}, false);
   });
 
@@ -196,7 +188,8 @@ describe('a ProxyJump that recurses (card #2664, F-2310 AC-32)', function () {
     await recursionOf('terminal', {'remote.SSH.useLocalServer': false}, false);
   });
 
-  it('card #2664 (c2664-held-chain-server): in the local-server mode, when the attempt ends with its chain of ssh processes alive, none of them is left within 5 s of the dialog', async () => {
+  it('card #2664 (c2664-held-chain-server): in the local-server mode, when the attempt ends with its chain of ssh processes alive, none of them is left within 5 s of the dialog', async function () {
+    skipWhereNoLocalServer(this);
     await recursionOf('server', {}, true);
   });
 

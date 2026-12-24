@@ -81,14 +81,25 @@ export interface PendingEditPorts {
   logger: Logger;
 }
 
-/** The key and the authority of the one folder an SSH window has open; none for any other window. */
-function sshFolderOf(
+/** The window a remote's name stands for, when an edit may be kept for its folder. */
+function outerWindowOf(
+  remoteName: string | undefined,
+): 'ssh' | 'wsl' | undefined {
+  if (remoteName === 'ssh-remote') {
+    return 'ssh';
+  }
+  return remoteName === 'wsl' ? 'wsl' : undefined;
+}
+
+/** The key, the authority and the kind of the one folder an SSH or WSL window has open; none for any other window. */
+function outerFolderOf(
   ports: PendingEditPorts,
-): {key: string; authority: string} | undefined {
+): {key: string; authority: string; window: 'ssh' | 'wsl'} | undefined {
   const folders = ports.folders();
   const [only] = folders;
+  const window = outerWindowOf(ports.remoteName());
   if (
-    ports.remoteName() !== 'ssh-remote' ||
+    window === undefined ||
     folders.length !== 1 ||
     only?.scheme !== 'vscode-remote'
   ) {
@@ -97,19 +108,20 @@ function sshFolderOf(
   return {
     key: sshEditKey(only.authority, only.path),
     authority: only.authority,
+    window,
   };
 }
 
-/** The window an edit was taken in: a local folder's, or an SSH host folder's. */
-export type EditWindow = 'local' | 'ssh';
+/** The window an edit was taken in: a local folder's, or an SSH host or WSL distro folder's. */
+export type EditWindow = 'local' | 'ssh' | 'wsl';
 
 /** The key and the authority (none for a local folder) of the folder `ports`' window has open and may have an edit for. */
 function editKeyOf(
   ports: PendingEditPorts,
 ): {key: string; authority?: string; window: EditWindow} | undefined {
-  const sshFolder = sshFolderOf(ports);
-  if (sshFolder !== undefined) {
-    return {...sshFolder, window: 'ssh'};
+  const outerFolder = outerFolderOf(ports);
+  if (outerFolder !== undefined) {
+    return outerFolder;
   }
   const folders = ports.folders();
   const [only] = folders;
