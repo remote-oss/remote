@@ -491,7 +491,7 @@ describe('Reopen Folder in SSH from a container opened from a window on an SSH h
         },
         {
           before: {local: 'absent', host: 'absent'},
-          hostMount: 'vscode',
+          hostMount: 'vscode-x',
           hostVolume: true,
           localSame: true,
           localContainer: false,
