@@ -8,6 +8,7 @@ import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {
+  argumentsFileText,
   windowsWrapperCommand,
   windowsWrapperScript,
 } from '../terminal/windows-wrapper.ts';
@@ -50,6 +51,8 @@ export const WRAPPER_SHAPES: ReadonlyArray<[string, string[]]> = [
     ],
   ],
   ['empty and blank arguments', ['', 'x', '', ' ']],
+  ['an empty last argument', ['x', '']],
+  ['line breaks inside arguments', ['one\ntwo', 'a\r\nb', 'x']],
   ['non-ASCII text', ['ключ', '日本語', 'é à ü', 'emoji 😀']],
   ['equals signs', ['=', 'a=b', '-o=', '--x=y z']],
   [
@@ -93,12 +96,16 @@ function spawnWrapper(
   ).status;
 }
 
-/** Runs the wrapper under `pwsh` over a probe in place of ssh, and gives the arguments the probe got and its status. */
+/**
+ * Runs the wrapper under `pwsh` over a probe in place of ssh, and gives the arguments the probe got and its status;
+ * `damaged` turns the text of the argument file into another, as a file cut short or emptied.
+ */
 export function runWrapper(
   shell: string,
   programArguments: string[],
   exitCode: number,
   constrained = false,
+  damaged: (text: string) => string = text => text,
 ): {
   received: string[] | null;
   status: string | null;
@@ -113,11 +120,13 @@ export function runWrapper(
       probe,
       `require('node:fs').writeFileSync(${JSON.stringify(seen)}, JSON.stringify(process.argv.slice(2))); process.exit(${String(exitCode)});`,
     );
-    const argvFile = path.join(folder, 'argv.json');
+    const argvFile = path.join(folder, 'argv.nul');
     const statusFile = path.join(folder, 'status');
     writeFileSync(
       argvFile,
-      JSON.stringify([process.execPath, probe, ...programArguments]),
+      damaged(
+        argumentsFileText([process.execPath, probe, ...programArguments]),
+      ),
       'utf8',
     );
     const exit = spawnWrapper(shell, argvFile, statusFile, constrained);
@@ -141,9 +150,9 @@ export function runWrapperOver(
 ): {status: string | null; error: string | null; exit: number | null} {
   const folder = mkdtempSync(path.join(tmpdir(), 'wrapper-'));
   try {
-    const argvFile = path.join(folder, 'argv.json');
+    const argvFile = path.join(folder, 'argv.nul');
     const statusFile = path.join(folder, 'status');
-    writeFileSync(argvFile, JSON.stringify(command), 'utf8');
+    writeFileSync(argvFile, argumentsFileText(command), 'utf8');
     const exit = spawnWrapper(shell, argvFile, statusFile, constrained);
     return {
       status: contentOf(statusFile),

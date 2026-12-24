@@ -90,4 +90,21 @@ describe('the Windows login wrapper under Windows PowerShell (card #3820)', func
     const {results, wanted} = statuses();
     deepStrictEqual(results, wanted);
   });
+
+  it('F-2308 AC-25 (c5971-wrapper-cut-short): an argument file cut short or empty starts no program, and the wrapper writes 127 with the error and exits 0, in both modes', () => {
+    const results = [false, true].flatMap(constrained =>
+      [(text: string) => text.slice(0, -1), () => ''].map(damaged =>
+        runWrapper('powershell.exe', ['x'], 0, constrained, damaged),
+      ),
+    );
+    deepStrictEqual(
+      results,
+      results.map(() => ({
+        received: null,
+        status: '127',
+        error: 'the argument file is empty or cut short',
+        exit: 0,
+      })),
+    );
+  });
 });

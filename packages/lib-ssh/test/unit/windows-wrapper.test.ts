@@ -1,5 +1,6 @@
 import {deepStrictEqual} from 'node:assert';
 import {
+  argumentsFileText,
   windowsWrapperCommand,
   windowsWrapperScript,
 } from '../../src/terminal/windows-wrapper.ts';
@@ -66,6 +67,43 @@ describe('the Windows login wrapper script (card #3820)', () => {
       '$null = $process.Handle',
       'Wait-Process -InputObject $process',
       '$status = $process.ExitCode',
+    ]);
+  });
+
+  it('writes each argument followed by a NUL, the program first, and nothing for no argument, and refuses a NUL inside one (c5971-nul-text)', () => {
+    let refusal = '';
+    try {
+      argumentsFileText(['ssh', 'a\0b']);
+    } catch (error) {
+      refusal = error instanceof Error ? error.message : '';
+    }
+    deepStrictEqual(
+      [
+        argumentsFileText(['ssh']),
+        argumentsFileText(['ssh', '', 'x y', '']),
+        argumentsFileText([]),
+        refusal,
+      ],
+      [
+        'ssh\0',
+        'ssh\0\0x y\0\0',
+        '',
+        'an argument of ssh holds a NUL, which a Windows command line cannot carry',
+      ],
+    );
+  });
+
+  it('uses no cmdlet but the four that need no module to load, since a cmdlet of a module that loads on first use costs about 0.9 s on a first start (c5971-wrapper-cmdlets)', () => {
+    const names = new Set(
+      windowsWrapperScript('C:\\a', 'C:\\s').match(
+        /\b[A-Z][a-z]+-[A-Z][A-Za-z]+\b/g,
+      ),
+    );
+    deepStrictEqual([...names].sort(), [
+      'Get-Content',
+      'Set-Content',
+      'Start-Process',
+      'Wait-Process',
     ]);
   });
 });

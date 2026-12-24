@@ -23,6 +23,7 @@ import {
   type LoginTerminals,
   type TerminalEnd,
   TerminalStream,
+  argumentsFileText,
   windowsWrapperCommand,
 } from 'lib-ssh';
 import {
@@ -169,10 +170,10 @@ export function nodeStatusFiles(
     },
     wrap: (file, invocation) => {
       if (platform === 'win32') {
-        const argvFile = join(dirname(file), 'argv.json');
+        const argvFile = join(dirname(file), 'argv.nul');
         writeFileSync(
           argvFile,
-          JSON.stringify([invocation.program, ...invocation.arguments]),
+          argumentsFileText([invocation.program, ...invocation.arguments]),
           'utf8',
         );
         return {

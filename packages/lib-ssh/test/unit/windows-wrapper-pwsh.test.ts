@@ -38,6 +38,23 @@ describe('the Windows login wrapper script, run under pwsh (card #3820)', functi
     });
   });
 
+  for (const [label, damaged] of [
+    [
+      'cut short, with no NUL after its last argument',
+      (text: string) => text.slice(0, -1),
+    ],
+    ['empty', () => ''],
+  ] as const) {
+    it(`starts no program and writes 127 with the error and exits 0 when the argument file is ${label} (c5971-file-damaged)`, () => {
+      deepStrictEqual(runWrapper('pwsh', ['x'], 0, false, damaged), {
+        received: null,
+        status: '127',
+        error: 'the argument file is empty or cut short',
+        exit: 0,
+      });
+    });
+  }
+
   it('writes 127 and exits 0 when the program cannot be started', () => {
     const {status, exit} = runWrapperOver('pwsh', [
       'no-such-program-here',

@@ -243,6 +243,7 @@ export {
 } from './terminal/prompt-reader.ts';
 export {TerminalStream} from './terminal/terminal-stream.ts';
 export {
+  argumentsFileText,
   windowsWrapperCommand,
   windowsWrapperScript,
 } from './terminal/windows-wrapper.ts';

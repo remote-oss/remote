@@ -366,18 +366,18 @@ describe('the status of a login terminal’s ssh (card #3820: no exit alert)', (
     );
   });
 
-  it('runs PowerShell on an encoded script on Windows, with the arguments of ssh in a JSON file beside the status file and the environment as it was', () => {
+  it('runs PowerShell on an encoded script on Windows, with the arguments of ssh in a file of NUL-ended text beside the status file and the environment as it was', () => {
     const fake = fakeEditor();
     const files = nodeStatusFiles('win32', {SystemRoot: 'D:\\WinNT'});
     const status = files.create() ?? '';
     const command = files.wrap(status, INVOCATION);
-    const argvFile = join(dirname(status), 'argv.json');
+    const argvFile = join(dirname(status), 'argv.nul');
     deepStrictEqual(
       [
         command.shellPath,
         command.shellArgs.slice(0, 3),
         Buffer.from(command.shellArgs[3] ?? '', 'base64').toString('utf16le'),
-        JSON.parse(readFileSync(argvFile, 'utf8')) as unknown,
+        readFileSync(argvFile, 'utf8'),
         command.environment,
         fake.created,
       ],
@@ -385,8 +385,30 @@ describe('the status of a login terminal’s ssh (card #3820: no exit alert)', (
         'D:\\WinNT\\System32\\WindowsPowerShell\\v1.0\\powershell.exe',
         ['-NoProfile', '-NonInteractive', '-EncodedCommand'],
         windowsWrapperScript(argvFile, status),
-        ['ssh', '-T', 'host'],
+        'ssh\0-T\0host\0',
         {},
+        [],
+      ],
+    );
+    files.take(status);
+  });
+
+  it('refuses an argument that holds a NUL before it writes a file or starts a terminal, since no Windows command line carries one (c5971-nul-refused)', () => {
+    const fake = fakeEditor();
+    const files = nodeStatusFiles('win32', {SystemRoot: 'D:\\WinNT'});
+    const status = files.create() ?? '';
+    const argvFile = join(dirname(status), 'argv.nul');
+    let refusal = '';
+    try {
+      files.wrap(status, {...INVOCATION, arguments: ['-o', 'a\0b']});
+    } catch (error) {
+      refusal = error instanceof Error ? error.message : '';
+    }
+    deepStrictEqual(
+      [refusal, existsSync(argvFile), fake.created],
+      [
+        'an argument of ssh holds a NUL, which a Windows command line cannot carry',
+        false,
         [],
       ],
     );
