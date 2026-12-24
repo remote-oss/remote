@@ -535,6 +535,53 @@ describe('the Dev Volumes view (card containers-167)', function () {
     );
   });
 
+  it('F-0904 AC-3 (c6098-unique-menu): the context menu of a unique volume’s row shows exactly Explore in Dev Container, Inspect and Remove', async () => {
+    await new Promise(resolve => setTimeout(resolve, 1500));
+    await volumeMade('c6098-unique-menu', {
+      [UNIQUE]: 'true',
+      [REPOSITORY]: 'https://github.com/Octocat/Linguist',
+    });
+    await listing('Octocat/Linguist');
+    deepStrictEqual(
+      await rowContextMenu('local', VOLUMES, 'Octocat/Linguist'),
+      ['Explore in Dev Container', 'Inspect', 'Remove'],
+    );
+  });
+
+  it('F-0904 AC-37 (c6098-label-only): Remove on a volume that a container only names in its volume label asks the plain question, S041, and the row’s container line is None', async () => {
+    await new Promise(resolve => setTimeout(resolve, 1500));
+    const volume = await volumeMade('c6098-label-only');
+    const container = runScopedName('c6098-label-only');
+    containers.push(container);
+    await docker(
+      'create',
+      '--name',
+      container,
+      ...runLabelArguments(),
+      '--label',
+      `vsch.local.repository.volume=${volume}`,
+      variable('HARNESS_DEVCONTAINER_IMAGE'),
+      'true',
+    );
+    await listing(volume);
+    const lines = await tooltipOf(volume);
+    await rowMenuAction('local', VOLUMES, volume, 'Remove');
+    const asked = await waitForDialog('local', 60_000).catch(() => undefined);
+    await answerDialog('local', 'Cancel').catch(() => undefined);
+    deepStrictEqual(
+      {
+        containerLine: lines.at(-1),
+        details: asked?.details,
+        volumeKept: await exists(volume),
+      },
+      {
+        containerLine: 'None',
+        details: `Are you sure you want to remove volume '${volume}'?`,
+        volumeKept: true,
+      },
+    );
+  });
+
   it('F-0904 AC-10 (c167-in-use): Remove on a volume a created container mounts and on one a running container mounts shows only the in-use dialog with its OK button, and removes nothing', async () => {
     const shown: Array<[string, string, string[], boolean]> = [];
     for (const state of ['created', 'running']) {
