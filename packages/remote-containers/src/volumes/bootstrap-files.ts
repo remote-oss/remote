@@ -83,7 +83,7 @@ export async function bootstrapPlace(
       '-c',
       PLACE_SCRIPT,
       file,
-      executable ? 'x' : '-',
+      executable ? '-' : 'x',
     ],
     {kind: 'file', localFile},
     ports.options,
