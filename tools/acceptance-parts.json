@@ -385,7 +385,7 @@
       "clone-pull-request-head.test.ts": 3.2,
       "clone-requirements.test.ts": 3.2,
       "clone.test.ts": 7.1,
-      "compose-missing.test.ts": 9,
+      "compose-missing.test.ts": 12,
       "gpg-volume.test.ts": 4,
       "history.test.ts": 8,
       "new-dev-container.test.ts": 5,
@@ -821,7 +821,7 @@
       "dotfiles-long-script.test.ts": "the row of F-1007 AC-31 (card #5940): a script of 180 seconds that the row waits out, a connect and a copy, with no hosted measurement yet; the estimate is the script plus a connect"
     },
     "containers-volume": {
-      "compose-missing.test.ts": "the three rows of card #5957 (F-0413 AC-12, AC-52, AC-62): seven clone starts that fail at the missing Compose file, as those of recovery.test.ts do, and a recovery container; no hosted measurement yet. AC-48's row waits for card #5965."
+      "compose-missing.test.ts": "the four rows of card #5957 (F-0413 AC-12, AC-52, AC-62, AC-48): seven clone starts that fail at the missing Compose file, as those of recovery.test.ts do, a recovery container, and one Compose build, with no hosted measurement yet"
     },
     "containers-trust": {
       "open-folder-path.test.ts": "not measured: two rows of F-0109 AC-36 (card #5718), each opening an untrusted window and dismissing the error and the pick of Open Folder in Container for a path that is no folder, with no hosted measurement yet",
