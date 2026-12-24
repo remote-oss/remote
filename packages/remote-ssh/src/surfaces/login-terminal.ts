@@ -24,7 +24,8 @@ import {
   type TerminalEnd,
   TerminalStream,
   argumentsFileText,
-  windowsWrapperCommand,
+  LOGIN_TERMINAL_SCRIPT,
+  windowsLoginTerminalCommand,
 } from 'lib-ssh';
 import {
   type ProcessPort,
@@ -125,11 +126,11 @@ function statusOf(file: string): number | undefined {
 
 /**
  * Status files in private folders of the machine's temporary folder. The wrapper is a POSIX shell, and on Windows,
- * which has none that ssh's arguments could pass through unparsed, PowerShell on a script that reads them from a file.
+ * which has none that ssh's arguments could pass through unparsed, the editor's own executable as Node on a script that
+ * reads them from a file.
  */
 export function nodeStatusFiles(
   platform: string,
-  environment: Readonly<Record<string, string | undefined>> = process.env,
   watchFolder: FolderWatcher = (folder, listener) =>
     watchFolderOf(folder, () => {
       listener();
@@ -176,10 +177,9 @@ export function nodeStatusFiles(
           argumentsFileText([invocation.program, ...invocation.arguments]),
           'utf8',
         );
-        return {
-          ...windowsWrapperCommand(argvFile, file, environment),
-          environment: {},
-        };
+        const scriptFile = join(dirname(file), 'login-terminal.cjs');
+        writeFileSync(scriptFile, LOGIN_TERMINAL_SCRIPT, 'utf8');
+        return windowsLoginTerminalCommand(scriptFile, file, argvFile);
       }
       return {
         shellPath: '/bin/sh',

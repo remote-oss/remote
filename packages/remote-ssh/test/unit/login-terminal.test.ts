@@ -6,7 +6,11 @@ import type {Scheduler} from 'lib-helper';
 import {FakeClock} from 'lib-helper/testing/fake-clock';
 import {idleGroupLeader} from 'lib-host/testing/idle-leader';
 import type * as vscode from 'vscode';
-import {type Invocation, type TerminalEnd, windowsWrapperScript} from 'lib-ssh';
+import {
+  type Invocation,
+  LOGIN_TERMINAL_SCRIPT,
+  type TerminalEnd,
+} from 'lib-ssh';
 import {describePosixClientPaths} from '../../../../tools/platform-scope.ts';
 import {
   LOGIN_WRAPPER,
@@ -366,27 +370,28 @@ describe('the status of a login terminal’s ssh (card #3820: no exit alert)', (
     );
   });
 
-  it('runs PowerShell on an encoded script on Windows, with the arguments of ssh in a file of NUL-ended text beside the status file and the environment as it was', () => {
+  it('runs the editor’s own executable as Node on a constant script beside the status file on Windows, with the arguments of ssh in a file of NUL-ended text, the three paths one argument each, and the environment as it was plus the run-as-Node variable', () => {
     const fake = fakeEditor();
-    const files = nodeStatusFiles('win32', {SystemRoot: 'D:\\WinNT'});
+    const files = nodeStatusFiles('win32');
     const status = files.create() ?? '';
     const command = files.wrap(status, INVOCATION);
     const argvFile = join(dirname(status), 'argv.nul');
+    const scriptFile = join(dirname(status), 'login-terminal.cjs');
     deepStrictEqual(
       [
-        command.shellPath,
-        command.shellArgs.slice(0, 3),
-        Buffer.from(command.shellArgs[3] ?? '', 'base64').toString('utf16le'),
+        command.shellPath === process.execPath,
+        command.shellArgs,
+        readFileSync(scriptFile, 'utf8') === LOGIN_TERMINAL_SCRIPT,
         readFileSync(argvFile, 'utf8'),
         command.environment,
         fake.created,
       ],
       [
-        'D:\\WinNT\\System32\\WindowsPowerShell\\v1.0\\powershell.exe',
-        ['-NoProfile', '-NonInteractive', '-EncodedCommand'],
-        windowsWrapperScript(argvFile, status),
+        true,
+        [scriptFile, status, argvFile],
+        true,
         'ssh\0-T\0host\0',
-        {},
+        {ELECTRON_RUN_AS_NODE: '1'},
         [],
       ],
     );
@@ -395,7 +400,7 @@ describe('the status of a login terminal’s ssh (card #3820: no exit alert)', (
 
   it('refuses an argument that holds a NUL before it writes a file or starts a terminal, since no Windows command line carries one (c5971-nul-refused)', () => {
     const fake = fakeEditor();
-    const files = nodeStatusFiles('win32', {SystemRoot: 'D:\\WinNT'});
+    const files = nodeStatusFiles('win32');
     const status = files.create() ?? '';
     const argvFile = join(dirname(status), 'argv.nul');
     let refusal = '';
@@ -577,7 +582,7 @@ describe('the end of a login terminal on the status file (card #5971)', () => {
   });
 
   it('F-2109 AC-5 (c5971-poll): the status written to the file reaches onStatus by the poll within 200 ms where the folder’s watch never fires; an empty file is none and a later 0 is one', async () => {
-    const files = nodeStatusFiles('win32', {}, () => ({
+    const files = nodeStatusFiles('win32', () => ({
       close: () => undefined,
     }));
     const file = files.create() ?? '';
@@ -642,7 +647,7 @@ describe('the end of a login terminal on the status file (card #5971)', () => {
   it('F-2109 AC-5: the watch of a folder’s change reads the file at once, and stops with its disposer', () => {
     let changed: (() => void) | undefined;
     let closed = 0;
-    const files = nodeStatusFiles('win32', {}, (folder, listener) => {
+    const files = nodeStatusFiles('win32', (folder, listener) => {
       changed = listener;
       return {
         close: () => {
@@ -678,7 +683,7 @@ describe('the end of a login terminal on the status file (card #5971)', () => {
   }
 
   it('F-2109 AC-5: the watch of the folder the editor’s file system gives reads the file when it is written', async () => {
-    deepStrictEqual(await seenAfterWrite(nodeStatusFiles('win32', {})), [255]);
+    deepStrictEqual(await seenAfterWrite(nodeStatusFiles('win32')), [255]);
   });
 
   it('F-2109 AC-5: on a client that is not Windows the watch never calls and its disposer does nothing', async () => {

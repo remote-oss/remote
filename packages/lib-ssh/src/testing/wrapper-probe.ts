@@ -1,6 +1,7 @@
 /**
- * @fileoverview The Windows login wrapper run over a probe in place of ssh, for the rows that measure it: the argument
- * shapes ssh is run with, and what a probe program got of them and what status the wrapper left.
+ * @fileoverview The Windows login terminal's script run over a probe in place of ssh, for the rows that measure it: the
+ * argument shapes ssh is run with, and what a probe program got of them and of the environment, and what status the
+ * script left.
  */
 
 import {spawnSync} from 'node:child_process';
@@ -9,13 +10,9 @@ import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {
   argumentsFileText,
-  windowsWrapperCommand,
-  windowsWrapperScript,
-} from '../terminal/windows-wrapper.ts';
-
-/** The line that puts the session in Constrained Language mode before the script, as a locked-down client does. */
-const CONSTRAINED =
-  "$ExecutionContext.SessionState.LanguageMode = 'ConstrainedLanguage'";
+  LOGIN_TERMINAL_SCRIPT,
+  windowsLoginTerminalCommand,
+} from '../terminal/windows-login-script.ts';
 
 /** The argument shapes ssh is run with, and the awkward ones a ProxyCommand or a path brings. */
 export const WRAPPER_SHAPES: ReadonlyArray<[string, string[]]> = [
@@ -71,95 +68,117 @@ function contentOf(file: string): string | null {
   }
 }
 
-/** Runs the wrapper over the files, as is or in Constrained Language mode, and gives its own exit status. */
-function spawnWrapper(
-  shell: string,
-  argvFile: string,
-  statusFile: string,
-  constrained: boolean,
-): number | null {
-  const command = windowsWrapperCommand(argvFile, statusFile);
-  return spawnSync(
-    shell,
-    constrained
-      ? [
-          '-NoProfile',
-          '-NonInteractive',
-          '-EncodedCommand',
-          Buffer.from(
-            `${CONSTRAINED}\n${windowsWrapperScript(argvFile, statusFile)}`,
-            'utf16le',
-          ).toString('base64'),
-        ]
-      : command.shellArgs,
-    {encoding: 'utf8'},
-  ).status;
+/** What the script left and what the process it ran saw. */
+export interface WrapperRun {
+  received: string[] | null;
+  /** The names, in any case, of the editor's run-as-Node variable in the environment the program had. */
+  variables: string[] | null;
+  status: string | null;
+  error: string | null;
+  exit: number | null;
+}
+
+/** The files of one run of the script, in a folder of its own. */
+export interface WrapperFiles {
+  folder: string;
+  script: string;
+  argv: string;
+  status: string;
+  seen: string;
+  /** The program that records its arguments and the variable, then exits with `exitCode`. */
+  probe: string;
+}
+
+/** The files of a run, in a folder whose name starts with `folderName`, with the script and the probe written. */
+export function wrapperFiles(
+  exitCode: number,
+  folderName = 'wrapper-',
+): WrapperFiles {
+  const folder = mkdtempSync(path.join(tmpdir(), folderName));
+  const files = {
+    folder,
+    script: path.join(folder, 'login-terminal.cjs'),
+    argv: path.join(folder, 'argv.nul'),
+    status: path.join(folder, 'status'),
+    seen: path.join(folder, 'seen.json'),
+    probe: path.join(folder, 'probe.js'),
+  };
+  writeFileSync(files.script, LOGIN_TERMINAL_SCRIPT, 'utf8');
+  writeFileSync(
+    files.probe,
+    `const names = Object.keys(process.env).filter(name => name.toUpperCase() === 'ELECTRON_RUN_AS_NODE');
+require('node:fs').writeFileSync(${JSON.stringify(files.seen)}, JSON.stringify({argv: process.argv.slice(2), variables: names}));
+setTimeout(() => process.exit(${String(exitCode)}), Number(process.env['PROBE_WAIT'] ?? 0));`,
+  );
+  return files;
+}
+
+/** Runs the script as the terminal's command says, the editor's executable being this process's own Node, and gives its exit. */
+export function spawnWrapper(files: WrapperFiles): number | null {
+  const command = windowsLoginTerminalCommand(
+    files.script,
+    files.status,
+    files.argv,
+  );
+  return spawnSync(command.shellPath, command.shellArgs, {
+    encoding: 'utf8',
+    env: {...process.env, ...command.environment},
+  }).status;
+}
+
+/** What a run left: what the probe saw, the status, the error and the exit of the script. */
+export function runLeft(files: WrapperFiles, exit: number | null): WrapperRun {
+  const seen = contentOf(files.seen);
+  const parsed =
+    seen === null
+      ? null
+      : (JSON.parse(seen) as {argv: string[]; variables: string[]});
+  return {
+    received: parsed?.argv ?? null,
+    variables: parsed?.variables ?? null,
+    status: contentOf(files.status),
+    error: contentOf(`${files.status}.error`),
+    exit,
+  };
 }
 
 /**
- * Runs the wrapper under `pwsh` over a probe in place of ssh, and gives the arguments the probe got and its status;
- * `damaged` turns the text of the argument file into another, as a file cut short or emptied.
+ * Runs the script over a probe in place of ssh, and gives the arguments the probe got and its status; `damaged` turns
+ * the text of the argument file into another, as a file cut short or emptied.
  */
 export function runWrapper(
-  shell: string,
   programArguments: string[],
   exitCode: number,
-  constrained = false,
   damaged: (text: string) => string = text => text,
-): {
-  received: string[] | null;
+  folderName = 'wrapper-',
+): WrapperRun {
+  const files = wrapperFiles(exitCode, folderName);
+  try {
+    writeFileSync(
+      files.argv,
+      damaged(
+        argumentsFileText([process.execPath, files.probe, ...programArguments]),
+      ),
+      'utf8',
+    );
+    return runLeft(files, spawnWrapper(files));
+  } finally {
+    rmSync(files.folder, {recursive: true, force: true});
+  }
+}
+
+/** The status and the error the script wrote, and its own exit, over `command` as the program with its arguments. */
+export function runWrapperOver(command: string[]): {
   status: string | null;
   error: string | null;
   exit: number | null;
 } {
-  const folder = mkdtempSync(path.join(tmpdir(), 'wrapper-'));
+  const files = wrapperFiles(0);
   try {
-    const probe = path.join(folder, 'probe.js');
-    const seen = path.join(folder, 'seen.json');
-    writeFileSync(
-      probe,
-      `require('node:fs').writeFileSync(${JSON.stringify(seen)}, JSON.stringify(process.argv.slice(2))); process.exit(${String(exitCode)});`,
-    );
-    const argvFile = path.join(folder, 'argv.nul');
-    const statusFile = path.join(folder, 'status');
-    writeFileSync(
-      argvFile,
-      damaged(
-        argumentsFileText([process.execPath, probe, ...programArguments]),
-      ),
-      'utf8',
-    );
-    const exit = spawnWrapper(shell, argvFile, statusFile, constrained);
-    const received = contentOf(seen);
-    return {
-      received: received === null ? null : (JSON.parse(received) as string[]),
-      status: contentOf(statusFile),
-      error: contentOf(`${statusFile}.error`),
-      exit,
-    };
+    writeFileSync(files.argv, argumentsFileText(command), 'utf8');
+    const {status, error, exit} = runLeft(files, spawnWrapper(files));
+    return {status, error, exit};
   } finally {
-    rmSync(folder, {recursive: true, force: true});
-  }
-}
-
-/** The status and the error the wrapper wrote, and its own exit, over `command` as the program with its arguments. */
-export function runWrapperOver(
-  shell: string,
-  command: string[],
-  constrained = false,
-): {status: string | null; error: string | null; exit: number | null} {
-  const folder = mkdtempSync(path.join(tmpdir(), 'wrapper-'));
-  try {
-    const argvFile = path.join(folder, 'argv.nul');
-    const statusFile = path.join(folder, 'status');
-    writeFileSync(argvFile, argumentsFileText(command), 'utf8');
-    const exit = spawnWrapper(shell, argvFile, statusFile, constrained);
-    return {
-      status: contentOf(statusFile),
-      error: contentOf(`${statusFile}.error`),
-      exit,
-    };
-  } finally {
-    rmSync(folder, {recursive: true, force: true});
+    rmSync(files.folder, {recursive: true, force: true});
   }
 }
