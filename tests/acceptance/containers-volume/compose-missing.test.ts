@@ -70,19 +70,20 @@ function composeFile(): string {
   return `services:\n  app:\n    image: ${variable('HARNESS_DEVCONTAINER_IMAGE')}\n    command: sleep infinity\n`;
 }
 
-/** The labels of container `container` and its image, as `docker inspect` gives them. */
+/** The labels of container `container`, its image and the volume it mounts at `/workspaces`, as `docker inspect` gives them. */
 async function inspected(container: string): Promise<{
   labels: Record<string, string>;
   image: string;
+  mounted: string;
 }> {
   const {stdout} = await execFileAsync('docker', [
     'inspect',
     '--format',
-    '{{json .Config.Labels}}|{{.Config.Image}}',
+    '{{json .Config.Labels}}|{{.Config.Image}}|{{range .Mounts}}{{if eq .Destination "/workspaces"}}{{.Name}}{{end}}{{end}}',
     container,
   ]);
-  const [labels = '{}', image = ''] = stdout.trim().split('|');
-  return {labels: JSON.parse(labels) as Record<string, string>, image};
+  const [labels = '{}', image = '', mounted = ''] = stdout.trim().split('|');
+  return {labels: JSON.parse(labels) as Record<string, string>, image, mounted};
 }
 
 /**
@@ -301,8 +302,10 @@ describe('Clone Repository in Container Volume with a missing Compose file (card
       found => found.length > 0,
       120_000,
     );
-    const {labels, image}: Awaited<ReturnType<typeof inspected>> =
-      service === '' ? {labels: {}, image: ''} : await inspected(service);
+    const {labels, image, mounted}: Awaited<ReturnType<typeof inspected>> =
+      service === ''
+        ? {labels: {}, image: '', mounted: ''}
+        : await inspected(service);
     const configFiles = labels['com.docker.compose.project.config_files'] ?? '';
     deepStrictEqual(
       {
@@ -318,6 +321,7 @@ describe('Clone Repository in Container Volume with a missing Compose file (card
           .at(-1)
           ?.startsWith('/tmp/devcontainercli-root/docker-compose/'),
         image,
+        mounted,
       },
       {
         reopened: 'connected',
@@ -329,6 +333,7 @@ describe('Clone Repository in Container Volume with a missing Compose file (card
         workingDirectory: `/workspaces/${NAME}`,
         generated: true,
         image: variable('HARNESS_DEVCONTAINER_IMAGE'),
+        mounted: await volumeOf(repository.url),
       },
       `the log of the reopen:\n${containersLogSince(mark).slice(-40).join('\n')}`,
     );
