@@ -69,7 +69,12 @@ export function recoveryWindowTargetOf(
 export function retryTargetOf(
   recovery: DevContainerVolume,
 ): DevContainerVolume {
-  const target: DevContainerVolume = {...recovery, inspectVolume: false};
+  const target: DevContainerVolume = {
+    ...recovery,
+    volumeName: `${recovery.volumeName}-m1`,
+    cloneInfo: {urlToClone: recovery.repositoryPath},
+    inspectVolume: false,
+  };
   delete target.recovery;
   return target;
 }
