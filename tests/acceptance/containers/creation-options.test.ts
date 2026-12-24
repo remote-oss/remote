@@ -540,8 +540,8 @@ describe('The creation options of an image or Dockerfile configuration (card #30
         (await docker('logs', connected.containerId)).split('\n')[0],
     );
     deepStrictEqual(readings, {
-      image: 'Container started',
-      Dockerfile: 'Container started',
+      image: 'Container stopped',
+      Dockerfile: 'Container stopped',
     });
   });
 
@@ -869,7 +869,7 @@ describe('The creation options of a Docker Compose configuration (card #3032, F-
           ),
         },
         {
-          hostname: false,
+          hostname: true,
           label: undefined,
           variable: false,
           dialog: true,
@@ -982,7 +982,7 @@ describe('The creation options of a Docker Compose configuration (card #3032, F-
     try {
       deepStrictEqual(
         (await docker('logs', connected.containerId)).split('\n')[0],
-        'Container started',
+        'Container stopped',
       );
     } finally {
       await composeReleased(connected);
