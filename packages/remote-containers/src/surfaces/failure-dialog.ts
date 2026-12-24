@@ -116,7 +116,7 @@ function editChoiceOf(
         authority: outer.authority,
       }
     : {
-        label: failureText('S162', name, translate),
+        label: failureText('S160', name, translate),
         action: 'editInWsl',
         folder: target,
         authority: outer.authority,
