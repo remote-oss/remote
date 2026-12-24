@@ -324,6 +324,7 @@ import {hostGitConfigOf} from './personalization/host-git-config.ts';
 import {readHostKnownHosts} from './personalization/known-hosts-copy.ts';
 import {agentRelayKind, hostAgentPath} from './relays/agent-relay.ts';
 import {connectToDisplay} from './relays/net-host-end.ts';
+import {sshRelayPartsOf} from './relays/ssh-gnupg.ts';
 import {gpgRelayKind, type GpgRelayDependencies} from './relays/gpg-relay.ts';
 import {
   hostAgentExtraSocket,
@@ -1176,7 +1177,7 @@ function hostGnupgPorts(): HostGnupgPorts {
   return {host: {home: os.homedir(), environment: process.env}};
 }
 
-/** What a relay to one of the host's GnuPG sockets needs of this machine; the socket's path and the user's notice are the kind's. */
+/** What a relay to one of this machine's GnuPG sockets needs of it; the socket's path and the user's notice are the kind's. */
 function gnupgRelayDependencies(
   logger: Logger,
   hostSocketPath: GpgRelayDependencies['hostSocketPath'],
@@ -5060,7 +5061,7 @@ export async function activate(
       hostKnownHosts: () => readHostKnownHosts(os.homedir()),
       randomName: () => randomBytes(8).toString('hex'),
       randomUuid: () => randomUUID(),
-      gpgRelayKind: socketPath =>
+      gpgRelayKind: (socketPath, sshGnupg) =>
         gpgRelayKind(
           {
             ...gnupgRelayDependencies(
@@ -5071,20 +5072,27 @@ export async function activate(
                 void vscode.window.showInformationMessage(
                   displayText('S097', translate, [
                     displayText('gpgAgent', translate),
-                    displayText('localHost', translate),
+                    displayText(
+                      sshGnupg === undefined ? 'localHost' : 'sshHost',
+                      translate,
+                    ),
                     file,
                   ]),
                   displayText('S122', translate),
                 );
               },
             ),
-            launchHost: async cancellation =>
-              (await launchedHostAgent(hostGnupgPorts(), cancellation)).kind ===
-              'launched',
+            ...(sshGnupg === undefined
+              ? {
+                  launchHost: async (cancellation: AbortSignal) =>
+                    (await launchedHostAgent(hostGnupgPorts(), cancellation))
+                      .kind === 'launched',
+                }
+              : sshRelayPartsOf(sshGnupg, 'gpg')),
           },
           socketPath,
         ),
-      keyboxdRelayKind: socketPath =>
+      keyboxdRelayKind: (socketPath, sshGnupg) =>
         gpgRelayKind(
           {
             ...gnupgRelayDependencies(
@@ -5092,10 +5100,14 @@ export async function activate(
               cancellation => hostKeyboxdSocket(hostGnupgPorts(), cancellation),
               () => undefined,
             ),
-            launchHost: async cancellation => {
-              await launchHostKeyboxd(hostGnupgPorts(), cancellation);
-              return true;
-            },
+            ...(sshGnupg === undefined
+              ? {
+                  launchHost: async (cancellation: AbortSignal) => {
+                    await launchHostKeyboxd(hostGnupgPorts(), cancellation);
+                    return true;
+                  },
+                }
+              : sshRelayPartsOf(sshGnupg, 'keyboxd')),
           },
           socketPath,
           'keyboxd',

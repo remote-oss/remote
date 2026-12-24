@@ -139,6 +139,7 @@ describe('the host’s GnuPG for the gpg relay (F-1004, brief-personalization §
       deepStrictEqual(asked, [
         path.join(home, 'common.conf'),
         path.join(home, 'pubring.kbx'),
+        path.join(home, 'pubring.gpg'),
         path.join(home, 'trustdb.gpg'),
       ]);
     });
