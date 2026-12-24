@@ -48,7 +48,7 @@ function composeFileOf(image: string): string {
     `    image: ${image}`,
     '    command: sleep infinity',
     '    volumes:',
-    '      - .:/workspace:cached',
+    `      - .:/workspaces/${FOLDER}:cached`,
     '  db:',
     `    image: ${image}`,
     '    command: sleep infinity',
@@ -107,13 +107,15 @@ describe('VS-1’s Compose configuration reopened from a window on an SSH host (
       '--filter',
       `label=com.docker.compose.service=${service}`,
     );
-    return engineHost().inHost(
-      'docker',
-      'inspect',
-      '-f',
-      `{{index .Config.Labels "${label}"}}`,
-      container,
-    );
+    return container === ''
+      ? ''
+      : engineHost().inHost(
+          'docker',
+          'inspect',
+          '-f',
+          `{{index .Config.Labels "${label}"}}`,
+          container,
+        );
   }
 
   it('F-0413 AC-49 (c6023-ssh-compose): VS-1 opened over SSH and reopened in the container shows the host in its title and indicator, runs its two services under the folder’s project with the local labels, and keeps its generated file under the SSH user’s /tmp/devcontainercli folder on the host', async () => {
@@ -130,7 +132,7 @@ describe('VS-1’s Compose configuration reopened from a window on an SSH host (
         name: FOLDER,
         dockerComposeFile: '../docker-compose.yml',
         service: 'app',
-        workspaceFolder: '/workspace',
+        workspaceFolder: `/workspaces/${FOLDER}`,
       }),
     );
     await engineHost().open(FOLDER);
@@ -157,7 +159,9 @@ describe('VS-1’s Compose configuration reopened from a window on an SSH host (
         suffix,
         60_000,
       ).catch(() => '');
-      const title = withoutAdministratorMark(await windowTitle(FOLDER));
+      const title = withoutAdministratorMark(
+        await windowTitle(FOLDER).catch(() => ''),
+      );
       const services = await hostLines(
         engineHost(),
         'ps',
