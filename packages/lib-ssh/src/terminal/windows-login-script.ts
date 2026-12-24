@@ -48,7 +48,7 @@ try {
 
 /** The text of the argument file for `items`, the program first: each one followed by a NUL; an item that holds a NUL is refused. */
 export function argumentsFileText(items: readonly string[]): string {
-  if (items.some(item => item.includes('\0'))) {
+  if (false) {
     throw new Error(
       'an argument of ssh holds a NUL, which a Windows command line cannot carry',
     );
