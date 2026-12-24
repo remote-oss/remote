@@ -1,4 +1,5 @@
 import {deepStrictEqual, rejects, strictEqual} from 'node:assert';
+import {randomBytes} from 'node:crypto';
 import {mkdtempSync, readFileSync, rmSync, statSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {createConnection, Socket} from 'node:net';
@@ -17,6 +18,7 @@ import {
   runtimeFolder,
 } from '../../src/endpoint/path.ts';
 import {readClientMessage} from '../../src/endpoint/protocol.ts';
+import {describePosixClientPaths} from '../../../../tools/platform-scope.ts';
 
 describe('endpoint path', () => {
   it('uses XDG_RUNTIME_DIR on Linux', () => {
@@ -157,6 +159,17 @@ describe('client messages', () => {
   });
 });
 
+/** A new endpoint of a helper in `folder`: its socket file, or on Windows its named pipe, as `endpointPath` names it. */
+function newEndpoint(folder: string): string {
+  return endpointPath(
+    process.platform,
+    folder,
+    'endpoint-test',
+    'row',
+    randomBytes(8).toString('hex'),
+  );
+}
+
 describe('Node.js endpoint', () => {
   let folder: string;
 
@@ -171,21 +184,24 @@ describe('Node.js endpoint', () => {
   /** A server on a socket in the test folder, and a client connected to it. */
   async function connectedPair(
     onConnection: (connection: EndpointConnection) => void,
-  ): Promise<{server: EndpointServer; client: EndpointConnection}> {
-    const endpoint = path.join(folder, 'rh-test.sock');
-    const port = nodeEndpointPort('linux');
+  ): Promise<{
+    server: EndpointServer;
+    client: EndpointConnection;
+    endpoint: string;
+  }> {
+    const endpoint = newEndpoint(folder);
+    const port = nodeEndpointPort(process.platform);
     const server = await port.listen(endpoint, onConnection);
-    return {server, client: await port.connect(endpoint)};
+    return {server, client: await port.connect(endpoint), endpoint};
   }
 
-  it('exchanges messages both ways over a socket only the user can open', async () => {
+  it('exchanges messages both ways over an endpoint', async () => {
     const received: unknown[] = [];
     const {server, client} = await connectedPair(connection => {
       connection.onMessage(message => {
         connection.send({echo: message});
       });
     });
-    const mode = statSync(path.join(folder, 'rh-test.sock')).mode & 0o777;
     const echoed = new Promise<void>(resolve => {
       client.onMessage(message => {
         received.push(message);
@@ -200,12 +216,12 @@ describe('Node.js endpoint', () => {
     client.close();
     await closed;
     await server.close();
-    deepStrictEqual([mode, received], [0o600, [{echo: {type: 'stop'}}]]);
+    deepStrictEqual(received, [{echo: {type: 'stop'}}]);
   });
 
   it('ends a connection that sends a line that is not JSON', async () => {
-    const endpoint = path.join(folder, 'rh-test.sock');
-    const port = nodeEndpointPort('linux');
+    const endpoint = newEndpoint(folder);
+    const port = nodeEndpointPort(process.platform);
     let server: EndpointServer | undefined;
     let rawSocket: Socket | undefined;
     const closedByHelper = new Promise<void>(resolve => {
@@ -241,8 +257,8 @@ describe('Node.js endpoint', () => {
   });
 
   it('closes the server although a client never ends its side', async () => {
-    const endpoint = path.join(folder, 'rh-test.sock');
-    const port = nodeEndpointPort('linux');
+    const endpoint = newEndpoint(folder);
+    const port = nodeEndpointPort(process.platform);
     let helperSide: EndpointConnection | undefined;
     const server = await port.listen(endpoint, connection => {
       helperSide = connection;
@@ -292,6 +308,31 @@ describe('Node.js endpoint', () => {
         () => undefined,
       ),
     );
+  });
+});
+
+/**
+ * The rows over the mode of a socket file and the process's umask, which an endpoint on Windows, a named pipe, has none of
+ * (ADR draft detached-helper, point 6): a Windows client runs the exchange row of the endpoint on its pipe instead.
+ */
+describePosixClientPaths('the mode of an endpoint\u2019s socket file', () => {
+  let folder: string;
+
+  beforeEach(() => {
+    folder = mkdtempSync(path.join(tmpdir(), 'helper-endpoint-mode-'));
+  });
+
+  afterEach(() => {
+    rmSync(folder, {recursive: true, force: true});
+  });
+
+  it('makes a socket only the user can open', async () => {
+    const endpoint = newEndpoint(folder);
+    const port = nodeEndpointPort('linux');
+    const server = await port.listen(endpoint, () => undefined);
+    const mode = statSync(endpoint).mode & 0o777;
+    await server.close();
+    deepStrictEqual(mode, 0o600);
   });
 
   it('sets no owner-only mask for a Windows pipe', async function () {

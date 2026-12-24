@@ -1,10 +1,12 @@
 import {deepStrictEqual} from 'node:assert';
+import {randomBytes} from 'node:crypto';
 import {once} from 'node:events';
 import {mkdtemp, rm, stat} from 'node:fs/promises';
 import {connect} from 'node:net';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {PassThrough, Duplex} from 'node:stream';
+import {describePosixClientPaths} from '../../../../tools/platform-scope.ts';
 import {DataSocket} from '../../src/data-socket.ts';
 
 /** A stream the proxy would hand out, and the bytes the window wrote into it. */
@@ -22,6 +24,16 @@ function promised(): {
   };
 }
 
+/**
+ * Where a data socket named `name` listens: a socket file in `folder`, or on Windows a named pipe of its own, as the
+ * proxy's client names one (a socket file path on Windows is refused with EACCES).
+ */
+function addressOf(folder: string, name: string): string {
+  return process.platform === 'win32'
+    ? `\\\\.\\pipe\\${name}-${randomBytes(4).toString('hex')}`
+    : path.join(folder, `${name}.sock`);
+}
+
 describe("the proxy's data socket", () => {
   let folder: string;
   let socket: DataSocket;
@@ -29,7 +41,7 @@ describe("the proxy's data socket", () => {
   beforeEach(async () => {
     folder = await mkdtemp(path.join(tmpdir(), 'rtd-'));
     socket = await DataSocket.listen(
-      path.join(folder, 'rtd-test.sock'),
+      addressOf(folder, 'rtd-test'),
       process.platform,
     );
   });
@@ -37,10 +49,6 @@ describe("the proxy's data socket", () => {
   afterEach(async () => {
     await socket.close();
     await rm(folder, {recursive: true, force: true});
-  });
-
-  it('is a socket only its owner may use', async () => {
-    deepStrictEqual((await stat(socket.address)).mode & 0o777, 0o600);
   });
 
   it('joins a connection that writes a live ticket to its stream both ways, bytes after the ticket included', async () => {
@@ -78,7 +86,7 @@ describe("the proxy's data socket", () => {
 
   it('destroys a stream whose ticket lapses unused, and its ticket then serves nobody', async () => {
     const quick = await DataSocket.listen(
-      path.join(folder, 'rtd-quick.sock'),
+      addressOf(folder, 'rtd-quick'),
       process.platform,
       50,
     );
@@ -94,7 +102,7 @@ describe("the proxy's data socket", () => {
 
   it('keeps a stream joined in time past its ticket’s lifetime', async () => {
     const quick = await DataSocket.listen(
-      path.join(folder, 'rtd-kept.sock'),
+      addressOf(folder, 'rtd-kept'),
       process.platform,
       50,
     );
@@ -130,9 +138,24 @@ describe("the proxy's data socket", () => {
     socket.issue(stream);
     await socket.close();
     socket = await DataSocket.listen(
-      path.join(folder, 'rtd-again.sock'),
+      addressOf(folder, 'rtd-again'),
       process.platform,
     );
     deepStrictEqual(stream.destroyed, true);
+  });
+});
+
+/** The row over the mode of a socket file, which a named pipe, the data socket on Windows, has none of (ADR draft detached-helper, point 6). */
+describePosixClientPaths("the mode of the proxy's data socket file", () => {
+  it('is a socket only its owner may use', async () => {
+    const folder = await mkdtemp(path.join(tmpdir(), 'rtd-mode-'));
+    const socket = await DataSocket.listen(
+      path.join(folder, 'rtd-mode.sock'),
+      'linux',
+    );
+    const mode = (await stat(socket.address)).mode & 0o777;
+    await socket.close();
+    await rm(folder, {recursive: true, force: true});
+    deepStrictEqual(mode, 0o600);
   });
 });

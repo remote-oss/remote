@@ -60,6 +60,10 @@
     "packages/remote-containers/test/unit/host-lease.test.ts": 6
   },
   "posixClientPaths": {
+    "packages/lib-helper/test/unit/endpoint.test.ts": {
+      "rows": 2,
+      "windowsBranch": ["exchanges messages both ways over an endpoint"]
+    },
     "packages/remote-containers/test/unit/cli-launchers.test.ts": {
       "rows": 3,
       "windowsBranch": [
@@ -97,6 +101,12 @@
         "runs PowerShell on an encoded script on Windows, with the arguments of ssh in a JSON file beside the status file and the environment as it was",
         "runs ssh as the terminal’s own process where the editor gives no status files",
         "F-2310 AC-10 (card #5919): the machine has a port on Windows only"
+      ]
+    },
+    "packages/tunnel-proxy/test/unit/data-socket.test.ts": {
+      "rows": 1,
+      "windowsBranch": [
+        "joins a connection that writes a live ticket to its stream both ways, bytes after the ticket included"
       ]
     },
     "tools/acceptance-keys.test.ts": {
