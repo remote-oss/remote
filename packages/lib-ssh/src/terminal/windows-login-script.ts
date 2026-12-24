@@ -39,6 +39,7 @@ try {
     }
   }
   const child = spawn(program, rest, {stdio: 'inherit', env: environment});
+  child.on('spawn', () => finish(0));
   child.on('error', error => finish(127, error.message));
   child.on('exit', code => finish(code === null ? 127 : code | 0));
 } catch (error) {
