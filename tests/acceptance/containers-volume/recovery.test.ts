@@ -616,8 +616,14 @@ describe('The recovery container (card containers-160, part A)', function () {
     const mark = containersLog().length;
     // The recovery container runs on the bootstrap image too, and always mounts the volume it recovers.
     const mountedVolumes = sampledBootstrapVolumes([recovery]);
-    await startInWindow(FIRST, 'remote-containers.reopenInContainer');
-    const again = await waitForDialog(FIRST, 900_000);
+    // With the entries already wrong the command is not run, so the comparison gives the verdict without a wait.
+    const entriesHold = palette && !indicator;
+    if (entriesHold) {
+      await startInWindow(FIRST, 'remote-containers.reopenInContainer');
+    }
+    const again = entriesHold
+      ? await waitForDialog(FIRST, 900_000)
+      : {buttons: [], details: ''};
     const lines = containersLogSince(mark);
     // The volumes the retried attempt worked in, read from its own container's mount; the edit is read from the last.
     const mounted = await mountedVolumes();
