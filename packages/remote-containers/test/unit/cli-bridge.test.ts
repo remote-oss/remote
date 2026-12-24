@@ -50,6 +50,8 @@ function setup(
     environment?: Record<string, string | undefined>;
     removeFails?: boolean;
     rewrite?: (configText: string) => string | undefined;
+    envText?: string;
+    composeDelimiter?: string;
   } = {},
 ) {
   const calls: string[][] = [];
@@ -57,6 +59,7 @@ function setup(
   const environments: Array<Readonly<Record<string, string>> | undefined> = [];
   const written: string[] = [];
   const removed: string[] = [];
+  const reads: string[] = [];
   const sink = new MemorySink();
   const host: CliHost = {
     onClient: true,
@@ -82,17 +85,23 @@ function setup(
   const bridge = cliBridgeOf(
     host,
     {
-      readText: () =>
-        options.configText === undefined
+      readText: file => {
+        reads.push(file);
+        const text = /[\\/]\.env$/u.test(file)
+          ? options.envText
+          : options.configText;
+        return text === undefined
           ? Promise.reject(new Error('no file'))
-          : Promise.resolve(options.configText),
+          : Promise.resolve(text);
+      },
     },
     overrides,
     options.environment ?? {},
     createLogger(sink, {minimumLevel: () => 'info'}),
-    ...(options.rewrite === undefined ? [] : [options.rewrite]),
+    options.rewrite,
+    options.composeDelimiter,
   );
-  return {bridge, calls, stdinOf, environments, written, removed, sink};
+  return {bridge, calls, stdinOf, environments, written, removed, sink, reads};
 }
 
 /** A script that ends with `result` and `status`. */
@@ -1215,5 +1224,123 @@ describe('the obsolete Debian 8 build in the bridge (card #5768)', () => {
         ['buildFailed', 'none'],
       ],
     );
+  });
+});
+
+describe('the Compose file list of a configuration that names none (F-0413 6.4a, card #5999)', () => {
+  /** The events of a run these rows do not read. */
+  function ignore(): void {
+    return undefined;
+  }
+
+  const COMPOSE_CONFIG = '{"dockerComposeFile": [], "service": "app"}';
+  const ENV_TEXT = 'COMPOSE_FILE=a.yml,b.yml\nCOMPOSE_PATH_SEPARATOR=,\n';
+
+  /** The `COMPOSE_FILE` each CLI command of the bridge is run with, in the order up, read-configuration, merged read-configuration, run-user-commands. */
+  async function listsOfEachCommand(
+    options: Parameters<typeof setup>[1],
+  ): Promise<Array<string | undefined>> {
+    const {bridge, environments} = setup(ending(UP_LINE), options);
+    await bridge.up(TARGET, UP_OPTIONS, ignore, NEVER);
+    await bridge.readConfiguration(TARGET, undefined, ignore, NEVER);
+    await bridge.readConfiguration(
+      TARGET,
+      undefined,
+      ignore,
+      NEVER,
+      undefined,
+      true,
+    );
+    await bridge.runUserCommands(TARGET, 'c1', ignore, NEVER);
+    return environments.map(environment => environment?.COMPOSE_FILE);
+  }
+
+  it('F-0413 6.4a (c5999-bridge): up, read-configuration with and without the merged form, and run-user-commands each run with the re-joined list', async () => {
+    deepStrictEqual(
+      await listsOfEachCommand({
+        configText: COMPOSE_CONFIG,
+        envText: ENV_TEXT,
+        composeDelimiter: ';',
+      }),
+      ['a.yml;b.yml', 'a.yml;b.yml', 'a.yml;b.yml', 'a.yml;b.yml'],
+    );
+  });
+
+  it('F-0413 6.4a (c5999-bridge-none): a configuration that names a Compose file or none, one that is not Compose, one that cannot be read, a missing .env, and a bridge with no delimiter run with no list', async () => {
+    const none = [undefined, undefined, undefined, undefined];
+    deepStrictEqual(
+      [
+        await listsOfEachCommand({
+          configText: '{"dockerComposeFile": "c.yml", "service": "app"}',
+          envText: ENV_TEXT,
+          composeDelimiter: ':',
+        }),
+        await listsOfEachCommand({
+          configText: '{"image": "alpine"}',
+          envText: ENV_TEXT,
+          composeDelimiter: ':',
+        }),
+        await listsOfEachCommand({
+          configText:
+            '{"dockerComposeFile": [], "service": "app", "image": "alpine"}',
+          envText: ENV_TEXT,
+          composeDelimiter: ':',
+        }),
+        await listsOfEachCommand({
+          configText: '[]',
+          envText: ENV_TEXT,
+          composeDelimiter: ':',
+        }),
+        await listsOfEachCommand({
+          configText: COMPOSE_CONFIG,
+          composeDelimiter: ':',
+        }),
+        await listsOfEachCommand({
+          configText: COMPOSE_CONFIG,
+          envText: ENV_TEXT,
+        }),
+      ],
+      [none, none, none, none, none, none],
+    );
+  });
+
+  it('F-0413 6.4a (c5999-bridge-order): the list is above the editor’s environment and below the run’s own variables', async () => {
+    const {bridge, environments} = setup(ending(UP_LINE), {
+      configText: COMPOSE_CONFIG,
+      envText: ENV_TEXT,
+      composeDelimiter: ':',
+      environment: {COMPOSE_FILE: 'e1.yml,e2.yml'},
+    });
+    await bridge.up(TARGET, UP_OPTIONS, () => undefined, NEVER);
+    await bridge.up(
+      {...TARGET, environment: {COMPOSE_FILE: 'own.yml', OTHER: '1'}},
+      UP_OPTIONS,
+      () => undefined,
+      NEVER,
+    );
+    deepStrictEqual(environments, [
+      {COMPOSE_FILE: 'e1.yml:e2.yml'},
+      {COMPOSE_FILE: 'own.yml', OTHER: '1'},
+    ]);
+  });
+
+  it('F-0413 6.4a (c5999-bridge-path): the .env is read at the path the CLI platform’s delimiter names, with backslashes for `;` and slashes for `:`, whatever machine the extension runs on', async () => {
+    const reads: string[][] = [];
+    for (const [delimiter, workspaceFolder] of [
+      [';', 'C:\\proj'],
+      [':', '/home/dev/proj'],
+    ] as const) {
+      const {bridge, reads: read} = setup(ending(UP_LINE), {
+        configText: COMPOSE_CONFIG,
+        envText: ENV_TEXT,
+        composeDelimiter: delimiter,
+      });
+      await bridge.up({...TARGET, workspaceFolder}, UP_OPTIONS, ignore, NEVER);
+      reads.push(read);
+    }
+    deepStrictEqual(reads, [
+      [TARGET.configFile, 'C:\\proj\\.env'],
+      [TARGET.configFile, '/home/dev/proj/.env'],
+    ]);
   });
 });

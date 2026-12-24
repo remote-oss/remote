@@ -6,9 +6,13 @@
 
 import type {Logger} from 'lib-log';
 import {volumeWindowUriOf} from './clone-command.ts';
-import {recoveryTargetOf} from './recovery-container.ts';
+import {
+  recoveryTargetOf,
+  recoveryWindowTargetOf,
+  retryTargetOf,
+} from './recovery-container.ts';
 import {volumeTargetOf} from './volume-payload.ts';
-import {windowPayloadOf} from '../authority/payload.ts';
+import {windowOuterHopOf, windowPayloadOf} from '../authority/payload.ts';
 
 /** What opening the recovery container needs of the editor and the profile. */
 export interface RecoveryOpenPorts {
@@ -58,5 +62,20 @@ export async function openRecoveryContainer(
     await ports.reloadWindow();
     return;
   }
-  await ports.openFolder(volumeWindowUriOf(recovery));
+  await ports.openFolder(
+    volumeWindowUriOf(recovery, windowOuterHopOf(ports.remoteAuthority)),
+  );
+}
+
+/**
+ * The window a build retried from the recovery window of `authority` opens: the volume's own folder, with no new clone,
+ * through the same outer hop. None for a window that is no recovery window.
+ */
+export function recoveryRetryUriOf(
+  authority: string | undefined,
+): string | undefined {
+  const recovery = recoveryWindowTargetOf(authority);
+  return recovery === undefined
+    ? undefined
+    : volumeWindowUriOf(retryTargetOf(recovery), windowOuterHopOf(authority));
 }

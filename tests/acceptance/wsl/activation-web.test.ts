@@ -5,6 +5,7 @@ import {pressControlAlt} from '../windows/renderer.ts';
 import {
   addDistroSurfaces,
   bindKeys,
+  cleanedUp,
   effectsOf,
   PICKER_KEYS,
   pickerKeysRun,
@@ -90,17 +91,33 @@ describe('WSL in the browser build, on a Linux desktop standing in for it (card 
   });
   it('F-6202 AC-20 (pick-web-keys): in the browser build the four connect commands and both new-window ids, by key binding and by executeCommand, open no window or picker, write no setting and leave the window usable', async () => {
     const restore = bindKeys(PICKER_KEYS);
+    let name = '';
+    let bodyFailed = true;
     try {
-      const name = await openFolderWindow(runFolder('pick-web-keys'));
-      const {before, after, usable} = await pickerKeysRun(name);
-      console.log(`pick-web-keys: ${JSON.stringify({before, after})}`);
-      await closeWindow(name);
+      name = await openFolderWindow(runFolder('pick-web-keys'));
+      const {before, after, usable, shown} = await pickerKeysRun(name);
+      console.log(`pick-web-keys: ${JSON.stringify({before, after, shown})}`);
       deepStrictEqual(
-        [after.windows, after.settings, after.picker, after.dialog, usable],
-        [before.windows, before.settings, false, false, true],
+        [
+          after.windows,
+          after.settings,
+          after.picker,
+          after.dialog,
+          usable,
+          shown,
+        ],
+        [before.windows, before.settings, false, false, true, []],
       );
+      bodyFailed = false;
     } finally {
-      restore();
+      await cleanedUp(bodyFailed, [
+        () => closeWindow(name),
+        () =>
+          new Promise<void>(resolve => {
+            restore();
+            resolve();
+          }),
+      ]);
     }
   });
 

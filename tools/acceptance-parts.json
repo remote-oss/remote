@@ -188,6 +188,9 @@
     "containers-a-composename": {
       "compose-name-process.test.ts": 2
     },
+    "containers-a-composefile": {
+      "compose-file-process.test.ts": 2
+    },
     "containers-context": {
       "attach-apply.test.ts": 17.4,
       "attach-labels.test.ts": 7.8,
@@ -223,6 +226,7 @@
     "containers-git": {
       "clone-credential.test.ts": 6.6,
       "dotfiles-gitconfig.test.ts": 3,
+      "dotfiles-long-script.test.ts": 5,
       "dotfiles-order.test.ts": 4,
       "git-copy.test.ts": 4.3,
       "git-ssh-server.test.ts": 2
@@ -381,6 +385,7 @@
       "clone-pull-request-head.test.ts": 3.2,
       "clone-requirements.test.ts": 3.2,
       "clone.test.ts": 7.1,
+      "compose-env.test.ts": 3,
       "compose-missing.test.ts": 9,
       "gpg-volume.test.ts": 4,
       "history.test.ts": 8,
@@ -814,7 +819,11 @@
     "x11-noxauth": 0.3
   },
   "bounds": {
+    "containers-git": {
+      "dotfiles-long-script.test.ts": "the row of F-1007 AC-31 (card #5940): a script of 180 seconds that the row waits out, a connect and a copy, with no hosted measurement yet; the estimate is the script plus a connect"
+    },
     "containers-volume": {
+      "compose-env.test.ts": "the two rows of card #6013 (F-0413 AC-67): two clone starts that reach a running Compose container, 32 seconds in the local run; no hosted measurement yet.",
       "compose-missing.test.ts": "the three rows of card #5957 (F-0413 AC-12, AC-52, AC-62): seven clone starts that fail at the missing Compose file, as those of recovery.test.ts do, and a recovery container; no hosted measurement yet. AC-48's row waits for card #5965."
     },
     "containers-trust": {
@@ -847,7 +856,7 @@
       "open-folder-arguments.test.ts": "not measured: an estimate for the three rows of F-0109 AC-31 (card #5718), each opening a window and then the container window of a folder given to Open Folder in Container, with no hosted measurement yet",
       "dotfiles-block.test.ts": "the first batch of F-1007's rows (card #5713), ten connects of about a minute each, with no hosted measurement yet",
       "dotfiles-commands.test.ts": "the install command forms and the persisting clone of F-1007 (card #5713), seven connects of about a minute each and a rebuild, with no hosted measurement yet",
-      "dotfiles-long.test.ts": "the row of F-1007 AC-39 (card #5940): a container with a script of 90 seconds, a reload 5 seconds in, and the wait for its end; the row took 103 s on its first local run, no hosted measurement yet",
+      "dotfiles-long.test.ts": "the row of F-1007 AC-39 (card #5940): a container with a script of 90 seconds, a reload 5 seconds in, and the wait for its end; the row took 104 s hosted (run 51498985162)",
       "dotfiles-edge.test.ts": "the edge rows of F-1007 (card #5713), eight connects of about a minute each and a reload, with no hosted measurement yet",
       "dotfiles-lifecycle.test.ts": "the rebuild, attach and shorthand rows of F-1007 (card #5713): two rebuilds, an attach with a 20 second settle and two connects, with no hosted measurement yet",
       "host-compose.test.ts": "not measured: one row of F-0206 AC-19 that reopens an image folder and a Compose folder to their host-requirements dialogs, cancels both, then continues into the Compose container (card #5566), with no hosted measurement yet",

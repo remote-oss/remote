@@ -5,6 +5,7 @@
  * file system, and its configuration is read through the distro's share.
  */
 
+import {POSIX_DELIMITER} from '../compose/compose-file-list.ts';
 import {
   createWslHostChannel,
   distroToShare,
@@ -152,6 +153,8 @@ export function wslConnectDependenciesOf(
         hostOverrideStoreOf(channel, () => ports.newToken(), NEVER),
         environment,
         logger,
+        undefined,
+        POSIX_DELIMITER,
       );
     },
   };
