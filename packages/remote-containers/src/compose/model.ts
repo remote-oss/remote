@@ -136,7 +136,7 @@ async function failingFileLineOf(
     const [error] = document.errors;
     if (error !== undefined) {
       const position = lines.linePos(error.pos[0]);
-      return `compose: ${file} could not be parsed at line ${String(position.line)}, column ${String(position.col)}`;
+      return `${file} could not be parsed at line ${String(position.line)}, column ${String(position.col)}`;
     }
     const services = document.get('services', true);
     if (
@@ -147,7 +147,7 @@ async function failingFileLineOf(
           (isScalar(key) && (key.value === null || key.value === '')),
       )
     ) {
-      return `compose: ${file} has a service without a name`;
+      return `${file} has a service without a name`;
     }
   }
   return undefined;
