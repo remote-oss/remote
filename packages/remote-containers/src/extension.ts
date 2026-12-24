@@ -213,6 +213,8 @@ import {
 } from './open/folder-dialog.ts';
 import {openWorkspaceInContainer} from './open/open-workspace.ts';
 import {canReopenInSSHOf, volumeOnSSHOf} from './open/reopen-in-ssh-key.ts';
+import {volumeOnWSLOf} from './authority/reopen-in-wsl.ts';
+import {pinnedInWindowDistro} from './engine/engine-host-of.ts';
 import {canReopenLocallyOf} from './open/reopen-locally-key.ts';
 import {reopenOriginHandlersOf} from './open/reopen-origin.ts';
 import {
@@ -2611,7 +2613,11 @@ export async function activate(
                     ),
                   );
                 },
-                pinnedEngine: windowPinnedEngine,
+                pinnedEngine: async () =>
+                  pinnedInWindowDistro(
+                    await windowPinnedEngine(),
+                    vscode.env.remoteAuthority,
+                  ),
                 portsOf: clonePortsOf,
               },
               argument,
@@ -3613,6 +3619,7 @@ export async function activate(
         attached: () => vscode.env.remoteName === 'attached-container',
         onVolume: () => windowOnVolume(vscode.env.remoteAuthority),
         onSSHVolume: () => volumeOnSSHOf(vscode.env.remoteAuthority),
+        onWSLVolume: () => volumeOnWSLOf(vscode.env.remoteAuthority),
         opener: reopenPorts.opener,
         inform: text => {
           void vscode.window.showInformationMessage(text);
@@ -5245,6 +5252,13 @@ export async function activate(
       served.missing.includes('resolvers')
         ? false
         : recoveryWindowTargetOf(vscode.env.remoteAuthority) !== undefined,
+    );
+    void vscode.commands.executeCommand(
+      'setContext',
+      contextKeys.canReopenInWSL.id,
+      served.missing.includes('resolvers')
+        ? false
+        : volumeOnWSLOf(vscode.env.remoteAuthority),
     );
     void vscode.commands.executeCommand(
       'setContext',

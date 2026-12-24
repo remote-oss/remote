@@ -5,6 +5,7 @@ import {
   engineHostOf,
   originWindowOf,
   labelFolderOf,
+  pinnedInWindowDistro,
 } from '../../src/engine/engine-host-of.ts';
 
 const LOCAL: EngineWindow = {remoteName: undefined, distro: undefined};
@@ -201,6 +202,20 @@ describe('the folder label of a container in a distro (card containers-203, F-02
         {remoteName: undefined, distro: undefined},
         {remoteName: undefined, distro: undefined},
       ],
+    );
+  });
+});
+
+describe('the engine a clone pins in a Remote - WSL window (card #6025, F-0410 AC-26)', () => {
+  it('F-0410 AC-26 (c6025-pin-distro): a clone started in a wsl+ window names the distro beside the engine it has, and one started in any other window pins the engine as it is', () => {
+    const engine = {context: 'desktop'};
+    deepStrictEqual(
+      [
+        pinnedInWindowDistro(engine, 'wsl+Ubuntu'),
+        pinnedInWindowDistro(engine, 'ssh-remote+box'),
+        pinnedInWindowDistro(engine, undefined),
+      ],
+      [{context: 'desktop', wslDistro: 'Ubuntu'}, engine, engine],
     );
   });
 });

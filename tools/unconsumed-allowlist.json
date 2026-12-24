@@ -217,14 +217,6 @@
       "decision": "F-0406 (2026-11-02): defined, never set yet (its family sets it)"
     },
     {
-      "package": "remote-containers",
-      "kind": "contextKeys",
-      "key": "canReopenInWSL",
-      "card": "#1830",
-      "slice": "containers release 1",
-      "decision": "F-0406 (2026-11-02): defined, never set yet (its family sets it)"
-    },
-    {
       "package": "remote-wsl",
       "kind": "contextKeys",
       "key": "noWSLPath",

@@ -5,6 +5,7 @@
 
 import {decodeAuthority} from 'lib-authority';
 import {shareToDistro} from 'lib-wsl';
+import {volumeWindowOf} from '../volumes/volume-payload.ts';
 import {originWindowOf} from '../engine/engine-host-of.ts';
 import type {EditOuter} from '../surfaces/failure-dialog.ts';
 import {type DevContainerFolder, devContainerTargetOf} from './payload.ts';
@@ -21,6 +22,14 @@ export function wslOuterOfFolder(
   return distro === undefined
     ? undefined
     : {kind: 'wsl', authority: `wsl+${distro}`, distro};
+}
+
+/**
+ * Whether the window of `authority` works on a volume cloned from a Remote - WSL window, whose payload names the distro
+ * (`settings.wslDistro`): the only window whose Reopen Folder in WSL is offered, and which informs instead of opening.
+ */
+export function volumeOnWSLOf(authority: string | undefined): boolean {
+  return volumeWindowOf(authority)?.volume.wslDistro !== undefined;
 }
 
 /** Whether the window of `authority` offers Reopen Folder in WSL. */

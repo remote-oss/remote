@@ -243,3 +243,16 @@ describe('the volume payload (card containers-151)', () => {
     );
   });
 });
+
+describe('the volume payload’s distro (card #6025, F-0410 AC-26)', () => {
+  it('F-0410 AC-26 (c6025-payload-distro): the distro a clone pins comes back from its payload, and a clone that pins none has none', () => {
+    deepStrictEqual(
+      [
+        volumeTargetOf(volumePayloadOf({...CLONE, wslDistro: 'Ubuntu'}))
+          ?.wslDistro,
+        volumeTargetOf(volumePayloadOf(CLONE))?.wslDistro,
+      ],
+      ['Ubuntu', undefined],
+    );
+  });
+});

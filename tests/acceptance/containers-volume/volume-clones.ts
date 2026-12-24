@@ -3,8 +3,6 @@
  * removal.
  */
 
-import {execFile} from 'node:child_process';
-import {promisify} from 'node:util';
 import {openMemoryWindow} from '../windows/folder-windows.ts';
 import {waitFor, windowEvents} from '../windows/harness.ts';
 import {
@@ -26,8 +24,7 @@ import {
 import {extensionStateOf} from '../windows/global-state.ts';
 import {BOOTSTRAP_LISTING} from '../windows/bootstrap-volumes.ts';
 import {CLONE_TRUST_KEY} from '../../../packages/remote-containers/src/volumes/clone-command.ts';
-
-const execFileAsync = promisify(execFile);
+import {runDocker} from '../windows/distro-engine.ts';
 
 export {CLONE_WARNING, type StartedClone};
 
@@ -39,7 +36,7 @@ export const FOLDER = 'vscode-remote-try-node';
 
 /** The lines `docker` prints for `argv`, without empty ones. */
 export async function dockerLines(...argv: string[]): Promise<string[]> {
-  const {stdout} = await execFileAsync('docker', argv);
+  const {stdout} = await runDocker(argv);
   return stdout.split('\n').filter(line => line !== '');
 }
 
@@ -77,7 +74,7 @@ async function removeContainersOf(
   containers: readonly string[],
 ): Promise<void> {
   try {
-    await execFileAsync('docker', ['rm', '-f', ...containers]);
+    await runDocker(['rm', '-f', ...containers]);
   } catch (caught) {
     const stderr = String((caught as {stderr?: unknown}).stderr ?? caught);
     if (!REMOVED_ELSEWHERE.test(stderr)) {
@@ -122,7 +119,7 @@ export async function removeClone(repository: string): Promise<void> {
     await removeContainersOf([...containers]);
   }
   for (const volume of volumes) {
-    await execFileAsync('docker', ['volume', 'rm', '-f', volume]);
+    await runDocker(['volume', 'rm', '-f', volume]);
   }
 }
 
