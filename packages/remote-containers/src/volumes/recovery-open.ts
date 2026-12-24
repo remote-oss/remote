@@ -77,5 +77,5 @@ export function recoveryRetryUriOf(
   const recovery = recoveryWindowTargetOf(authority);
   return recovery === undefined
     ? undefined
-    : volumeWindowUriOf(retryTargetOf(recovery), windowOuterHopOf(authority));
+    : volumeWindowUriOf(retryTargetOf(recovery));
 }
