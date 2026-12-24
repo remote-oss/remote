@@ -9,6 +9,7 @@ import {
   containersLogSince,
   devContainersOf,
   inWindow,
+  nextEmptyWindow,
   openWindowNames,
   reopenStarted,
   startInWindow,
@@ -48,10 +49,12 @@ import {
   type ComposeFolderOptions,
   printedIn,
   removeComposeContainers,
+  serviceContainerOf,
   serviceLines,
   volumeNamesOf,
   withComposeString,
 } from '../windows/compose-support.ts';
+import {indicatorMenu} from '../windows/authoring-support.ts';
 import {coreButtons} from '../windows/platform-forms.ts';
 import {recoveryButtons} from '../windows/dialog-reading.ts';
 
@@ -484,6 +487,31 @@ describe('the checks of a Compose configuration before and while it connects (ca
   });
 });
 
+/** The ids of every container, running or not. */
+async function containerIdsOf(): Promise<string[]> {
+  return (await docker('ps', '--all', '--quiet', '--no-trunc'))
+    .split('\n')
+    .filter(line => line !== '');
+}
+
+/** The services of the containers of Compose project `project`, each with its id, in the order of the services. */
+async function projectServicesOf(project: string): Promise<string[]> {
+  return (
+    await docker(
+      'ps',
+      '--all',
+      '--no-trunc',
+      '--filter',
+      `label=com.docker.compose.project=${project}`,
+      '--format',
+      '{{.Label "com.docker.compose.service"}}',
+    )
+  )
+    .split('\n')
+    .filter(line => line !== '')
+    .sort();
+}
+
 describe('a Compose start that fails (F-0413 7.E5–7.E9)', function () {
   this.timeout(600_000);
 
@@ -836,6 +864,82 @@ describe('a Compose start that fails (F-0413 7.E5–7.E9)', function () {
       );
     } finally {
       await closeWindow(opened).catch(() => undefined);
+    }
+  });
+
+  it('F-0413 AC-69 (c5897-inactive-profile): a primary service under an inactive profile reaches no connection, creates no app or tools container and removes none, and the connect notification stays with Close Remote Connection as its exit', async () => {
+    const name = 'c5897-inactive-profile';
+    const project = `${name}_devcontainer`;
+    const folder = composeFolder({
+      name,
+      place: 'devcontainer',
+      composeText: [
+        'services:',
+        ...serviceLines('app', ['    profiles: ["dev"]']),
+        ...serviceLines('db'),
+        ...serviceLines('tools', ['    profiles: ["extra"]']),
+        '',
+      ].join('\n'),
+    });
+    const kept = await containerIdsOf();
+    const window = await openFolderWindow(folder);
+    let empty: string | undefined;
+    try {
+      await reopenStarted(window);
+      const reads: unknown[] = [];
+      const databases: string[] = [];
+      for (let round = 0; round < 2; round += 1) {
+        await new Promise(resolve => setTimeout(resolve, 30_000));
+        const now = await containerIdsOf();
+        databases.push(await serviceContainerOf(project, 'db'));
+        reads.push({
+          connecting: (await notifications(window)).some(each =>
+            each.includes('Connecting to Dev Container'),
+          ),
+          dialog: await dialogOf(window).catch(() => undefined),
+          connected: (await statusBarText(window, 'status.host')).startsWith(
+            'Dev Container',
+          ),
+          services: await projectServicesOf(project),
+          removed: kept.filter(each => !now.includes(each)),
+        });
+      }
+      const menu = await indicatorMenu(window);
+      empty = await nextEmptyWindow(() =>
+        inWindow(window, 'workbench.action.remote.close'),
+      );
+      const state = await windowState(empty);
+      const once = {
+        connecting: true,
+        dialog: undefined,
+        connected: false,
+        services: ['db'],
+        removed: [],
+      };
+      deepStrictEqual(
+        {
+          reads,
+          sameDatabase: [databases[0] === databases[1], databases[0] !== ''],
+          close: menu.includes('Close Remote Connection'),
+          emptied: [state.remoteName, state.folders],
+          appContainer: await serviceContainerOf(project, 'app'),
+          toolsContainer: await serviceContainerOf(project, 'tools'),
+        },
+        {
+          reads: [once, once],
+          sameDatabase: [true, true],
+          close: true,
+          emptied: [null, []],
+          appContainer: '',
+          toolsContainer: '',
+        },
+      );
+    } finally {
+      await closeWindow(window).catch(() => undefined);
+      if (empty !== undefined) {
+        await closeWindow(empty).catch(() => undefined);
+      }
+      await removeComposeContainers();
     }
   });
 });
