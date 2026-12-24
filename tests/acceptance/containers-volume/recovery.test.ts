@@ -269,6 +269,64 @@ async function mountsOf(container: string): Promise<{
  */
 const CONFIGURATION_END = `${path.sep}${path.join('.devcontainer', 'devcontainer.json')}`;
 
+/**
+ * Reaches a connected recovery window for `source`, stops its recovery container from outside, reloads the window by
+ * `form` (the Reload Window button of core's dialog, or Developer: Reload Window after Cancel on that dialog), and
+ * compares what the reload left with what it must leave: the same container, running, connected, and nothing new made.
+ */
+async function assertReloadAfterStop(
+  source: string,
+  form: 'dialog' | 'command',
+): Promise<void> {
+  await reachRecovery(source, FIRST);
+  const volume = await volumeOf(source);
+  const [container = ''] = await recoveryContainers(volume);
+  const image = await inspected(container, '{{.Image}}');
+  const allBefore = await containersWith(`vsch.local.volume=${volume}`);
+  const volumesBefore = await clonedVolumes(source);
+  await execFileAsync('docker', ['stop', container]);
+  const core = await waitForDialog(FIRST, 120_000).catch(() => NO_DIALOG);
+  if (form === 'command') {
+    await answerDialog(FIRST, 'Cancel').catch(() => undefined);
+  }
+  const stop = sampledWindow(FIRST);
+  if (form === 'command') {
+    await reloadWindow(FIRST).catch(() => undefined);
+  } else {
+    await answerDialog(FIRST, 'Reload Window').catch(() => undefined);
+  }
+  const connected = await connectedToContainer(FIRST, 900_000).then(
+    () => true,
+    () => false,
+  );
+  const seen = await stop();
+  deepStrictEqual(
+    {
+      core: core.details,
+      connected,
+      containers: await recoveryContainers(volume),
+      running: await inspected(container, '{{.State.Running}}'),
+      image: await inspected(container, '{{.Image}}'),
+      all: await containersWith(`vsch.local.volume=${volume}`),
+      volumes: await clonedVolumes(source),
+      bootstraps: (await bootstrapContainers()).length,
+      dialogs: seen.dialogs,
+    },
+    {
+      core: 'Cannot reconnect. Please reload the window.',
+      connected: true,
+      containers: [container],
+      running: 'true',
+      image,
+      all: allBefore,
+      volumes: volumesBefore,
+      bootstraps: 0,
+      dialogs: [],
+    },
+  );
+  await closeWindow(FIRST);
+}
+
 describe('The recovery container (card containers-160, part A)', function () {
   this.timeout(2_400_000);
   let repository: BrokenRepository;
@@ -919,40 +977,10 @@ describe('The recovery container (card containers-160, part A)', function () {
   });
 
   it('F-0410 AC-32 (c6018-stopped-reload): a recovery container stopped from outside is started again by Reload Window on core’s Cannot reconnect dialog, with no new container, volume, clone, build or dialog', async () => {
-    await reachRecovery(repository.url, FIRST);
-    const volume = await volumeOf(repository.url);
-    const [container = ''] = await recoveryContainers(volume);
-    const image = await inspected(container, '{{.Image}}');
-    const allBefore = await containersWith(`vsch.local.volume=${volume}`);
-    const volumesBefore = await clonedVolumes(repository.url);
-    await execFileAsync('docker', ['stop', container]);
-    const core = await waitForDialog(FIRST, 120_000).catch(() => NO_DIALOG);
-    const stop = sampledWindow(FIRST);
-    await answerDialog(FIRST, 'Reload Window').catch(() => undefined);
-    await connectedToContainer(FIRST, 900_000).catch(() => undefined);
-    const seen = await stop();
-    deepStrictEqual(
-      {
-        core: core.details,
-        containers: await recoveryContainers(volume),
-        running: await inspected(container, '{{.State.Running}}'),
-        image: await inspected(container, '{{.Image}}'),
-        all: await containersWith(`vsch.local.volume=${volume}`),
-        volumes: await clonedVolumes(repository.url),
-        bootstraps: (await bootstrapContainers()).length,
-        dialogs: seen.dialogs,
-      },
-      {
-        core: 'Cannot reconnect. Please reload the window.',
-        containers: [container],
-        running: 'true',
-        image,
-        all: allBefore,
-        volumes: volumesBefore,
-        bootstraps: 0,
-        dialogs: [],
-      },
-    );
-    await closeWindow(FIRST);
+    await assertReloadAfterStop(repository.url, 'dialog');
+  });
+
+  it('F-0410 AC-32 (c6018-stopped-reload-command): a recovery container stopped from outside is started again by Developer: Reload Window, with no new container, volume, clone, build or dialog', async () => {
+    await assertReloadAfterStop(repository.url, 'command');
   });
 });
