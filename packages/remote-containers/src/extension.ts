@@ -460,6 +460,7 @@ import {
 import {helpHandlersOf} from './help/help-commands.ts';
 import {cacheVolumeOf} from './lifecycle/cache-volume.ts';
 import {moveInstallIfLocal} from './extensions/install-if-local.ts';
+import {POSIX_DELIMITER} from './compose/compose-file-list.ts';
 import {composeResolverOf} from './compose/resolver.ts';
 import {MOUNT_PERFORMANCE_PAGE} from './surfaces/recovery-presenter.ts';
 
@@ -4770,6 +4771,7 @@ export async function activate(
             environment,
             logger,
             volumeRewriteOf(environment, workspace, logger),
+            POSIX_DELIMITER,
           );
         },
         hostBridge: (configText, workspace, environment) =>
