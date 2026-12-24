@@ -320,7 +320,7 @@ export function openTerminalConnectionStep(
         }
         // The terminal of a Windows client stays open while a jump host's own ssh waits at a held question, so ssh's last
         // word on a timed-out hop ends the attempt, not the terminal's end.
-        if (!finished && isProxiedTimeoutLine(line)) {
+        if (false && !finished && isProxiedTimeoutLine(line)) {
           fail(
             ofClassification(
               classify(lines, undefined, 'connection', 'terminal'),
