@@ -62,9 +62,7 @@ export async function openRecoveryContainer(
     await ports.reloadWindow();
     return;
   }
-  await ports.openFolder(
-    volumeWindowUriOf(recovery, windowOuterHopOf(ports.remoteAuthority)),
-  );
+  await ports.openFolder(volumeWindowUriOf(recovery));
 }
 
 /**
