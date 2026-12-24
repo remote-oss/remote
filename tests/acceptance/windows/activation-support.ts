@@ -99,6 +99,23 @@ export async function windowWithLog(
   return {name, logFile: [...fresh].sort(byWindowNumber).at(-1) ?? ''};
 }
 
+/** The extensions the extension host whose log is `logFile` activated, in order: each with the event that did it. */
+export function activationsOf(
+  logFile: string,
+): Array<{id: string; event: string}> {
+  return readFileSync(path.join(editorLogsFolder(), logFile), 'utf8')
+    .split('\n')
+    .flatMap(line => {
+      const found =
+        /_doActivateExtension ([^,\s]+),.*activationEvent: '([^']*)'/u.exec(
+          line,
+        );
+      return found === null
+        ? []
+        : [{id: found[1] ?? '', event: found[2] ?? ''}];
+    });
+}
+
 /** The activation events that activated Remote - SSH in the extension host whose log is `logFile`, in order. */
 export function sshActivations(logFile: string): string[] {
   return readFileSync(path.join(editorLogsFolder(), logFile), 'utf8')

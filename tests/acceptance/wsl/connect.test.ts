@@ -1,19 +1,18 @@
 import {deepStrictEqual} from 'node:assert';
-import {readFileSync} from 'node:fs';
-import path from 'node:path';
 import {
   editorProduct,
   extensionActive,
   inWindow,
   reloadWindow,
   RESOLVING_INDICATOR,
-  terminalNames,
+  terminalFacts,
   trustSettled,
   waitFor,
   windowEvents,
   windowState,
   wslTerminalText,
 } from '../windows/harness.ts';
+import {activationsOf, windowWithLog} from '../windows/activation-support.ts';
 import {openAddress} from '../windows/explorer-folders.ts';
 import {changedKeys, extensionStateOf} from '../windows/global-state.ts';
 import {
@@ -583,34 +582,29 @@ describe('the WSL connect (card #5226)', function () {
     const {ubuntu2} = distros();
     const folder = folderIn(ubuntu2, 'c6-restricted');
     const label = 'c6-restricted';
-    const manifest = JSON.parse(
-      readFileSync(
-        path.join(
-          import.meta.dirname,
-          '..',
-          '..',
-          '..',
-          'packages',
-          'remote-wsl',
-          'package.json',
-        ),
-        'utf8',
-      ),
-    ) as {activationEvents: string[]};
     try {
       await setWorkspaceTrust(true);
       await setUserSetting('security.workspace.trust.startupPrompt', 'never');
-      const {indicator} = await connectWatched(ubuntu2, ubuntu2, folder, label);
+      let indicator = '';
+      const {logFile} = await windowWithLog(async () => {
+        ({indicator} = await connectWatched(ubuntu2, ubuntu2, folder, label));
+        return label;
+      });
       deepStrictEqual(
         {
           trusted: await trustSettled(label, false),
           indicator: readsExactly(indicator, ubuntu2),
           active: await extensionActive(label, 'remote-oss.remote-wsl'),
-          event: manifest.activationEvents.includes(
-            'onResolveRemoteAuthority:wsl',
-          ),
+          event: activationsOf(logFile).find(
+            each => each.id === 'remote-oss.remote-wsl',
+          )?.event,
         },
-        {trusted: false, indicator: true, active: true, event: true},
+        {
+          trusted: false,
+          indicator: true,
+          active: true,
+          event: 'onResolveRemoteAuthority:wsl',
+        },
         indicator,
       );
     } finally {
@@ -626,18 +620,46 @@ describe('the WSL connect (card #5226)', function () {
     terminate(ubuntu2);
     const label = 'c6-show-log';
     try {
+      const started = Date.now();
       const {starting} = await connectWatched(ubuntu2, ubuntu2, folder, label);
-      const log = await wslLogOf(label);
+      await inWindow(label, 'workbench.action.terminal.new');
+      const plain = await terminalFacts(label);
+      await inWindow(label, 'remote-wsl.showLog');
+      let shown = await terminalFacts(label);
+      await waitFor(
+        `the WSL terminal of window ${label} to be the active one`,
+        async () => {
+          shown = await terminalFacts(label);
+          return shown.active === 'WSL';
+        },
+        30_000,
+      ).catch(() => undefined);
+      const stamps = (shown.text ?? '')
+        .split('\n')
+        .map(
+          line =>
+            /^\[(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{3})\] .*server listening on 127\.0\.0\.1:\d+ in the distro/u.exec(
+              line,
+            )?.[1],
+        )
+        .flatMap(stamp =>
+          stamp === undefined
+            ? []
+            : [Date.parse(`${stamp.replace(' ', 'T')}Z`)],
+        );
       deepStrictEqual(
         {
           link: (starting?.links ?? []).some(
             address => address === 'command:remote-wsl.showLog',
           ),
-          terminal: (await terminalNames(label)).includes('WSL'),
-          lines: log.length > 0,
+          plainFirst: plain.active !== null && plain.active !== 'WSL',
+          active: shown.active,
+          ofThisConnect:
+            stamps.length > 0 &&
+            stamps.every(time => time >= started - 2000 && time <= Date.now()),
         },
-        {link: true, terminal: true, lines: true},
-        JSON.stringify(starting),
+        {link: true, plainFirst: true, active: 'WSL', ofThisConnect: true},
+        JSON.stringify({starting, plain, shown}),
       );
     } finally {
       await closedQuietly(label);

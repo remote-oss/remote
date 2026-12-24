@@ -5,9 +5,10 @@
  */
 
 import {deepStrictEqual} from 'node:assert';
-import {mkdirSync, readdirSync, readFileSync} from 'node:fs';
+import {mkdirSync, readdirSync} from 'node:fs';
 import path from 'node:path';
 import {
+  activationsOf,
   sshActivations,
   SSH_EXTENSION,
   windowWithLog,
@@ -61,21 +62,6 @@ function folderOf(name: string): string {
 /** Waits for the settle time. */
 function settled(): Promise<void> {
   return new Promise(resolve => setTimeout(resolve, SETTLE_MILLISECONDS));
-}
-
-/** The extensions the extension host whose log is `logFile` activated, in order: each with the event that did it. */
-function activationsOf(logFile: string): Array<{id: string; event: string}> {
-  return readFileSync(path.join(editorLogsFolder(), logFile), 'utf8')
-    .split('\n')
-    .flatMap(line => {
-      const found =
-        /_doActivateExtension ([^,\s]+),.*activationEvent: '([^']*)'/u.exec(
-          line,
-        );
-      return found === null
-        ? []
-        : [{id: found[1] ?? '', event: found[2] ?? ''}];
-    });
 }
 
 /** The folders and files, at any depth under `folder`, whose name carries `fragment`. */
