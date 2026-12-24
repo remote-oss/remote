@@ -182,9 +182,11 @@ function rowOf(
   const description =
     github === undefined
       ? ''
-      : pullRequest !== undefined && pullRequest !== ''
-        ? `#${pullRequest}`
-        : (branch ?? '');
+      : branch !== undefined && branch !== ''
+        ? branch
+        : pullRequest !== undefined && pullRequest !== ''
+          ? `#${pullRequest}`
+          : '';
   return {
     id: volume.name,
     kind,
