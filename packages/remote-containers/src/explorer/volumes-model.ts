@@ -193,7 +193,9 @@ function rowOf(
         ? volume.name
         : `${github.owner}/${github.repository}`,
     description,
-    icon: 'file-symlink-directory',
+    icon: (kind === 'uniqueDevVolume'
+      ? 'repo'
+      : 'file-symlink-directory') as 'file-symlink-directory',
     viewItem: kind,
     tooltip: lines,
   };
