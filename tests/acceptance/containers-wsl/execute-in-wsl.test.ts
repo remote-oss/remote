@@ -264,6 +264,98 @@ describe('Dev Containers with its engine in a WSL distro (F-0411, card #3022)', 
     }
   });
 
+  it('F-0413 AC-33 (c6030-compose-in-wsl): with executeInWSL true, a Windows Compose folder reopens in the distro with the Linux flow’s project, services and labels, its compose file named by its /mnt path and its generated file under the distro’s /tmp, and no local-folder label on db', async () => {
+    const project = 'c6030-compose-in-wsl';
+    const folder = composeFolder({name: project, place: 'devcontainer'});
+    await setUserSetting('dev.containers.executeInWSL', true);
+    await setUserSetting('dev.containers.executeInWSLDistro', DISTRO);
+    let name: string | undefined;
+    let bodyFailed = false;
+    /** The value of `label` on the container of the project's service `service`, read in the distro. */
+    async function labelOfService(
+      service: string,
+      label: string,
+    ): Promise<string> {
+      const container = await inDistro(
+        'ps',
+        '-q',
+        '--filter',
+        `label=com.docker.compose.project=${project}`,
+        '--filter',
+        `label=com.docker.compose.service=${service}`,
+      );
+      return container === ''
+        ? ''
+        : inDistro(
+            'inspect',
+            container,
+            '--format',
+            `{{index .Config.Labels "${label}"}}`,
+          );
+    }
+    try {
+      name = await openFolderWindow(folder);
+      // A value, so that a window that never connects fails the comparison and not a thrown wait.
+      const connected = await reopenInContainer(name).then(
+        () => true,
+        () => false,
+      );
+      const files = (
+        await labelOfService('app', 'com.docker.compose.project.config_files')
+      ).split(',');
+      deepStrictEqual(
+        {
+          connected,
+          services: (
+            await inDistro(
+              'ps',
+              '--filter',
+              `label=com.docker.compose.project=${project}`,
+              '--format',
+              '{{.Label "com.docker.compose.service"}} {{.State}}',
+            )
+          )
+            .split('\n')
+            .filter(line => line !== '')
+            .sort(),
+          appFolder: await labelOfService('app', 'devcontainer.local_folder'),
+          dbFolder: await labelOfService('db', 'devcontainer.local_folder'),
+          composeFile: files[0],
+          generated: /^\/tmp\/devcontainercli-[^/]+\/docker-compose\//.test(
+            files.at(-1) ?? '',
+          ),
+        },
+        {
+          connected: true,
+          services: ['app running', 'db running'],
+          appFolder: labelOf(folder),
+          dbFolder: '',
+          composeFile: distroPathOf(
+            path.join(folder, '.devcontainer', 'docker-compose.yml'),
+          ),
+          generated: true,
+        },
+      );
+    } catch (caught) {
+      bodyFailed = true;
+      throw caught;
+    } finally {
+      const window = name;
+      await cleanedUp(bodyFailed, [
+        () => setUserSetting('dev.containers.executeInWSL', undefined),
+        () => setUserSetting('dev.containers.executeInWSLDistro', undefined),
+        async () => {
+          await inDistro('compose', '-p', project, 'down', '-v');
+        },
+        async () => {
+          if (window !== undefined) {
+            await closeWindow(window);
+          }
+        },
+      ]);
+    }
+  });
+
   it('F-0207 AC-37 (c2157-no-docker-in-distro): with executeInWSL true and a Docker program the distro does not have, Reopen in Container checks in the distro, offers Docker in WSL, and Cancel leaves the window local with nothing made', async () => {
     const missing = 'c2157-no-docker';
     const folder = devContainerFolder('c2157-no-docker-in-distro', {
