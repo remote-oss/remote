@@ -52,7 +52,7 @@ async function homeOf(
   cancellation: AbortSignal,
 ): Promise<DockerStep<string>> {
   const ended = await runScriptLines(channel, {
-    script: 'printf "%s\\n" "$HOME"',
+    script: 'printf "/home/%s\\n" "$(id -un)"',
     interpreter: 'posixShell',
     environment: {},
     input: {kind: 'text', text: ''},
