@@ -121,7 +121,7 @@ describe('what the setup-failure dialog does to the window of a Compose configur
         saying: sayingOf(again),
         placeholder: pick.placeholder,
         after,
-        forbidden: await forbiddenShown(shown.window, shown.mark, shown.dialog),
+        forbidden: await forbiddenShown(shown.window, shown.mark, again),
       },
       {
         saying: FAILED_SETUP,
