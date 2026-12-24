@@ -1,5 +1,12 @@
 import {deepStrictEqual} from 'node:assert';
-import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
+import {
+  existsSync,
+  lstatSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import {
   PLANTED_KINDS,
   plantAt,
@@ -356,6 +363,16 @@ describe('the download of a server archive over fetch (V4)', () => {
           const result = await fetchDownloadPort.download(
             requestFor(address, folder, {destination: planted}),
           );
+          if (kind === 'a symlink') {
+            const victim = `${planted}.victim`;
+            const [probeSize, probeLink] = [
+              existsSync(victim) ? readFileSync(victim).length : -1,
+              lstatSync(planted).isSymbolicLink(),
+            ];
+            process.stderr.write(
+              `c5984-victim: exists=${existsSync(victim)} size=${probeSize} stillLink=${probeLink} result=${result.kind}\n`,
+            );
+          }
           deepStrictEqual(
             [
               result.kind === 'failed' ? result.cause : result.kind,
