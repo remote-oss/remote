@@ -233,7 +233,9 @@ describe('jump hosts and proxy commands (card #2601)', function () {
       alias,
       [],
       'fails',
-      outcome => ({
+      outcome => {
+        console.log(`c5971 jump-unresolved failedAfter ${String(outcome.failedAfter)}`);
+        return {
         dialog: outcome.dialog,
         quick: (outcome.failedAfter ?? Infinity) < RESOLVE_BOUND,
         settings: outcome.settingsAfter === outcome.settingsBefore,
@@ -242,7 +244,8 @@ describe('jump hosts and proxy commands (card #2601)', function () {
         outcome.failedAfter >= RESOLVE_BOUND
           ? {failedAfter: outcome.failedAfter}
           : {}),
-      }),
+      };
+      },
       {file},
     );
     deepStrictEqual(result, {
