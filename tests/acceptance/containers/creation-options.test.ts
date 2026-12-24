@@ -1,8 +1,9 @@
 import {deepStrictEqual} from 'node:assert';
-import {mkdirSync, writeFileSync} from 'node:fs';
+import {mkdirSync, readFileSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
 import {
   closeWindow,
+  connectedToContainer,
   devContainerFolder,
   devContainersOf,
   reloadingCommand,
@@ -24,6 +25,7 @@ import {
   composeFolder,
   openedCompose,
   removeComposeContainers,
+  rebuiltPrimary,
   runLabels,
   serviceContainerOf,
 } from '../windows/compose-support.ts';
@@ -50,6 +52,7 @@ interface Created {
 /** The fields of `docker inspect` that the rows read. */
 interface Inspected {
   Id: string;
+  Name: string;
   Config: {
     Hostname: string;
     Labels: Record<string, string>;
@@ -1482,6 +1485,323 @@ describe('The creation failures of an image, Dockerfile or Compose configuration
       deepStrictEqual(readings, allRefused(readings, SETUP_FAILED));
     } finally {
       await removedVolume(volume);
+    }
+  });
+});
+
+/** How long a Rebuild may take to make its new container and reconnect the window, in milliseconds. */
+const REBUILD_MILLISECONDS = 300_000;
+
+/** What a Rebuild left: the id of the new container, an empty text when there is none, and whether the window reconnected. */
+interface Rebuilt {
+  containerId: string;
+  reconnected: boolean;
+}
+
+/**
+ * Rebuilds the container of window `name` on `folder`: the id of the new container, or an empty text when the folder
+ * has not one single container that is not `before`, and whether the window connected to it.
+ */
+async function rebuilt(
+  name: string,
+  folder: string,
+  before: string,
+): Promise<Rebuilt> {
+  await reloadingCommand(name, 'remote-containers.rebuildContainer');
+  await waitFor(
+    'the rebuild to make a new container',
+    async () => {
+      const containerIds = await devContainersOf(folder);
+      return containerIds.length === 1 && containerIds[0] !== before;
+    },
+    REBUILD_MILLISECONDS,
+  ).catch(() => undefined);
+  const containerIds = await devContainersOf(folder);
+  const [after = ''] = containerIds;
+  if (containerIds.length !== 1 || after === before) {
+    return {containerId: '', reconnected: false};
+  }
+  const reconnected = await connectedToContainer(
+    name,
+    REBUILD_MILLISECONDS,
+  ).then(
+    () => true,
+    () => false,
+  );
+  return {containerId: after, reconnected};
+}
+
+/** The names of the volumes of the engine. */
+async function volumesListed(): Promise<string[]> {
+  return (await docker('volume', 'ls', '--quiet')).split('\n');
+}
+
+/** Writes `text` to `file` in container `containerId`, as root, which owns a new volume. */
+async function written(
+  containerId: string,
+  file: string,
+  text: string,
+): Promise<void> {
+  await docker(
+    'exec',
+    '--user',
+    'root',
+    containerId,
+    'sh',
+    '-c',
+    `printf %s ${text} > ${file}`,
+  );
+}
+
+/** The text of `file` in container `containerId`, or an empty text when it has none. */
+async function readText(containerId: string, file: string): Promise<string> {
+  return docker('exec', containerId, 'cat', file).catch(() => '');
+}
+
+describe('The volumes and the name of a container across Rebuild Container (card #6047, F-0418)', function () {
+  this.timeout(1_800_000);
+
+  /** Opens a window on a folder whose configuration is `configuration`, connects it, and gives it. */
+  async function connectedOn(
+    label: string,
+    configuration: Readonly<Record<string, unknown>>,
+  ): Promise<Created> {
+    const folder = devContainerFolder(label, {name: label, ...configuration});
+    const name = await openFolderWindow(folder);
+    try {
+      await reopenInContainer(name);
+    } catch (failure) {
+      await closeWindow(name).catch(() => undefined);
+      await removeContainers(folder);
+      throw failure;
+    }
+    const [containerId = ''] = await devContainersOf(folder);
+    return {folder, name, containerId};
+  }
+
+  it('F-0418 AC-19 (c6047-named-volume): a named volume is the same volume in the container a rebuild makes, with the data written to it', async () => {
+    const volume = `c6047-data-${variable('HARNESS_RUN_ID')}`;
+    const connected = await connectedOn('c6047-named-volume', {
+      mounts: [`source=${volume},target=/data,type=volume`],
+    });
+    try {
+      await written(connected.containerId, '/data/marker', 'before-rebuild');
+      const {containerId, reconnected} = await rebuilt(
+        connected.name,
+        connected.folder,
+        connected.containerId,
+      );
+      const record =
+        containerId === '' ? undefined : await inspected(containerId);
+      deepStrictEqual(
+        {
+          newContainer: containerId !== '',
+          reconnected,
+          volume:
+            record === undefined ? undefined : mountAt(record, '/data')?.Name,
+          marker: await readText(containerId, '/data/marker'),
+        },
+        {
+          newContainer: true,
+          reconnected: true,
+          volume,
+          marker: 'before-rebuild',
+        },
+      );
+    } finally {
+      await released(connected);
+      await removedVolume(volume);
+    }
+  });
+
+  it('F-0418 AC-19 (c6047-compose-named-volume): a named volume of a Compose configuration is the same volume, by its Compose-prefixed name, in the container a rebuild makes, and the only one of its name, with the data written to it', async () => {
+    const volume = `c6047-compose-${variable('HARNESS_RUN_ID')}`;
+    const connected = await composeCreated('c6047-compose-named-volume', {
+      mounts: [{type: 'volume', source: volume, target: '/c6047-compose'}],
+    });
+    const prefixed = `${connected.project}_${volume}`;
+    const target = '/c6047-compose';
+    try {
+      const first = mountAt(await inspected(connected.containerId), target);
+      await written(connected.containerId, `${target}/marker`, 'compose');
+      const reconnected = await rebuiltPrimary(
+        connected.name,
+        connected.project,
+        'remote-containers.rebuildContainer',
+      ).then(
+        () => true,
+        () => false,
+      );
+      const containerId = await serviceContainerOf(connected.project, 'app');
+      const record =
+        containerId === '' || containerId === connected.containerId
+          ? undefined
+          : await inspected(containerId);
+      const second = record === undefined ? undefined : mountAt(record, target);
+      deepStrictEqual(
+        {
+          newContainer: record !== undefined,
+          reconnected,
+          before: first?.Name,
+          after: second?.Name,
+          source: second?.Source === first?.Source,
+          volumes: (await volumesListed()).filter(name =>
+            name.endsWith(`_${volume}`),
+          ),
+          marker: await readText(containerId, `${target}/marker`),
+        },
+        {
+          newContainer: true,
+          reconnected: true,
+          before: prefixed,
+          after: prefixed,
+          source: true,
+          volumes: [prefixed],
+          marker: 'compose',
+        },
+      );
+    } finally {
+      await composeReleased(connected);
+      for (const name of (await volumesListed()).filter(each =>
+        each.endsWith(`_${volume}`),
+      )) {
+        await removedVolume(name);
+      }
+    }
+  });
+
+  it('F-0418 AC-20 (c6047-anonymous): an anonymous volume is a new one in the container a rebuild makes, and the old one stays listed', async () => {
+    const connected = await connectedOn('c6047-anonymous', {
+      mounts: ['target=/anon,type=volume'],
+    });
+    const first = mountAt(
+      await inspected(connected.containerId),
+      '/anon',
+    )?.Name;
+    let second: string | undefined;
+    try {
+      const {containerId} = await rebuilt(
+        connected.name,
+        connected.folder,
+        connected.containerId,
+      );
+      second =
+        containerId === ''
+          ? undefined
+          : mountAt(await inspected(containerId), '/anon')?.Name;
+      deepStrictEqual(
+        {
+          anonymous: [anonymousName(first), anonymousName(second)],
+          replaced: first !== undefined && first !== second,
+          oldListed: (await volumesListed()).includes(first ?? ''),
+        },
+        {anonymous: [true, true], replaced: true, oldListed: true},
+      );
+    } finally {
+      await released(connected);
+      await removedVolume(first ?? '');
+      await removedVolume(second ?? '');
+    }
+  });
+
+  it('F-0418 AC-27 (c6047-changed): a mount added to the configuration is in the container a rebuild makes, and a volume of an unchanged entry is the same with its data', async () => {
+    const run = variable('HARNESS_RUN_ID');
+    const keep = `c6047-keep-${run}`;
+    const extra = `c6047-extra-${run}`;
+    const connected = await connectedOn('c6047-changed', {
+      mounts: [`source=${keep},target=/keep,type=volume`],
+    });
+    try {
+      await written(connected.containerId, '/keep/marker', 'kept');
+      const file = path.join(
+        connected.folder,
+        '.devcontainer',
+        'devcontainer.json',
+      );
+      const configuration = JSON.parse(readFileSync(file, 'utf8')) as {
+        mounts: string[];
+      };
+      writeFileSync(
+        file,
+        JSON.stringify({
+          ...configuration,
+          mounts: [
+            ...configuration.mounts,
+            `source=${extra},target=/extra,type=volume`,
+          ],
+        }),
+      );
+      const {containerId, reconnected} = await rebuilt(
+        connected.name,
+        connected.folder,
+        connected.containerId,
+      );
+      const record =
+        containerId === '' ? undefined : await inspected(containerId);
+      deepStrictEqual(
+        {
+          reconnected,
+          targets: record?.Mounts.map(mount => mount.Destination)
+            .filter(target => target === '/keep' || target === '/extra')
+            .sort(),
+          keep:
+            record === undefined ? undefined : mountAt(record, '/keep')?.Name,
+          extra:
+            record === undefined ? undefined : mountAt(record, '/extra')?.Name,
+          marker: await readText(containerId, '/keep/marker'),
+        },
+        {
+          reconnected: true,
+          targets: ['/extra', '/keep'],
+          keep,
+          extra,
+          marker: 'kept',
+        },
+      );
+    } finally {
+      await released(connected);
+      await removedVolume(keep);
+      await removedVolume(extra);
+    }
+  });
+
+  it('F-0418 AC-39 (c6047-named): a container named by runArgs --name has that name again after a rebuild, with no dialog, and the old container is gone', async () => {
+    const containerName = `c6047-x-${variable('HARNESS_RUN_ID')}`;
+    const connected = await connectedOn('c6047-named', {
+      runArgs: [...runLabelArguments(), '--name', containerName],
+    });
+    try {
+      const before = (await inspected(connected.containerId)).Name;
+      const dialogBefore = await dialogOf(connected.name);
+      const {containerId, reconnected} = await rebuilt(
+        connected.name,
+        connected.folder,
+        connected.containerId,
+      );
+      deepStrictEqual(
+        {
+          reconnected,
+          names: [
+            before,
+            containerId === ''
+              ? undefined
+              : (await inspected(containerId)).Name,
+          ],
+          oldRemains: await inspected(connected.containerId).then(
+            () => true,
+            () => false,
+          ),
+          dialogs: [dialogBefore, await dialogOf(connected.name)],
+        },
+        {
+          reconnected: true,
+          names: [`/${containerName}`, `/${containerName}`],
+          oldRemains: false,
+          dialogs: [undefined, undefined],
+        },
+      );
+    } finally {
+      await released(connected);
     }
   });
 });
