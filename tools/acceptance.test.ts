@@ -116,6 +116,7 @@ import {runDistros, type RunWslDistros} from './acceptance-wsl.ts';
 import {STOP_PROGRAM} from './acceptance-helper-stop.ts';
 import {acceptanceRunId, devContainerImageOf} from './acceptance-run.ts';
 import {pathExtraOf} from './path-extra.ts';
+import {scriptTextOf} from './script-file.ts';
 import {
   browserOriginsCommand,
   processListingCommand,
@@ -4966,16 +4967,16 @@ describe('acceptance', () => {
         JSON.parse(
           harness.firstLaunchFiles.get('ports-probe-script.json') ?? '',
         ),
-        {
-          entries: [
+        JSON.parse(
+          scriptTextOf([
             {surface: 'failureDialog', match: '"', answer: 'dismiss'},
             {
               surface: 'mitigationPick',
               match: 'Pick an action',
               answer: 'dismiss',
             },
-          ],
-        },
+          ]),
+        ),
       );
     });
 
@@ -4985,9 +4986,7 @@ describe('acceptance', () => {
         JSON.parse(
           harness.firstLaunchFiles.get('failure-refused-script.json') ?? '',
         ),
-        {
-          entries: FAILURE.script,
-        },
+        JSON.parse(scriptTextOf(FAILURE.script)),
       );
     });
 
@@ -5002,9 +5001,7 @@ describe('acceptance', () => {
           harness.firstLaunchFiles.get('failure-refused-shown-script.json') ??
             '',
         ),
-        {
-          entries: FAILURE.script,
-        },
+        JSON.parse(scriptTextOf(FAILURE.script)),
       );
     });
 
