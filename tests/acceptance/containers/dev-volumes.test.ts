@@ -382,7 +382,10 @@ describe('the Dev Volumes view (card containers-167)', function () {
 
   it('F-0904 AC-32 (c6070-age): a volume made seconds ago has a tooltip time line of seconds below 30, and starting a container on it does not reset the age', async () => {
     await new Promise(resolve => setTimeout(resolve, 1500));
+    // The Explorer is shown while the volume ages, so that the Remote Explorer draws its row only three seconds on.
+    await inWindow('local', 'workbench.view.explorer');
     const volume = await volumeMade('c6070-age');
+    await new Promise(resolve => setTimeout(resolve, 3000));
     await listing(volume);
     function ageLine(lines: readonly string[]): string {
       return lines.find(line => line.endsWith(' ago')) ?? '';
@@ -390,8 +393,6 @@ describe('the Dev Volumes view (card containers-167)', function () {
     function secondsOf(line: string): number {
       return Number(/^(\d+) seconds ago$/u.exec(line)?.[1] ?? Number.NaN);
     }
-    // Two seconds on, so that the first read is plural: "1 second ago" is the singular's.
-    await new Promise(resolve => setTimeout(resolve, 2000));
     const first = ageLine(await tooltipOf(volume));
     const container = (
       await docker(
