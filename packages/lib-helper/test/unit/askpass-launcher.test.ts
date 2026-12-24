@@ -77,37 +77,54 @@ describe('askpass launcher', () => {
     );
   });
 
-  it('writes a file only the user can read, write or run, also over an older one', async () => {
-    const file = path.join(folder, 'run', 'askpass.sh');
-    await nodeLauncherFiles.writeExecutable(file, 'one');
-    await nodeLauncherFiles.writeExecutable(file, 'two');
-    deepStrictEqual(
-      [readFileSync(file, 'utf8'), statSync(file).mode & 0o777],
-      ['two', 0o700],
-    );
-  });
+  // The launcher's folder inherits the access list of %TEMP% on Windows and the product sets none there (ADR-0013's
+  // process-start line, as amended by #6016), so the four rows on modes run where a client keeps them.
+  (process.platform === 'win32' ? it.skip : it)(
+    'writes a file only the user can read, write or run, also over an older one',
+    async () => {
+      const file = path.join(folder, 'run', 'askpass.sh');
+      await nodeLauncherFiles.writeExecutable(file, 'one');
+      await nodeLauncherFiles.writeExecutable(file, 'two');
+      deepStrictEqual(
+        [readFileSync(file, 'utf8'), statSync(file).mode & 0o777],
+        ['two', 0o700],
+      );
+    },
+  );
 
-  it('resets the mode of a file that was loosened', async () => {
-    const file = path.join(folder, 'askpass.sh');
-    writeFileSync(file, 'one');
-    chmodSync(file, 0o644);
-    await nodeLauncherFiles.writeExecutable(file, 'two');
-    deepStrictEqual(statSync(file).mode & 0o777, 0o700);
-  });
+  (process.platform === 'win32' ? it.skip : it)(
+    'resets the mode of a file that was loosened',
+    async () => {
+      const file = path.join(folder, 'askpass.sh');
+      writeFileSync(file, 'one');
+      chmodSync(file, 0o644);
+      await nodeLauncherFiles.writeExecutable(file, 'two');
+      deepStrictEqual(statSync(file).mode & 0o777, 0o700);
+    },
+  );
 
-  it('creates the folder so that only the user can enter it', async () => {
-    const file = path.join(folder, 'new', 'askpass.sh');
-    await nodeLauncherFiles.writeExecutable(file, 'one');
-    deepStrictEqual(statSync(path.dirname(file)).mode & 0o777, 0o700);
-  });
+  (process.platform === 'win32' ? it.skip : it)(
+    'creates the folder so that only the user can enter it',
+    async () => {
+      const file = path.join(folder, 'new', 'askpass.sh');
+      await nodeLauncherFiles.writeExecutable(file, 'one');
+      deepStrictEqual(statSync(path.dirname(file)).mode & 0o777, 0o700);
+    },
+  );
 
-  it('sets the mode of a folder that exists and is open to others', async () => {
-    const open = path.join(folder, 'open');
-    mkdirSync(open, {mode: 0o755});
-    chmodSync(open, 0o755);
-    await nodeLauncherFiles.writeExecutable(path.join(open, 'askpass.sh'), 'x');
-    deepStrictEqual(statSync(open).mode & 0o777, 0o700);
-  });
+  (process.platform === 'win32' ? it.skip : it)(
+    'sets the mode of a folder that exists and is open to others',
+    async () => {
+      const open = path.join(folder, 'open');
+      mkdirSync(open, {mode: 0o755});
+      chmodSync(open, 0o755);
+      await nodeLauncherFiles.writeExecutable(
+        path.join(open, 'askpass.sh'),
+        'x',
+      );
+      deepStrictEqual(statSync(open).mode & 0o777, 0o700);
+    },
+  );
 
   it('starts the program from a path with a space and hands it the question', async () => {
     const launcher = await installLauncher(
