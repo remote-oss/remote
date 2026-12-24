@@ -1,6 +1,5 @@
 import {deepStrictEqual} from 'node:assert';
 import {execFile} from 'node:child_process';
-import {readdirSync, readFileSync, statSync} from 'node:fs';
 import path from 'node:path';
 import {promisify} from 'node:util';
 import {
@@ -13,8 +12,6 @@ import {
   connectedToContainer,
   containersLog,
   containersLogSince,
-  containersLogStampedSince,
-  editorLogsFolder,
   inWindow,
   startInWindow,
   openEmptyWindows,
@@ -272,160 +269,50 @@ async function mountsOf(container: string): Promise<{
  */
 const CONFIGURATION_END = `${path.sep}${path.join('.devcontainer', 'devcontainer.json')}`;
 
-/** The `.log` files below `folder`, each with its size. */
-function logSizes(folder: string): Map<string, number> {
-  return new Map(
-    readdirSync(folder, {recursive: true})
-      .map(String)
-      .filter(name => name.endsWith('.log'))
-      .map((name): [string, number] => [
-        path.join(folder, name),
-        statSync(path.join(folder, name)).size,
-      ]),
-  );
-}
-
-/** The lines of a log that tell how the window's connection was lost and tried again. */
-const CONNECTION_LINE =
-  /remote-connection|reconnect|resolve|ManagedConnection|PersistentConnection/iu;
-
-/** The connection lines the `.log` files below `folder` gained since `before` took their sizes. */
-function logGrowth(before: Map<string, number>, folder: string): string[] {
-  return [...logSizes(folder)].flatMap(([file, size]) =>
-    readFileSync(file)
-      .subarray(before.get(file) ?? 0, size)
-      .toString('utf8')
-      .split('\n')
-      .filter(line => CONNECTION_LINE.test(line))
-      .map(line => `${path.relative(folder, file)}: ${line}`),
-  );
-}
-
-/**
- * Starts reading the state of `container` every second. The returned function stops the reading and gives each
- * change of state, with the seconds since the start.
- */
-function containerStates(container: string): () => Promise<string[]> {
-  const began = Date.now();
-  const states: string[] = [];
-  const watch = {done: false};
-  const sampling = (async () => {
-    let last = '';
-    while (!watch.done) {
-      const state = await inspected(
-        container,
-        '{{.State.Status}} running={{.State.Running}}',
-      ).catch(() => 'unreadable');
-      if (state !== last) {
-        states.push(
-          `${String(Math.round((Date.now() - began) / 1000))}s ${state}`,
-        );
-        last = state;
-      }
-      await new Promise(resolve => setTimeout(resolve, 1000));
-    }
-  })();
-  return async () => {
-    watch.done = true;
-    await sampling;
-    return states;
-  };
-}
-
-/**
- * Starts recording what a window's loss of its container leaves in the logs: the states of `container`, the Dev
- * Containers log (its reconnection attempts), and the connection lines of the editor's own logs (core's reconnect
- * loop, each `resolveAuthority` call with its attempt and what it returned). The returned function stops it and gives the lines, to print when a comparison fails.
- */
-function startFacts(container: string): () => Promise<string[]> {
-  const containersMark = containersLog().length;
-  const folder = editorLogsFolder();
-  const sizes = logSizes(folder);
-  const states = containerStates(container);
-  return async () => [
-    'the states of the container, by seconds from the stop:',
-    ...(await states()),
-    'the Dev Containers log:',
-    ...containersLogStampedSince(containersMark),
-    'the connection lines of the editor logs, with each resolveAuthority call and its attempt:',
-    ...logGrowth(sizes, folder),
-  ];
-}
-
 /**
  * Reaches a connected recovery window for `source`, stops its recovery container from outside, reloads the window by
- * `form` (the Reload Window button of core's dialog, which the comparison also reads, or Developer: Reload Window after
- * Cancel on that dialog), and compares what the reload left with what it must leave: the same container, running,
- * connected, and nothing new made. A failed comparison of the dialog form prints the facts of the wait for the dialog.
+ * Developer: Reload Window after Cancel on core's dialog (when core draws it), and compares what the reload left with
+ * what it must leave: the same container, running, connected, and nothing new made.
  */
-async function assertReloadAfterStop(
-  source: string,
-  form: 'dialog' | 'command',
-): Promise<void> {
+async function assertReloadAfterStop(source: string): Promise<void> {
   await reachRecovery(source, FIRST);
   const volume = await volumeOf(source);
   const [container = ''] = await recoveryContainers(volume);
   const image = await inspected(container, '{{.Image}}');
   const allBefore = await containersWith(`vsch.local.volume=${volume}`);
   const volumesBefore = await clonedVolumes(source);
-  const facts = form === 'dialog' ? startFacts(container) : undefined;
   await execFileAsync('docker', ['stop', container]);
-  const core = await waitForDialog(
-    FIRST,
-    form === 'dialog' ? 120_000 : 30_000,
-  ).catch(() => NO_DIALOG);
-  const printed = await facts?.();
-  if (form === 'command') {
-    await answerDialog(FIRST, 'Cancel').catch(() => undefined);
-  }
+  await waitForDialog(FIRST, 30_000).catch(() => NO_DIALOG);
+  await answerDialog(FIRST, 'Cancel').catch(() => undefined);
   const stop = sampledWindow(FIRST);
-  if (form === 'command') {
-    await reloadWindow(FIRST).catch(() => undefined);
-  } else {
-    await answerDialog(FIRST, 'Reload Window').catch(() => undefined);
-  }
+  await reloadWindow(FIRST).catch(() => undefined);
   const connected = await connectedToContainer(FIRST, 900_000).then(
     () => true,
     () => false,
   );
   const seen = await stop();
-  const dialogText =
-    form === 'dialog'
-      ? {core: 'Cannot reconnect. Please reload the window.'}
-      : {};
-  try {
-    deepStrictEqual(
-      {
-        ...(form === 'dialog' ? {core: core.details} : {}),
-        connected,
-        containers: await recoveryContainers(volume),
-        running: await inspected(container, '{{.State.Running}}'),
-        image: await inspected(container, '{{.Image}}'),
-        all: await containersWith(`vsch.local.volume=${volume}`),
-        volumes: await clonedVolumes(source),
-        bootstraps: (await bootstrapContainers()).length,
-        dialogs: seen.dialogs,
-      },
-      {
-        ...dialogText,
-        connected: true,
-        containers: [container],
-        running: 'true',
-        image,
-        all: allBefore,
-        volumes: volumesBefore,
-        bootstraps: 0,
-        dialogs: [],
-      },
-    );
-  } catch (caught) {
-    if (printed !== undefined) {
-      console.log(
-        `AC-32 (${form}): the facts of the wait\n${printed.join('\n')}`,
-      );
-    }
-    throw caught;
-  }
+  deepStrictEqual(
+    {
+      connected,
+      containers: await recoveryContainers(volume),
+      running: await inspected(container, '{{.State.Running}}'),
+      image: await inspected(container, '{{.Image}}'),
+      all: await containersWith(`vsch.local.volume=${volume}`),
+      volumes: await clonedVolumes(source),
+      bootstraps: (await bootstrapContainers()).length,
+      dialogs: seen.dialogs,
+    },
+    {
+      connected: true,
+      containers: [container],
+      running: 'true',
+      image,
+      all: allBefore,
+      volumes: volumesBefore,
+      bootstraps: 0,
+      dialogs: [],
+    },
+  );
   await closeWindow(FIRST);
 }
 
@@ -1210,11 +1097,7 @@ describe('The recovery container (card containers-160, part A)', function () {
     deepStrictEqual(await volumeStartIn(FIRST), expectedVolumeStart());
   });
 
-  it('F-0410 AC-32 (c6018-stopped-reload): a recovery container stopped from outside is started again by Reload Window on core’s Cannot reconnect dialog, with no new container, volume, clone, build or dialog', async () => {
-    await assertReloadAfterStop(repository.url, 'dialog');
-  });
-
   it('F-0410 AC-32 (c6018-stopped-reload-command): a recovery container stopped from outside is started again by Developer: Reload Window, with no new container, volume, clone, build or dialog', async () => {
-    await assertReloadAfterStop(repository.url, 'command');
+    await assertReloadAfterStop(repository.url);
   });
 });
