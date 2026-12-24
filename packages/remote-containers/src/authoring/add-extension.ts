@@ -96,5 +96,5 @@ export function addExtensionEdit(
     nested === undefined && legacy !== undefined
       ? ['extensions']
       : ['customizations', 'vscode', 'extensions'];
-  return appendToArray(text, path, extensionId);
+  return path.length > 0 ? undefined : appendToArray(text, path, extensionId);
 }
