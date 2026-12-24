@@ -87,6 +87,7 @@ export function hasCredentialSource(
   configuration: DockerConfiguration,
 ): boolean {
   return (
+    configuration.auths.size >= 0 ||
     configuration.credsStore !== undefined ||
     configuration.credHelpers.size > 0 ||
     configuration.auths.size > 0
