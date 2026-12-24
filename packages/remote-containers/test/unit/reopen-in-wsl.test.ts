@@ -4,7 +4,10 @@ import {
   devContainerPayloadOf,
   type DevContainerFolder,
 } from '../../src/authority/payload.ts';
-import {canReopenInWSLOf} from '../../src/authority/reopen-in-wsl.ts';
+import {
+  canReopenInWSLOf,
+  wslOuterOfFolder,
+} from '../../src/authority/reopen-in-wsl.ts';
 
 const CONFIG = {
   $mid: 1 as const,
@@ -67,6 +70,37 @@ describe('Reopen Folder in WSL is offered (card containers-203, F-0207 AC-53, F-
         canReopenInWSLOf(undefined),
       ],
       [false, false, false, false, false],
+    );
+  });
+});
+
+describe('the WSL window a folder was opened from (card #6024, F-0410 AC-23)', () => {
+  /** The folder of a window whose configuration file has the address `external`. */
+  function folderAt(scheme: string, external: string): DevContainerFolder {
+    return {
+      ...FOLDER,
+      configFile: {...CONFIG, scheme, external},
+    };
+  }
+
+  it('F-0410 AC-23 (c6024-wsl-folder-outer): a folder whose configuration is a wsl+ address gives the WSL outer of that distro, and one on this machine or on an SSH host gives none', () => {
+    deepStrictEqual(
+      [
+        folderAt(
+          'vscode-remote',
+          'vscode-remote://wsl%2Bubuntu-24.04/w/.devcontainer/devcontainer.json',
+        ),
+        folderAt(
+          'vscode-remote',
+          'vscode-remote://ssh-remote%2Bbox/w/.devcontainer/devcontainer.json',
+        ),
+        FOLDER,
+      ].map(wslOuterOfFolder),
+      [
+        {kind: 'wsl', authority: 'wsl+ubuntu-24.04', distro: 'ubuntu-24.04'},
+        undefined,
+        undefined,
+      ],
     );
   });
 });

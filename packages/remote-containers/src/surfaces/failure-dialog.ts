@@ -3,7 +3,7 @@
  * its More Actions... button opens: their texts, their order and the action of each choice. Pure.
  */
 
-import type {Failed} from 'lib-authority';
+import {type DecodedTarget, encodeAuthority, type Failed} from 'lib-authority';
 import type {DevContainerFolder} from '../authority/payload.ts';
 import type {Translate} from './engine-dialogs.ts';
 import {failureText, reasonText} from './failure-strings.ts';
@@ -12,10 +12,27 @@ import {failureText, reasonText} from './failure-strings.ts';
 export const CONTAINERS_DEBIAN_EIGHT =
   'https://github.com/remote-oss/remote/blob/main/docs/remote-containers/README.md#the-base-image-uses-debian-8';
 
-/** Going back to the configuration's folder: on this machine, or on the SSH host the window was reached through. */
+/**
+ * The remote the window was reached through: an SSH host, or a WSL distro (whose name the Edit Locally path needs).
+ */
+export type EditOuter =
+  | {kind: 'ssh'; authority: string}
+  | {kind: 'wsl'; authority: string; distro: string};
+
+/** The SSH host a window was reached through, from the outer hop of its authority; none for a window with no SSH hop. */
+export function editOuterOf(
+  outer: DecodedTarget | undefined,
+): EditOuter | undefined {
+  return outer?.family === 'ssh-remote'
+    ? {kind: 'ssh', authority: encodeAuthority(outer)}
+    : undefined;
+}
+
+/** Going back to the configuration's folder: on this machine, or on the SSH host or WSL distro the window was reached through. */
 type EditChoice =
   | {action: 'editLocally'; folder: DevContainerFolder}
-  | {action: 'editInSsh'; folder: DevContainerFolder; authority: string};
+  | {action: 'editInSsh'; folder: DevContainerFolder; authority: string}
+  | {action: 'editInWsl'; folder: DevContainerFolder; authority: string};
 
 /** One button of the dialog and what choosing it does; Edit Locally names the folder it goes back to. */
 type FailureButton =
@@ -59,26 +76,51 @@ export interface QuickPick {
   items: readonly PickItem[];
 }
 
-/** The Edit button or item for the folder of `target`; it goes back through the SSH host `sshOuter` names when the window came from one. */
+/** The name of the configuration file of `target`, which the edit labels carry. */
+function configNameOf(target: DevContainerFolder): string[] {
+  const configPath = target.configFile.path;
+  return [configPath.slice(configPath.lastIndexOf('/') + 1)];
+}
+
+/** The Edit button for the folder of `target`; it goes back through the SSH host or WSL distro `outer` names when the window came from one. */
 function editChoiceOf(
   target: DevContainerFolder,
-  sshOuter: string | undefined,
+  outer: EditOuter | undefined,
   translate: Translate,
 ): {label: string} & EditChoice {
-  const configPath = target.configFile.path;
-  const name = [configPath.slice(configPath.lastIndexOf('/') + 1)];
-  return sshOuter === undefined
+  const name = configNameOf(target);
+  if (outer === undefined) {
+    return {
+      label: failureText('S158', name, translate),
+      action: 'editLocally',
+      folder: target,
+    };
+  }
+  return outer.kind === 'ssh'
     ? {
-        label: failureText('S158', name, translate),
-        action: 'editLocally',
-        folder: target,
-      }
-    : {
         label: failureText('S160', name, translate),
         action: 'editInSsh',
         folder: target,
-        authority: sshOuter,
+        authority: outer.authority,
+      }
+    : {
+        label: failureText('S162', name, translate),
+        action: 'editInWsl',
+        folder: target,
+        authority: outer.authority,
       };
+}
+
+/** The Edit items of the quick pick: one, as the button, but both Locally and in WSL for a window reached through a WSL distro. */
+function editItemsOf(
+  target: DevContainerFolder,
+  outer: EditOuter | undefined,
+  translate: Translate,
+): Array<{label: string} & EditChoice> {
+  const choice = editChoiceOf(target, outer, translate);
+  return outer?.kind === 'wsl'
+    ? [editChoiceOf(target, undefined, translate), choice]
+    : [choice];
 }
 
 /**
@@ -91,7 +133,7 @@ export function failureDialogOf(
   target: DevContainerFolder | undefined,
   translate: Translate,
   windowKind: WindowKind = 'plain',
-  sshOuter?: string,
+  outer?: EditOuter,
 ): FailureDialog {
   const requirements = failed.kind === 'requirementsNotMet';
   // On Linux and macOS the editor's modal layout moves the close affordance to second place and reverses the list, so
@@ -112,7 +154,7 @@ export function failureDialogOf(
   const edit: FailureButton[] =
     target === undefined
       ? closeRemote
-      : [editChoiceOf(target, sshOuter, translate)];
+      : [editChoiceOf(target, outer, translate)];
   const first: FailureButton = requirements
     ? {label: failureText('S218', [], translate), action: 'learnMore'}
     : {label: failureText('S297', [], translate), action: 'retry'};
@@ -181,7 +223,7 @@ export function quickPickOf(
   containerFound: boolean,
   translate: Translate,
   windowKind: WindowKind = 'plain',
-  sshOuter?: string,
+  outer?: EditOuter,
 ): QuickPick {
   const openRepository: PickItem[] =
     windowKind === 'clone'
@@ -193,7 +235,7 @@ export function quickPickOf(
   const edit: PickItem[] =
     target === undefined
       ? openRepository
-      : [editChoiceOf(target, sshOuter, translate)];
+      : editItemsOf(target, outer, translate);
   const rebuild: PickItem[] = containerFound
     ? [
         {

@@ -1954,6 +1954,13 @@ describe('acceptance', () => {
           ].map(wslOnly),
           containersOnly('containers-wsl'),
           containersOnly('containers-distro-only'),
+          {
+            ...containersOnly('containers-wsl-window'),
+            files: [
+              ...containersOnly('containers-wsl-window').files,
+              path.join(workspace.root, 'dist', 'remote-wsl-0.0.0.vsix'),
+            ],
+          },
           containersOnly('containers-desktop'),
           containersOnly('containers-desktop-tr'),
           {
