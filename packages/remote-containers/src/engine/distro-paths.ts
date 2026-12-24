@@ -57,7 +57,7 @@ export async function distroFilesOf(
   const file =
     'inDistro' in configFile
       ? {linuxPath: configFile.inDistro}
-      : await linuxPathOf(configFile.windows);
+      : {linuxPath: configFile.windows};
   if ('detail' in file) {
     return file;
   }
