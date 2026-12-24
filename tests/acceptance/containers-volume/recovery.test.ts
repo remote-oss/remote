@@ -64,6 +64,7 @@ import {
 import {runFromPalette} from '../windows/palette.ts';
 import {installBrowser, openedUrls} from '../windows/web-ui-support.ts';
 import {
+  bootstrapContainers,
   clonedVolumes,
   containersWith,
   dockerLines,
