@@ -7,7 +7,11 @@
 import type {CommandHandler} from 'lib-identifiers';
 import type {Logger} from 'lib-log';
 import {type commands, runtimeCommands} from './identifiers.generated.ts';
-import {PENDING_COMMANDS, pendingHandler} from './commands/pending-handlers.ts';
+import {
+  PENDING_COMMANDS,
+  pendingHandler,
+  TARGETS_COMMANDS,
+} from './commands/pending-handlers.ts';
 import {WEB_REJECTION} from './strings.ts';
 
 /** The commands that would open a WSL window, which reject in the browser. */
@@ -41,6 +45,7 @@ function rejecting(message: string): CommandHandler {
 /** Every command the browser answers: the pending ones, the ones that reject, and the ones the desktop builds that do nothing there. */
 const WEB_COMMANDS = [
   ...PENDING_COMMANDS,
+  ...TARGETS_COMMANDS,
   ...REJECTED_IN_WEB,
   'addDistro',
 ] as const;

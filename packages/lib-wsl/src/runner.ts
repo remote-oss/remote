@@ -51,9 +51,15 @@ export interface RunFailed {
 
 /** The management verbs of `wsl.exe` that area D uses. */
 export type ManageVerb =
-  'status' | 'version' | 'list' | 'listOnline' | 'install' | 'setDefault';
+  | 'status'
+  | 'version'
+  | 'list'
+  | 'listOnline'
+  | 'install'
+  | 'setDefault'
+  | 'unregister';
 
-/** A management verb with its operands (the distro name of `install` and `setDefault`). */
+/** A management verb with its operands (the distro name of `install`, `setDefault` and `unregister`). */
 export interface ManageRequest {
   verb: ManageVerb;
   operands: readonly string[];
@@ -154,6 +160,7 @@ const VERB_ARGUMENTS: Readonly<Record<ManageVerb, readonly string[]>> = {
   listOnline: ['--list', '--online'],
   install: ['--install', '-d'],
   setDefault: ['--set-default'],
+  unregister: ['--unregister'],
 };
 
 /** What an inbox `wsl.exe` prints for a verb it does not have; its verbs after 2019 print the real answer. */

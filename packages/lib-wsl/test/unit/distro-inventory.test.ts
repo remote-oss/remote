@@ -1,6 +1,5 @@
 import {deepStrictEqual} from 'node:assert';
 import {createDistroInventory} from '../../src/distro-inventory.ts';
-import type {DistroInventory} from '../../src/distro-inventory.ts';
 import {createWslRunner} from '../../src/runner.ts';
 import {
   type FakeRun,
@@ -32,6 +31,7 @@ interface Behaviours {
   list?: FakeRun;
   listOnline?: FakeRun;
   setDefault?: FakeRun;
+  unregister?: FakeRun;
   wslconfig?: FakeRun;
 }
 
@@ -59,6 +59,9 @@ function inventoryOver(
     }
     if (verb === '--list --online') {
       return behaviours.listOnline ?? printing(ONLINE);
+    }
+    if (verb.startsWith('--unregister')) {
+      return behaviours.unregister ?? {kind: 'exits', status: 0};
     }
     return behaviours.setDefault ?? {kind: 'exits', status: 0};
   }, session);
@@ -350,57 +353,6 @@ describe('D2: the cancellation of the callers that share a list read', () => {
   });
 });
 
-describe('D2: a listener that throws (card #2515)', () => {
-  it('#2515: every listener is called when one throws, and the read still gives its rows', async () => {
-    let text = LIST;
-    const fake = fakeWsl(() => printing(text));
-    const inventory = createDistroInventory({
-      runner: createWslRunner(fake),
-      windowsBuild: undefined,
-    });
-    const called: string[] = [];
-    inventory.onDidChange(() => {
-      called.push('first');
-      throw new Error('the first listener fails');
-    });
-    inventory.onDidChange(() => {
-      called.push('second');
-    });
-    await inventory.distros({includeDockerDesktop: true}, NEVER);
-    text = LIST_WITH_DOCKER;
-    const second = await inventory.distros({includeDockerDesktop: true}, NEVER);
-    deepStrictEqual([called, second.kind], [['first', 'second'], 'rows']);
-  });
-});
-
-describe('D2: the port that hears a listener fail (card #2515)', () => {
-  it('#2515: each exception of a listener reaches onListenerError, and the other listeners still run', async () => {
-    let text = LIST;
-    const fake = fakeWsl(() => printing(text));
-    const heard: unknown[] = [];
-    const inventory = createDistroInventory({
-      runner: createWslRunner(fake),
-      windowsBuild: undefined,
-      onListenerError: error => {
-        heard.push(error);
-      },
-    });
-    const failure = new Error('the first listener fails');
-    const called: string[] = [];
-    inventory.onDidChange(() => {
-      called.push('first');
-      throw failure;
-    });
-    inventory.onDidChange(() => {
-      called.push('second');
-    });
-    await inventory.distros({includeDockerDesktop: true}, NEVER);
-    text = LIST_WITH_DOCKER;
-    await inventory.distros({includeDockerDesktop: true}, NEVER);
-    deepStrictEqual([heard, called], [[failure], ['first', 'second']]);
-  });
-});
-
 describe('D2: the online catalogue', () => {
   it('F-6102 (D2): gives the rows sorted by friendly name, from --list --online', async () => {
     const {inventory, fake} = inventoryOver({});
@@ -510,71 +462,40 @@ describe('D2: the default distro', () => {
   });
 });
 
-describe('D2: the change of the distros', () => {
-  /** An inventory whose list is the one `current` names, changed between reads, and the number of calls of its listener. */
-  function watched() {
-    let text = LIST;
-    let status = 0;
-    const fake = fakeWsl(() => printing(text, status));
-    const inventory: DistroInventory = createDistroInventory({
-      runner: createWslRunner(fake),
-      windowsBuild: undefined,
-    });
-    let calls = 0;
-    const subscription = inventory.onDidChange(() => {
-      calls += 1;
-    });
-    return {
-      inventory,
-      subscription,
-      calls: () => calls,
-      read: async (next = text, nextStatus = 0) => {
-        text = next;
-        status = nextStatus;
-        await inventory.distros({includeDockerDesktop: true}, NEVER);
-      },
-    };
-  }
-
-  it('F-6102 (D2): the first read does not fire, and an equal read does not either', async () => {
-    const seen = watched();
-    await seen.read();
-    await seen.read();
-    deepStrictEqual(seen.calls(), 0);
+describe('D2: unregistering a distro', () => {
+  it('F-6502 (D2): it runs wsl.exe --unregister with the registered name, on any build', async () => {
+    const {inventory, fake} = inventoryOver({}, 17_763);
+    deepStrictEqual(
+      [await inventory.unregister('Debian', NEVER), verbsOf(fake)],
+      [{kind: 'done'}, ['--unregister Debian']],
+    );
   });
 
-  const changes = [
-    ['a name', LIST.replace('Debian', 'Fedora')],
-    [
-      'the default marker',
-      LIST.replace('* Ubuntu', '  Ubuntu').replace('  Debian', '* Debian'),
-    ],
-    ['a state', LIST.replace('Running', 'Stopped')],
-    ['a version', LIST.replace('Stopped         1', 'Stopped         2')],
-    ['the number of rows', LIST_WITH_DOCKER],
-  ] as const;
-  for (const [what, changed] of changes) {
-    it(`F-6102 (D2): a read with ${what} changed fires once`, async () => {
-      const seen = watched();
-      await seen.read();
-      await seen.read(changed);
-      deepStrictEqual(seen.calls(), 1);
-    });
-  }
-
-  it('F-6102 (D2): a disposed listener is not called', async () => {
-    const seen = watched();
-    await seen.read();
-    seen.subscription.dispose();
-    await seen.read(LIST_WITH_DOCKER);
-    deepStrictEqual(seen.calls(), 0);
+  it('F-6502 (D2): a name that is not valid is invalidName and starts no process', async () => {
+    const {inventory, fake} = inventoryOver({});
+    deepStrictEqual(
+      [await inventory.unregister('a/b', NEVER), fake.started.length],
+      [{kind: 'invalidName'}, 0],
+    );
   });
 
-  it('F-6102 (D2): a read that failed neither fires nor becomes the read to compare with', async () => {
-    const seen = watched();
-    await seen.read();
-    await seen.read('boom', 5);
-    await seen.read(LIST);
-    deepStrictEqual(seen.calls(), 0);
+  it('F-6502 (D2): a non-zero status is refused with the status and the text', async () => {
+    const {inventory} = inventoryOver({
+      unregister: printing('no such distro\r\n', 1),
+    });
+    deepStrictEqual(await inventory.unregister('Nope', NEVER), {
+      kind: 'refused',
+      status: 1,
+      detail: 'no such distro',
+    });
+  });
+
+  it('F-6502 (D2): a failure of the runner is passed on', async () => {
+    const {inventory} = inventoryOver({}, 26_100, {environment: {}});
+    const result = await inventory.unregister('Debian', NEVER);
+    deepStrictEqual(
+      result.kind === 'failed' ? result.failure.kind : result.kind,
+      'wslMissing',
+    );
   });
 });

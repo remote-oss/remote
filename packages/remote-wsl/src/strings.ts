@@ -108,3 +108,16 @@ export const ADD_DISTRO_PLACEHOLDER = 'Select the WSL distro to install';
 
 /** STR:S068, the install picker's last entry; `{0}` is the globe icon. */
 export const BROWSE_STORE_TEMPLATE = '{0} Browse Store...';
+
+/** The last word of a distro row's hover in the window connected to that distro (STR:S011). */
+export const CONNECTED_HOVER = 'Connected';
+
+/** The last words of every other distro row's hover (STR:S035). */
+export const NOT_CONNECTED_HOVER = 'Not Connected';
+
+/** The question of Delete Distro's modal (STR:S006); `{0}` is the distro's name. */
+export const DELETE_DISTRO_QUESTION =
+  'Are you sure you want to permanently delete the distro `{0}` including all its data?';
+
+/** The primary button of that modal (STR:S014). */
+export const DELETE_DISTRO_BUTTON = 'Delete';

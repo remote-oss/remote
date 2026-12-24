@@ -282,14 +282,6 @@
     },
     {
       "package": "remote-wsl",
-      "kind": "views",
-      "key": "targetsWsl",
-      "card": "#2394",
-      "slice": "remote-wsl",
-      "decision": "tgt-2 (#2394) registers the WSL Targets tree and removes this entry"
-    },
-    {
-      "package": "remote-wsl",
       "kind": "contextKeys",
       "key": "wslFeatureInstalled",
       "card": "#2396",

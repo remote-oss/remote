@@ -21,6 +21,10 @@ export const PENDING_COMMANDS = [
   'connectInCurrentWindow',
   'explorerConnectInNewWindow',
   'removeFolder',
+] as const satisfies ReadonlyArray<keyof typeof commands>;
+
+/** The commands of the WSL Targets view's distro rows and its Refresh, which the desktop's handlers answer and the browser leaves quiet. */
+export const TARGETS_COMMANDS = [
   'openDistroInCurrentWindow',
   'openDistroInNewWindow',
   'setDefaultDistro',

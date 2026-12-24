@@ -56,6 +56,9 @@ export type SetDefaultResult =
       readonly detail: string;
     };
 
+/** What unregistering a distro gave. */
+export type UnregisterResult = SetDefaultResult;
+
 /** The inventory of WSL. */
 export interface DistroInventory {
   /**
@@ -78,19 +81,17 @@ export interface DistroInventory {
     registeredName: string,
     cancellation: AbortSignal,
   ): Promise<SetDefaultResult>;
-  /** Calls `listener` after a `distros` read whose rows differ from those of the read before; the first read is not one. */
-  onDidChange(listener: () => void): {dispose(): void};
+  /** Unregisters the distro `registeredName`, which deletes its data for good. */
+  unregister(
+    registeredName: string,
+    cancellation: AbortSignal,
+  ): Promise<UnregisterResult>;
 }
 
 /** What the inventory runs and knows. */
 export interface DistroInventoryPorts {
   runner: WslRunner;
   windowsBuild: number | undefined;
-  /**
-   * Hears the exception of a listener of `onDidChange`: the other listeners are called and the read still gives its
-   * rows. Without it the exception is dropped.
-   */
-  onListenerError?: (error: unknown) => void;
 }
 
 type ListOutcome =
@@ -115,31 +116,12 @@ const CANCELLED_WAIT: RunFailed = {
   failure: {kind: 'cancelled', detail: 'cancelled while the list was read'},
 };
 
-/** Whether two lists have the same rows: names, default marks, states and versions, in order. */
-function sameRows(
-  left: readonly DistroRow[],
-  right: readonly DistroRow[],
-): boolean {
-  return (
-    left.length === right.length &&
-    left.every(
-      (entry, index) =>
-        entry.name === right[index]?.name &&
-        entry.isDefault === right[index].isDefault &&
-        entry.state === right[index].state &&
-        entry.version === right[index].version,
-    )
-  );
-}
-
 /** The inventory over `ports`. */
 export function createDistroInventory(
   ports: DistroInventoryPorts,
 ): DistroInventory {
-  const {runner, windowsBuild, onListenerError} = ports;
-  const listeners = new Set<() => void>();
+  const {runner, windowsBuild} = ports;
   let reading: SharedRead | undefined;
-  let previous: readonly DistroRow[] | undefined;
 
   async function readList(cancellation: AbortSignal): Promise<ListOutcome> {
     const finished = await runner.manage({
@@ -224,17 +206,6 @@ export function createDistroInventory(
     if (outcome.kind !== 'rows') {
       return outcome;
     }
-    const changed = previous !== undefined && !sameRows(previous, outcome.rows);
-    previous = outcome.rows;
-    if (changed) {
-      for (const listener of [...listeners]) {
-        try {
-          listener();
-        } catch (error) {
-          onListenerError?.(error);
-        }
-      }
-    }
     const rows = filterDockerDesktop(
       outcome.rows,
       options.includeDockerDesktop,
@@ -284,20 +255,10 @@ export function createDistroInventory(
       : {kind: 'unavailable', detail: finished.text.trim()};
   }
 
-  async function setDefault(
-    registeredName: string,
-    cancellation: AbortSignal,
-  ): Promise<SetDefaultResult> {
-    if (!validDistroName(registeredName)) {
-      return {kind: 'invalidName'};
-    }
-    const finished = multiDistroAllowed(windowsBuild)
-      ? await runner.manage({
-          verb: 'setDefault',
-          operands: [registeredName],
-          cancellation,
-        })
-      : await runner.setDefaultByWslconfig(registeredName, cancellation);
+  /** What a management verb that took a distro's name gave, as the result of the two writes. */
+  function writeResultOf(
+    finished: Awaited<ReturnType<WslRunner['manage']>>,
+  ): SetDefaultResult {
     if (finished.kind === 'failed') {
       return finished;
     }
@@ -310,18 +271,45 @@ export function createDistroInventory(
         };
   }
 
+  async function setDefault(
+    registeredName: string,
+    cancellation: AbortSignal,
+  ): Promise<SetDefaultResult> {
+    if (!validDistroName(registeredName)) {
+      return {kind: 'invalidName'};
+    }
+    return writeResultOf(
+      multiDistroAllowed(windowsBuild)
+        ? await runner.manage({
+            verb: 'setDefault',
+            operands: [registeredName],
+            cancellation,
+          })
+        : await runner.setDefaultByWslconfig(registeredName, cancellation),
+    );
+  }
+
+  async function unregister(
+    registeredName: string,
+    cancellation: AbortSignal,
+  ): Promise<UnregisterResult> {
+    if (!validDistroName(registeredName)) {
+      return {kind: 'invalidName'};
+    }
+    return writeResultOf(
+      await runner.manage({
+        verb: 'unregister',
+        operands: [registeredName],
+        cancellation,
+      }),
+    );
+  }
+
   return {
     presence,
     distros,
     onlineCatalogue,
     setDefault,
-    onDidChange(listener) {
-      listeners.add(listener);
-      return {
-        dispose() {
-          listeners.delete(listener);
-        },
-      };
-    },
+    unregister,
   };
 }
