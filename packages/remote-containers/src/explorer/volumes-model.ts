@@ -79,7 +79,11 @@ export function containersMounting(
   containers: readonly ListedContainer[],
 ): ListedContainer[] {
   return containers
-    .filter(container => container.volumes.includes(volumeName))
+    .filter(
+      container =>
+        container.volumes.includes(volumeName) ||
+        container.labels['vsch.local.repository.volume'] === volumeName,
+    )
     .sort((left, right) => right.createdAt - left.createdAt);
 }
 
