@@ -136,7 +136,7 @@ function credentialEnd(dependencies: CredentialRelayDependencies): HostEnd {
       return;
     }
     dependencies.logger.info(
-      `a ${docker ? 'Docker ' : ''}credential request (${request.operation}) ended with ${result.status === null ? 'no status' : `status ${String(result.status)}`}`,
+      `a ${docker ? 'Docker ' : ''}credential request (${request.operation} ${request.input.trim()}) ended with ${result.status === null ? 'no status' : `status ${String(result.status)}`}`,
     );
     const reply = Buffer.from(
       `${JSON.stringify({stdout: result.stdout, stderr: result.stderr, ...(docker ? {status: result.status ?? 1} : {})})}\n`,
