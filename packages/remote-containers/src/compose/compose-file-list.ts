@@ -61,7 +61,7 @@ function envValueOf(written: string | undefined): EnvValue {
     written.at(-1) !== quote ||
     (quote === '"' && /[\\$]/u.test(inner))
     ? {kind: 'edge'}
-    : {kind: 'value', text: inner, written};
+    : {kind: 'value', text: written, written};
 }
 
 /** `value` unless it is unset or empty. */
