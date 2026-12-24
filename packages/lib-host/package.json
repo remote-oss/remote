@@ -20,6 +20,10 @@
       "types": "./.tsc/src/testing/channel-contract.d.ts",
       "default": "./src/testing/channel-contract.ts"
     },
+    "./testing/local-channel": {
+      "types": "./.tsc/src/testing/local-channel.d.ts",
+      "default": "./src/testing/local-channel.ts"
+    },
     "./testing/local-processes": {
       "types": "./.tsc/src/testing/local-processes.d.ts",
       "default": "./src/testing/local-processes.ts"

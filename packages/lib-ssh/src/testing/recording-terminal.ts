@@ -22,6 +22,16 @@ export interface RecordingTerminal {
   /** How often `reveal` was called after the open. */
   revealCount: number;
   disposed: boolean;
+  /** How often `recordProcesses` was called. */
+  recordCount: number;
+  /** How often `endRecorded` was called. */
+  endCount: number;
+  /** The text `endRecorded` gives: none, or a failure's. */
+  endDetail: string | undefined;
+  /** Makes `endRecorded` wait until `releaseEnd`. */
+  holdEnd(): void;
+  /** Lets the held `endRecorded` answer. */
+  releaseEnd(): void;
   /** Delivers `data` as the terminal's output, through the same `PlainTextFilter` the adapter uses. */
   write(data: string): void;
   /** Ends the terminal with `code` and `reason` (hadOutput is computed). */
@@ -40,6 +50,8 @@ export class RecordingTerminals implements LoginTerminals {
     reveal: boolean,
   ): LoginTerminalSession {
     const stream = new TerminalStream();
+    const gates: Array<() => void> = [];
+    let held: Promise<void> | undefined;
     const terminal: RecordingTerminal = {
       invocation,
       name,
@@ -47,6 +59,19 @@ export class RecordingTerminals implements LoginTerminals {
       sent: [],
       revealCount: 0,
       disposed: false,
+      recordCount: 0,
+      endCount: 0,
+      endDetail: undefined,
+      holdEnd: () => {
+        held = new Promise<void>(resolve => {
+          gates.push(resolve);
+        });
+      },
+      releaseEnd: () => {
+        for (const resolve of gates.splice(0)) {
+          resolve();
+        }
+      },
       write: data => {
         stream.write(data);
       },
@@ -67,6 +92,13 @@ export class RecordingTerminals implements LoginTerminals {
       },
       reveal: () => {
         terminal.revealCount++;
+      },
+      recordProcesses: () => {
+        terminal.recordCount++;
+      },
+      endRecorded: () => {
+        terminal.endCount++;
+        return (held ?? Promise.resolve()).then(() => terminal.endDetail);
       },
       dispose: () => {
         terminal.disposed = true;

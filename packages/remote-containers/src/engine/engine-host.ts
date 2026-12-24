@@ -21,6 +21,8 @@ export interface EngineOptions {
   cancellation: AbortSignal;
   /** Called once a run's process has started; never when it could not start. */
   started?: () => void;
+  /** The client folder the run starts in; the editor's own when none. */
+  workingDirectory?: string;
 }
 
 /** A live `docker` process with piped standard streams. */

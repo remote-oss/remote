@@ -24,6 +24,7 @@ const LAUNCH_MILLISECONDS = 10_000;
 /** The files of the keyring the container gets, in the order they are copied, and the one of keyboxd mode. */
 const KEYRING_FILES: readonly KeyringFileName[] = [
   'pubring.kbx',
+  'pubring.gpg',
   'trustdb.gpg',
 ];
 const KEYBOXD_KEYRING_FILES: readonly KeyringFileName[] = ['trustdb.gpg'];
@@ -142,16 +143,30 @@ export async function hostGnupg(
   cancellation: AbortSignal,
 ): Promise<HostGnupg> {
   const home = await listedDirectory('homedir', ports, cancellation);
-  if (home === undefined) {
-    return {keyboxd: false, files: []};
-  }
-  const read = ports.readKeyringFile ?? readOrNothing;
-  const commonConf = await read(path.join(home, 'common.conf'));
+  return home === undefined
+    ? {keyboxd: false, files: []}
+    : keyringOf(
+        home,
+        (...parts) => path.join(...parts),
+        ports.readKeyringFile ?? readOrNothing,
+      );
+}
+
+/**
+ * The mode and the keyring files that exist of the GnuPG home `home`, each file read with `read` at the path `join`
+ * makes: the three files in their order, or `trustdb.gpg` alone in keyboxd mode.
+ */
+export async function keyringOf(
+  home: string,
+  join: (...parts: string[]) => string,
+  read: (file: string) => Promise<Buffer | undefined>,
+): Promise<HostGnupg> {
+  const commonConf = await read(join(home, 'common.conf'));
   const keyboxd =
     commonConf !== undefined && usesKeyboxd(commonConf.toString('utf8'));
   const files: KeyringFile[] = [];
   for (const name of keyboxd ? KEYBOXD_KEYRING_FILES : KEYRING_FILES) {
-    const bytes = await read(path.join(home, name));
+    const bytes = await read(join(home, name));
     if (bytes !== undefined) {
       files.push({name, bytes});
     }

@@ -24,6 +24,9 @@ export function execServerEngineHost(
     return spawnOnHost(server, {
       command: [dockerPath, ...argv],
       environment: options.environment,
+      ...(options.workingDirectory === undefined
+        ? {}
+        : {workingDirectory: options.workingDirectory}),
       cancellation: options.cancellation,
       endById: processId => server.kill(processId),
     });

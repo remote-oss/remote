@@ -2,7 +2,7 @@ import {deepStrictEqual} from 'node:assert';
 import {chmodSync, mkdtempSync, rmSync, symlinkSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
-import {localChannel} from 'lib-host';
+import {localChannel} from 'lib-host/testing/local-channel';
 import {
   describeHostScriptRuns,
   KEEPS_MODES,
