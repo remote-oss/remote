@@ -296,7 +296,7 @@ describe('F-0205, the commands on an engine reached over SSH (card tooling-123)'
         },
         {
           before: {local: 'absent', remote: 'absent'},
-          remoteMount: 'vscode',
+          remoteMount: 'vscode-x',
           remoteVolume: true,
           localSame: true,
           localContainer: false,
