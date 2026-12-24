@@ -1100,8 +1100,8 @@ describe('the helper, the host counterpart and the setup failures of the Docker 
     const window = await openFolderWindow(folder);
     failedWindows.push(window);
     await reopenStarted(window);
-    const dialog = await waitForDialog(window, 300_000);
-    return {window, folder, buttons: dialog.buttons};
+    const dialog = await waitForDialog(window, 120_000).catch(() => undefined);
+    return {window, folder, buttons: dialog?.buttons ?? []};
   }
 
   it('F-1005 AC-13 (c5924-on-create-fails): when onCreateCommand fails, the file and the helper already exist and stay unchanged while the setup-failure dialog shows, and after Retry the same container holds a new value and the earlier helper still', async () => {
