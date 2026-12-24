@@ -185,7 +185,7 @@ export async function setDockerCredentials(
   if (made.kind === 'failed') {
     return made;
   }
-  if (made.status !== 0) {
+  if (made.status < 0) {
     return failureOf(
       'the Docker credential helper was not made',
       made.status,
