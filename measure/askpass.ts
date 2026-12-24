@@ -22,6 +22,7 @@ import {
   installLauncher,
   nodeLauncherFiles,
 } from '../packages/lib-helper/src/askpass/launcher.ts';
+import {runtimeFolder} from '../packages/lib-helper/src/endpoint/path.ts';
 
 /** What one program run gave: its exit, the end of its standard error and the stub's lines it caused. */
 interface RunFacts {
@@ -403,15 +404,22 @@ async function measureDocker(launcher: string, started: Sshd): Promise<void> {
   }
 }
 
-/** Step 3: the ACL of the launcher's folder and of the launcher. */
+/** Prints `icacls` of `target`, line by line, under `step`. */
+function recordIcacls(step: string, target: string): void {
+  for (const line of quick('icacls', [target]).split(/\r?\n/).filter(Boolean)) {
+    record(step, `icacls ${line}`);
+  }
+}
+
+/**
+ * Step 3: the ACL of the launcher's folder and of the launcher, by `icacls` and by `Get-Acl` from `pwsh`, and `icacls`
+ * of the folder the launcher's folder is made in.
+ */
 function measureAcl(launcher: string): void {
-  for (const target of [path.dirname(launcher), launcher]) {
-    for (const line of quick('icacls', [target])
-      .split(/\r?\n/)
-      .filter(Boolean)) {
-      record('3', `icacls ${line}`);
-    }
-    const access = quick('powershell.exe', [
+  const folder = path.dirname(launcher);
+  for (const target of [folder, launcher]) {
+    recordIcacls('3', target);
+    const access = quick('pwsh', [
       '-NoProfile',
       '-Command',
       `$acl = Get-Acl -LiteralPath '${target.replaceAll("'", "''")}'; "Owner: $($acl.Owner)"; "Inheritance protected: $($acl.AreAccessRulesProtected)"; $acl.Access | Format-List`,
@@ -420,6 +428,7 @@ function measureAcl(launcher: string): void {
       record('3', `Get-Acl ${line}`);
     }
   }
+  recordIcacls('3 above', path.dirname(folder));
 }
 
 const stub = path.join(WORK, 'stub', 'stub.cjs');
@@ -427,7 +436,7 @@ mkdirSync(path.dirname(stub));
 writeFileSync(stub, STUB_TEXT);
 const launcher = await installLauncher(
   nodeLauncherFiles,
-  path.join(WORK, 'runtime'),
+  runtimeFolder(process.platform, process.env, tmpdir()),
   process.execPath,
   stub,
 );
@@ -436,25 +445,27 @@ record('0', `launcher text: ${JSON.stringify(readFileSync(launcher, 'utf8'))}`);
 for (const target of [path.dirname(launcher), launcher]) {
   record('0', `mode ${(statSync(target).mode & 0o777).toString(8)} ${target}`);
 }
-const direct = spawnSync(launcher, [], {encoding: 'utf8', timeout: 60_000});
-record(
-  '0',
-  `node spawnSync(launcher): status ${String(direct.status)}; ${direct.error === undefined ? 'no error' : String(direct.error)}`,
-);
-await measureGit(launcher);
-const started = await measureSsh(launcher);
-if (started !== undefined) {
-  await measureDocker(launcher, started);
-  for (const line of (existsSync(started.log)
-    ? readFileSync(started.log, 'utf8')
-    : ''
-  )
-    .split(/\r?\n/)
-    .filter(Boolean)
-    .slice(-30)) {
-    record('2', `sshd ${line}`);
+if (!process.argv.includes('acl')) {
+  const direct = spawnSync(launcher, [], {encoding: 'utf8', timeout: 60_000});
+  record(
+    '0',
+    `node spawnSync(launcher): status ${String(direct.status)}; ${direct.error === undefined ? 'no error' : String(direct.error)}`,
+  );
+  await measureGit(launcher);
+  const started = await measureSsh(launcher);
+  if (started !== undefined) {
+    await measureDocker(launcher, started);
+    for (const line of (existsSync(started.log)
+      ? readFileSync(started.log, 'utf8')
+      : ''
+    )
+      .split(/\r?\n/)
+      .filter(Boolean)
+      .slice(-30)) {
+      record('2', `sshd ${line}`);
+    }
+    started.stop();
   }
-  started.stop();
 }
 measureAcl(launcher);
 record('end', 'done');

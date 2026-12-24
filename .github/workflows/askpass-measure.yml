@@ -21,4 +21,4 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup-pnpm
       - run: pnpm install --frozen-lockfile
-      - run: node measure/askpass.ts
+      - run: node measure/askpass.ts acl
