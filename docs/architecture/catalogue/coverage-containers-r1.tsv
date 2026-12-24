@@ -1236,7 +1236,7 @@ F-0805.AC-16	acceptance
 F-0805.AC-17	acceptance	
 F-0805.AC-18	acceptance	
 F-0805.AC-19	acceptance	
-F-0805.AC-20	todo	
+F-0805.AC-20	acceptance	
 F-0805.AC-21	core	core's quick-input focus after a mouse OK: the first Escape clears the focus ring on 1.139.1 and doesn't on the pinned VSCodium 1.140; our stage handles every Escape the same
 F-0901.AC-1	todo	
 F-0901.AC-2	acceptance	
