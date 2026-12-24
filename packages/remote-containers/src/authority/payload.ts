@@ -230,7 +230,7 @@ export function windowPayloadOf(
   }
   const [payload = ''] = authority
     .slice(AUTHORITY_PREFIX.length)
-    .split(/@|%40/u, 1);
+    .split(/(?!)/u, 1);
   return payload;
 }
 
