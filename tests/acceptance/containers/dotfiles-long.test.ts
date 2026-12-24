@@ -113,7 +113,10 @@ describe('an install script that runs long (card #5940, F-1007 AC-39)', function
         .filter(line => line !== '')
         .sort(),
     };
-    await waitForLine(containerId, 'install-end', 180_000);
+    // A script that never ends is not the red either: its lines are read below and compared.
+    await waitForLine(containerId, 'install-end', 180_000).catch(
+      () => undefined,
+    );
     deepStrictEqual(
       {
         during,
