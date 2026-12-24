@@ -6,6 +6,7 @@ import {connect} from 'node:net';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {PassThrough, Duplex} from 'node:stream';
+import {describePosixClientPaths} from '../../../../tools/platform-scope.ts';
 import {DataSocket} from '../../src/data-socket.ts';
 
 /** A stream the proxy would hand out, and the bytes the window wrote into it. */
@@ -48,14 +49,6 @@ describe("the proxy's data socket", () => {
   afterEach(async () => {
     await socket.close();
     await rm(folder, {recursive: true, force: true});
-  });
-
-  it('is a socket only its owner may use', async function () {
-    if (process.platform === 'win32') {
-      // A named pipe has no file mode: the endpoint of a helper is a pipe restricted to the current user there (ADR draft detached-helper, point 6).
-      this.skip();
-    }
-    deepStrictEqual((await stat(socket.address)).mode & 0o777, 0o600);
   });
 
   it('joins a connection that writes a live ticket to its stream both ways, bytes after the ticket included', async () => {
@@ -149,5 +142,20 @@ describe("the proxy's data socket", () => {
       process.platform,
     );
     deepStrictEqual(stream.destroyed, true);
+  });
+});
+
+/** The row over the mode of a socket file, which a named pipe, the data socket on Windows, has none of (ADR draft detached-helper, point 6). */
+describePosixClientPaths("the mode of the proxy's data socket file", () => {
+  it('is a socket only its owner may use', async () => {
+    const folder = await mkdtemp(path.join(tmpdir(), 'rtd-mode-'));
+    const socket = await DataSocket.listen(
+      path.join(folder, 'rtd-mode.sock'),
+      'linux',
+    );
+    const mode = (await stat(socket.address)).mode & 0o777;
+    await socket.close();
+    await rm(folder, {recursive: true, force: true});
+    deepStrictEqual(mode, 0o600);
   });
 });

@@ -18,6 +18,7 @@ import {
   runtimeFolder,
 } from '../../src/endpoint/path.ts';
 import {readClientMessage} from '../../src/endpoint/protocol.ts';
+import {describePosixClientPaths} from '../../../../tools/platform-scope.ts';
 
 describe('endpoint path', () => {
   it('uses XDG_RUNTIME_DIR on Linux', () => {
@@ -218,18 +219,6 @@ describe('Node.js endpoint', () => {
     deepStrictEqual(received, [{echo: {type: 'stop'}}]);
   });
 
-  it('makes a socket only the user can open', async function () {
-    if (process.platform === 'win32') {
-      // An endpoint is a named pipe on Windows, which has no file mode (ADR draft detached-helper, point 6).
-      this.skip();
-    }
-    const {server, client, endpoint} = await connectedPair(() => undefined);
-    const mode = statSync(endpoint).mode & 0o777;
-    client.close();
-    await server.close();
-    deepStrictEqual(mode, 0o600);
-  });
-
   it('ends a connection that sends a line that is not JSON', async () => {
     const endpoint = newEndpoint(folder);
     const port = nodeEndpointPort(process.platform);
@@ -320,12 +309,33 @@ describe('Node.js endpoint', () => {
       ),
     );
   });
+});
+
+/**
+ * The rows over the mode of a socket file and the process's umask, which an endpoint on Windows, a named pipe, has none of
+ * (ADR draft detached-helper, point 6): a Windows client runs the exchange row of the endpoint on its pipe instead.
+ */
+describePosixClientPaths('the mode of an endpoint\u2019s socket file', () => {
+  let folder: string;
+
+  beforeEach(() => {
+    folder = mkdtempSync(path.join(tmpdir(), 'helper-endpoint-mode-'));
+  });
+
+  afterEach(() => {
+    rmSync(folder, {recursive: true, force: true});
+  });
+
+  it('makes a socket only the user can open', async () => {
+    const endpoint = newEndpoint(folder);
+    const port = nodeEndpointPort('linux');
+    const server = await port.listen(endpoint, () => undefined);
+    const mode = statSync(endpoint).mode & 0o777;
+    await server.close();
+    deepStrictEqual(mode, 0o600);
+  });
 
   it('sets no owner-only mask for a Windows pipe', async function () {
-    if (process.platform === 'win32') {
-      // The row reads the process's umask from /proc, which Windows has none of; the pipe itself is made by the rows above (ADR draft detached-helper, point 6).
-      this.skip();
-    }
     const umask = Number.parseInt(
       /^Umask:\s*([0-7]+)$/m.exec(
         readFileSync('/proc/self/status', 'utf8'),
