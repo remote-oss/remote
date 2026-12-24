@@ -48,7 +48,7 @@ import {
   quickPickOf,
   statusBarText,
 } from '../windows/renderer.ts';
-import {keepingSettings, PLATFORMS} from '../windows/tunnel-support.ts';
+import {PLATFORMS} from '../windows/tunnel-support.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -382,23 +382,18 @@ describe('Connect to Host... opens a new window (audit #3861, F-2301)', function
   });
 
   // AC-31's other host, a port over 65535, reaches no failure dialog yet (#3949), so only this half has a row.
-  // A timeout of 5 s keeps the wait of a client whose connect to fe80::1 times out, as a Windows client's does, within
-  // the dialog's.
   it('F-2301 AC-31 (c3861-bracket-part): a typed bracketed address with a user and a port opens a new window whose dialog names the address and gives the reason of the local ssh client’s own failure, none where that failure has no reason', async () => {
-    await keepingSettings(async () => {
-      await userSettings({...PLATFORMS, 'remote.SSH.connectTimeout': 5});
-      const mark = connectionLog().length;
-      const failed = await failingWindowOf('harness@[fe80::1]:22');
-      const stderr = await sshFailureOf('fe80::1', connectionLog().slice(mark));
-      const expected = expectedFailureOf('fe80::1', stderr);
-      process.stdout.write(
-        `the local ssh's failure for fe80::1: ${JSON.stringify(stderr)}, so the dialog says ${JSON.stringify(expected.question)} (${expected.source})\n`,
-      );
-      deepStrictEqual(
-        [failed.question, expected.source, stderr],
-        [expected.question, expected.source, stderr],
-      );
-    });
+    const mark = connectionLog().length;
+    const failed = await failingWindowOf('harness@[fe80::1]:22');
+    const stderr = await sshFailureOf('fe80::1', connectionLog().slice(mark));
+    const expected = expectedFailureOf('fe80::1', stderr);
+    process.stdout.write(
+      `the local ssh's failure for fe80::1: ${JSON.stringify(stderr)}, so the dialog says ${JSON.stringify(expected.question)} (${expected.source})\n`,
+    );
+    deepStrictEqual(
+      [failed.question, expected.source, stderr],
+      [expected.question, expected.source, stderr],
+    );
   });
 
   it('F-2301 AC-32 (c3861-several): hosts picked one after another from the same window each open a window of their own, which connects or fails on its own, and the picking window stays as it was', async () => {
