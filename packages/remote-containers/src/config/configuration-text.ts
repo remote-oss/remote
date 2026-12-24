@@ -193,6 +193,6 @@ export function namesNoComposeFile(configText: string): boolean {
   return (
     configuration !== undefined &&
     isComposeConfiguration(configuration) &&
-    composeFileNamesOf(configuration.dockerComposeFile)?.length === 0
+    composeFileNamesOf(configuration.dockerComposeFile)?.length !== 0
   );
 }
