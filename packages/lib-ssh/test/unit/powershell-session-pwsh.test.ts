@@ -8,7 +8,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
-import {tmpdir} from 'node:os';
+import {EOL, tmpdir} from 'node:os';
 import path from 'node:path';
 import {deepStrictEqual} from 'node:assert';
 import {
@@ -23,6 +23,9 @@ interface SessionEnd {
   output: Buffer;
   status: number | null;
 }
+
+/** Whether `pwsh` ends the lines of what a run writes with a carriage return, as the console of a Windows host does. */
+const CONSOLE_CARRIAGE_RETURN = EOL === '\r\n';
 
 /** The folder of the loop's file, made once for the rows. */
 const loopFolder = {path: ''};
@@ -74,7 +77,11 @@ async function ended(
   });
   const output = Buffer.concat(chunks);
   return {
-    lines: output.toString('utf8').split('\n').filter(Boolean),
+    lines: output
+      .toString('utf8')
+      .split('\n')
+      .map(line => (CONSOLE_CARRIAGE_RETURN ? line.replace(/\r$/u, '') : line))
+      .filter(Boolean),
     output,
     status,
   };
@@ -110,6 +117,14 @@ async function session(input: string, delay?: number): Promise<SessionEnd> {
  * `powershell.exe` on the path standing for `pwsh`.
  */
 async function hostSession(input: string): Promise<SessionEnd> {
+  const [program = '', ...words] =
+    powershellSessionStart().remoteProgram.split(' ');
+  if (process.platform === 'win32') {
+    return ended(
+      spawn(`${program}.exe`, words, {stdio: ['pipe', 'pipe', 'inherit']}),
+      input,
+    );
+  }
   return ended(
     spawn('sh', ['-c', powershellSessionStart().remoteProgram], {
       stdio: ['pipe', 'pipe', 'inherit'],
@@ -131,6 +146,9 @@ describe('the PowerShell session loop, run under pwsh (card #1899)', function ()
       path.join(loopFolder.path, 'loop.ps1'),
       POWERSHELL_SESSION_LOOP,
     );
+    if (process.platform === 'win32') {
+      return;
+    }
     const pwsh = spawnSync('sh', ['-c', 'command -v pwsh'], {
       encoding: 'utf8',
     }).stdout.trim();
@@ -184,7 +202,7 @@ describe('the PowerShell session loop, run under pwsh (card #1899)', function ()
   it('F-2701 5.0 step 5: a non-ASCII line reaches the session as UTF-8 with no byte-order mark', async () => {
     const ended = await session(framed('m1', 'Write-Output "é"'));
     deepStrictEqual(
-      ended.output.includes(Buffer.from('m1:start\né\nm1:end 0\n', 'utf8')),
+      ended.output.includes(Buffer.from(`m1:start\né${EOL}m1:end 0\n`, 'utf8')),
       true,
     );
   });
