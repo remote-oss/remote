@@ -67,10 +67,19 @@ import {
 
 const execFileAsync = promisify(execFile);
 
-/** The strings of the editor's table the dialogs show, as `failure-strings.ts` has them. */
+/** Waits until no quick pick is open in window `name`: Escape closes one a moment after the key. */
+async function quickInputClosed(name: string): Promise<void> {
+  await waitFor(
+    `the quick pick of window ${name} to close`,
+    async () => (await quickPickOf(name)) === undefined,
+    30_000,
+  );
+}
+
 /** The two items of the remote indicator menu that remote-ssh adds, between the Dev Containers items. */
 const REMOTE_SSH = ['Connect to Host...', 'Connect Current Window to Host...'];
 
+/** The strings of the editor's table the dialogs show, as `failure-strings.ts` has them. */
 const S018 =
   'A mount config is invalid. Make sure it has the right format and a source folder that exists on the machine where the Docker daemon is running.';
 const S019 =
@@ -253,12 +262,14 @@ describe('Dev Containers failure dialog and quick pick (card containers-11)', fu
     await answerDialog(name, 'More Actions...');
     await waitForQuickPick(name, 30_000);
     await pressEscape(name);
+    await quickInputClosed(name);
     void inWindow(name, 'workbench.action.remote.showMenu').catch(
       () => undefined,
     );
     await waitForQuickPick(name, 30_000);
     const menu = (await quickPickRows(name)).map(entry => entry.label);
     await pressEscape(name);
+    await quickInputClosed(name);
     const palette = await paletteRows(
       name,
       'Dev Containers: Reopen in Container',
