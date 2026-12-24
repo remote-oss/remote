@@ -1853,6 +1853,7 @@ export function launchesOf(root: string): Launch[] {
         'distros.test.ts',
         'picker.test.ts',
         'quiet-start.test.ts',
+        'show-log.test.ts',
       ],
       withExtensions: ['remote-oss.remote-wsl'],
       namedOnly: true,
