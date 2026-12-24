@@ -877,7 +877,7 @@
         {
           "command": "remote-containers.cloneInVolume",
           "group": "1_volumes@1",
-          "when": "view == devVolumes && viewItem =~ /(^| )devVolume( |$)/ && !remote-containers:standingDown"
+          "when": "view == devVolumes && viewItem =~ /(^| )(devVolume|uniqueDevVolume)( |$)/ && !remote-containers:standingDown"
         },
         {
           "command": "remote-containers.inspectInBasicDevContainer",
