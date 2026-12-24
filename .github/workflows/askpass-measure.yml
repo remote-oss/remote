@@ -1,0 +1,24 @@
+# The askpass measurement of a Windows client (measure/askpass.ts), on its proof branch only: it never merges, and a
+# push to that branch is its only trigger. It uploads nothing; its facts are the job's own log.
+name: askpass measurement
+
+on:
+  push:
+    branches: [proof/b-5989-askpass]
+
+permissions:
+  contents: read
+
+jobs:
+  measure:
+    name: askpass (windows-2025)
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: node measure/askpass.ts

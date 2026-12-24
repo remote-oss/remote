@@ -1,0 +1,13 @@
+// The askpass measurement's own project, on its proof branch only.
+{
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    "composite": false,
+    "rootDir": "..",
+    "noEmit": true,
+    "emitDeclarationOnly": false,
+    "declaration": false
+  },
+  "files": ["askpass.ts"],
+  "include": []
+}
