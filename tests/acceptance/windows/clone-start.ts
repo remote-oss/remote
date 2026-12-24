@@ -38,6 +38,17 @@ export async function startCloneIn(
   source: string,
 ): Promise<StartedClone> {
   await startInWindow(local, 'remote-containers.openRepositoryInUniqueVolume');
+  return sourceTypedIn(local, source);
+}
+
+/**
+ * Settles the clone warning when it shows, types `source` into the source pick a clone command opened in window `local`
+ * and accepts it, whichever way the command was started.
+ */
+export async function sourceTypedIn(
+  local: string,
+  source: string,
+): Promise<StartedClone> {
   await waitFor(
     'the clone warning or the source pick',
     async () =>

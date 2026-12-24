@@ -274,7 +274,11 @@ import {
   cloneTrustAnswerOf,
   type CloneTrustPorts,
 } from './volumes/clone-command.ts';
-import {cloneInNamedVolume} from './volumes/clone-named-volume.ts';
+import {
+  cloneInNamedVolume,
+  cloneInRowVolume,
+  type IntoVolumePorts,
+} from './volumes/clone-named-volume.ts';
 import {newDevContainer} from './volumes/new-dev-container.ts';
 import {
   existingVolumes,
@@ -553,7 +557,7 @@ import {
 import {downloadInstaller} from './engine/installer-download.ts';
 import {nodeDownloadHost, spawnInstaller} from './engine/node-installer.ts';
 import {trySample} from './volumes/try-sample.ts';
-import {exploreRowOf} from './volumes/explore-row.ts';
+import {exploreRowOf, plainVolumeNameOf} from './volumes/explore-row.ts';
 import {
   engineListingOf,
   type EngineListing,
@@ -2628,6 +2632,46 @@ export async function activate(
           ),
         );
       }
+      /** The folder-name box and the clone this window is connected to, which the clones into a volume share. */
+      function folderBoxPorts(): Pick<
+        IntoVolumePorts,
+        'folderName' | 'currentClone'
+      > {
+        return {
+          folderName: async defaultFolder =>
+            vscode.window.showInputBox({
+              value: defaultFolder,
+              prompt: cloneText('S166', translate),
+            }),
+          currentClone: () => {
+            const payload = windowPayloadOf(vscode.env.remoteAuthority);
+            if (payload === undefined) {
+              return undefined;
+            }
+            const target = volumeTargetOf(payload);
+            return target === undefined
+              ? undefined
+              : {
+                  repositoryPath: target.repositoryPath,
+                  volumeName: target.volumeName,
+                  folder: target.folder,
+                };
+          },
+        };
+      }
+      /** Clone Repository in Volume on the row of a volume of the Dev Volumes view. */
+      function cloneInVolumeCommand(): CommandHandler {
+        return {
+          execute: async argument => {
+            const engine = await windowPinnedEngine();
+            await cloneInRowVolume(
+              {...clonePortsOf(() => engine), ...folderBoxPorts()},
+              new AbortController().signal,
+              plainVolumeNameOf(argument),
+            );
+          },
+        };
+      }
       /** Clone Repository in Named Container Volume's command, over the editor and this machine. */
       function namedCloneCommand(): CommandHandler {
         let engine: PinnedEngine = {};
@@ -2685,25 +2729,7 @@ export async function activate(
                     'OK',
                   );
                 },
-                folderName: async defaultFolder =>
-                  vscode.window.showInputBox({
-                    value: defaultFolder,
-                    prompt: cloneText('S166', translate),
-                  }),
-                currentClone: () => {
-                  const payload = windowPayloadOf(vscode.env.remoteAuthority);
-                  if (payload === undefined) {
-                    return undefined;
-                  }
-                  const target = volumeTargetOf(payload);
-                  return target === undefined
-                    ? undefined
-                    : {
-                        repositoryPath: target.repositoryPath,
-                        volumeName: target.volumeName,
-                        folder: target.folder,
-                      };
-                },
+                ...folderBoxPorts(),
               },
               new AbortController().signal,
             );
@@ -4394,6 +4420,7 @@ export async function activate(
         openRepositoryInUniqueVolume: cloneCommand(),
         openPullRequestInVolume: pullRequestCommand(),
         openRepositoryInVolume: namedCloneCommand(),
+        cloneInVolume: cloneInVolumeCommand(),
         createDevContainer: newDevContainerCommand(),
         showReopenInContainerNotificationReset: {
           execute: () =>
