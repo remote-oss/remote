@@ -325,7 +325,7 @@
       "values.test.ts": 9.4
     },
     "containers-ssh-engine": {
-      "connect.test.ts": 1,
+      "connect.test.ts": 2,
       "explicit-commands.test.ts": 2,
       "fixture.test.ts": 0.4,
       "questions.test.ts": 1.5,
@@ -885,6 +885,9 @@
       "attach-merge.test.ts": "Not measured: an estimate of 12 for the four rows of F-0602 AC-48 to AC-51, each starting a container and attaching in a window, one of them stopping and starting it again; the first run of the proof names the minutes.",
       "multi-root-row.test.ts": "one row of F-0901 AC-18 that opens a workspace window and connects it to a dev container, measured locally at 27 seconds, with no hosted measurement yet",
       "subfolders.test.ts": "Not measured: two rows, each opening a window and attaching; the first run of the proof names the minutes."
+    },
+    "containers-ssh-engine": {
+      "connect.test.ts": "not measured: the F-0419 AC-38 row of card #6091 adds one container start on the engine over SSH, two volume reads on each engine, and a window open and close, like the c205-same row's remote half, with no hosted measurement yet"
     },
     "containers-explorer": {
       "help-panel.test.ts": "the rows of the Remote Explorer's Help and feedback section (card containers-218), with no hosted measurement yet"
