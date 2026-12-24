@@ -711,7 +711,7 @@ F-0413.AC-9	open	(c5840-name-sources-env), (c5850-name-sources)
 F-0413.AC-10	acceptance	
 F-0413.AC-11	acceptance	
 F-0413.AC-12	todo	
-F-0413.AC-13	todo	
+F-0413.AC-13	open	(c143-failures), (c5894-wizard-yaml)
 F-0413.AC-14	acceptance	
 F-0413.AC-15	acceptance	
 F-0413.AC-16	acceptance	
@@ -735,8 +735,8 @@ F-0413.AC-33	todo
 F-0413.AC-34	todo	
 F-0413.AC-35	acceptance	
 F-0413.AC-36	acceptance	
-F-0413.AC-37	todo	
-F-0413.AC-38	todo	
+F-0413.AC-37	acceptance	
+F-0413.AC-38	acceptance	
 F-0413.AC-39	acceptance	
 F-0413.AC-40	acceptance	
 F-0413.AC-41	acceptance	
