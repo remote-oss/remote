@@ -363,9 +363,8 @@ describe('the download of a server archive over fetch (V4)', () => {
             requestFor(address, folder, {destination: planted}),
           );
           if (kind === 'a symlink') {
-            const victim = `${planted}.victim`;
             process.stderr.write(
-              `c5984-victim: exists=${existsSync(victim)} size=${existsSync(victim) ? readFileSync(victim).length : -1} kind=${result.kind}\n`,
+              `c5984-victim-exists: ${existsSync(`${planted}.victim`)}\n`,
             );
           }
           deepStrictEqual(
