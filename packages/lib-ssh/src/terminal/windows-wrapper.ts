@@ -13,10 +13,12 @@ import {type ProgramEnvironment, systemProgramPath} from 'lib-host';
 const SCRIPT = `$ErrorActionPreference = 'Stop'
 $argvFile = {ARGV}
 $statusFile = {STATUS}
+$marks = @()
 function Stamp([string]$text) {
-  try { Add-Content -LiteralPath ($statusFile + '.times') -Value ((Get-Date -Format 'HH:mm:ss.fff') + ' ' + $text) } catch { }
+  $script:marks += ([DateTime]::UtcNow.ToString('HH:mm:ss.fff') + ' ' + $text)
 }
-Stamp ('wrapper-start zone ' + (Get-Date -Format 'zzz'))
+Stamp ('powershell-process-start ' + [System.Diagnostics.Process]::GetCurrentProcess().StartTime.ToUniversalTime().ToString('HH:mm:ss.fff'))
+Stamp 'wrapper-start'
 function ToCommandLine([string[]]$items) {
   $parts = @()
   foreach ($item in $items) {
@@ -45,25 +47,36 @@ function ToCommandLine([string[]]$items) {
 }
 $status = 127
 try {
+  Stamp 'in-try'
   $text = Get-Content -LiteralPath $argvFile -Raw -Encoding UTF8
-  $items = [string[]]@(ConvertFrom-Json -InputObject $text | ForEach-Object { $_ })
-  $line = ToCommandLine ($items | Select-Object -Skip 1)
+  Stamp 'after-get-content'
+  $parsed = ConvertFrom-Json -InputObject $text
+  Stamp 'after-convertfrom-json'
+  $items = [string[]]@($parsed | ForEach-Object { $_ })
+  Stamp 'after-foreach-object'
+  $rest = $items | Select-Object -Skip 1
+  Stamp 'after-select-object'
+  $line = ToCommandLine $rest
+  Stamp 'after-tocommandline'
   Stamp 'before-start-process'
   if ($line.Length -eq 0) {
     $process = Start-Process -FilePath $items[0] -NoNewWindow -PassThru
   } else {
     $process = Start-Process -FilePath $items[0] -ArgumentList $line -NoNewWindow -PassThru
   }
+  Stamp 'after-start-process-call'
   $null = $process.Handle
+  Stamp 'after-handle'
   Wait-Process -InputObject $process
-  Stamp 'after-start-process'
+  Stamp 'after-wait-process'
   $status = $process.ExitCode
 } catch {
   $status = 127
   Set-Content -LiteralPath ($statusFile + '.error') -Value ([string]$_.Exception.Message) -NoNewline -Encoding UTF8
 }
+Stamp 'before-times-write'
+Set-Content -LiteralPath ($statusFile + '.times') -Value $marks
 Set-Content -LiteralPath $statusFile -Value ([string]$status) -NoNewline -Encoding ASCII
-Stamp 'after-status-write'
 exit 0
 `;
 
