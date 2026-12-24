@@ -31,7 +31,7 @@ const POWERSHELL_WORDS = '-NoLogo -NoProfile -NonInteractive -EncodedCommand';
 export const POWERSHELL_SESSION_LOOP = [
   "param([string]$ChildProgram = 'powershell.exe')",
   "$ErrorActionPreference = 'Stop'",
-  '[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false',
+  '[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $true',
   ...POWERSHELL_SESSION_INPUT,
   '$Out = [Console]::OpenStandardOutput()',
   `$ReaderText = '${powershellReader(PRELUDE_BYTES_TOKEN, 'pipe')}'`,
