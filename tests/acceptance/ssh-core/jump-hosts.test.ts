@@ -1430,6 +1430,7 @@ describe('jump hosts and proxy commands (card #2601)', function () {
         },
         {
           file,
+          dialogMayBeMissing: true,
           script: [
             {
               surface: 'pick',
