@@ -24,7 +24,7 @@ function finish(status, error) {
     fs.writeFileSync(statusFile + '.error', error, 'utf8');
   }
   fs.writeFileSync(statusFile, String(status), 'ascii');
-  process.exit(0);
+  process.exit(1);
 }
 try {
   const text = fs.readFileSync(argvFile, 'utf8');
