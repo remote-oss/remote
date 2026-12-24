@@ -44,7 +44,7 @@ export async function copiedExternal(
       );
     }
   } catch (caught) {
-    return {detail: caught instanceof Error ? caught.message : String(caught)};
+    return {detail: String(caught)};
   }
   return {
     file: posix.join(EXTERNAL_COPY_ROOT, '.devcontainer', 'devcontainer.json'),
