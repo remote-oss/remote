@@ -5,6 +5,7 @@
 
 import {deepStrictEqual} from 'node:assert';
 import {closeWindow, waitFor} from '../windows/harness.ts';
+import {forbiddenShown} from '../windows/compose-forbidden.ts';
 import {openFolderWindow} from '../windows/folder-windows.ts';
 import {recoveryButtons} from '../windows/dialog-reading.ts';
 import {
@@ -66,8 +67,18 @@ describe('what the setup-failure dialog does to the window of a Compose configur
     await pressEscape(shown.window);
     await shown.running.catch(() => undefined);
     deepStrictEqual(
-      [sayingOf(shown.dialog), pick.placeholder, after],
-      [FAILED_SETUP, RECOVERY_PLACEHOLDER, disconnectedAs(name)],
+      {
+        saying: sayingOf(shown.dialog),
+        placeholder: pick.placeholder,
+        after,
+        forbidden: await forbiddenShown(shown.window, shown.mark, shown.dialog),
+      },
+      {
+        saying: FAILED_SETUP,
+        placeholder: RECOVERY_PLACEHOLDER,
+        after: disconnectedAs(name),
+        forbidden: false,
+      },
     );
   });
 
@@ -80,8 +91,18 @@ describe('what the setup-failure dialog does to the window of a Compose configur
     await pressEscape(shown.window);
     await shown.running.catch(() => undefined);
     deepStrictEqual(
-      [sayingOf(shown.dialog), pick.placeholder, after],
-      [FAILED_SETUP, RECOVERY_PLACEHOLDER, disconnectedAs(name)],
+      {
+        saying: sayingOf(shown.dialog),
+        placeholder: pick.placeholder,
+        after,
+        forbidden: await forbiddenShown(shown.window, shown.mark, shown.dialog),
+      },
+      {
+        saying: FAILED_SETUP,
+        placeholder: RECOVERY_PLACEHOLDER,
+        after: disconnectedAs(name),
+        forbidden: false,
+      },
     );
   });
 
@@ -96,8 +117,18 @@ describe('what the setup-failure dialog does to the window of a Compose configur
     await pressEscape(shown.window);
     await shown.running.catch(() => undefined);
     deepStrictEqual(
-      [sayingOf(again), pick.placeholder, after],
-      [FAILED_SETUP, RECOVERY_PLACEHOLDER, disconnectedAs(name)],
+      {
+        saying: sayingOf(again),
+        placeholder: pick.placeholder,
+        after,
+        forbidden: await forbiddenShown(shown.window, shown.mark, shown.dialog),
+      },
+      {
+        saying: FAILED_SETUP,
+        placeholder: RECOVERY_PLACEHOLDER,
+        after: disconnectedAs(name),
+        forbidden: false,
+      },
     );
   });
 
