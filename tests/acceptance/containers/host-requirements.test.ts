@@ -23,6 +23,8 @@ import {
   chooseQuickPickRow,
   detailedQuickPickRows,
   dialogOf,
+  dialogText,
+  pageTitles,
   notificationCentre,
   pressEscape,
   rowMenuAction,
@@ -42,6 +44,9 @@ import {stateOf, VIEW, viewed} from '../windows/dev-containers-view.ts';
 import {recoveryButtons} from '../windows/dialog-reading.ts';
 
 const execFileAsync = promisify(execFile);
+
+/** Proof only (card #6051): whether the dialog a window shows is printed whole. */
+const PROBE = {on: false};
 
 /** The key the dev container format gives the GPU requirement, which is shorter than a name may be. */
 const GPU_KEY = 'gpu';
@@ -91,6 +96,11 @@ async function dialogBefore(
     for (const name of names) {
       const shown = await dialogOf(name).catch(() => undefined);
       if (shown !== undefined) {
+        if (PROBE.on) {
+          process.stderr.write(
+            `c6051-dialog: window=${name} shown=${JSON.stringify(shown)} text=${JSON.stringify(await dialogText(name).catch(() => 'unreadable'))} titles=${JSON.stringify(await pageTitles().catch(() => []))} windows=${JSON.stringify(windowNames())}\n`,
+          );
+        }
         await pressEscape(name);
         return [shown.message];
       }
@@ -623,10 +633,24 @@ describe('Host requirements rows (card containers-202, F-0206)', function () {
         );
         starters.push(starter);
         await viewed(label, starter);
+        const logMark = containersLog().length;
+        PROBE.on = results.length === 0;
         await rowMenuAction(starter, VIEW, label, action);
         results.push(
           await connectedWindowOf([starter, label], label, containerId),
         );
+        if (PROBE.on) {
+          PROBE.on = false;
+          const {stdout} = await execFileAsync('docker', [
+            'inspect',
+            '-f',
+            '{{.State.Status}} {{.State.ExitCode}}',
+            containerId,
+          ]);
+          process.stderr.write(
+            `c6051-after: inspect=${stdout.trim()} results=${JSON.stringify(results)} log=${JSON.stringify(containersLog().slice(logMark))}\n`,
+          );
+        }
         await closeWindow(label).catch(() => undefined);
       }
       deepStrictEqual(results, [
