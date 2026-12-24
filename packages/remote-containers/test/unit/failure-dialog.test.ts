@@ -480,19 +480,19 @@ describe('the failure dialog of a window reached through WSL (card #6024)', () =
     );
   });
 
-  it('F-0410 AC-23 (c6024-wsl-outer): a wsl+Ubuntu authority gives the WSL outer, an SSH one the SSH outer, and none or another family none', () => {
+  it('F-0202 AC-27 (c6024-ssh-outer): an ssh-remote authority gives the SSH outer, and none, a wsl hop or another family none', () => {
     function outerOf(authority: string): EditOuter | undefined {
       const decoded = decodeAuthority(authority);
       return 'family' in decoded ? editOuterOf(decoded) : undefined;
     }
     deepStrictEqual(
       [
-        outerOf('wsl+Ubuntu'),
         outerOf('ssh-remote+box'),
+        outerOf('wsl+Ubuntu'),
         outerOf('dev-container+7b7d'),
         editOuterOf(undefined),
       ],
-      [WSL_OUTER, SSH_OUTER, undefined, undefined],
+      [SSH_OUTER, undefined, undefined, undefined],
     );
   });
 });

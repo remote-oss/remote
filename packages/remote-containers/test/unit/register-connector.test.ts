@@ -868,7 +868,7 @@ describe('the registration of the container connector (card containers-08)', () 
     ]);
   });
 
-  it('F-0410 AC-20, AC-23: a failed connect of a folder reached through an SSH host shows Edit in SSH in Edit Locally’s place, one reached through a WSL distro shows Edit in WSL, and one reached through another outer hop does not', async () => {
+  it('F-0202 AC-27, F-0410 AC-20: a failed connect of a folder reached through an SSH host shows Edit in SSH in Edit Locally’s place, and one reached through another outer hop does not', async () => {
     function nested(outer: DecodedTarget): string {
       return encodeAuthority({
         family: 'dev-container',
@@ -882,11 +882,6 @@ describe('the registration of the container connector (card containers-08)', () 
         family: 'ssh-remote',
         target: {kind: 'plain', text: 'devbox'},
         rawHostString: 'devbox',
-      },
-      {
-        family: 'wsl',
-        target: {distro: 'Ubuntu'},
-        rawHostString: 'Ubuntu',
       },
       {
         family: 'tunnel',
@@ -903,8 +898,37 @@ describe('the registration of the container connector (card containers-08)', () 
     }
     deepStrictEqual(shown, [
       ['Retry', 'Edit devcontainer.json in SSH', 'More Actions...'],
-      ['Retry', 'Edit devcontainer.json in WSL', 'More Actions...'],
       ['Retry', 'Edit devcontainer.json Locally', 'More Actions...'],
+    ]);
+  });
+
+  it('F-0410 AC-23 (c6024-wsl-window-folder): a failed connect of a folder opened from a window already connected to a distro, which has no outer hop, shows Edit in WSL', async () => {
+    const payload = devContainerPayloadOf({
+      kind: 'folder',
+      hostPath: '/w',
+      localDocker: false,
+      configFile: {
+        $mid: 1,
+        path: '/w/.devcontainer/devcontainer.json',
+        scheme: 'vscode-remote',
+        external:
+          'vscode-remote://wsl%2Bubuntu-24.04/w/.devcontainer/devcontainer.json',
+      },
+    });
+    const seen = await registered({failure: containerSetupFailed()});
+    await seen.recording
+      .registered()
+      ?.resolve(
+        encodeAuthority({
+          family: 'dev-container',
+          target: {payload},
+          rawHostString: payload,
+        }),
+        {resolveAttempt: 1},
+      )
+      .catch(() => undefined);
+    deepStrictEqual(seen.shown, [
+      ['Retry', 'Edit devcontainer.json in WSL', 'More Actions...'],
     ]);
   });
 
