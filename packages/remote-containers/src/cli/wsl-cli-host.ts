@@ -146,5 +146,5 @@ export function wslCliHost(
       );
     },
   };
-  return nodeCliHost(placed, {}, ports);
+  return {...nodeCliHost(placed, {}, ports), onClient: false};
 }
