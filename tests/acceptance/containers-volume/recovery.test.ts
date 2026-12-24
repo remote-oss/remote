@@ -11,7 +11,6 @@ import {
   activeEditorOf,
   closeWindow,
   connectedToContainer,
-  connectionLog,
   containersLog,
   containersLogSince,
   containersLogStampedSince,
@@ -335,12 +334,11 @@ function containerStates(container: string): () => Promise<string[]> {
 
 /**
  * Starts recording what a window's loss of its container leaves in the logs: the states of `container`, the Dev
- * Containers log, the log of the extensions with each resolver call and its `resolveAttempt`, and the connection lines
- * of the editor's own logs. The returned function stops it and gives the lines, to print when a comparison fails.
+ * Containers log (its reconnection attempts), and the connection lines of the editor's own logs (core's reconnect
+ * loop, each `resolveAuthority` call with its attempt and what it returned). The returned function stops it and gives the lines, to print when a comparison fails.
  */
 function startFacts(container: string): () => Promise<string[]> {
   const containersMark = containersLog().length;
-  const extensionsMark = connectionLog({withTimes: true}).length;
   const folder = editorLogsFolder();
   const sizes = logSizes(folder);
   const states = containerStates(container);
@@ -349,9 +347,7 @@ function startFacts(container: string): () => Promise<string[]> {
     ...(await states()),
     'the Dev Containers log:',
     ...containersLogStampedSince(containersMark),
-    'the log of the extensions, with the resolver calls and their resolveAttempt:',
-    ...connectionLog({withTimes: true}).slice(extensionsMark),
-    'the connection lines of the editor logs:',
+    'the connection lines of the editor logs, with each resolveAuthority call and its attempt:',
     ...logGrowth(sizes, folder),
   ];
 }
