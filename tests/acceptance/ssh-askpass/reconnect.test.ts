@@ -12,6 +12,7 @@ import {
   waitFor,
 } from '../windows/harness.ts';
 import {closeAllButLocal} from '../windows/maintenance.ts';
+import {skipWhereNoLocalServer} from '../windows/client-skips.ts';
 import {workbenchSettled} from '../windows/workbench-settle.ts';
 import {
   chooseQuickPickRow,
@@ -66,10 +67,7 @@ describe('the user’s own askpass program at a reconnection (card #2596, F-2309
   let saved: string | undefined;
 
   before(function () {
-    // On a Windows client ssh asks no askpass and the setting has no effect for now (limitation #3943).
-    if (process.platform === 'win32') {
-      this.skip();
-    }
+    skipWhereNoLocalServer(this);
     saved = readUserSettings();
     writeStandIns();
   });

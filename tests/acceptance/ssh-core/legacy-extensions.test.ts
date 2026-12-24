@@ -25,6 +25,7 @@ import {
   dismissals,
   openLocalWindow,
 } from '../windows/maintenance.ts';
+import {PLATFORMS} from '../windows/tunnel-support.ts';
 
 const LEGACY = 'remote.SSH.defaultExtensionsIfInstalledLocally';
 
@@ -123,6 +124,7 @@ describe('the legacy extensions key moves into the editor’s key (card #2701, F
         await digestOnHost(MACHINE_FILE),
       ];
     }
+    await userSettings({...PLATFORMS});
     const before = {user: readUserSettings(), files: await hashes()};
     const logMark = connectionLog().length;
     try {

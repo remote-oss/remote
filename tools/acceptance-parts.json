@@ -370,7 +370,7 @@
       "worktree-trust.test.ts": 0.6
     },
     "containers-view": {
-      "clean-up.test.ts": 0.9,
+      "clean-up.test.ts": 1.1,
       "install-docker.test.ts": 0.7,
       "palette-install-items.test.ts": 0.1,
       "surfaces.test.ts": 0.2,
@@ -392,7 +392,7 @@
       "clone.test.ts": 7.1,
       "compose-env.test.ts": 3,
       "compose-external.test.ts": 4,
-      "compose-missing.test.ts": 9,
+      "compose-missing.test.ts": 12,
       "dotfiles-volume.test.ts": 1,
       "gpg-volume.test.ts": 4,
       "history.test.ts": 8,
@@ -648,7 +648,7 @@
       "clone.test.ts": 0.5,
       "compose-ssh.test.ts": 4,
       "dotfiles-ssh.test.ts": 3,
-      "explore-volume.test.ts": 5,
+      "explore-volume.test.ts": 15,
       "gpg-ssh.test.ts": 4,
       "host-requirements-ssh.test.ts": 6,
       "host-shutdown.test.ts": 8,
@@ -833,7 +833,7 @@
       "clone-cache.test.ts": "the one row of card #6079 (F-0419 AC-32): three clone starts that reach a running container, 30 seconds each in the local run; no hosted measurement yet.",
       "compose-env.test.ts": "the two rows of card #6013 (F-0413 AC-67): two clone starts that reach a running Compose container, 32 seconds in the local run; no hosted measurement yet.",
       "compose-external.test.ts": "the two rows of card #6013 (F-0413 6.4a step 5): a clone started from the clone's own Compose file and a clone that fails at the missing file, each with the bootstrap container kept and removed; no hosted measurement yet.",
-      "compose-missing.test.ts": "the three rows of card #5957 (F-0413 AC-12, AC-52, AC-62): seven clone starts that fail at the missing Compose file, as those of recovery.test.ts do, and a recovery container; no hosted measurement yet. AC-48's row waits for card #5965."
+      "compose-missing.test.ts": "the four rows of card #5957 (F-0413 AC-12, AC-52, AC-62, AC-48): seven clone starts that fail at the missing Compose file, as those of recovery.test.ts do, a recovery container, and one Compose build, with no hosted measurement yet"
     },
     "containers-trust": {
       "open-folder-path.test.ts": "not measured: two rows of F-0109 AC-36 (card #5718), each opening an untrusted window and dismissing the error and the pick of Open Folder in Container for a path that is no folder, with no hosted measurement yet",
@@ -877,6 +877,7 @@
       "log-terminal.test.ts": "not measured: an estimate for the rows of F-0104 that open the Dev Containers log terminal of a local window (card #2093), with no hosted measurement yet"
     },
     "ssh-containers-exec": {
+      "explore-volume.test.ts": "the row of F-0410 AC-16 and AC-19 (card #6003) added to the file's earlier ones: a clone whose build fails, the recovery window and its connect, and a build retried from it that fails again, with no hosted measurement yet; the estimate is three builds and four window starts",
       "host-requirements-ssh.test.ts": "not measured: one row of F-0206 AC-44 that reopens a folder of the SSH host to its host-requirements dialog, cancels, then continues into a container (card #5566), with no hosted measurement yet"
     },
     "containers-context": {

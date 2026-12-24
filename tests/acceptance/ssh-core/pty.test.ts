@@ -21,6 +21,7 @@ import {
   waitFor,
 } from '../windows/harness.ts';
 import {keepingSettings, PLATFORMS} from '../windows/tunnel-support.ts';
+import {skipWhereNoLocalServer} from '../windows/client-skips.ts';
 
 /** The setting that lets the connection's ssh allocate a pseudo-terminal. */
 const PERMIT = 'remote.SSH.permitPtyAllocation';
@@ -148,7 +149,8 @@ describe('F-2106: pseudo-terminal allocation', function () {
     });
   });
 
-  it('F-2106 AC-6 (c86-kill): a reload with the setting turned on reaches the host with no new session and the connection keeps -T; after Kill Local Connection Server the reconnection has none', async () => {
+  it('F-2106 AC-6 (c86-kill): a reload with the setting turned on reaches the host with no new session and the connection keeps -T; after Kill Local Connection Server the reconnection has none', async function () {
+    skipWhereNoLocalServer(this);
     await keepingSettings(async () => {
       await userSettings({...PLATFORMS});
       await freshHost();
@@ -238,7 +240,8 @@ describe('F-2106: pseudo-terminal allocation', function () {
     });
   });
 
-  it('F-2106 AC-3 (c1835-unknown-warning): with the setting on, no RequestTTY and the platform unknown in the shared mode there is no -T, there is no terminal, and the window connects as a Linux host', async () => {
+  it('F-2106 AC-3 (c1835-unknown-warning): with the setting on, no RequestTTY and the platform unknown in the shared mode there is no -T, there is no terminal, and the window connects as a Linux host', async function () {
+    skipWhereNoLocalServer(this);
     await keepingSettings(async () => {
       const found = await ptyConnect('c1835-unknown-warning', 'harness', {
         [PERMIT]: true,
