@@ -15,6 +15,7 @@ import {
   type DownloadResult,
   type HttpGet,
 } from '../../src/index.ts';
+import {HAS_FIFOS} from '../../../../tools/platform-scope.ts';
 
 const fetchDownloadPort = downloadPortOf(fetch);
 
@@ -341,7 +342,10 @@ describe('the download of a server archive over fetch (V4)', () => {
   });
 
   for (const kind of PLANTED_KINDS) {
-    it(`#4140 (b9f3c08): ${kind} at the destination is never written through: the download fails with the cause clientFile and leaves it as it is`, async () => {
+    it(`#4140 (b9f3c08): ${kind} at the destination is never written through: the download fails with the cause clientFile and leaves it as it is`, async function () {
+      if (kind === 'a FIFO' && !HAS_FIFOS) {
+        this.skip();
+      }
       await serving(
         (ignored, response) => {
           response.end('archive');
