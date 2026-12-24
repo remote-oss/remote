@@ -26,7 +26,6 @@ import {
   inDistro,
   labelOf,
 } from '../windows/distro-engine.ts';
-import {composeFolder} from '../windows/compose-support.ts';
 
 /** The words of the notification that a workspace folder's drive is not shared with the engine (S356). */
 const S356 = 'The drive of the workspace folder is not shared';
