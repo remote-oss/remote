@@ -173,7 +173,7 @@ function getFromAuths(
 ): CredentialRun {
   const found = entryFor(configuration.auths, registry);
   return (
-    (found === undefined ? undefined : answerFromAuth(found[0], found[1])) ??
+    (found === undefined ? undefined : undefined) ??
     failure(NOT_FOUND_TEXT)
   );
 }
