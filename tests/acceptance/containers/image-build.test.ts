@@ -60,7 +60,7 @@ const execFileAsync = promisify(execFile);
 const S034 = 'An error occurred setting up the container.';
 
 /** How long the connect waits before the build tool refuses the context, so that the connect notice has opened by then. */
-const REFUSAL_DELAY_MILLISECONDS = 1500;
+const REFUSAL_DELAY_MILLISECONDS = 1000;
 
 /** How often the remote indicator is read while the row waits for its first reading, in milliseconds. */
 const INDICATOR_POLL_MILLISECONDS = 100;
