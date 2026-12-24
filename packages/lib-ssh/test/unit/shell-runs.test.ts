@@ -18,6 +18,7 @@ import {
   type ShellRun,
   ShellRuns,
 } from '../../src/connection-server/shell-runs.ts';
+import {describeHostScriptRuns} from '../../../../tools/platform-scope.ts';
 import {powershellCommandsFor} from '../../src/connection-server/powershell-session.ts';
 
 const SCRIPT: ShellRun = {
@@ -289,16 +290,6 @@ describe('the scripts on the shared session (contracts §4 S10)', () => {
   });
 
   describe('the terminal echoing the commands of a run', () => {
-    it("F-2308: the commands piped into sh print the markers and the script's lines", () => {
-      const result = spawnSync('/bin/sh', [], {
-        input: commandsFor('m1', SCRIPT),
-      });
-      deepStrictEqual(
-        [result.status, result.stdout.toString().trim().split('\n')],
-        [0, ['m1:start', 'hello', 'm1:end 0']],
-      );
-    });
-
     it('#299: a run that hears its own commands keeps them out of its lines', async () => {
       const {lines, ended} = start();
       echoOwnCommands();
@@ -642,5 +633,21 @@ describe('the scripts on the shared session (contracts §4 S10)', () => {
       runs.end();
       deepStrictEqual(written, []);
     });
+  });
+});
+
+/**
+ * The commands are piped to the remote host's own `/bin/sh`, which this row stands in for with the client's: a Windows
+ * client has none (the platform scope of tools/platform-scope.ts, #4120; card #5985).
+ */
+describeHostScriptRuns('the commands of a run piped into sh (F-2308)', () => {
+  it("F-2308: the commands piped into sh print the markers and the script's lines", () => {
+    const result = spawnSync('/bin/sh', [], {
+      input: commandsFor('m1', SCRIPT),
+    });
+    deepStrictEqual(
+      [result.status, result.stdout.toString().trim().split('\n')],
+      [0, ['m1:start', 'hello', 'm1:end 0']],
+    );
   });
 });
