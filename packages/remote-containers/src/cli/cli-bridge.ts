@@ -400,7 +400,7 @@ export function cliBridgeOf(
   }
 
   return {
-    onClient: host.onClient,
+    onClient: true,
     // eslint-disable-next-line id-length -- the bridge's method is named up
     up: (target, options, onEvent, cancellation, onStdin) =>
       drive(
