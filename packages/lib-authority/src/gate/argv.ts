@@ -19,7 +19,7 @@ const ARGV_FILE = 'argv.json';
 /** The file the editor reads its runtime arguments from. */
 export function argvPath(location: ArgvLocation): string {
   return location.portableFolder === undefined || location.portableFolder === ''
-    ? path.join(location.homeFolder, location.dataFolderName, ARGV_FILE)
+    ? `${location.homeFolder}/${location.dataFolderName}/${ARGV_FILE}`
     : path.join(location.portableFolder, ARGV_FILE);
 }
 
