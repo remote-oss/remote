@@ -31,7 +31,7 @@ function failure(
 }
 
 /** The generic reason: the dialog shows the string S034. */
-const GENERIC: FailureReason = {id: 'S034'};
+const GENERIC: FailureReason = {id: 'S018'};
 
 /** The authority is not a payload the connector reads. */
 export function malformedAuthority(): Failed {
