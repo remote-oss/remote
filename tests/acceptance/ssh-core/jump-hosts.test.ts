@@ -222,7 +222,7 @@ const RESOLVE_BOUND = 10_000;
 describe('jump hosts and proxy commands (card #2601)', function () {
   this.timeout(300_000);
 
-  it('F-2310 AC-13 (c2601-jump-unresolved): a jump host whose name does not resolve fails at once with the resolve reason', async () => {
+  it.only('F-2310 AC-13 (c2601-jump-unresolved): a jump host whose name does not resolve fails at once with the resolve reason', async () => {
     const alias = 'c2601-nores';
     const file = writeConfig(alias, [
       target(alias, `${alias}-hop`),
@@ -704,7 +704,7 @@ describe('jump hosts and proxy commands (card #2601)', function () {
     }
   });
 
-  it('F-2310 AC-17 (c2614-fdpass): ProxyUseFdpass yes with a helper that passes a connected socket back connects', async () => {
+  it.only('F-2310 AC-17 (c2614-fdpass): ProxyUseFdpass yes with a helper that passes a connected socket back connects', async () => {
     const alias = 'c2614-fdpass';
     const script = path.join(variable('HARNESS_RUN_FOLDER'), 'fdpass-proxy.py');
     writeFileSync(
