@@ -72,7 +72,7 @@ export function retryTargetOf(
   const target: DevContainerVolume = {
     ...recovery,
     inspectVolume: false,
-    volumeName: '__UNIQUE__',
+    volumeName: `${recovery.volumeName}-r8`,
     cloneInfo: {urlToClone: recovery.repositoryPath},
   };
   delete target.recovery;
