@@ -416,6 +416,12 @@ jobs:
           $file = Join-Path $env:APPDATA 'Docker\settings-store.json'
           function Get-DistroEngine { "$(wsl -d $distro --exec docker info --format '{{.OperatingSystem}}' 2>&1)".Trim() }
           function Get-DesktopProcesses { @(Get-Process 'Docker Desktop', 'com.docker.backend' -ErrorAction SilentlyContinue) }
+          # the rows' Given is WSL's default distro, so the distro this step integrates must be the one WSL starts by default
+          $env:WSL_UTF8 = '1'
+          $starred = @(wsl --list --verbose | ForEach-Object { ($_ -replace "`0", '').Trim() } | Where-Object { $_.StartsWith('*') })
+          $default = if ($starred) { ($starred[0].TrimStart('*').Trim() -split '\s+')[0] } else { '' }
+          "WSL's default distro: '$default'"
+          if ($default -ne $distro) { "::error::WSL's default distro is '$default', not $distro, the distro this step integrates"; exit 1 }
           $before = Get-DistroEngine
           "the default distro's docker before: '$before'"
           if ($before -eq 'Docker Desktop') { exit 0 }
