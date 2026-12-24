@@ -311,6 +311,7 @@ async function runConnect(
       purpose,
     );
     if ('connected' in result) {
+      await new Promise<void>(resolve => setTimeout(resolve, 2500));
       options.logger.info(
         resolvedLine(input.rawHostString, result.connected.address.port),
       );
