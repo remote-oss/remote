@@ -395,7 +395,7 @@
       "dotfiles-volume.test.ts": 1,
       "gpg-volume.test.ts": 4,
       "history.test.ts": 8,
-      "new-dev-container.test.ts": 6.5,
+      "new-dev-container.test.ts": 7,
       "ownership.test.ts": 8,
       "recovery.test.ts": 18.4,
       "uri-handler.test.ts": 5.2,
