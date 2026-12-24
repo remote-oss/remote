@@ -49,6 +49,7 @@ interface Created {
 
 /** The fields of `docker inspect` that the rows read. */
 interface Inspected {
+  Id: string;
   Config: {
     Hostname: string;
     Labels: Record<string, string>;
@@ -141,16 +142,16 @@ async function removedImage(reference: string): Promise<void> {
 }
 
 /**
- * Connects a window on a new folder named `label` whose configuration is `configuration` over the run's image, or over a
- * Dockerfile that builds on it for the kind `Dockerfile`, and gives the window, its container and the folder.
+ * Writes a new folder named `label` whose configuration is `configuration` over the run's image, or over a Dockerfile that
+ * builds on it for the kind `Dockerfile`, with `files` beside the configuration, and gives its path.
  */
-async function created(
+function configuredFolder(
   label: string,
   kind: Kind,
-  configuration: Readonly<Record<string, unknown>> = {},
-  files: Readonly<Record<string, string>> = {},
-  dockerfileLines: readonly string[] = [],
-): Promise<Created> {
+  configuration: Readonly<Record<string, unknown>>,
+  files: Readonly<Record<string, string>>,
+  dockerfileLines: readonly string[],
+): string {
   const folder = devContainerFolder(`${label}-${kind.toLowerCase()}`, {
     name: label,
     ...(kind === 'Dockerfile'
@@ -171,6 +172,24 @@ async function created(
   for (const [relative, text] of Object.entries(files)) {
     writeFileSync(path.join(folder, '.devcontainer', relative), text);
   }
+  return folder;
+}
+
+/** Connects a window on a folder `configuredFolder` writes, and gives the window, its container and the folder. */
+async function created(
+  label: string,
+  kind: Kind,
+  configuration: Readonly<Record<string, unknown>> = {},
+  files: Readonly<Record<string, string>> = {},
+  dockerfileLines: readonly string[] = [],
+): Promise<Created> {
+  const folder = configuredFolder(
+    label,
+    kind,
+    configuration,
+    files,
+    dockerfileLines,
+  );
   const name = await openFolderWindow(folder);
   try {
     await reopenInContainer(name);
@@ -271,6 +290,61 @@ function composeTextOf(name: string, image: string, command: string): string {
     runLabels(),
     '',
   ].join('\n');
+}
+
+/** The detail of the dialog for a mount the engine rejects (S018). */
+const MOUNT_INVALID =
+  'A mount config is invalid. Make sure it has the right format and a source folder that exists on the machine where the Docker daemon is running.';
+
+/** The detail of the generic dialog (S034). */
+const SETUP_FAILED = 'An error occurred setting up the container.';
+
+/** What a window on `folder` shows when its configuration cannot make a container: the dialog it reads, and the folder's containers. */
+async function refused(folder: string) {
+  const name = await openFolderWindow(folder);
+  try {
+    await reopenStarted(name);
+    return {
+      dialog: await waitForDialogReading(name, 300_000),
+      containers: await devContainersOf(folder),
+    };
+  } finally {
+    await closeWindow(name).catch(() => undefined);
+    await removeContainers(folder);
+  }
+}
+
+/** The same for each kind of configuration and each entry of `edges`, by `kind edge`; the folder of an entry is named for it. */
+async function refusedEach(
+  label: string,
+  edges: Readonly<Record<string, Readonly<Record<string, unknown>>>>,
+  kinds: readonly Kind[] = KINDS,
+): Promise<Record<string, Awaited<ReturnType<typeof refused>>>> {
+  const readings: Record<string, Awaited<ReturnType<typeof refused>>> = {};
+  for (const kind of kinds) {
+    for (const [edge, configuration] of Object.entries(edges)) {
+      readings[`${kind} ${edge}`] = await refused(
+        configuredFolder(`${label}-${edge}`, kind, configuration, {}, []),
+      );
+    }
+  }
+  return readings;
+}
+
+/** The reading every entry of `readings` is expected to have: the dialog with `details`, and no container. */
+function allRefused(
+  readings: Readonly<Record<string, unknown>>,
+  details: string,
+): Record<
+  string,
+  {dialog: ReturnType<typeof recoveryDialog>; containers: string[]}
+> {
+  return Object.fromEntries(
+    Object.keys(readings).map(key => [
+      key,
+      {dialog: recoveryDialog(details), containers: []},
+    ]),
+  );
 }
 
 describe('The creation options of an image or Dockerfile configuration (card #3030, F-0418)', function () {
@@ -1273,6 +1347,135 @@ describe('The creation options of a Docker Compose configuration (card #3032, F-
       for (const reference of [first, second]) {
         await removedImage(reference);
       }
+    }
+  });
+});
+
+describe('The creation failures of an image, Dockerfile or Compose configuration (card #3031, F-0418)', function () {
+  this.timeout(1_800_000);
+
+  it('F-0418 AC-16 (c3031-mount-bind): a bind mount whose source folder does not exist, or whose target is not absolute, shows the mount dialog with the three buttons and leaves no container', async () => {
+    const existing = variable('HARNESS_RUN_FOLDER');
+    const missing = path.join(existing, 'c3031-missing');
+    const readings = await refusedEach('c3031-mount-bind', {
+      'missing-source': {
+        mounts: [`type=bind,source=${missing},target=/c3031-target`],
+      },
+      'relative-target': {
+        mounts: [`type=bind,source=${existing},target=c3031-relative`],
+      },
+    });
+    deepStrictEqual(readings, allRefused(readings, MOUNT_INVALID));
+  });
+
+  it('F-0418 AC-21 (c3031-mount-no-source): a bind mount with no source, as a string and as an object, shows the same mount dialog as a missing folder and leaves no container', async () => {
+    const readings = await refusedEach('c3031-mount-no-source', {
+      string: {mounts: ['type=bind,target=/c3031-target']},
+      object: {mounts: [{type: 'bind', target: '/c3031-target'}]},
+    });
+    deepStrictEqual(readings, allRefused(readings, MOUNT_INVALID));
+  });
+
+  it('F-0418 AC-31 (c3031-mount-relative-volume): a volume mount whose target is relative shows the generic dialog, not the mount dialog, and leaves no container', async () => {
+    const readings = await refusedEach('c3031-mount-relative-volume', {
+      relative: {mounts: ['source=c3031-volume,target=relative,type=volume']},
+    });
+    deepStrictEqual(readings, allRefused(readings, SETUP_FAILED));
+  });
+
+  it('F-0418 AC-17 (c3031-unrecognized): a capAdd entry or a securityOpt entry Docker does not know, on an image, a Dockerfile and a Compose configuration, and a mount type it does not know on an image and a Dockerfile, show the generic dialog and leave no container', async () => {
+    const readings = await refusedEach('c3031-unrecognized', {
+      capAdd: {capAdd: ['C3031_NOT_A_CAPABILITY']},
+      securityOpt: {securityOpt: ['c3031-not-an-option=1']},
+      'mount-type': {mounts: ['type=c3031-bogus,target=/c3031-target']},
+    });
+    for (const [edge, configuration] of Object.entries({
+      capAdd: {capAdd: ['C3031_NOT_A_CAPABILITY']},
+      securityOpt: {securityOpt: ['c3031-not-an-option=1']},
+    })) {
+      try {
+        readings[`Compose ${edge}`] = await refused(
+          composeFolder({
+            name: `c3031-unrecognized-${edge}`,
+            place: 'devcontainer',
+            configuration,
+          }),
+        );
+      } finally {
+        await removeComposeContainers();
+      }
+    }
+    deepStrictEqual(readings, allRefused(readings, SETUP_FAILED));
+  });
+
+  it('F-0418 AC-23 (c3031-run-args): a runArgs entry Docker does not recognize, on an image and a Dockerfile configuration, shows the generic dialog and leaves no container', async () => {
+    const readings = await refusedEach('c3031-run-args', {
+      unknown: {runArgs: [...runLabelArguments(), '--c3031-not-an-option']},
+    });
+    deepStrictEqual(readings, allRefused(readings, SETUP_FAILED));
+  });
+
+  it('F-0418 AC-40 (c3031-name-in-use): runArgs --name of a container that exists shows the generic dialog, leaves no container for the folder, and leaves the other container as it was', async () => {
+    const taken = `c3031-taken-${variable('HARNESS_RUN_ID')}`;
+    await docker(
+      'run',
+      '--detach',
+      '--name',
+      taken,
+      ...runLabelArguments(),
+      variable('HARNESS_DEVCONTAINER_IMAGE'),
+      'sleep',
+      'infinity',
+    );
+    try {
+      const before = await inspected(taken);
+      const reading = await refused(
+        configuredFolder(
+          'c3031-name-in-use',
+          'image',
+          {runArgs: [...runLabelArguments(), '--name', taken]},
+          {},
+          [],
+        ),
+      );
+      const after = await inspected(taken);
+      deepStrictEqual(
+        {
+          ...reading,
+          otherUnchanged: after.Id === before.Id && after.State.Running,
+        },
+        {
+          dialog: recoveryDialog(SETUP_FAILED),
+          containers: [],
+          otherUnchanged: true,
+        },
+      );
+    } finally {
+      await docker('rm', '--force', taken).catch(() => undefined);
+    }
+  });
+
+  it('F-0418 AC-41 (c3031-workspace-target): a mount whose target is the workspace folder shows the generic dialog and leaves no container', async () => {
+    const volume = `c3031-workspace-${variable('HARNESS_RUN_ID')}`;
+    try {
+      const readings = await refusedEach(
+        'c3031-workspace-target',
+        {
+          workspace: {
+            mounts: [
+              {
+                type: 'volume',
+                source: volume,
+                target: '/workspaces/c3031-workspace-target-workspace-image',
+              },
+            ],
+          },
+        },
+        ['image'],
+      );
+      deepStrictEqual(readings, allRefused(readings, SETUP_FAILED));
+    } finally {
+      await removedVolume(volume);
     }
   });
 });
