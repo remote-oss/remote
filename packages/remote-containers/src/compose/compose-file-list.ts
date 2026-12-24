@@ -103,9 +103,7 @@ export function composeFileEnvironmentOf(
   ) {
     return {};
   }
-  const files = list.text
-    .split(separator ?? delimiter)
-    .filter(file => file !== '');
+  const files = list.text.split(delimiter).filter(file => file !== '');
   const joined = files.join(delimiter);
   return files.some(file => file.includes(delimiter)) || joined === list.written
     ? {}
