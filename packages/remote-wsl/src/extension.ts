@@ -505,7 +505,7 @@ async function registerConnect(
           logger.info(message);
         },
       },
-      cancellable: false,
+      cancellable: true,
       allowsTrust: false,
       titleOf: phase => wslStageTextOf(phase, translate),
       startTitle: () => '',
