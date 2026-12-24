@@ -30,9 +30,11 @@ import {
   dialogReadingOf,
   editorGroups,
   pageAddresses,
+  paletteRows,
   pressEscape,
   primaryButtonOf,
   quickPickOf,
+  quickPickRows,
   rememberPageAt,
   type ShownDialog,
   statusItem,
@@ -235,6 +237,42 @@ describe('Dev Containers failure dialog and quick pick (card containers-11)', fu
       {
         title: '[recover-title [Dev Container]]',
         indicator: 'Disconnected from Dev Container',
+      },
+    );
+  });
+
+  it('F-0410 AC-10 (c6019-disconnected-menus): in the disconnected state the Palette has no Reopen in Container and the remote indicator menu has the eight items in order', async () => {
+    const {name} = await failed(
+      folderOf('c6019-disconnected', {
+        runArgs: [...runLabelArguments(), '--no-such-flag'],
+      }),
+    );
+    await answerDialog(name, 'More Actions...');
+    await waitForQuickPick(name, 30_000);
+    await pressEscape(name);
+    const palette = (
+      await paletteRows(name, 'Dev Containers: Reopen in Container')
+    ).includes('Dev Containers: Reopen in Container');
+    void inWindow(name, 'workbench.action.remote.showMenu').catch(
+      () => undefined,
+    );
+    await waitForQuickPick(name, 30_000);
+    const menu = (await quickPickRows(name)).map(entry => entry.label);
+    await pressEscape(name);
+    deepStrictEqual(
+      {palette, menu},
+      {
+        palette: false,
+        menu: [
+          'Open Container Configuration File',
+          'New Dev Container...',
+          'Attach to Running Container...',
+          'Configure Container Features...',
+          'Rebuild Container',
+          'Reopen Folder Locally',
+          'Close Remote Connection',
+          'Reload Window',
+        ],
       },
     );
   });
