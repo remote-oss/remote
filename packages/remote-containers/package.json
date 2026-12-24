@@ -445,6 +445,10 @@
           "when": "!hideConnectCommands && workspaceFolderCount != 0 && remoteName =~ /^(wsl|ssh-remote|tunnel)?$/ && !virtualWorkspace && !remote-containers:standingDown"
         },
         {
+          "command": "remote-containers.reopenInContainer",
+          "when": "!hideConnectCommands && workspaceFolderCount != 0 && remoteName == dev-container && isRecoveryContainer && !remote-containers:standingDown"
+        },
+        {
           "command": "remote-containers.openFolder",
           "when": "!hideConnectCommands && remoteName =~ /^(dev-container)?$/ && !remote-containers:standingDown"
         },

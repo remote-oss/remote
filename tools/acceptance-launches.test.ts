@@ -198,6 +198,7 @@ function labelsFromExplorer(): string[] {
     'containers-distro-only',
     'containers-desktop',
     'containers-desktop-tr',
+    'containers-dwsl',
     'wsl-linux-standdown',
     'explorer',
     'explorer-alone',
@@ -269,6 +270,7 @@ const CONTAINERS_LAUNCHES = [
   'containers-killed-35',
   'containers-killed-43',
   'containers-podman',
+  'containers-podman-machine',
   'containers-context',
   'containers-env-host',
   'containers-env-ctx',
@@ -874,6 +876,12 @@ describe('the launches of the VSCodium run', () => {
           true,
           undefined,
         ],
+        [
+          'containers-dwsl',
+          ['remote-oss.remote-containers', 'remote-oss.remote-wsl'],
+          true,
+          undefined,
+        ],
         ['wsl-linux-standdown', ['remote-oss.remote-wsl'], true, undefined],
         ['explorer', ['remote-oss.remote-explorer'], true, undefined],
         [
@@ -1095,6 +1103,12 @@ describe('the launches of the VSCodium run', () => {
           undefined,
         ],
         [
+          'containers-podman-machine',
+          ['remote-oss.remote-containers'],
+          true,
+          undefined,
+        ],
+        [
           'containers-context',
           ['remote-oss.remote-containers'],
           true,
@@ -1218,6 +1232,13 @@ describe('the launches of the VSCodium run', () => {
           'containers-desktop-tr',
           'containers-desktop-trust',
           {...shared, 'security.workspace.trust.startupPrompt': 'never'},
+          undefined,
+          undefined,
+        ],
+        [
+          'containers-dwsl',
+          'containers-desktop-wsl',
+          {...shared, 'dev.containers.logLevel': 'debug'},
           undefined,
           undefined,
         ],
@@ -1447,6 +1468,13 @@ describe('the launches of the VSCodium run', () => {
           undefined,
         ],
         [
+          'containers-podman-machine',
+          'containers-podman-machine',
+          {...shared, 'dev.containers.dockerPath': 'podman'},
+          undefined,
+          undefined,
+        ],
+        [
           'containers-context',
           'containers-context',
           shared,
@@ -1600,6 +1628,7 @@ describe('the launches of the VSCodium run', () => {
         'containers-distro-only',
         'containers-desktop',
         'containers-desktop-tr',
+        'containers-dwsl',
         ...CONTAINERS_LAUNCHES,
         'extensionpack',
         'extensionpack-german',
@@ -2008,7 +2037,7 @@ describe('the launches of the VSCodium run', () => {
     );
   });
 
-  it('containers-101: only the containers-podman launch names an engine, and its user settings gain dev.containers.dockerPath podman while no other launch gets it', () => {
+  it('containers-101, #5640: only the containers-podman launch names an engine, and its user settings gain dev.containers.dockerPath podman, as the containers-podman-machine launch’s do, while no other launch gets it', () => {
     const podman = launches.find(
       launch => launch.label === 'containers-podman',
     );
@@ -2018,7 +2047,11 @@ describe('the launches of the VSCodium run', () => {
           .filter(launch => launch.engine !== undefined)
           .map(launch => [launch.label, launch.engine]),
         launches
-          .filter(launch => launch.engine === undefined)
+          .filter(
+            launch =>
+              launch.engine === undefined &&
+              launch.label !== 'containers-podman-machine',
+          )
           .every(
             launch =>
               settingsOfLaunch(launch)['dev.containers.dockerPath'] ===
@@ -2030,8 +2063,10 @@ describe('the launches of the VSCodium run', () => {
         launches.find(launch => launch.label === 'containers-a')?.settings?.[
           'dev.containers.dockerPath'
         ],
+        launches.find(launch => launch.label === 'containers-podman-machine')
+          ?.settings?.['dev.containers.dockerPath'],
       ],
-      [[['containers-podman', 'podman']], true, 'podman', undefined],
+      [[['containers-podman', 'podman']], true, 'podman', undefined, 'podman'],
     );
   });
 
@@ -2069,7 +2104,9 @@ describe('the launches of the VSCodium run', () => {
         'containers-distro-only',
         'containers-desktop',
         'containers-desktop-tr',
+        'containers-dwsl',
         'containers-podman',
+        'containers-podman-machine',
         'ports-reuse-prime',
         'install-install-present-prime',
         'install-install-present-stopped-prime',
@@ -3713,6 +3750,12 @@ describe('the platform cases (card coverage-12)', () => {
         ],
         [
           'containers-desktop-tr',
+          {
+            PATH: 'C:\\Program Files\\Docker\\Docker\\resources\\bin<pathsep><path>',
+          },
+        ],
+        [
+          'containers-dwsl',
           {
             PATH: 'C:\\Program Files\\Docker\\Docker\\resources\\bin<pathsep><path>',
           },
