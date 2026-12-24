@@ -175,15 +175,15 @@ export function openTerminalConnectionStep(
           return;
         }
         finished = true;
-        takeDown();
-        disposeTerminal();
-        // The dialog comes after the settle, and no process of the attempt is left running once it shows.
+        // No process of the attempt is left running once the dialog shows, and the question stays open until then.
         void terminal.endRecorded().then(detail => {
           if (detail !== undefined) {
             dependencies.logger.warn(
               `the processes of the login were not all ended: ${detail}`,
             );
           }
+          takeDown();
+          disposeTerminal();
           settle({kind: 'failed', failure});
         });
       }

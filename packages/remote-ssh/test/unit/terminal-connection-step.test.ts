@@ -625,19 +625,20 @@ describe('the connection in terminal mode (card connect-17 table)', () => {
     deepStrictEqual(made.terminals.opened[0]?.recordCount, 1);
   });
 
-  it('#5919 (F-2310 AC-10): the recorded processes are ended once before the failure settles, which waits for it', async () => {
+  it('#5919 (F-2310 AC-10): the recorded processes are ended once before the question and the terminal are taken down, and the failure settles after both', async () => {
     const made = fixture();
     const {result, terminal} = await started(made);
     const held = made.terminals.opened[0];
     held?.holdEnd();
     terminal.write('Connection to UNKNOWN port 65535 timed out\n');
     const waiting = await notSettled(result);
-    const endsWhileHeld = held?.endCount;
+    const whileHeld = [held?.endCount, held?.disposed, made.questionsDisposed];
     held?.releaseEnd();
     const outcome = await result;
     deepStrictEqual(
-      [waiting, endsWhileHeld, held?.endCount, outcome.kind],
-      [true, 1, 1, 'failed'],
+      [waiting, whileHeld, held?.endCount, held?.disposed, outcome.kind],
+      [true, [1, false, 0], 1, true, 'failed'],
+      'the terminal and the question stay open while the processes are ended, and are taken down before the failure settles',
     );
   });
 
