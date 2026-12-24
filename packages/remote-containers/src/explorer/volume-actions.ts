@@ -73,7 +73,7 @@ export function chainedVolumeOf(
   ];
   if (
     named === undefined ||
-    volumes.find(each => each.name === named)?.labels[UNIQUE_LABEL] !== 'true'
+    volumes.find(each => each.name === named) === undefined
   ) {
     return undefined;
   }
