@@ -1,5 +1,10 @@
 import {deepStrictEqual} from 'node:assert';
-import {askpassEndpointPath, launcherPath} from '../../src/index.ts';
+import path from 'node:path';
+import {
+  askpassEndpointPath,
+  LAUNCHER_FOLDER,
+  launcherPath,
+} from '../../src/index.ts';
 
 describe('askpass paths', () => {
   it('names the endpoint ra- and 16 hex digits, in the runtime folder', () => {
@@ -29,11 +34,13 @@ describe('askpass paths', () => {
   });
 
   it('names the launcher rh-askpass- and 16 hex digits, in the launcher folder', () => {
+    const launcher = launcherPath('/run', 'text');
     deepStrictEqual(
-      /^\/run\/rh-askpass\/rh-askpass-[0-9a-f]{16}$/.test(
-        launcherPath('/run', 'text'),
-      ),
-      true,
+      [
+        path.dirname(launcher),
+        /^rh-askpass-[0-9a-f]{16}$/.test(path.basename(launcher)),
+      ],
+      [path.join('/run', LAUNCHER_FOLDER), true],
     );
   });
 

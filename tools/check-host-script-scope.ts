@@ -130,6 +130,11 @@ export interface ListedSkip {
 /** The skips on a Windows client and the platform facts that are not the helpers' and tools/platform-scope.ts's. */
 export const LISTED_SKIPS: readonly ListedSkip[] = [
   {
+    file: 'packages/lib-helper/test/unit/askpass-launcher.test.ts',
+    count: 4,
+    issue: '#6016',
+  },
+  {
     file: 'packages/lib-helper/test/unit/helper-process.test.ts',
     count: 1,
     issue: '#4125',
