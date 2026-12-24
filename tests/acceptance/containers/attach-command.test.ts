@@ -8,6 +8,7 @@ import {
   windowNames,
 } from '../windows/harness.ts';
 import {
+  attachedWindow,
   docker,
   listingOnly,
   pickedContainerAmong,
@@ -45,6 +46,21 @@ const PLACEHOLDER = 'Select the container to attach VS Code';
 
 /** How long the slow Docker program's attach flow may take until its items or dialog: about ten serial calls of 12 s, since each query repeats its endpoint lookup (card #5392). */
 const SLOW_CHAIN_MILLISECONDS = 360_000;
+
+/** The mounts of container `container` as `Destination=Name` texts, sorted. */
+async function mountsOf(container: string): Promise<string[]> {
+  const mounts = JSON.parse(
+    await docker('inspect', '-f', '{{json .Mounts}}', container),
+  ) as Array<{Destination: string; Name?: string}>;
+  return mounts.map(mount => `${mount.Destination}=${mount.Name ?? ''}`).sort();
+}
+
+/** Whether any of `mounts` is the `vscode` volume, by its destination or its name. */
+function withVscode(mounts: string[] | undefined): boolean {
+  return (mounts ?? []).some(
+    mount => mount.startsWith('/vscode=') || mount.endsWith('=vscode'),
+  );
+}
 
 describe('Attach to Running Container (card containers-162)', function () {
   this.timeout(600_000);
@@ -225,6 +241,36 @@ describe('Attach to Running Container (card containers-162)', function () {
     } finally {
       await removeGroup('pick');
     }
+  });
+
+  it('F-0419 AC-11 (c6088-attach-mounts): an attach to a container the extension did not create leaves its mounts as they were, with no vscode volume, at the default of the setting and with it off', async () => {
+    const container = await started('c6088-mounts', 'mounts');
+    const before = await mountsOf(container);
+    const after: string[][] = [];
+    const windows: string[] = [];
+    try {
+      for (const value of [undefined, false]) {
+        await setUserSetting('dev.containers.cacheVolume', value);
+        const attached = await attachedWindow('c6088-mounts');
+        windows.push(attached);
+        after.push(await mountsOf(container));
+        await closeWindow(attached);
+      }
+    } finally {
+      await setUserSetting('dev.containers.cacheVolume', undefined);
+      for (const window of windows) {
+        await closeWindow(window).catch(() => undefined);
+      }
+      await removeGroup('mounts');
+    }
+    deepStrictEqual(
+      {
+        withDefault: after[0],
+        settingOff: after[1],
+        vscode: after.map(withVscode),
+      },
+      {withDefault: before, settingOff: before, vscode: [false, false]},
+    );
   });
 
   it('F-0601 AC-42 (c162-missing): a Docker program that does not exist gives the version dialog with the program in its detail, and no picker', async () => {

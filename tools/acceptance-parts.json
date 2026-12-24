@@ -44,7 +44,7 @@
     "config-files": {"config-files.test.ts": 2.4},
     "connect-pickers": {"connect-pick.test.ts": 0.5},
     "containers-a": {
-      "attach-command.test.ts": 1.7,
+      "attach-command.test.ts": 5.2,
       "attach-rows.test.ts": 0.2,
       "attached-features.test.ts": 3,
       "attach-container-apple.test.ts": 0.2,
