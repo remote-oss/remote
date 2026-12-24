@@ -503,7 +503,7 @@ F-0410.AC-7b	unit
 F-0410.AC-8	unit	
 F-0410.AC-9	unit	
 F-0410.AC-9b	unit	
-F-0410.AC-10	todo	
+F-0410.AC-10	acceptance	
 F-0410.AC-11	acceptance	
 F-0410.AC-11b	acceptance	
 F-0410.AC-12	acceptance	
@@ -530,7 +530,7 @@ F-0410.AC-28	acceptance
 F-0410.AC-29	acceptance	
 F-0410.AC-30	todo	
 F-0410.AC-31	acceptance	
-F-0410.AC-32	todo	
+F-0410.AC-32	open	(c6018-stopped-reload-command), (c6018-gone-unhandled)
 F-0411.AC-1	acceptance	
 F-0411.AC-2	acceptance	
 F-0411.AC-3	acceptance	
@@ -1224,19 +1224,19 @@ F-0805.AC-4	acceptance
 F-0805.AC-5	acceptance	
 F-0805.AC-6	acceptance	
 F-0805.AC-7	acceptance	
-F-0805.AC-8	todo	
+F-0805.AC-8	acceptance	
 F-0805.AC-9	acceptance	
 F-0805.AC-10	acceptance	
 F-0805.AC-11	acceptance	
 F-0805.AC-12	acceptance	
 F-0805.AC-13	acceptance	
-F-0805.AC-14	todo	
+F-0805.AC-14	acceptance	
 F-0805.AC-15	acceptance	
 F-0805.AC-16	acceptance	
 F-0805.AC-17	acceptance	
 F-0805.AC-18	acceptance	
 F-0805.AC-19	acceptance	
-F-0805.AC-20	todo	
+F-0805.AC-20	acceptance	
 F-0805.AC-21	core	core's quick-input focus after a mouse OK: the first Escape clears the focus ring on 1.139.1 and doesn't on the pinned VSCodium 1.140; our stage handles every Escape the same
 F-0901.AC-1	todo	
 F-0901.AC-2	acceptance	

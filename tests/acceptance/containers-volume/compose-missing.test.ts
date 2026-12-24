@@ -13,6 +13,7 @@ import {
   type ServedRepository,
   startServedRepository,
 } from '../windows/broken-repository.ts';
+import {forbiddenShown} from '../windows/compose-forbidden.ts';
 import {cloneFailureButtons} from '../windows/dialog-reading.ts';
 import {
   connectedToContainer,
@@ -30,6 +31,7 @@ import {
   editorTabs,
   pressEscape,
   quickPickOf,
+  type ShownDialog,
   waitForDialog,
   windowTitle,
 } from '../windows/renderer.ts';
@@ -149,7 +151,7 @@ describe('Clone Repository in Container Volume with a missing Compose file (card
     const mark = containersLog().length;
     await startClone(repository.url);
     const dialog = await waitForDialog(NAME, 900_000);
-    return {dialog, log: containersLogSince(mark)};
+    return {dialog, log: containersLogSince(mark), mark};
   }
 
   /**
@@ -177,23 +179,27 @@ describe('Clone Repository in Container Volume with a missing Compose file (card
   }
 
   it('F-0413 AC-12 (c5957-dialog): the clone of a repository whose Compose file is missing fails with the generic detail and the clone flow’s buttons, and the CLI’s words about the file are not in the log', async () => {
-    const {dialog, log} = await failed();
+    const {dialog, log, mark} = await failed();
     deepStrictEqual(
       {
         detail: dialog.details,
         buttons: dialog.buttons,
         logsFile: log.some(line => line.includes(MISSING)),
+        forbidden: await forbiddenShown(NAME, mark, dialog),
       },
       {
         detail: SETUP_FAILED,
         buttons: cloneFailureButtons(),
         logsFile: false,
+        forbidden: false,
       },
     );
   });
 
   it('F-0413 AC-62 (c5957-buttons): after Retry, Edit devcontainer.json in Recovery Container, More Actions..., Escape on the dialog, and Close Remote, no bootstrap container is left, and the window is still a remote window except after Close Remote, which leaves the plain local window', async () => {
-    const reads: Array<[string, string[], string | null, string[] | null]> = [];
+    const reads: Array<
+      [string, string[], string | null, string[] | null, boolean]
+    > = [];
     for (const button of [
       'Retry',
       RECOVERY,
@@ -202,7 +208,7 @@ describe('Clone Repository in Container Volume with a missing Compose file (card
       'Close Remote',
     ]) {
       const known = openEmptyWindows();
-      await failed();
+      const {dialog, mark} = await failed();
       if (button === 'Escape') {
         await pressEscape(NAME);
       } else {
@@ -237,28 +243,34 @@ describe('Clone Repository in Container Volume with a missing Compose file (card
         after.bootstrap,
         after.remoteName,
         button === 'Close Remote' ? (await windowState(window)).folders : null,
+        await forbiddenShown(
+          button === 'Close Remote' ? undefined : window,
+          mark,
+          dialog,
+        ),
       ]);
       await closeWindowsBut(kept, pressEscape);
       await removeClone(repository.url);
     }
     deepStrictEqual(reads, [
-      ['Retry', [], 'dev-container', null],
-      [RECOVERY, [], 'dev-container', null],
-      ['More Actions...', [], 'dev-container', null],
-      ['Escape', [], 'dev-container', null],
-      ['Close Remote', [], null, []],
+      ['Retry', [], 'dev-container', null, false],
+      [RECOVERY, [], 'dev-container', null, false],
+      ['More Actions...', [], 'dev-container', null, false],
+      ['Escape', [], 'dev-container', null, false],
+      ['Close Remote', [], null, [], false],
     ]);
   });
 
   /** Clones, takes the recovery container, and gives its window once it is connected. */
-  async function recovered(): Promise<void> {
-    await failed();
+  async function recovered(): Promise<{dialog: ShownDialog; mark: number}> {
+    const {dialog, mark} = await failed();
     await answerDialog(NAME, RECOVERY);
     await connectedToContainer(NAME, 900_000);
+    return {dialog, mark};
   }
 
   it('F-0413 AC-52 (c5957-recovery): Edit devcontainer.json in Recovery Container opens a window titled for the repository and the recovery container, with the Recovery Container indicator and devcontainer.json in a preview tab', async () => {
-    await recovered();
+    const {dialog, mark} = await recovered();
     const title = await settledValue(
       () => windowTitle(NAME),
       read => read.includes('[Recovery Container]'),
@@ -273,8 +285,9 @@ describe('Clone Repository in Container Volume with a missing Compose file (card
           shown => shown,
           60_000,
         ),
+        await forbiddenShown(NAME, mark, dialog),
       ],
-      [true, true, true],
+      [true, true, true, false],
       `the title ${title}, the indicator ${await connectedIndicator(NAME)}, the tabs ${JSON.stringify(await editorTabs(NAME))}`,
     );
   });

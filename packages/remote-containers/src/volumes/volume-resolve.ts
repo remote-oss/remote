@@ -8,6 +8,7 @@
 import type {Failed} from 'lib-authority';
 import type {BootstrapCli} from '../cli/bootstrap-cli.ts';
 import {BUILT_IN_BOOTSTRAP_CLI, type PlacedCli} from '../cli/cli-paths.ts';
+import {namesNoComposeFile} from '../config/configuration-text.ts';
 import type {VolumeWorkspace} from '../cli/override-pre-pass.ts';
 import {
   bootstrapToolMissing,
@@ -59,6 +60,11 @@ export interface VolumeContainerRequest {
   idLabels: readonly string[];
   /** The configuration file is a file of the host, which the CLI on the host is given as it is. */
   hostConfigFile?: true;
+  /**
+   * What `up` in the bootstrap container is given in place of `folder` and `configFile`: the clone's folder as the
+   * workspace, and the copy of the external configuration's folder, while the CLI on the host keeps the host's file.
+   */
+  bootstrapConfiguration?: {folder: string; configFile: string};
   /** The labels Dev Containers 0.1.0 found the same container by; none for a container that never had them. */
   formerIdLabels?: readonly string[];
   workspace: VolumeWorkspace;
@@ -119,6 +125,14 @@ export interface VolumeResolvePorts extends CloneStepPorts {
   externalConfiguration(
     url: string,
   ): Promise<ExternalConfiguration | undefined>;
+  /**
+   * Copies the folder of `external` into the bootstrap container `bootstrap`, and gives the copy's configuration file in
+   * it, or why the copy failed.
+   */
+  copyConfiguration(
+    bootstrap: string,
+    external: ExternalConfiguration,
+  ): Promise<{file: string} | {detail: string}>;
   /** The neutral folder on the host that the CLI is given as its workspace folder. */
   standInFolder: string;
   /** Finds or creates the dev container with the CLI on the host; `configText` is the external file's. */
@@ -202,35 +216,28 @@ async function addedConfiguration(
   );
 }
 
-/**
- * The container of a clone whose configuration is the file `external` under a root of the user's: the bootstrap is
- * removed, the volume stays, and the CLI on the host builds from the file where it is, with the volume as the
- * workspace mount.
- */
-async function externalContainer(
+/** What the clone of an external configuration is: where it is, and how it was made. */
+interface ExternalClone {
+  volumeName: string;
+  volumeCreated: boolean;
+  source: CloneSource;
+  folder: string;
+  shallow: boolean;
+}
+
+/** The request for the clone `clone` whose configuration is the host's file `external`: the host's folder and file, and the volume as the workspace. */
+function externalRequestOf(
   ports: VolumeResolvePorts,
-  bootstrap: string,
   external: ExternalConfiguration,
-  clone: {
-    volumeName: string;
-    volumeCreated: boolean;
-    source: CloneSource;
-    folder: string;
-    shallow: boolean;
-  },
-): Promise<VolumeResolution> {
-  ports.logger.info(
-    `the clone holds no dev container configuration: building from ${external.file}`,
-  );
-  await removeBootstrap(ports, bootstrap);
-  const folder = `${VOLUME_ROOT}/${clone.folder}`;
+  clone: ExternalClone,
+): VolumeContainerRequest {
   const identity = {
     repositoryPath: clone.source.repositoryPath,
     volumeName: clone.volumeName,
     folder: clone.folder,
     configFile: external.file,
   };
-  const request: VolumeContainerRequest = {
+  return {
     volumeName: clone.volumeName,
     folder: ports.standInFolder,
     configFile: external.file,
@@ -239,17 +246,66 @@ async function externalContainer(
     formerIdLabels: formerVolumeIdLabels(identity),
     workspace: {
       workspaceMount: `type=volume,${mountFieldOf('source', clone.volumeName)},target=${VOLUME_ROOT}`,
-      workspaceFolder: folder,
+      workspaceFolder: `${VOLUME_ROOT}/${clone.folder}`,
     },
   };
-  const outcome = await ports.prepareOnHost(request, external.text);
+}
+
+/**
+ * The container of a clone whose configuration is the file `external` under a root of the user's: the volume stays and
+ * the CLI builds from the file, with the volume as the workspace mount. A configuration that names no Compose file
+ * keeps the bootstrap, whose CLI looks for the files in the clone's own folder; any other is built by the CLI on the host
+ * from the file where it is, and the bootstrap is removed.
+ */
+async function externalContainer(
+  ports: VolumeResolvePorts,
+  running: {bootstrap: string; placedCli: PlacedCli},
+  external: ExternalConfiguration,
+  clone: ExternalClone,
+): Promise<VolumeResolution> {
+  const {bootstrap, placedCli} = running;
+  ports.logger.info(
+    `the clone holds no dev container configuration: building from ${external.file}`,
+  );
+  const hostRequest = externalRequestOf(ports, external, clone);
+  const inBootstrap = namesNoComposeFile(external.text);
+  let request = hostRequest;
+  let outcome: ContainerOutcome;
+  if (inBootstrap) {
+    const copied = await ports.copyConfiguration(bootstrap, external);
+    if ('detail' in copied) {
+      ports.logger.info(
+        `the external configuration could not be copied into the bootstrap container: ${copied.detail}`,
+      );
+      await removeBootstrap(ports, bootstrap);
+      return {kind: 'failed', failure: containerSetupFailed()};
+    }
+    request = {
+      ...hostRequest,
+      bootstrapConfiguration: {
+        folder: hostRequest.workspace.workspaceFolder,
+        configFile: copied.file,
+      },
+    };
+    outcome = await ports.prepare(
+      {container: bootstrap, placedCli},
+      request,
+      external.text,
+    );
+  } else {
+    await removeBootstrap(ports, bootstrap);
+    outcome = await ports.prepareOnHost(request, external.text);
+  }
   if (outcome.kind !== 'ready') {
+    if (inBootstrap) {
+      await removeBootstrap(ports, bootstrap);
+    }
     return {kind: 'notReady', outcome};
   }
   return {
     kind: 'prepared',
     outcome,
-    bootstrap: undefined,
+    bootstrap: inBootstrap ? bootstrap : undefined,
     volumeName: clone.volumeName,
     volumeCreated: clone.volumeCreated,
     request,
@@ -485,7 +541,7 @@ export async function resolveVolume(
   ) {
     const derived = await ports.externalConfiguration(source.urlToClone);
     if (derived?.file === target.externalConfiguration) {
-      return externalContainer(ports, bootstrap, derived, {
+      return externalContainer(ports, running, derived, {
         volumeName,
         volumeCreated: running.volumeCreated,
         source,

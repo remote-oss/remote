@@ -39,6 +39,7 @@ import {
   type RunWithCopy,
 } from './attached-bridge.ts';
 import type {VolumeWorkspace} from '../cli/override-pre-pass.ts';
+import {composeWorkspaceMountOf} from '../volumes/compose-workspace.ts';
 import type {BootstrapCli} from '../cli/bootstrap-cli.ts';
 import type {PlacedCli} from '../cli/cli-paths.ts';
 import type {NodeCliPorts} from '../cli/node-cli-ports.ts';
@@ -554,6 +555,15 @@ export interface VolumeConnectDependencies {
     folder: string,
     engine: {host: EngineHost; dockerPath: string},
   ): Promise<'written' | 'left'>;
+  /**
+   * Copies the folder of the external configuration `external` into the bootstrap container `bootstrap` through
+   * `engine`'s program, and gives the copy's configuration file in it, or why the copy failed.
+   */
+  copyConfiguration(
+    bootstrap: string,
+    external: ExternalConfiguration,
+    engine: {host: EngineHost; dockerPath: string},
+  ): Promise<{file: string} | {detail: string}>;
 }
 
 /** The user's picks and the attach warning: a target that was not picked is connected only after the warning is confirmed. */
@@ -3289,13 +3299,19 @@ export function containerConnectorOf(
   /** The options of `up` a clone in a volume gives the lifecycle, beyond its folder, file and labels. */
   function volumeRequestOf(
     request: VolumeContainerRequest,
+    configText: string,
     settings: Tools['settings'],
     rebuild: {buildNoCache: boolean} | undefined,
     pinned: PinnedEngine,
   ): ContainerRequest {
+    const composeWorkspaceMount = composeWorkspaceMountOf(
+      configText,
+      request.workspace,
+    );
     return {
-      folder: request.folder,
-      configFile: request.configFile,
+      folder: request.bootstrapConfiguration?.folder ?? request.folder,
+      configFile:
+        request.bootstrapConfiguration?.configFile ?? request.configFile,
       idLabels: request.idLabels,
       ...(request.formerIdLabels === undefined
         ? {}
@@ -3317,6 +3333,7 @@ export function containerConnectorOf(
       runArgs: [],
       windowsClient: dependencies.clientPlatform === 'win32',
       workspaceMount: undefined,
+      ...(composeWorkspaceMount === undefined ? {} : {composeWorkspaceMount}),
       pausedRetry: takenPausedRetry,
       // The CLI runs in the Linux bootstrap container, whose ids it would give the account, never the client's.
       updateRemoteUserUidDefault: 'never',
@@ -3693,7 +3710,7 @@ export function containerConnectorOf(
         },
       );
       const outcome = await lifecycle.prepare(
-        volumeRequestOf(request, settings, rebuild, target),
+        volumeRequestOf(request, configText, settings, rebuild, target),
         logStep,
         logCliEvent,
         cancellation,
@@ -3722,9 +3739,13 @@ export function containerConnectorOf(
     };
     if (target.recovery === true) {
       // A reload of a recovery window finds its container running; the helper learns of the connection now, so that the
-      // check of the old connection finds the new one using it.
+      // check of the old connection finds the new one using it. The identity is the recovery container's own labels, so
+      // the dev container a reopen connects to is never taken for it.
       registerConnection(
-        {volumeName: target.volumeName, folder: target.folder},
+        {
+          volumeName: target.volumeName,
+          configFile: volumes.recoveryConfigFile(target.volumeName),
+        },
         {dockerPath: dockerFile, environment},
       );
     }
@@ -3784,6 +3805,11 @@ export function containerConnectorOf(
                 ),
               addConfiguration: (bootstrap, folder) =>
                 volumes.addConfiguration(bootstrap, folder, {
+                  host: engine,
+                  dockerPath: dockerFile,
+                }),
+              copyConfiguration: (bootstrap, external) =>
+                volumes.copyConfiguration(bootstrap, external, {
                   host: engine,
                   dockerPath: dockerFile,
                 }),

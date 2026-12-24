@@ -6,7 +6,7 @@
 import type {ChannelFailure, HostChannel} from 'lib-host';
 import type {ScriptParameters} from '../scripts/bootstrap.ts';
 import type {ResultBlock} from '../scripts/result-block.ts';
-import {runStep} from './run-step.ts';
+import {rememberTools, runStep} from './run-step.ts';
 
 /** The architecture tokens of the server builds of Code - OSS, by the host's machine name. */
 const ARCHITECTURES = [
@@ -171,5 +171,6 @@ export async function probe(
       failure: {kind: 'unreadableFacts', field: read.unreadable},
     };
   }
+  rememberTools(channel, read.host.tools);
   return {kind: 'probed', host: read.host};
 }

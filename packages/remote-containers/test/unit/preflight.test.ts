@@ -2852,3 +2852,126 @@ describe('the first check with Rancher Desktop (card #5624, F-0202 6.4)', () => 
     ]);
   });
 });
+
+describe('the first check with a Podman machine (card #5640, F-0202 6.4 step 2)', () => {
+  const STOPPED_REPLY = finished(
+    1,
+    '',
+    'Cannot connect to Podman. Please verify your connection to the Linux system using `podman system connection list`',
+  );
+
+  /**
+   * A scene of `platform` whose `dockerPath` is `podman` and whose machine is `state`: the check fails until the machine is
+   * started. `record` has what was started and the machine's ports asked for; a host with no machine passes none.
+   */
+  function podmanSceneOf(options: {
+    platform: string;
+    state: 'stopped' | 'running';
+    withMachine?: boolean;
+    desktopInstalled?: boolean;
+  }) {
+    const answers: Record<string, Answer> = {
+      ...PASSING,
+      [STRUCTURED.join(' ')]: STOPPED_REPLY,
+    };
+    const scene = sceneOf(answers, {values: ['podman']});
+    const record: string[] = [];
+    scene.dependencies.platform = options.platform;
+    scene.dependencies.desktop = {
+      ...desktopOf(() => {
+        record.push('docker desktop');
+      }, []),
+      installed: () => Promise.resolve(options.desktopInstalled === true),
+    };
+    if (options.withMachine !== false) {
+      scene.dependencies.podmanMachine = program => {
+        record.push(`machine of ${program}`);
+        return {
+          schedule: {
+            recheckIntervalMilliseconds: 5,
+            rechecks: {
+              running: {kind: 'count', limit: 1},
+              started: {kind: 'count', limit: 2},
+            },
+          },
+          stopped: () => Promise.resolve(options.state === 'stopped'),
+          running: () => Promise.resolve(options.state === 'running'),
+          start: () => {
+            record.push('machine start');
+            answers[STRUCTURED.join(' ')] = finished(0, GOOD_REPLY);
+            return Promise.resolve();
+          },
+          wait: () => Promise.resolve(),
+          now: () => 0,
+        };
+      };
+    }
+    return {scene, record};
+  }
+
+  it('F-0202 AC-72: with Podman as the program and its machine stopped, a failed check starts the machine without a question, Docker Desktop is not started though installed, and the open goes on', async () => {
+    const {scene, record} = podmanSceneOf({
+      platform: 'darwin',
+      state: 'stopped',
+      desktopInstalled: true,
+    });
+    deepStrictEqual(
+      [
+        await firstCheck(scene.dependencies, undefined, NEVER_ABORTED),
+        record,
+        scene.dialogs,
+      ],
+      ['proceed', ['machine of podman', 'machine start'], []],
+    );
+  });
+
+  it('F-0202 AC-72: a machine that already runs is not started, and the check’s own dialog shows', async () => {
+    const {scene, record} = podmanSceneOf({
+      platform: 'win32',
+      state: 'running',
+    });
+    await firstCheck(scene.dependencies, undefined, NEVER_ABORTED);
+    deepStrictEqual(
+      [record.includes('machine start'), scene.dialogs.length],
+      [false, 1],
+    );
+  });
+
+  it('F-0202 AC-72: on a host with no Podman machine (Linux), nothing is started and AC-62’s dialog shows', async () => {
+    const {scene, record} = podmanSceneOf({
+      platform: 'linux',
+      state: 'stopped',
+      withMachine: false,
+    });
+    await firstCheck(scene.dependencies, undefined, NEVER_ABORTED);
+    deepStrictEqual([record, scene.dialogs.length], [[], 1]);
+  });
+
+  it('F-0202 AC-72: a check that runs in a distro or on a remote host, by the route or by the window, lists and starts no machine of this client', async () => {
+    const seen: unknown[] = [];
+    for (const route of [
+      {checkHost: 'settingsDistro' as const},
+      {checkHost: 'distro' as const},
+      {checkHost: 'remote' as const},
+    ]) {
+      const {scene, record} = podmanSceneOf({
+        platform: 'darwin',
+        state: 'stopped',
+      });
+      scene.dependencies.checkHost = route.checkHost;
+      await firstCheck(scene.dependencies, undefined, NEVER_ABORTED);
+      seen.push(record);
+    }
+    const inWsl = podmanSceneOf({platform: 'darwin', state: 'stopped'});
+    inWsl.scene.dependencies.remote = {
+      remoteName: () => 'wsl',
+      showError: () => Promise.resolve(undefined),
+      closeRemote: () => Promise.resolve(),
+      openRecent: () => Promise.resolve(),
+      pick: () => Promise.resolve(undefined),
+    };
+    await firstCheck(inWsl.scene.dependencies, undefined, NEVER_ABORTED);
+    seen.push(inWsl.record);
+    deepStrictEqual(seen, [[], [], [], []]);
+  });
+});

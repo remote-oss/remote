@@ -595,6 +595,12 @@ function volumeDependenciesOf(
       scene.volumeCalls.push(`addConfiguration ${bootstrap} ${folder}`);
       return Promise.resolve('written');
     },
+    copyConfiguration: (bootstrap, external) => {
+      scene.volumeCalls.push(`copyConfiguration ${bootstrap} ${external.file}`);
+      return Promise.resolve({
+        file: '/tmp/external-configuration/.devcontainer/devcontainer.json',
+      });
+    },
   };
 }
 
@@ -1108,6 +1114,7 @@ export function sceneOf(
     },
   };
   const bridge: CliBridge = {
+    onClient: true,
     // eslint-disable-next-line id-length -- the bridge's method is named up
     up: () => Promise.reject(new Error('the connector never runs up')),
     runUserCommands: () =>
