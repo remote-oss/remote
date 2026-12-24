@@ -226,7 +226,7 @@ describe('the Compose model of a configuration (F-0413, brief-compose §2.1)', (
     );
     deepStrictEqual(lines, [
       REFUSED_LINE,
-      'compose: /w/a.yml could not be parsed at line 2, column 1',
+      '/w/a.yml could not be parsed at line 2, column 1',
     ]);
   });
 
@@ -246,9 +246,9 @@ describe('the Compose model of a configuration (F-0413, brief-compose §2.1)', (
       );
     }
     deepStrictEqual(lines, [
-      [REFUSED_LINE, 'compose: /w/a.yml has a service without a name'],
-      [REFUSED_LINE, 'compose: /w/a.yml has a service without a name'],
-      [REFUSED_LINE, 'compose: /w/a.yml has a service without a name'],
+      [REFUSED_LINE, '/w/a.yml has a service without a name'],
+      [REFUSED_LINE, '/w/a.yml has a service without a name'],
+      [REFUSED_LINE, '/w/a.yml has a service without a name'],
     ]);
   });
 
@@ -280,7 +280,7 @@ describe('the Compose model of a configuration (F-0413, brief-compose §2.1)', (
     );
     deepStrictEqual(lines, [
       REFUSED_LINE,
-      'compose: /w/b.yml has a service without a name',
+      '/w/b.yml has a service without a name',
     ]);
   });
 
@@ -291,7 +291,7 @@ describe('the Compose model of a configuration (F-0413, brief-compose §2.1)', (
     );
     deepStrictEqual(lines, [
       REFUSED_LINE,
-      'compose: /w/b.yml has a service without a name',
+      '/w/b.yml has a service without a name',
     ]);
   });
 

@@ -102,6 +102,7 @@ import {
   type SerializedUri,
   serializedUriOf,
   windowOriginOf,
+  windowPayloadOf,
 } from './authority/payload.ts';
 import {manifestStoreOf} from './features/manifest-store.ts';
 import {downloadTextOver} from './authoring/catalogue-download.ts';
@@ -2230,11 +2231,10 @@ export async function activate(
             );
           },
           currentRepository: () => {
-            const authority = vscode.env.remoteAuthority ?? '';
-            return authority.startsWith('dev-container+')
-              ? volumeTargetOf(authority.slice('dev-container+'.length))
-                  ?.repositoryPath
-              : undefined;
+            const payload = windowPayloadOf(vscode.env.remoteAuthority);
+            return payload === undefined
+              ? undefined
+              : volumeTargetOf(payload)?.repositoryPath;
           },
           engine,
           externalConfiguration: async url =>
@@ -2671,13 +2671,11 @@ export async function activate(
                     prompt: cloneText('S166', translate),
                   }),
                 currentClone: () => {
-                  const authority = vscode.env.remoteAuthority ?? '';
-                  if (!authority.startsWith('dev-container+')) {
+                  const payload = windowPayloadOf(vscode.env.remoteAuthority);
+                  if (payload === undefined) {
                     return undefined;
                   }
-                  const target = volumeTargetOf(
-                    authority.slice('dev-container+'.length),
-                  );
+                  const target = volumeTargetOf(payload);
                   return target === undefined
                     ? undefined
                     : {

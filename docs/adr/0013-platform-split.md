@@ -39,8 +39,10 @@ The Explorer has a second `ClientPlatform` of its own (`'windows' | 'other'`).
    stays in the one adapter that performs it. These are:
    - **paths:** `path.win32` or `path.posix`, drive letters, `~\` expansion, case-insensitive comparison on Windows;
    - **program search:** Program Files, Git for Windows, the bundled OpenSSH;
-   - **process start:** the argument vector, the environment, an askpass wrapper (`.cmd` on Windows), `windowsHide`,
-     and no shell;
+   - **process start:** the argument vector, the environment, the askpass launcher, `windowsHide`, and no shell. On
+     Windows no askpass is a `.cmd` or `.bat` file, since cmd.exe would parse a prompt the server chooses; Remote - SSH
+     runs no askpass on a Windows client (`useLocalServer` reads as false there, #3943), and any other Windows form is
+     a ruling of its own;
    - **endpoint names:** a Unix socket path, or a `\\.\pipe\…` name;
    - **the agent's address:** `SSH_AUTH_SOCK`, or the named pipe `\\.\pipe\openssh-ssh-agent`;
    - **the login terminal's invocation and quoting.**

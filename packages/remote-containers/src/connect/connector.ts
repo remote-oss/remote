@@ -25,6 +25,7 @@ import {
   type DevContainerTarget,
   devContainerTargetOf,
   folderTargetOf,
+  windowPayloadOf,
 } from '../authority/payload.ts';
 import type {
   AttachedCliTarget,
@@ -375,9 +376,6 @@ const CANONICAL_READ_MILLISECONDS = 30_000;
 
 /** How long the decline's modal waits for its OK before the folder reopens locally, in milliseconds. */
 const DECLINED_MODAL_MILLISECONDS = 5000;
-
-/** The authority prefix of a dev container window. */
-const AUTHORITY_PREFIX = 'dev-container+';
 
 /** What the connection the window holds says of itself, for the code that shows the window's own container. */
 export interface HeldConnection {
@@ -2042,10 +2040,10 @@ export function containerConnectorOf(
     authority: string,
     path: string,
   ): Promise<string | ContainerCanonical | undefined> {
-    if (!authority.startsWith(AUTHORITY_PREFIX)) {
+    const payload = windowPayloadOf(authority);
+    if (payload === undefined) {
       return undefined;
     }
-    const payload = authority.slice(AUTHORITY_PREFIX.length);
     const target = devContainerTargetOf(payload);
     if ('malformed' in target) {
       return undefined;
@@ -4450,10 +4448,9 @@ export function containerConnectorOf(
             ...(held.podWindow === true ? {podWindow: true as const} : {}),
           },
     announceShutdown: authority => {
+      const payload = windowPayloadOf(authority);
       const decoded =
-        authority?.startsWith(AUTHORITY_PREFIX) === true
-          ? devContainerTargetOf(authority.slice(AUTHORITY_PREFIX.length))
-          : undefined;
+        payload === undefined ? undefined : devContainerTargetOf(payload);
       if (
         decoded !== undefined &&
         !('malformed' in decoded) &&
