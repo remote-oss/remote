@@ -149,6 +149,41 @@ describe('the connector of a clone in a volume (card containers-151)', () => {
     );
   });
 
+  /** The Compose workspace mount the volume request carries for a clone whose configuration is `configText`, the volume's name replaced by VOLUME. */
+  async function composeMountOf(
+    configText: string,
+  ): Promise<Array<string | undefined>> {
+    const scene = volumeScene(
+      plainPass(argv =>
+        argv.includes('cat') ? exited(0, configText) : undefined,
+      ),
+    );
+    await scene.connector.connect(inputOf(VOLUME_PAYLOAD));
+    await new Promise(setImmediate);
+    scene.backgroundStages[0]?.ended();
+    return scene.prepared.map(request =>
+      request.composeWorkspaceMount?.replace(
+        /source=r-[0-9a-f]+/,
+        'source=VOLUME',
+      ),
+    );
+  }
+
+  it('F-0413 AC-48: the volume request of a Compose clone carries the volume at /workspaces as an external mount, and that of an image clone none', async () => {
+    deepStrictEqual(
+      [
+        await composeMountOf(
+          '{"dockerComposeFile": "docker-compose.yml", "service": "app"}',
+        ),
+        await composeMountOf('{"image": "alpine"}'),
+      ],
+      [
+        ['type=volume,source=VOLUME,target=/workspaces,external=true'],
+        [undefined],
+      ],
+    );
+  });
+
   it('F-0302 AC-16: the volume request carries the URI label and the former labels, and the labels the lifecycle chose stay on the up target', async () => {
     const scene = volumeScene();
     await scene.connector.connect(inputOf(VOLUME_PAYLOAD));

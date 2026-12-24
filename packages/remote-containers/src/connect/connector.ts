@@ -39,6 +39,7 @@ import {
   type RunWithCopy,
 } from './attached-bridge.ts';
 import type {VolumeWorkspace} from '../cli/override-pre-pass.ts';
+import {composeWorkspaceMountOf} from '../volumes/compose-workspace.ts';
 import type {BootstrapCli} from '../cli/bootstrap-cli.ts';
 import type {PlacedCli} from '../cli/cli-paths.ts';
 import type {NodeCliPorts} from '../cli/node-cli-ports.ts';
@@ -3298,10 +3299,15 @@ export function containerConnectorOf(
   /** The options of `up` a clone in a volume gives the lifecycle, beyond its folder, file and labels. */
   function volumeRequestOf(
     request: VolumeContainerRequest,
+    configText: string,
     settings: Tools['settings'],
     rebuild: {buildNoCache: boolean} | undefined,
     pinned: PinnedEngine,
   ): ContainerRequest {
+    const composeWorkspaceMount = composeWorkspaceMountOf(
+      configText,
+      request.workspace,
+    );
     return {
       folder: request.bootstrapConfiguration?.folder ?? request.folder,
       configFile:
@@ -3327,6 +3333,7 @@ export function containerConnectorOf(
       runArgs: [],
       windowsClient: dependencies.clientPlatform === 'win32',
       workspaceMount: undefined,
+      ...(composeWorkspaceMount === undefined ? {} : {composeWorkspaceMount}),
       pausedRetry: takenPausedRetry,
       // The CLI runs in the Linux bootstrap container, whose ids it would give the account, never the client's.
       updateRemoteUserUidDefault: 'never',
@@ -3703,7 +3710,7 @@ export function containerConnectorOf(
         },
       );
       const outcome = await lifecycle.prepare(
-        volumeRequestOf(request, settings, rebuild, target),
+        volumeRequestOf(request, configText, settings, rebuild, target),
         logStep,
         logCliEvent,
         cancellation,

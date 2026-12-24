@@ -2557,6 +2557,21 @@ describe('containerLifecycleOf', () => {
     );
   });
 
+  it('F-0413 AC-48: the Compose workspace mount of a request reaches the mounts of up, after the cache volume', async () => {
+    const mount =
+      'type=volume,source=clone-volume,target=/workspaces,external=true';
+    const bridge = fakeBridge();
+    await prepareOf(
+      composeLifecycle({kind: 'none'}, bridge).lifecycle,
+      new AbortController().signal,
+      {...REQUEST, composeWorkspaceMount: mount},
+    );
+    deepStrictEqual(bridge.ups[0]?.target.mounts, [
+      'type=volume,source=vscode,target=/vscode',
+      mount,
+    ]);
+  });
+
   it('F-0419 AC-34: with cacheVolume off a Compose project passes no mount', async () => {
     const bridge = fakeBridge();
     await prepareOf(
