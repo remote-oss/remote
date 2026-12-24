@@ -24,7 +24,6 @@ import {
   type TerminalEnd,
   TerminalStream,
   argumentsFileText,
-  windowsWrapperCommand,
 } from 'lib-ssh';
 import {
   type ProcessPort,
@@ -176,9 +175,37 @@ export function nodeStatusFiles(
           argumentsFileText([invocation.program, ...invocation.arguments]),
           'utf8',
         );
+        const script = join(dirname(file), 'run.cjs');
+        writeFileSync(
+          script,
+          [
+            "const fs = require('node:fs');",
+            "const {spawn} = require('node:child_process');",
+            "const created = Number(process.env['C5971_CREATED']);",
+            'const started = Date.now() - Math.round(process.uptime() * 1000);',
+            'const seen = Date.now();',
+            "const parts = fs.readFileSync(process.argv[3], 'utf8').split('\\0');",
+            'parts.pop();',
+            "process.stdout.write('c5971-node first-line\\r\\n');",
+            'const first = Date.now();',
+            "const child = spawn(parts[0], parts.slice(1), {stdio: 'inherit'});",
+            "child.on('spawn', () => {",
+            "  process.stdout.write('c5971-node times: process-start ' + (started - created) + ' script-running ' + (seen - created) + ' first-line ' + (first - created) + ' ssh-created ' + (Date.now() - created) + '\\r\\n');",
+            '});',
+            "child.on('exit', code => {",
+            "  fs.writeFileSync(process.argv[2], String(code ?? 255));",
+            '  process.exit(0);',
+            '});',
+          ].join('\n'),
+          'utf8',
+        );
         return {
-          ...windowsWrapperCommand(argvFile, file, environment),
-          environment: {},
+          shellPath: process.execPath,
+          shellArgs: [script, file, argvFile],
+          environment: {
+            ELECTRON_RUN_AS_NODE: '1',
+            C5971_CREATED: String(Date.now()),
+          },
         };
       }
       return {

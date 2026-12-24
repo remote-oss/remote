@@ -184,6 +184,7 @@ describe('ssh_config keywords passed through to ssh (card #2593)', function () {
       }),
     );
     console.log(`c5971 failedAfter ${String(result.outcome.failedAfter)}`);
+    console.log(`c5971 log: ${JSON.stringify(result.outcome.connectLog)}`);
     deepStrictEqual(
       [
         result.plain,
