@@ -4,6 +4,7 @@
  * temporary folder, readable by its root only, and goes with the container.
  */
 
+import {readFileSync} from 'node:fs';
 import {randomBytes} from 'node:crypto';
 import type {BridgeFiles} from '../cli/cli-bridge.ts';
 import type {OverrideStore} from '../cli/override-files.ts';
@@ -85,7 +86,7 @@ export async function bootstrapPlace(
       file,
       executable ? 'x' : '-',
     ],
-    {kind: 'file', localFile},
+    {kind: 'text', text: readFileSync(localFile, 'utf8')},
     ports.options,
   );
   if (outcome.kind === 'failed' || outcome.status !== 0) {
