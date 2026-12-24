@@ -19,6 +19,7 @@ import {
   dialogDetailLines,
   dialogHasMessageLine,
   dialogOf,
+  dialogReadingOf,
   pageOf,
   centreNotifications,
   notifications,
@@ -118,6 +119,7 @@ async function volumeExists(name: string): Promise<boolean> {
 async function clonedContainerOf(
   base: string,
   unique: boolean,
+  repository = CLONED_REPOSITORY,
 ): Promise<{container: string; volume: string}> {
   const volume = runScopedName(base);
   await docker(
@@ -127,7 +129,7 @@ async function clonedContainerOf(
     ...(unique
       ? [
           '--label',
-          `vsch.local.repository=${CLONED_REPOSITORY}`,
+          `vsch.local.repository=${repository}`,
           '--label',
           'vsch.local.repository.unique=true',
         ]
@@ -141,10 +143,20 @@ async function clonedContainerOf(
       '--label',
       `vsch.local.repository.volume=${volume}`,
       '--label',
-      `vsch.local.repository=${CLONED_REPOSITORY}`,
+      `vsch.local.repository=${repository}`,
     ],
   });
   return {container, volume};
+}
+
+/** Whether the Dev Volumes view of the local window lists a row labelled `label`. */
+async function volumeRowShown(label: string): Promise<boolean> {
+  await inWindow('local', 'workbench.view.remote');
+  return (
+    (await rowDetails('local', 'Dev Volumes').catch(() => undefined))?.some(
+      each => each.label === label,
+    ) ?? false
+  );
 }
 
 /** Chooses Remove Container on the row `base` and confirms its first dialog, which every removal shows. */
@@ -200,27 +212,40 @@ describe('the Dev Containers rows’ menus, and Start, Stop and Remove Container
     );
   });
 
-  it('F-0904 AC-11 (c6100-volume-asked): Remove Container on a stopped container of a unique volume no other container uses asks about the volume after the first dialog, Remove deletes the container and the volume, and Cancel deletes only the container', async () => {
+  it('F-0904 AC-11 (c6100-volume-asked): Remove Container on a stopped container of a unique volume no other container uses asks about the volume after the first dialog, with Remove as its primary button; Remove deletes the container and the volume and its row goes, and Cancel deletes only the container and the row stays', async () => {
     const answers = [
-      ['c6100-asked-remove', 'Remove'],
-      ['c6100-asked-cancel', 'Cancel'],
+      ['c6100-asked-remove', 'Remove', 'o/c6100-first'],
+      ['c6100-asked-cancel', 'Cancel', 'o/c6100-second'],
     ] as const;
     const cloned: Array<{container: string; volume: string}> = [];
     try {
-      for (const [base] of answers) {
-        cloned.push(await clonedContainerOf(base, true));
+      for (const [base, , repository] of answers) {
+        cloned.push(
+          await clonedContainerOf(
+            base,
+            true,
+            `https://github.com/${repository}`,
+          ),
+        );
       }
-      const asked: Array<Awaited<ReturnType<typeof shown>> | undefined> = [];
+      const rowsBefore = [];
+      for (const [, , repository] of answers) {
+        await waitFor(
+          `the volume row ${repository}`,
+          () => volumeRowShown(repository),
+          30_000,
+        ).catch(() => undefined);
+        rowsBefore.push(await volumeRowShown(repository));
+      }
+      const asked: Array<Awaited<ReturnType<typeof dialogReadingOf>>> = [];
       const removed = [];
-      for (const [index, [base, answer]] of answers.entries()) {
+      for (const [index, [base, answer, repository]] of answers.entries()) {
         const {container, volume} = cloned[index] ?? {
           container: '',
           volume: '',
         };
         await viewed(base);
-        await chosen(base, 'Remove Container');
-        await waitForDialog('local', 30_000);
-        await answerDialog('local', 'Remove');
+        await removeConfirmed(base);
         // No second dialog is a value to compare, not a timeout.
         await waitFor(
           'the second dialog',
@@ -229,27 +254,40 @@ describe('the Dev Containers rows’ menus, and Start, Stop and Remove Container
             VOLUME_MESSAGE,
           30_000,
         ).catch(() => undefined);
-        const open = await dialogOf('local').catch(() => undefined);
-        asked.push(open === undefined ? undefined : await shown('local'));
-        if (open !== undefined) {
+        const reading = await dialogReadingOf('local');
+        asked.push(reading);
+        if (reading !== undefined) {
           await answerDialog('local', answer);
         }
         await iconReaches('local', base, undefined);
-        removed.push([await stateOf(container), await volumeExists(volume)]);
+        const exists = await volumeExists(volume);
+        // The row follows the engine; what it shows after that is what is compared.
+        await waitFor(
+          'the volume row to follow the engine',
+          async () => (await volumeRowShown(repository)) === exists,
+          30_000,
+        ).catch(() => undefined);
+        removed.push([
+          await stateOf(container),
+          exists,
+          await volumeRowShown(repository),
+        ]);
       }
       const second = {
         message: VOLUME_MESSAGE,
         details: VOLUME_DETAIL,
         buttons: coreButtons(['Cancel', 'Remove']),
+        primary: 'Remove',
         kind: 'info',
       };
       deepStrictEqual(
-        {asked, removed},
+        {rowsBefore, asked, removed},
         {
+          rowsBefore: [true, true],
           asked: [second, second],
           removed: [
-            ['gone', false],
-            ['gone', true],
+            ['gone', false, false],
+            ['gone', true, true],
           ],
         },
       );
