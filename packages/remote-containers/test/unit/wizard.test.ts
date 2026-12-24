@@ -19,6 +19,7 @@ import type {WriteOutcome, WriteRequest} from '../../src/authoring/write.ts';
 import type {LocationPorts} from '../../src/authoring/location.ts';
 import {
   checking,
+  type FakeOptionPicker,
   pick,
   pressBack,
   FINISH_BUTTON,
@@ -1667,5 +1668,108 @@ describe('the wizard with a name step (F-0806, card #1979)', () => {
     const {scene} = namedScene(pressEscape);
     const {result} = await runNamed(scene);
     deepStrictEqual([await result, scene.written], [{kind: 'cancelled'}, []]);
+  });
+});
+
+/** A scene whose three ports make picks that start without `ignoreFocusOut`, and the option picks they made. */
+function focusLostScene(): {scene: Scene; optionPickers: FakeOptionPicker[]} {
+  const scene = sceneOf();
+  const optionPickers: FakeOptionPicker[] = [];
+  const {pick: pickPorts, options} = scene.ports;
+  const location = locationOf(scene);
+  scene.ports = {
+    ...scene.ports,
+    pick: {
+      ...pickPorts,
+      createQuickPick: () => {
+        const picker = pickPorts.createQuickPick();
+        picker.ignoreFocusOut = false;
+        return picker;
+      },
+    },
+    options: {
+      ...options,
+      createQuickPick: () => {
+        const picker = options.createQuickPick() as FakeOptionPicker;
+        picker.ignoreFocusOut = false;
+        optionPickers.push(picker);
+        return picker;
+      },
+    },
+    location: {
+      ...location,
+      createQuickPick: () => {
+        const picker = location.createQuickPick();
+        picker.ignoreFocusOut = false;
+        return picker;
+      },
+    },
+  };
+  return {scene, optionPickers};
+}
+
+/** Runs the wizard in `/work/ws` of `scene` through its location pick, the workspace row taken, and Alpine. */
+async function throughAlpine(
+  scene: Scene,
+): Promise<ReturnType<typeof runWizard>> {
+  const result = runWizard(
+    {title: 'T', folder: '/work/ws'},
+    scene.ports,
+    NEVER,
+  );
+  await new Promise(resolve => setTimeout(resolve, 0));
+  const [location] = scene.locationPickers;
+  location?.accept('Add configuration to workspace');
+  await new Promise(resolve => setTimeout(resolve, 0));
+  scene.pickers[0]?.accept('Alpine');
+  return result;
+}
+
+describe('the wizard’s picks as one chain (card #5902)', () => {
+  it('F-0413 7.E2, F-0801 7.E4: the pick of each of the three ports is shown kept open on focus out', async () => {
+    const {scene, optionPickers} = focusLostScene();
+    await throughAlpine(scene);
+    deepStrictEqual(
+      [
+        scene.locationPickers.map(each => each.ignoreFocusOut),
+        scene.pickers.map(each => each.ignoreFocusOut),
+        optionPickers.length > 0 &&
+          optionPickers.every(each => each.ignoreFocusOut),
+      ],
+      [[true], [true], true],
+    );
+  });
+
+  it('F-0413 7.E2: a run that returns hides the last pick it showed', async () => {
+    const {scene, optionPickers} = focusLostScene();
+    const outcome = await throughAlpine(scene);
+    deepStrictEqual(
+      [outcome.kind, optionPickers.at(-1)?.hidden],
+      ['written', true],
+    );
+  });
+
+  it('F-0413 7.E2: a run that throws leaves its last pick shown, and an accept on it then only disposes it', async () => {
+    const {scene, optionPickers} = focusLostScene();
+    let writes = 0;
+    scene.ports = {
+      ...scene.ports,
+      write: () => {
+        writes += 1;
+        return Promise.reject(new Error('compose file not parsed'));
+      },
+    };
+    const thrown = await throughAlpine(scene).then(
+      () => 'returned',
+      (caught: unknown) => String(caught),
+    );
+    const last = optionPickers.at(-1);
+    const shownAfterThrow = last?.hidden === false;
+    last?.acceptFocused();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    deepStrictEqual(
+      [thrown, shownAfterThrow, last?.disposed, last?.hidden, writes],
+      ['Error: compose file not parsed', true, true, false, 1],
+    );
   });
 });
