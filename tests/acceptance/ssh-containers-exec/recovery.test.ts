@@ -233,6 +233,8 @@ describe('A failed build from a window on an SSH host, with no Docker on this ma
           reopenLocally: menu.includes('Reopen Folder Locally'),
           connect: menu.includes('Connect to Host...'),
           connectCurrent: menu.includes('Connect Current Window to Host...'),
+          wholeMenu: menu,
+          wholePick: pick,
         },
         {
           buttons: coreButtons([
@@ -247,6 +249,8 @@ describe('A failed build from a window on an SSH host, with no Docker on this ma
           reopenLocally: false,
           connect: true,
           connectCurrent: true,
+          wholeMenu: [],
+          wholePick: [],
         },
       );
     } finally {
