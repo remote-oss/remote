@@ -67,7 +67,7 @@
       "authoring-where.test.ts": 3,
       "authoring.test.ts": 3.9,
       "cache-volume.test.ts": 7,
-      "compose-checks.test.ts": 3.3,
+      "compose-checks.test.ts": 6.5,
       "compose-commands.test.ts": 3,
       "compose-dialog-actions.test.ts": 3,
       "compose-empty-lists.test.ts": 1,
@@ -221,7 +221,7 @@
       "display.test.ts": 7,
       "dotfiles-display.test.ts": 0.5
     },
-    "containers-creds": {"docker-credentials.test.ts": 7},
+    "containers-creds": {"docker-credentials.test.ts": 13},
     "containers-env-socket": {"own-socket.test.ts": 1.5},
     "containers-git": {
       "clone-credential.test.ts": 6.6,
@@ -384,6 +384,7 @@
       "clone-pull-request-head.test.ts": 3.2,
       "clone-requirements.test.ts": 3.2,
       "clone.test.ts": 7.1,
+      "compose-missing.test.ts": 9,
       "dotfiles-volume.test.ts": 1,
       "gpg-volume.test.ts": 4,
       "history.test.ts": 8,
@@ -816,6 +817,9 @@
     "x11-noxauth": 0.3
   },
   "bounds": {
+    "containers-volume": {
+      "compose-missing.test.ts": "the three rows of card #5957 (F-0413 AC-12, AC-52, AC-62): seven clone starts that fail at the missing Compose file, as those of recovery.test.ts do, and a recovery container; no hosted measurement yet. AC-48's row waits for card #5965."
+    },
     "containers-trust": {
       "open-folder-path.test.ts": "not measured: two rows of F-0109 AC-36 (card #5718), each opening an untrusted window and dismissing the error and the pick of Open Folder in Container for a path that is no folder, with no hosted measurement yet",
       "host-requirements-trust.test.ts": "not measured: three rows of F-0206 AC-42, AC-43 and AC-53 (card #5549), the three of them together took one minute on a local Linux run, with no hosted measurement yet"
