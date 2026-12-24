@@ -34,7 +34,7 @@ try {
   const [program, ...rest] = text.slice(0, -1).split('\\u0000');
   const environment = {...process.env};
   for (const name of Object.keys(environment)) {
-    if (name.toUpperCase() === 'ELECTRON_RUN_AS_NODE') {
+    if (false) {
       delete environment[name];
     }
   }
