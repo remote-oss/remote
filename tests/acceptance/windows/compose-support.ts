@@ -439,8 +439,11 @@ export async function variableAndFilesOf(
       .trim()
       .split(',')
       .filter(file => file !== '')
-      .map(file => path.basename(file))
-      .map(file => (GENERATED_FILE.test(file) ? '(generated)' : file)),
+      .map(file =>
+        GENERATED_FILE.test(path.basename(file))
+          ? `(generated in ${path.dirname(file)})`
+          : path.basename(file),
+      ),
   };
 }
 
