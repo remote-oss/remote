@@ -64,6 +64,7 @@ import {
 import {runFromPalette} from '../windows/palette.ts';
 import {installBrowser, openedUrls} from '../windows/web-ui-support.ts';
 import {
+  bootstrapContainers,
   clonedVolumes,
   containersWith,
   dockerLines,
@@ -71,9 +72,9 @@ import {
   recoveryContainers,
   REPOSITORY,
   removeClone,
-  sampledWindow,
   startClone,
 } from './volume-clones.ts';
+import {sampledWindow} from '../windows/sampled-window.ts';
 
 const execFileAsync = promisify(execFile);
 

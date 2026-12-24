@@ -22,7 +22,7 @@ import {
   waitForDialog,
   waitForQuickPick,
 } from '../windows/renderer.ts';
-import {type Sampled, sampledWindow} from './volume-clones.ts';
+import {type Sampled, sampledWindow} from '../windows/sampled-window.ts';
 
 /** The repository a new volume is cloned with: public, with a `.devcontainer/devcontainer.json`. */
 export const REPOSITORY = 'https://github.com/microsoft/vscode-remote-try-node';

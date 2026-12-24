@@ -44,6 +44,7 @@ import {
   windowState,
 } from '../windows/harness.ts';
 import {coreButtons} from '../windows/platform-forms.ts';
+import {type Sampled, sampledWindow} from '../windows/sampled-window.ts';
 import {
   hostLines,
   ORIGIN,
@@ -73,6 +74,10 @@ const EXPLORED = 'volume';
 const DOCKER_PATH = 'dev.containers.dockerPath';
 /** The repository whose build always fails, and the folder and window of its clone. */
 const BROKEN = 'c6003-ssh-recovery';
+/** The repository whose build always fails when cloned for the failure dialog's row, and its folder and window. */
+const DIALOG_CLONE = 'c6027-ssh-clone-dialog';
+/** The generic detail of a build that fails (S034), as the local clone's dialog has it. */
+const SETUP_FAILED = 'An error occurred setting up the container.';
 /** The failure dialog's offer of the Recovery Container. */
 const RECOVERY_BUTTON = 'Edit devcontainer.json in Recovery Container';
 /** How long the clone, its failing build and the windows after it may take. */
@@ -507,6 +512,54 @@ describe('Explore a Volume in a window on an SSH host that is also an engine (ca
       );
     } finally {
       await closeWindow(BROKEN).catch(() => undefined);
+      await closeWindow(ORIGIN).catch(() => undefined);
+      await removeHostClone(engine, served.url);
+      await served.stop();
+    }
+  });
+
+  it('F-0410 AC-24 (c6027-ssh-clone-dialog): a volume cloned from a window on the SSH host whose build fails shows the four buttons of the local clone’s dialog, in its order and with its detail, with the Recovery Container edit button, and no [SSH: title bracket during the attempt', async function () {
+    this.timeout(2_400_000);
+    const engine = engineHost();
+    await engine.holdsDevContainerImage();
+    const served = await startServedRepository(
+      'ssh-clone-dialog',
+      DIALOG_CLONE,
+      {
+        '.devcontainer/Dockerfile': `FROM ${variable('HARNESS_DEVCONTAINER_IMAGE')}\nRUN exit 1\n`,
+        '.devcontainer/devcontainer.json': JSON.stringify({
+          name: 'Ssh Clone Dialog',
+          build: {dockerfile: 'Dockerfile'},
+          runArgs: runLabelArguments(),
+        }),
+      },
+    );
+    let stopSampling: (() => Promise<Sampled>) | undefined;
+    try {
+      await originWindow(engine);
+      // The attempt's window is the one named for the clone's folder; the window the clone starts in is titled for the host until it reloads.
+      stopSampling = sampledWindow(DIALOG_CLONE);
+      await startCloneIn(ORIGIN, served.url);
+      const dialog = await waitForDialog(DIALOG_CLONE, CLONE_MILLISECONDS);
+      const seen = await stopSampling();
+      stopSampling = undefined;
+      deepStrictEqual(
+        {
+          buttons: dialog.buttons,
+          details: dialog.details,
+          sshInTitle: seen.titles.some(title => title.includes('[SSH: ')),
+          edit: dialog.buttons.includes(RECOVERY_BUTTON),
+        },
+        {
+          buttons: cloneFailureButtons(),
+          details: SETUP_FAILED,
+          sshInTitle: false,
+          edit: true,
+        },
+      );
+    } finally {
+      await stopSampling?.().catch(() => undefined);
+      await closeWindow(DIALOG_CLONE).catch(() => undefined);
       await closeWindow(ORIGIN).catch(() => undefined);
       await removeHostClone(engine, served.url);
       await served.stop();

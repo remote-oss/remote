@@ -647,7 +647,7 @@
       "clone.test.ts": 0.5,
       "compose-ssh.test.ts": 4,
       "dotfiles-ssh.test.ts": 3,
-      "explore-volume.test.ts": 15,
+      "explore-volume.test.ts": 18,
       "gpg-ssh.test.ts": 4,
       "host-requirements-ssh.test.ts": 6,
       "host-shutdown.test.ts": 8,
@@ -875,7 +875,7 @@
       "log-terminal.test.ts": "not measured: an estimate for the rows of F-0104 that open the Dev Containers log terminal of a local window (card #2093), with no hosted measurement yet"
     },
     "ssh-containers-exec": {
-      "explore-volume.test.ts": "the row of F-0410 AC-16 and AC-19 (card #6003) added to the file's earlier ones: a clone whose build fails, the recovery window and its connect, and a build retried from it that fails again, with no hosted measurement yet; the estimate is three builds and four window starts",
+      "explore-volume.test.ts": "the row of F-0410 AC-16 and AC-19 (card #6003) added to the file's earlier ones: a clone whose build fails, the recovery window and its connect, and a build retried from it that fails again, with no hosted measurement yet; the estimate is three builds and four window starts; the row of F-0410 AC-24 (card #6027) adds a clone whose build fails, one build and one window start, three minutes, with no hosted measurement yet",
       "host-requirements-ssh.test.ts": "not measured: one row of F-0206 AC-44 that reopens a folder of the SSH host to its host-requirements dialog, cancels, then continues into a container (card #5566), with no hosted measurement yet"
     },
     "containers-context": {
