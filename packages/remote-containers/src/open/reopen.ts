@@ -129,7 +129,7 @@ export function reopenHandlersOf(
       logger.info(`${title} does nothing in this window`);
       return;
     }
-    const retry = rebuild === undefined ? window.recoveryRetry() : undefined;
+    const retry = rebuild === undefined ? undefined : window.recoveryRetry();
     if (retry !== undefined) {
       logger.info(
         `${title} builds the volume's dev container again from its working tree`,
