@@ -44,6 +44,7 @@ import {
   podmanOffer,
   type PodmanOfferPorts,
 } from './offer-podman.ts';
+import type {PodmanPorts} from './podman-machine.ts';
 import type {RancherOfferPorts} from './offer-rancher.ts';
 import type {RancherPorts} from './rancher.ts';
 import {rancherFlow} from './rancher-flow.ts';
@@ -142,6 +143,8 @@ export interface PreflightDependencies {
   podmanOffer?: Pick<PodmanOfferPorts, 'global' | 'show' | 'setPodman'>;
   /** Rancher Desktop on this host: found, read and started through `rdctl`; a host without it neither starts nor offers it. */
   rancher?: RancherPorts;
+  /** The Podman machine of a Podman program, on a host whose Podman has one: none for any other host. */
+  podmanMachine?(program: string): PodmanPorts | undefined;
   /** What the offers of Rancher Desktop need of the editor; a host without it never offers. */
   rancherOffer?: Pick<
     RancherOfferPorts,
@@ -317,6 +320,7 @@ async function checkedOrStarted(
   check: (signal: AbortSignal) => Promise<CheckResult>,
   cancellation: AbortSignal,
   accepted?: EngineProvider,
+  podman?: PodmanPorts,
 ): Promise<CheckAndStartOutcome | undefined> {
   const {rancher} = dependencies;
   const {desktop: unstamped} = dependencies;
@@ -341,9 +345,22 @@ async function checkedOrStarted(
           ? providerOf(dependencies, desktop, base, signal)
           : Promise.resolve(accepted),
       ...(rancher === undefined ? {} : {rancher}),
+      ...(podman === undefined ? {} : {podman}),
     },
     cancellation,
   );
+}
+
+/** The Podman machine of the program the check runs, when the check runs on this machine: a check in a distro or on a remote host has no machine of this client's to start. */
+function machineOf(
+  dependencies: PreflightDependencies,
+  executable: Executable,
+): PodmanPorts | undefined {
+  const host =
+    dependencies.checkHost ?? checkHostOf(dependencies.remote?.remoteName());
+  return executable.kind === 'spawn' && host === 'local'
+    ? dependencies.podmanMachine?.(executable.file)
+    : undefined;
 }
 
 /** The arguments of the first check's two queries: the client version, then the structured version. */
@@ -529,6 +546,7 @@ async function endOfFirstCheck(
       check,
       cancellation,
       accepted,
+      machineOf(dependencies, executable),
     );
   } else {
     dependencies.logger.warn(
@@ -802,7 +820,14 @@ export async function secondCheck(
       ? {passed: true}
       : {passed: false, errorText: result.kind === 'ran' ? result.stderr : ''};
   }
-  await checkedOrStarted(dependencies, base, check, cancellation);
+  await checkedOrStarted(
+    dependencies,
+    base,
+    check,
+    cancellation,
+    undefined,
+    machineOf(dependencies, executable),
+  );
   return latest;
 }
 

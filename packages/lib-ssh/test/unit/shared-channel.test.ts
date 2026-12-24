@@ -96,6 +96,15 @@ describe('the host channel over the shared session', () => {
     );
   });
 
+  it('gives a script that may go compressed to a POSIX session as such, and no other (card #6010)', async () => {
+    await channel().runScript(REQUEST, () => undefined);
+    await channel().runScript({...REQUEST, compressed: true}, () => undefined);
+    deepStrictEqual(
+      runs.map(started => started.compressed),
+      [undefined, true],
+    );
+  });
+
   it('runs a script one byte under the limit of an exec argument', async () => {
     await channel().runScript(
       {...REQUEST, script: 'x'.repeat(EXEC_ARGUMENT_LIMIT_BYTES - 1)},

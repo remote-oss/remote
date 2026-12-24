@@ -93,6 +93,8 @@ export type ConnectionRequest =
       deadlineMilliseconds: number;
       /** The session-wide host lock of this run; absent for a run that takes none. */
       sessionLock?: SessionLock;
+      /** Whether the script is sent gzip-compressed and base64-encoded and decoded on the host. */
+      compressed?: boolean;
     }
   | {type: 'kill'}
   | {type: 'checkSession'};
@@ -353,7 +355,8 @@ export function readConnectionRequest(
         (body.inputBase64 === null || typeof body.inputBase64 === 'string') &&
         typeof body.deadlineMilliseconds === 'number' &&
         body.deadlineMilliseconds > 0 &&
-        (body.sessionLock === undefined || isSessionLock(body.sessionLock))
+        (body.sessionLock === undefined || isSessionLock(body.sessionLock)) &&
+        (body.compressed === undefined || body.compressed === true)
         ? {
             type: 'runScript',
             runId: body.runId,
@@ -361,6 +364,7 @@ export function readConnectionRequest(
             environment: body.environment,
             inputBase64: body.inputBase64,
             deadlineMilliseconds: body.deadlineMilliseconds,
+            ...(body.compressed === true ? {compressed: true} : {}),
             ...(body.sessionLock === undefined
               ? {}
               : {sessionLock: body.sessionLock}),

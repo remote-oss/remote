@@ -227,6 +227,7 @@ import {configWatchOf} from './config-watch/config-watch.ts';
 import {engineBaseOf, executableOf, fileOf} from './engine/executable.ts';
 import {PODMAN_PROGRAM} from './engine/offer-podman.ts';
 import {RANCHER_ENGINE_DOCUMENTATION} from './engine/offer-rancher.ts';
+import {podmanPortsOf} from './engine/podman-machine-host.ts';
 import {rancherPortsOf} from './engine/rancher-host.ts';
 import {
   type FirstCheckHost,
@@ -307,6 +308,7 @@ import {bootstrapSettingsOf, recoveryImageTag} from './volumes/bootstrap.ts';
 import {
   bootstrapFilesOf,
   bootstrapOverrideStoreOf,
+  bootstrapPlace,
 } from './volumes/bootstrap-files.ts';
 import {
   type ContextSources,
@@ -314,6 +316,7 @@ import {
 } from './volumes/build-context.ts';
 import {volumeRewriteOf} from './volumes/volume-rewrite.ts';
 import {bootstrapAuthoringFiles} from './volumes/bootstrap-authoring-files.ts';
+import {copiedExternal, hostFilesUnder} from './volumes/external-copy.ts';
 import {configurationAdded} from './volumes/volume-configuration.ts';
 import {containerCliHost} from './cli/container-cli-host.ts';
 import {clientDisplayOf} from './relays/client-display.ts';
@@ -461,6 +464,7 @@ import {
 import {helpHandlersOf} from './help/help-commands.ts';
 import {cacheVolumeOf} from './lifecycle/cache-volume.ts';
 import {moveInstallIfLocal} from './extensions/install-if-local.ts';
+import {POSIX_DELIMITER} from './compose/compose-file-list.ts';
 import {composeResolverOf} from './compose/resolver.ts';
 import {MOUNT_PERFORMANCE_PAGE} from './surfaces/recovery-presenter.ts';
 
@@ -2059,6 +2063,7 @@ export async function activate(
                 vscode.ConfigurationTarget.Global,
               ),
         },
+        podmanMachine: program => podmanPortsOf(process.platform, program),
         ...(rancher === undefined
           ? {}
           : {
@@ -4771,6 +4776,7 @@ export async function activate(
             environment,
             logger,
             volumeRewriteOf(environment, workspace, logger),
+            POSIX_DELIMITER,
           );
         },
         hostBridge: (configText, workspace, environment) =>
@@ -4790,6 +4796,24 @@ export async function activate(
         consent: async repositoryPath => {
           return resolveConsented(cloneTrustPorts(), repositoryPath);
         },
+        copyConfiguration: (bootstrap, external, engine) =>
+          copiedExternal(
+            {
+              filesUnder: hostFilesUnder,
+              place: (file, localFile, executable) =>
+                bootstrapPlace(
+                  {
+                    engine: engine.host,
+                    options: {cancellation: new AbortController().signal},
+                  },
+                  bootstrap,
+                  file,
+                  localFile,
+                  executable,
+                ),
+            },
+            external,
+          ),
         addConfiguration: async (bootstrap, folder, engine) => {
           const files = routedFiles(
             hostFiles(),

@@ -28,13 +28,17 @@ import {
   windowState,
 } from '../windows/harness.ts';
 import {coreButtons} from '../windows/platform-forms.ts';
+import {wholeIndicatorMenu} from './host-clone.ts';
 import {
   answerDialog,
   chooseQuickPickRow,
   dialogOf,
   editorGroups,
   notifications,
+  pressEscape,
   primaryButtonOf,
+  quickPickFacts,
+  quickPickRows,
   statusItem,
   waitForDialog,
   waitForQuickPick,
@@ -44,6 +48,8 @@ import {
 
 /** The host folder whose build fails. */
 const FOLDER = 'c5025-ssh-edit';
+/** The host folder of the disconnected-state row. */
+const DISCONNECTED_FOLDER = 'c6022-ssh-disconnected';
 const CONFIGURATION = `/home/engine/${FOLDER}/.devcontainer/devcontainer.json`;
 const SERVER_TEMPLATE = 'remote.SSH.serverDownloadUrlTemplate';
 
@@ -80,34 +86,48 @@ function engineHostOfDescribe(): () => SshEngineHost {
   };
 }
 
+/** Writes the host folder `folder` whose configuration, named `name`, makes the build fail on an option the engine refuses. */
+function plantFailingFolder(
+  engineHost: SshEngineHost,
+  folder: string,
+  name: string,
+): Promise<unknown> {
+  return engineHost.inHost(
+    'sh',
+    '-c',
+    `mkdir -p /home/engine/${folder}/.devcontainer && printf '%s' '${JSON.stringify(
+      {
+        name,
+        image: variable('HARNESS_DEVCONTAINER_IMAGE'),
+        runArgs: [...runLabelArguments(), '--no-such-flag'],
+      },
+    )}' > /home/engine/${folder}/.devcontainer/devcontainer.json`,
+  );
+}
+
+/** Waits until the window `folder` on the host reads its folder: the server's download and install come first. */
+function windowReadsFolder(folder: string): Promise<void> {
+  return waitFor(
+    'the window to read its folder',
+    () =>
+      inWindow(folder, 'acceptance.agent.statFolder').then(
+        () => true,
+        () => false,
+      ),
+    WINDOW_READS_FOLDER_MILLISECONDS,
+  );
+}
+
 describe('A failed build from a window on an SSH host, with no Docker on this machine (card #5025)', function () {
   this.timeout(1_200_000);
   const hostOf = engineHostOfDescribe();
 
   it('F-1302 AC-27 (c5025-ssh-edit): the failure dialog offers Edit devcontainer.json in SSH, More Actions... and Retry, and Edit reopens the folder on the host with the configuration and the build’s log, with no dialog or notification', async () => {
     const engineHost = hostOf();
-    await engineHost.inHost(
-      'sh',
-      '-c',
-      `mkdir -p /home/engine/${FOLDER}/.devcontainer && printf '%s' '${JSON.stringify(
-        {
-          name: 'Ssh Edit',
-          image: variable('HARNESS_DEVCONTAINER_IMAGE'),
-          runArgs: [...runLabelArguments(), '--no-such-flag'],
-        },
-      )}' > ${CONFIGURATION}`,
-    );
+    await plantFailingFolder(engineHost, FOLDER, 'Ssh Edit');
     await engineHost.open(FOLDER);
     try {
-      await waitFor(
-        'the window to read its folder',
-        () =>
-          inWindow(FOLDER, 'acceptance.agent.statFolder').then(
-            () => true,
-            () => false,
-          ),
-        WINDOW_READS_FOLDER_MILLISECONDS,
-      );
+      await windowReadsFolder(FOLDER);
       const opened = (await windowState(FOLDER)).remoteAuthority;
       await reopenStarted(FOLDER);
       const dialog = await waitForDialog(FOLDER, DIALOG_MILLISECONDS);
@@ -169,6 +189,73 @@ describe('A failed build from a window on an SSH host, with no Docker on this ma
           'sh',
           '-c',
           `docker rm -f $(docker ps -aq --filter label=devcontainer.local_folder=/home/engine/${FOLDER})`,
+        )
+        .catch(() => undefined);
+    }
+  });
+  it('F-0410 AC-20 (c6022-ssh-disconnected): a failed build in an SSH window reads Edit devcontainer.json in SSH in its dialog and its More Actions... pick, the disconnected title drops the SSH bracket, and the remote menu offers Reopen Folder in SSH with the two Remote - SSH items and no Reopen Folder Locally', async () => {
+    const engineHost = hostOf();
+    await plantFailingFolder(
+      engineHost,
+      DISCONNECTED_FOLDER,
+      'Ssh Disconnected',
+    );
+    await engineHost.open(DISCONNECTED_FOLDER);
+    try {
+      await windowReadsFolder(DISCONNECTED_FOLDER);
+      await reopenStarted(DISCONNECTED_FOLDER);
+      const dialog = await waitForDialog(
+        DISCONNECTED_FOLDER,
+        DIALOG_MILLISECONDS,
+      );
+      await answerDialog(DISCONNECTED_FOLDER, 'More Actions...');
+      await waitForQuickPick(DISCONNECTED_FOLDER, 30_000);
+      const pick = (await quickPickRows(DISCONNECTED_FOLDER)).map(
+        entry => entry.label,
+      );
+      await pressEscape(DISCONNECTED_FOLDER);
+      await waitFor(
+        'the More Actions... pick to close',
+        async () => (await quickPickFacts(DISCONNECTED_FOLDER)) === undefined,
+        10_000,
+      );
+      const title = withoutAdministratorMark(
+        await windowTitle(DISCONNECTED_FOLDER),
+      );
+      const menu = await wholeIndicatorMenu(DISCONNECTED_FOLDER);
+      deepStrictEqual(
+        {
+          buttons: dialog.buttons,
+          editInSsh: pick.includes('Edit devcontainer.json in SSH'),
+          editLocally: pick.includes('Edit devcontainer.json Locally'),
+          title,
+          reopenInSsh: menu.includes('Reopen Folder in SSH'),
+          reopenLocally: menu.includes('Reopen Folder Locally'),
+          connect: menu.includes('Connect to Host...'),
+          connectCurrent: menu.includes('Connect Current Window to Host...'),
+        },
+        {
+          buttons: coreButtons([
+            'Edit devcontainer.json in SSH',
+            'More Actions...',
+            'Retry',
+          ]),
+          editInSsh: true,
+          editLocally: false,
+          title: `[${DISCONNECTED_FOLDER} [Dev Container]]`,
+          reopenInSsh: true,
+          reopenLocally: false,
+          connect: true,
+          connectCurrent: true,
+        },
+      );
+    } finally {
+      await closeWindow(DISCONNECTED_FOLDER).catch(() => undefined);
+      await engineHost
+        .inHost(
+          'sh',
+          '-c',
+          `docker rm -f $(docker ps -aq --filter label=devcontainer.local_folder=/home/engine/${DISCONNECTED_FOLDER})`,
         )
         .catch(() => undefined);
     }

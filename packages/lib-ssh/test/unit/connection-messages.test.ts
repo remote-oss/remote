@@ -345,6 +345,26 @@ describe('connection requests (contracts §4 S9)', () => {
     );
   });
 
+  it('reads whether a script is sent compressed (card #6010): only true, or nothing', () => {
+    const complete = {
+      type: 'runScript',
+      runId: 1,
+      script: 'x',
+      environment: {},
+      inputBase64: null,
+      deadlineMilliseconds: 1000,
+    };
+    deepStrictEqual(
+      [
+        {...complete, compressed: true},
+        complete,
+        {...complete, compressed: false},
+        {...complete, compressed: 'yes'},
+      ].map(body => readConnectionRequest(body)),
+      [{...complete, compressed: true}, complete, undefined, undefined],
+    );
+  });
+
   it('F-2408 BR-4: reads the session lock of a script, open or release, and none when there is none', () => {
     const complete = {
       type: 'runScript',

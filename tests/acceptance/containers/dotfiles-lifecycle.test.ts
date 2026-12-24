@@ -33,22 +33,15 @@ import {
   endedSince,
   fileIn,
   imageWith,
+  installsIn,
   logMark,
   MARKER,
   mentions,
-  ORDER_FILE,
   REPOSITORIES,
   runIn,
   setting,
   SHORTHAND_REPOSITORY,
 } from './dotfiles-support.ts';
-
-/** The `install` lines of the order file of `containerId`: how many times the install script ran in that container. */
-async function installsIn(containerId: string): Promise<number> {
-  return ((await fileIn(containerId, ORDER_FILE)) ?? '')
-    .split('\n')
-    .filter(line => line === 'install').length;
-}
 
 describe('the dotfiles block through a rebuild, an attach and the repository forms (card #5713, F-1007)', function () {
   this.timeout(1_800_000);
