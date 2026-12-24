@@ -995,6 +995,11 @@ export function containerLifecycleOf(dependencies: {
             detail: `${kind} ${container.id.slice(0, IDENTIFIER_LENGTH)} couldn't be removed: ${removed.detail}`,
           };
         }
+        await askEngine(
+          engine,
+          ['volume', 'prune', '--all', '--force'],
+          cancellation,
+        );
         logger.info(
           `rebuilding: removed ${kind} ${container.id.slice(0, IDENTIFIER_LENGTH)}`,
         );
