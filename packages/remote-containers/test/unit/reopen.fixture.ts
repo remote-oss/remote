@@ -26,6 +26,7 @@ import {handOverChosen} from '../../src/open/reload.ts';
 import {MemoryFiles} from 'lib-state/testing/memory-files';
 import {rebuildHandoffsOn} from './handoff-kinds.fixture.ts';
 import {SHIPPED_MANIFEST} from './shipped-manifest.ts';
+import {unusedSshGnupg} from './connector-ssh.fixture.ts';
 
 /** The folder the rows open. */
 export const FOLDER = '/w/p';
@@ -477,6 +478,7 @@ export function portsOf(state: Setup): {ports: ReopenPorts; sink: MemorySink} {
         outer,
         host: {
           alias: 'devbox',
+          gnupg: unusedSshGnupg(),
           shutdown: {send: () => Promise.resolve()},
           engineFor: () => {
             throw new Error('the rows of the reopen do not run git');

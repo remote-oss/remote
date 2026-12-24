@@ -10,7 +10,7 @@ import type {Logger} from 'lib-log';
 import {isMap, isScalar, LineCounter, parse, parseDocument} from 'yaml';
 import type {EngineOptions, EngineRunOutcome} from '../engine/engine-host.ts';
 
-/** What the model needs from outside: Compose through C2, and the client's files. */
+/** What the model needs from outside: Compose through C2, and the client's files. A run with no files starts in the workspace folder, where Compose reads a relative `COMPOSE_FILE` of `.env` from. */
 export interface ComposeModelPorts {
   /** Runs Compose with `argv`, the arguments after its program, with the editor's environment. */
   runCompose(
@@ -159,8 +159,13 @@ export async function composeModelOf(
   request: ComposeModelRequest,
 ): Promise<ComposeModelRead> {
   const {logger} = ports;
+  const inWorkspace = request.files.length === 0;
+  if (inWorkspace) {
+    logger.debug(`config runs in ${request.workspaceFolder}`);
+  }
   const outcome = await ports.runCompose(configArguments(request), {
     cancellation: request.cancellation,
+    ...(inWorkspace ? {workingDirectory: request.workspaceFolder} : {}),
   });
   if (outcome.kind === 'failed') {
     logger.warn(`could not run Compose: ${outcome.detail}`);

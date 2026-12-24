@@ -11,9 +11,11 @@ import {describePosixClientPaths} from '../../../../tools/platform-scope.ts';
 import {
   LOGIN_WRAPPER,
   loginTerminalsOf,
+  nodeProcessPort,
   nodeStatusFiles,
   type StatusFiles,
 } from '../../src/surfaces/login-terminal.ts';
+import type {ProcessPort} from '../../src/surfaces/process-tree.ts';
 
 const INVOCATION: Invocation = {
   program: 'ssh',
@@ -106,12 +108,18 @@ function fakeEditor() {
   };
 }
 
-function opened(reveal = false, files?: StatusFiles, scheduler?: Scheduler) {
+function opened(
+  reveal = false,
+  processes?: ProcessPort,
+  files?: StatusFiles,
+  scheduler?: Scheduler,
+) {
   const fake = fakeEditor();
   const session = loginTerminalsOf(
     fake.editor,
     '/home/a',
     files,
+    processes,
     scheduler,
   ).open(INVOCATION, 'install', reveal);
   const output: string[] = [];
@@ -250,6 +258,37 @@ describe('loginTerminalsOf (card ssh-18 table)', () => {
     made.session.dispose();
     made.session.dispose();
     deepStrictEqual(made.terminal.disposals, 1);
+  });
+
+  it('F-2310 AC-10 (card #5919): the processes under the terminal’s own, which the question recorded, are ended through the port', async () => {
+    const ended: number[] = [];
+    const made = opened(false, {
+      list: () =>
+        Promise.resolve([
+          {processId: 7, parentId: 1, created: 'a'},
+          {processId: 8, parentId: 7, created: 'b'},
+        ]),
+      end: processId => {
+        ended.push(processId);
+      },
+    });
+    made.terminal.processId = Promise.resolve(7);
+    made.session.recordProcesses();
+    deepStrictEqual(
+      [await made.session.endRecorded(), ended],
+      [undefined, [8]],
+    );
+  });
+
+  it('F-2310 AC-10 (card #5919): the machine has a port on Windows only', () => {
+    deepStrictEqual(
+      [
+        nodeProcessPort('linux'),
+        nodeProcessPort('darwin'),
+        typeof nodeProcessPort('win32')?.list,
+      ],
+      [undefined, undefined, 'function'],
+    );
   });
 
   it('#2664: disposing ends the process group of the terminal’s process', async function () {
@@ -436,7 +475,12 @@ describe('the end of a login terminal on the status file (card #5971)', () => {
         nodeStatusFiles('linux').wrap(file, invocation),
     };
     const clock = new FakeClock();
-    return {...opened(false, files, clock.scheduler()), clock, taken, log};
+    return {
+      ...opened(false, undefined, files, clock.scheduler()),
+      clock,
+      taken,
+      log,
+    };
   }
 
   it('F-2109 AC-5 (c5971-status-settles): a status written before the terminal’s close ends the step with it, reason process, once the output has been quiet for 100 ms; the close that follows changes nothing', () => {
@@ -617,5 +661,14 @@ describe('the end of a login terminal on the status file (card #5971)', () => {
 
   it('F-2109 AC-5: on a client that is not Windows the watch never calls and its disposer does nothing', async () => {
     deepStrictEqual(await seenAfterWrite(nodeStatusFiles('linux')), []);
+  });
+});
+
+describePosixClientPaths('the machine’s process port (card #5919)', () => {
+  it('F-2310 AC-10: the port ends the process it is given', async () => {
+    const {leader, exited} = idleGroupLeader();
+    nodeProcessPort('win32')?.end(leader.pid ?? 0);
+    await exited;
+    deepStrictEqual(leader.signalCode, 'SIGTERM');
   });
 });

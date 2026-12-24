@@ -83,7 +83,7 @@ export function wslEngineHost(
   ): Promise<EngineSpawn> {
     const started = await runner.start({
       distro,
-      folder: '~',
+      folder: options.workingDirectory ?? '~',
       program,
       programArguments: argv,
       environment: options.environment ?? {},

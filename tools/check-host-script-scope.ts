@@ -65,7 +65,11 @@ export const SHELL_RUNNERS: readonly ShellRunner[] = [
     module: 'packages/lib-server/test/unit/shell-channel.ts',
     name: 'shellChannel',
   },
-  {module: 'lib-host', name: 'localChannel'},
+  {
+    module: 'packages/lib-host/src/testing/local-channel.ts',
+    name: 'localChannel',
+  },
+  {module: 'lib-host/testing/local-channel', name: 'localChannel'},
   {module: 'lib-host/testing/local-processes', name: 'localProcesses'},
   {
     module: 'packages/lib-server/src/testing/local-exec-server.ts',

@@ -4,6 +4,7 @@
  * touches `vscode`, and only for its types: the editor is a value it is given.
  */
 
+import {execFile} from 'node:child_process';
 import {
   mkdtempSync,
   readFileSync,
@@ -13,6 +14,7 @@ import {
 } from 'node:fs';
 import {tmpdir} from 'node:os';
 import {dirname, join} from 'node:path';
+import {promisify} from 'node:util';
 import type * as vscode from 'vscode';
 import {reapProcessGroup} from 'lib-host';
 import {nodeTimer, type Scheduler} from 'lib-helper';
@@ -23,6 +25,11 @@ import {
   TerminalStream,
   windowsWrapperCommand,
 } from 'lib-ssh';
+import {
+  type ProcessPort,
+  recordedProcessesOf,
+  windowsProcessPort,
+} from './process-tree.ts';
 
 /** The reason names the port tells, by the editor's exit reason. */
 function reasonOf(
@@ -189,11 +196,34 @@ export function nodeStatusFiles(
   };
 }
 
+const execFileAsync = promisify(execFile);
+
+/** How long the list of the machine's processes may take: the failure dialog waits for it. */
+const PROCESS_LIST_MILLISECONDS = 10_000;
+
+/** The machine's processes as a login terminal ends them: on Windows, where a terminal leaves a jump host's ssh behind. */
+export function nodeProcessPort(platform: string): ProcessPort | undefined {
+  return platform === 'win32'
+    ? windowsProcessPort(
+        async (program, parameters) =>
+          (
+            await execFileAsync(program, [...parameters], {
+              timeout: PROCESS_LIST_MILLISECONDS,
+            })
+          ).stdout,
+        processId => {
+          process.kill(processId);
+        },
+      )
+    : undefined;
+}
+
 /** Login terminals in the editor: one terminal per open, its output read through the terminal data event. */
 export function loginTerminalsOf(
   editor: Pick<typeof vscode, 'window' | 'TerminalExitReason' | 'Uri'>,
   homeFolder: string,
   statusFiles: StatusFiles = NO_STATUS_FILES,
+  processes?: ProcessPort,
   scheduler: Scheduler = HOST_SCHEDULER,
 ): LoginTerminals {
   return {
@@ -288,6 +318,7 @@ export function loginTerminalsOf(
         created.show(false);
       }
       let disposed = false;
+      const recorded = recordedProcessesOf(processes);
       return {
         onOutput: listener => {
           stream.onOutput(listener);
@@ -301,6 +332,10 @@ export function loginTerminalsOf(
         reveal: () => {
           created.show(false);
         },
+        recordProcesses: () => {
+          recorded.record(Promise.resolve(created.processId));
+        },
+        endRecorded: () => recorded.endAll(),
         dispose: () => {
           if (!disposed) {
             disposed = true;

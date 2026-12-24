@@ -301,9 +301,15 @@ One `GnupgHost` adapter per kind of host:
 ### 3a.6 Starting the host agent (F-1004 AC-17, section 9's Host line; added 2026-12-23, card #5822)
 
 - **The launch:** the host half of phase E's GPG step runs the GnuPG host's `launch('gpg-agent')`, which is idempotent.
-  - **When:** once per connection, in the tail after the resolve returns `Connected` (§1 step 5), before background
-    run 1. It isn't awaited, so it comes after the title can show `[Dev Container: <name>]` (AC-17: "after …, not
-    before"), with no terminal and no command.
+  - **When:** once per connection, on the second connection core opens through this connection's relay to the
+    server: the remote extension host's, which core opens only after the management connection's handshake. So the
+    agent starts after the title shows `[Dev Container: <name>]` (AC-17: "after …, not before"; section 9: 0.3 to
+    1.1 s after). It isn't awaited, and there's no terminal and no command.
+    - **Not the first connection** (proteus): the management connection opens as soon as the renderer has the
+      resolved address, and the title is a scheduled update from the same resolve, so the two would still race.
+    - **Not at `Connected`:** a launch started as the resolve returned `Connected` was read 107 ms before the title
+      on #5901, so the start comes from an event that follows the title, not from a race (amended 2026-12-23).
+    - **No fixed delay.**
   - **Only if** the `gpg` kind was set up on this connection, and `homeExists()` is true. A missing home gets no
     launch and no directory (6.2 step 1).
   - **A failure** is one log line, with nothing shown. 7.E1's first-use notice stays the user's signal.
@@ -315,14 +321,14 @@ One `GnupgHost` adapter per kind of host:
   - **AC-17's normal order** is unchanged, since nothing opens a stream there.
 - **Rows:**
   - **The unit rows:** each with a mutation:
-    - the launch after `Connected`, whose mutation launches in phase E;
+    - the launch on core's second relay connection, whose mutations launch at `Connected` and on the first connection;
     - no home;
     - no `gpg` kind;
     - a failed launch;
     - the `gpg` kind's retry after a refused first connect, and none without a home.
   - **The acceptance row** `c5822-agent-autostart`:
     - **The read:** the agent's first sighting comes no earlier than the title's first `[Dev Container:` reading, and
-      within 10 s after it.
+      within 10 s after it. The title and the socket are both polled every 20 ms.
     - **Its red:** the phase-E mutant, by job.
 
 ## 4. Phase P: after `postCreateCommand` and dotfiles

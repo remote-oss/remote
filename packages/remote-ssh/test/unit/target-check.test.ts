@@ -67,6 +67,8 @@ function processTerminals(started: string[]): LoginTerminals {
           child.stdin.write(text);
         },
         reveal: () => undefined,
+        recordProcesses: () => undefined,
+        endRecorded: () => Promise.resolve(undefined),
         dispose: () => {
           child.kill();
         },

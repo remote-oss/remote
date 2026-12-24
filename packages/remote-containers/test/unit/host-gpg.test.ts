@@ -9,7 +9,7 @@ import {
 } from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
-import {localChannel} from 'lib-host';
+import {localChannel} from 'lib-host/testing/local-channel';
 import {describeHostScriptRuns} from '../../../../tools/platform-scope.ts';
 import {
   exportHostKeys,
@@ -139,6 +139,7 @@ describe('the host’s GnuPG for the gpg relay (F-1004, brief-personalization §
       deepStrictEqual(asked, [
         path.join(home, 'common.conf'),
         path.join(home, 'pubring.kbx'),
+        path.join(home, 'pubring.gpg'),
         path.join(home, 'trustdb.gpg'),
       ]);
     });

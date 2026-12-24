@@ -581,6 +581,90 @@ describe('the connection in terminal mode (card connect-17 table)', () => {
     );
   });
 
+  it('#5919 (F-2310 AC-10, AC-34): the line ssh prints for a timed-out proxied hop ends the attempt with no reason, disposes the terminal and drops the held question, though the terminal has not ended', async () => {
+    const made = fixture();
+    const {result, terminal} = await started(made);
+    terminal.write(
+      'Are you sure you want to continue connecting (yes/no/[fingerprint])? Connection timed out during banner exchange\n',
+    );
+    terminal.write('Connection to UNKNOWN port 65535 timed out\n');
+    const outcome = await Promise.race([
+      result,
+      settled().then(() => 'still-open' as const),
+    ]);
+    deepStrictEqual(
+      [
+        typeof outcome !== 'string' && outcome.kind === 'failed'
+          ? [outcome.failure.kind, outcome.failure.reason]
+          : outcome,
+        terminal.disposed,
+      ],
+      [['unknown', undefined], true],
+    );
+  });
+
+  it('#5919: only that line on a line of its own ends the attempt: the words inside a longer line, or after the login handed over, change nothing', async () => {
+    const made = fixture();
+    const {result, terminal} = await started(made);
+    terminal.write('debug1: Connection to UNKNOWN port 65535 timed out\n');
+    terminal.write('Connection to UNKNOWN port 65535 timed out too\n');
+    terminal.write('Connection timed out during banner exchange\n');
+    const open = await notSettled(result);
+    terminal.write(AUTHENTICATED);
+    await result;
+    terminal.write('Connection to UNKNOWN port 65535 timed out\n');
+    await settled();
+    deepStrictEqual([open, terminal.disposed], [true, false]);
+  });
+
+  it('#5919 (F-2310 AC-10): each question the reader reports has the terminal’s processes recorded', async () => {
+    const made = fixture();
+    const {terminal} = await started(made);
+    terminal.write("alex@dev's password: ");
+    made.clock.advance(100);
+    deepStrictEqual(made.terminals.opened[0]?.recordCount, 1);
+  });
+
+  it('#5919 (F-2310 AC-10): the recorded processes are ended once before the question and the terminal are taken down, and the failure settles after both', async () => {
+    const made = fixture();
+    const {result, terminal} = await started(made);
+    const held = made.terminals.opened[0];
+    held?.holdEnd();
+    terminal.write('Connection to UNKNOWN port 65535 timed out\n');
+    const waiting = await notSettled(result);
+    const whileHeld = [held?.endCount, held?.disposed, made.questionsDisposed];
+    held?.releaseEnd();
+    const outcome = await result;
+    deepStrictEqual(
+      [waiting, whileHeld, held?.endCount, held?.disposed, outcome.kind],
+      [true, [1, false, 0], 1, true, 'failed'],
+      'the terminal and the question stay open while the processes are ended, and are taken down before the failure settles',
+    );
+  });
+
+  it('#5919 (F-2310 AC-10): a failure to end a recorded process is one warning, and the failure still settles', async () => {
+    const made = fixture();
+    const {result, terminal} = await started(made);
+    const held = made.terminals.opened[0];
+    if (held !== undefined) {
+      held.endDetail = 'the listing failed';
+    }
+    terminal.write('Connection to UNKNOWN port 65535 timed out\n');
+    const outcome = await result;
+    deepStrictEqual(
+      [
+        outcome.kind,
+        made
+          .logged()
+          .filter(line => line.startsWith('the processes of the login')),
+      ],
+      [
+        'failed',
+        ['the processes of the login were not all ended: the listing failed'],
+      ],
+    );
+  });
+
   /** A login that reached the handshake and then asked a question nobody recognises, until its bound has passed. */
   async function unreachable(reveal = false) {
     const made = fixture({timeoutSeconds: 10, reveal});

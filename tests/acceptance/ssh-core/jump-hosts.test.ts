@@ -199,12 +199,14 @@ function sshTimeoutLines(): string[] {
     .map(line => line.slice('[ssh] '.length));
 }
 
-/** The pids of the processes whose command line holds `fragment`, other than the search itself: by `pgrep -f`, and on Windows, which has none, from the client's process list. */
+/** The processes whose command line holds `fragment`, other than the search itself: pids by `pgrep -f`, and on Windows, which has none, each pid with its command line from the client's process list. */
 async function processesWith(fragment: string): Promise<string[]> {
   if (process.platform === 'win32') {
-    return idsHoldingInOrder(clientProcesses(), [fragment], process.pid).map(
-      String,
-    );
+    const table = clientProcesses();
+    const held = new Set(idsHoldingInOrder(table, [fragment], process.pid));
+    return table
+      .filter(each => held.has(Number(each.processId)))
+      .map(each => `${each.processId} ${each.commandLine}`);
   }
   try {
     const {stdout} = await execFileAsync('pgrep', ['-f', '--', fragment]);
@@ -522,7 +524,7 @@ describe('jump hosts and proxy commands (card #2601)', function () {
     );
   });
 
-  it('F-2310 AC-7 (c2601-password-wrong): a wrong password at the jump host asks the same input again with the same placeholder and the permission-denied message, and the next input is the target’s', async () => {
+  it('F-2310 AC-7 (c2601-password-wrong): a wrong password at the jump host asks the same input again with the same placeholder and, in shared mode, the permission-denied message, and the next input is the target’s', async () => {
     const alias = 'c2601-pwwrong';
     const file = passwordChain(alias, 3);
     const result = await connectWith(
@@ -544,11 +546,14 @@ describe('jump hosts and proxy commands (card #2601)', function () {
       },
     );
     // The ' (Press 'Enter' to confirm or 'Escape' to cancel)' hint is the editor's own rendering of any input prompt [oss] src/vs/platform/quickinput/browser/quickInput.ts, so the recorded message is the one we pass.
+    // A Windows client always runs terminal mode, whose asked-again input has the core line and no message (F-2306 6.2 step 5, BR-4; remote-ssh#5197 Q1).
     deepStrictEqual(result, [
       ['Enter password for harness-pw@127.0.0.1', null],
       [
         'Enter password for harness-pw@127.0.0.1',
-        'Permission denied, please try again.',
+        process.platform === 'win32'
+          ? null
+          : 'Permission denied, please try again.',
       ],
       ['Enter password for harness-pw@127.0.0.2', null],
     ]);
@@ -1412,7 +1417,7 @@ describe('jump hosts and proxy commands (card #2601)', function () {
         alias,
         [],
         'fails',
-        outcome => {
+        async outcome => {
           const picks = recordLines('pick', alias);
           const first = picks[0];
           const answered = picks.find(line => line.answer !== 'held');
@@ -1423,10 +1428,12 @@ describe('jump hosts and proxy commands (card #2601)', function () {
               first?.held === true &&
               first.time < dialogTime &&
               (answered === undefined || answered.time >= dialogTime),
+            left: await processesWith(file),
           };
         },
         {
           file,
+          dialogMayBeMissing: true,
           script: [
             {
               surface: 'pick',
@@ -1446,6 +1453,7 @@ describe('jump hosts and proxy commands (card #2601)', function () {
             ? reasonless(alias)
             : `Could not establish connection to "${alias}": The connection timed out.`,
         stillOpen: true,
+        left: [],
       });
     } catch (caught) {
       const sshd = (await sshdLog(since)).join('\n');
