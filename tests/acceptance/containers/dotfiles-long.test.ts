@@ -12,11 +12,12 @@ import {
   fileIn,
   imageWith,
   logMark,
-  ORDER_FILE,
   REPOSITORIES,
   runIn,
   setting,
   SLEEP_FILE,
+  stampsOf,
+  waitForLine,
 } from './dotfiles-support.ts';
 import {stateOf} from './lifecycle-support.ts';
 import {
@@ -32,27 +33,6 @@ const POST_FILE = '/tmp/c5940-post';
 /** Waits `seconds` seconds. */
 function pause(seconds: number): Promise<void> {
   return new Promise(resolve => setTimeout(resolve, seconds * 1000));
-}
-
-/** The numbers after `word` on the lines of the order file that start with it, in order. */
-async function stampsOf(containerId: string, word: string): Promise<number[]> {
-  return ((await fileIn(containerId, ORDER_FILE)) ?? '')
-    .split('\n')
-    .filter(line => line.startsWith(`${word} `))
-    .map(line => Number(line.slice(word.length + 1)));
-}
-
-/** Waits until the order file of `containerId` holds a line that starts with `word`. */
-async function waitForLine(
-  containerId: string,
-  word: string,
-  milliseconds: number,
-): Promise<void> {
-  await waitFor(
-    `the order file to hold ${word}`,
-    async () => (await stampsOf(containerId, word)).length > 0,
-    milliseconds,
-  );
 }
 
 describe('an install script that runs long (card #5940, F-1007 AC-39)', function () {
