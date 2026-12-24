@@ -158,6 +158,15 @@ function listing(label: string): Promise<RowDetails[]> {
   return rowsWhen(rows => rows.some(each => each.label === label));
 }
 
+/** The rows of the view once `ready` accepts them, or the rows it shows after 15 seconds when it never does: a wait that is a value. */
+function rowsOrShown(
+  ready: (rows: RowDetails[]) => boolean,
+): Promise<RowDetails[]> {
+  return rowsWhen(ready, 15_000).catch(() =>
+    rowDetails('local', VOLUMES).then(shown => shown ?? []),
+  );
+}
+
 /** Whether `rows` hold the view's reference row `sentinel`: a negative read needs it, since an empty view lists no row at all. */
 function drawnWith(rows: readonly RowDetails[], sentinel: string): boolean {
   return rows.some(each => each.label === sentinel);
@@ -315,7 +324,9 @@ describe('the Dev Volumes view (card containers-167)', function () {
       [UNIQUE]: 'true',
       [REPOSITORY]: 'https://example.com/team/app.git',
     });
-    const rows = await listing(volume);
+    const rows = await rowsOrShown(shown =>
+      shown.some(each => each.label === volume),
+    );
     const own = rows.find(each => each.label === volume);
     deepStrictEqual(
       {
@@ -358,7 +369,7 @@ describe('the Dev Volumes view (card containers-167)', function () {
         `AC-15: the creation times of the last try: ${stamps.join(' ')}`,
       );
     }
-    const rows = await rowsWhen(shown =>
+    const rows = await rowsOrShown(shown =>
       names.every(label => shown.some(each => each.label === label)),
     );
     deepStrictEqual(
@@ -382,7 +393,7 @@ describe('the Dev Volumes view (card containers-167)', function () {
       [UNIQUE]: 'false',
     });
     const names = [unlabelled, repository, notUnique];
-    const rows = await rowsWhen(shown =>
+    const rows = await rowsOrShown(shown =>
       names.every(label => shown.some(each => each.label === label)),
     );
     deepStrictEqual(
