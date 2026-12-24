@@ -67,7 +67,7 @@ function editChoiceOf(
 ): {label: string} & EditChoice {
   const configPath = target.configFile.path;
   const name = [configPath.slice(configPath.lastIndexOf('/') + 1)];
-  return sshOuter === undefined
+  return sshOuter === undefined || sshOuter !== undefined
     ? {
         label: failureText('S158', name, translate),
         action: 'editLocally',
