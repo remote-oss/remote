@@ -74,6 +74,7 @@ describe('the dotfiles block in a container of an SSH host (card #5942, F-1007 A
 
   /** The container of the window's folder on the host's engine, and what the block left in it. */
   async function reading(folder: string): Promise<{
+    container: string;
     order: string[];
     marker: string;
     target: string;
@@ -100,6 +101,7 @@ describe('the dotfiles block in a container of an SSH host (card #5942, F-1007 A
       return hostEngine.inHost('docker', 'exec', container, 'sh', '-c', script);
     }
     return {
+      container,
       order: (await inContainer(`cat ${ORDER_FILE}`))
         .split('\n')
         .filter(line => line !== ''),
@@ -112,7 +114,7 @@ describe('the dotfiles block in a container of an SSH host (card #5942, F-1007 A
     };
   }
 
-  it('F-1007 AC-23 (c5713-ssh-dotfiles): Reopen in Container from a window on the SSH host clones the repository into the container of the host’s engine, runs the install script between the post-create and post-start commands and writes the marker, and Rebuild Container does the same again', async () => {
+  it('F-1007 AC-23 (c5713-ssh-dotfiles): Reopen in Container from a window on the SSH host clones the repository into the container of the host’s engine, runs the install script between the post-create and post-start commands and writes the marker, and Rebuild Container, which makes a new container, does the same again', async () => {
     const hostEngine = engineHost();
     const folder = `/home/engine/${NAME}`;
     await hostEngine.inHost('rm', '-rf', folder);
@@ -152,10 +154,12 @@ describe('the dotfiles block in a container of an SSH host (card #5942, F-1007 A
         marker: 'marker',
         target: 'target',
       };
+      const {container: firstContainer, ...firstReading} = first;
+      const {container: rebuiltContainer, ...rebuiltReading} = rebuilt;
       deepStrictEqual(
-        [first, rebuilt],
-        [done, done],
-        `the order file, the marker and the clone after the reopen and after the rebuild: ${JSON.stringify([first, rebuilt])}`,
+        [firstReading, rebuiltReading, rebuiltContainer !== firstContainer],
+        [done, done, true],
+        `the order file, the marker and the clone after the reopen and after the rebuild, and whether the rebuild made a new container: ${JSON.stringify([first, rebuilt])}`,
       );
     } finally {
       await closeWindow(NAME).catch(() => undefined);
