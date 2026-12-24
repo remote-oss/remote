@@ -8,7 +8,6 @@ import {
   containersStorage,
   variable,
 } from '../windows/harness.ts';
-import {editorFolderOf} from '../windows/editor-folder.ts';
 import {openFolderWindow} from '../windows/folder-windows.ts';
 import {waitForDialog} from '../windows/renderer.ts';
 import {
@@ -254,8 +253,8 @@ describe('the Compose project of a configuration (card containers-143)', functio
         },
         {
           added: [true],
-          last: editorFolderOf(path.join(storage, added[0] ?? 'none')),
-          dbLast: editorFolderOf(path.join(storage, added[0] ?? 'none')),
+          last: path.join(storage, added[0] ?? 'none'),
+          dbLast: path.join(storage, added[0] ?? 'none'),
           dbLocalFolder: false,
         },
       );
