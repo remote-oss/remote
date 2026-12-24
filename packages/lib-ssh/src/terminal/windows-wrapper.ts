@@ -48,6 +48,35 @@ try {
   $text = Get-Content -LiteralPath $argvFile -Raw -Encoding UTF8
   $items = [string[]]@(ConvertFrom-Json -InputObject $text | ForEach-Object { $_ })
   $line = ToCommandLine ($items | Select-Object -Skip 1)
+  $probe = $items[0]
+  foreach ($variant in @('E-call-operator', 'A-wait-passthru', 'B-passthru-waitprocess', 'C-waitforexit', 'D-poll-hasexited')) {
+    Stamp ('variant ' + $variant + ' begin')
+    $code = ''
+    try {
+      if ($variant -eq 'A-wait-passthru') {
+        $q = Start-Process -FilePath $probe -ArgumentList '-V' -NoNewWindow -Wait -PassThru
+        $code = $q.ExitCode
+      } elseif ($variant -eq 'B-passthru-waitprocess') {
+        $q = Start-Process -FilePath $probe -ArgumentList '-V' -NoNewWindow -PassThru
+        $null = $q.Handle
+        Wait-Process -Id $q.Id
+        $code = $q.ExitCode
+      } elseif ($variant -eq 'C-waitforexit') {
+        $q = Start-Process -FilePath $probe -ArgumentList '-V' -NoNewWindow -PassThru
+        $q.WaitForExit()
+        $code = $q.ExitCode
+      } elseif ($variant -eq 'D-poll-hasexited') {
+        $q = Start-Process -FilePath $probe -ArgumentList '-V' -NoNewWindow -PassThru
+        $null = $q.Handle
+        while (-not $q.HasExited) { Start-Sleep -Milliseconds 10 }
+        $code = $q.ExitCode
+      } else {
+        & $probe -V
+        $code = $LASTEXITCODE
+      }
+    } catch { $code = 'error ' + $_.Exception.Message }
+    Stamp ('variant ' + $variant + ' end exit ' + [string]$code)
+  }
   Stamp 'before-start-process'
   if ($line.Length -eq 0) {
     $process = Start-Process -FilePath $items[0] -NoNewWindow -Wait -PassThru
