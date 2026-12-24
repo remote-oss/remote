@@ -10,6 +10,7 @@ import {
   withLogTail,
   withoutStamp,
 } from './harness.ts';
+import {handledResolves, resolveErrorsOf} from './resolve-errors.ts';
 
 describe('withLogTail', () => {
   it('tooling-90: a message with no log lines is the message', () => {
@@ -234,6 +235,49 @@ describe('stoppedWindowLogs (card #4047)', () => {
     deepStrictEqual(
       stoppedWindowLogs(path.join(folder, 'none.log'), undefined, 0),
       'extension host log since the write: not readable; main log since the write: not readable',
+    );
+  });
+});
+
+describe('the resolve errors of a renderer log', () => {
+  function LINE(error: string): string {
+    return `2026-12-23 11:56:27.579 [error] [resolveAuthority(wsl,45)] returned an error ${error}`;
+  }
+
+  it('tooling-91: each WSL resolve line gives its object, with or without a message, and a line that is not JSON is unparsed', () => {
+    deepStrictEqual(
+      resolveErrorsOf([
+        'unrelated',
+        LINE('{"code":"NotAvailable","detail":true}'),
+        LINE(
+          '{"code":"NotAvailable","message":"Unknown distro: x","detail":false}',
+        ),
+        '[resolveAuthority(ssh,3)] returned an error {"code":"NotAvailable"}',
+        LINE('not json'),
+      ]),
+      [
+        {code: 'NotAvailable', detail: true},
+        {code: 'NotAvailable', message: 'Unknown distro: x', detail: false},
+        {code: 'unparsed'},
+      ],
+    );
+  });
+
+  it('tooling-91: the resolves are handled when there are some and every one after the skipped ones is a handled NotAvailable', () => {
+    const handled = LINE(
+      '{"code":"NotAvailable","message":"Unknown distro: x","detail":true}',
+    );
+    const unhandled = LINE('{"code":"NotAvailable","detail":false}');
+    deepStrictEqual(
+      [
+        handledResolves([]),
+        handledResolves([handled, handled]),
+        handledResolves([unhandled, handled]),
+        handledResolves([unhandled, handled], 1),
+        handledResolves([unhandled], 1),
+        handledResolves([handled, LINE('{"code":"Unknown"}')]),
+      ],
+      [false, true, false, true, false, false],
     );
   });
 });

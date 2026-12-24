@@ -3,6 +3,7 @@ import {closeWindow, rendererLines, waitFor} from '../windows/harness.ts';
 import {setUserSetting} from '../windows/folder-windows.ts';
 import {setWorkspaceTrust} from '../windows/trust-setting.ts';
 import {openAddress} from '../windows/explorer-folders.ts';
+import {handledResolves} from '../windows/resolve-errors.ts';
 import {
   dialogOf,
   pageText,
@@ -18,9 +19,6 @@ import {
 const CORE_NO_RESOLVER =
   'Failed to connect to the remote extension host server (Error: No remote extension installed to resolve no-such-family.)';
 
-/** Core's renderer line for a resolve that ended in a handled NotAvailable. */
-const HANDLED = 'returned an error {"code":"NotAvailable","detail":true}';
-
 /** What window `label` shows once its resolve of `address` has ended as a handled failure of the WSL resolver. */
 async function handledEnd(
   address: string,
@@ -29,7 +27,7 @@ async function handledEnd(
   await openAddress(address, label);
   await waitFor(
     `the handled NotAvailable line of ${label}`,
-    () => rendererLines(label).some(line => line.includes(HANDLED)),
+    () => handledResolves(rendererLines(label)),
     90_000,
   );
   const toasts = await toastsOnceSettled(label);

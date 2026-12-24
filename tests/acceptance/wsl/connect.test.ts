@@ -1,10 +1,5 @@
 import {deepStrictEqual} from 'node:assert';
-import {
-  inWindow,
-  reloadWindow,
-  waitFor,
-  wslTerminalText,
-} from '../windows/harness.ts';
+import {reloadWindow} from '../windows/harness.ts';
 import {openAddress} from '../windows/explorer-folders.ts';
 import {changedKeys, extensionStateOf} from '../windows/global-state.ts';
 import {
@@ -23,43 +18,8 @@ import {
   running,
   terminate,
 } from './wsl-windows-support.ts';
-import {dialogOf, toastFacts} from '../windows/renderer.ts';
-
-/**
- * The WSL log of window `name`, as WSL: Show Log replays it into the terminal: the lines it adds to the launch's copy of the
- * terminal, since the log reaches the copy only once its terminal is shown.
- */
-async function wslLogOf(name: string): Promise<string[]> {
-  const mark = wslTerminalText().length;
-  await inWindow(name, 'remote-wsl.showLog').catch(() => undefined);
-  await waitFor(
-    `the WSL log of window ${name}`,
-    () => Promise.resolve(wslTerminalText().length > mark),
-    30_000,
-  ).catch(() => undefined);
-  return wslTerminalText()
-    .slice(mark)
-    .split('\r\n')
-    .filter(line => line !== '');
-}
-
-/** The unknown-distro notices window `label` shows, with their button counts, once one is there. */
-async function unknownNotices(
-  label: string,
-): Promise<Array<{message: string; buttons: number}>> {
-  let facts: Array<{message: string; buttons: number}> = [];
-  await waitFor(
-    `the unknown-distro notice in ${label}`,
-    async () => {
-      facts = (await toastFacts(label).catch(() => []))
-        .filter(each => each.message.startsWith('Unknown distro'))
-        .map(each => ({message: each.message, buttons: each.buttons.length}));
-      return facts.length > 0;
-    },
-    120_000,
-  );
-  return facts;
-}
+import {dialogOf} from '../windows/renderer.ts';
+import {folderRead, unknownNotices, wslLogOf} from './wsl-rows.ts';
 
 describe('the WSL connect (card #5226)', function () {
   this.timeout(900_000);
@@ -230,19 +190,7 @@ describe('the WSL connect (card #5226)', function () {
       terminate(ubuntu2);
       await reloadWindow(label, CONNECT_MILLISECONDS);
       const indicator = await connectedTo(label, authority);
-      let read = 'never tried';
-      await waitFor(
-        `window ${label} to read its folder through the distro`,
-        async () => {
-          read = await inWindow(label, 'acceptance.agent.statFolder').then(
-            () => 'read',
-            (caught: unknown) =>
-              caught instanceof Error ? caught.message : String(caught),
-          );
-          return read === 'read';
-        },
-        120_000,
-      ).catch(() => undefined);
+      const read = await folderRead(label);
       deepStrictEqual(
         {
           indicator: indicator.includes(indicatorFor(ubuntu2)),

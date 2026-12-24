@@ -1848,6 +1848,7 @@ export function launchesOf(root: string): Launch[] {
       files: [
         'add-distro.test.ts',
         'channel-contract.test.ts',
+        'connect-held.test.ts',
         'connect.test.ts',
         'detached-readout.test.ts',
         'distros.test.ts',
