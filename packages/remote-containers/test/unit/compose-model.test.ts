@@ -78,7 +78,7 @@ describe('the Compose model of a configuration (F-0413, brief-compose §2.1)', (
     const script: Script = {outcome: printed('services: {}')};
     const none = await read(script, []);
     const some = await read(script);
-    const said = 'compose: config runs in /w';
+    const said = 'config runs in /w';
     deepStrictEqual(
       {
         none: [none.directories, none.lines.includes(said)],

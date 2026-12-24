@@ -161,7 +161,7 @@ export async function composeModelOf(
   const {logger} = ports;
   const inWorkspace = request.files.length === 0;
   if (inWorkspace) {
-    logger.debug(`compose: config runs in ${request.workspaceFolder}`);
+    logger.debug(`config runs in ${request.workspaceFolder}`);
   }
   const outcome = await ports.runCompose(configArguments(request), {
     cancellation: request.cancellation,
