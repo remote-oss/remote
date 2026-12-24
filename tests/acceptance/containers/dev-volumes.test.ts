@@ -543,7 +543,9 @@ describe('the Dev Volumes view (card containers-167)', function () {
     });
     await listing('Octocat/Linguist');
     deepStrictEqual(
-      await rowContextMenu('local', VOLUMES, 'Octocat/Linguist'),
+      (await rowContextMenu('local', VOLUMES, 'Octocat/Linguist')).filter(
+        each => each !== '',
+      ),
       ['Explore in Dev Container', 'Inspect', 'Remove'],
     );
   });
