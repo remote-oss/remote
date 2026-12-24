@@ -937,7 +937,7 @@ export function containerLifecycleOf(dependencies: {
       mountGitWorktreeCommonDir: request.mountGitWorktreeCommonDir,
       features: request.features,
       mounts: [
-        ...(request.cacheVolume
+        ...(true
           ? [
               composeResolution.kind === 'ready' ||
               request.composeWorkspaceMount !== undefined
