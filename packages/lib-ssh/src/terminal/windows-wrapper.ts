@@ -50,10 +50,12 @@ try {
   $line = ToCommandLine ($items | Select-Object -Skip 1)
   Stamp 'before-start-process'
   if ($line.Length -eq 0) {
-    $process = Start-Process -FilePath $items[0] -NoNewWindow -Wait -PassThru
+    $process = Start-Process -FilePath $items[0] -NoNewWindow -PassThru
   } else {
-    $process = Start-Process -FilePath $items[0] -ArgumentList $line -NoNewWindow -Wait -PassThru
+    $process = Start-Process -FilePath $items[0] -ArgumentList $line -NoNewWindow -PassThru
   }
+  $null = $process.Handle
+  Wait-Process -InputObject $process
   Stamp 'after-start-process'
   $status = $process.ExitCode
 } catch {

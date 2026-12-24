@@ -122,3 +122,40 @@ export function runWrapper(
     rmSync(folder, {recursive: true, force: true});
   }
 }
+
+/** The status the wrapper leaves, and its own exit, over `command` run as the program with its arguments. */
+export function runWrapperOver(
+  shell: string,
+  command: string[],
+  constrained = false,
+): {status: string | null; error: string | null; exit: number | null} {
+  const folder = mkdtempSync(path.join(tmpdir(), 'wrapper-'));
+  try {
+    const argvFile = path.join(folder, 'argv.json');
+    const statusFile = path.join(folder, 'status');
+    writeFileSync(argvFile, JSON.stringify(command), 'utf8');
+    const wrapped = windowsWrapperCommand(argvFile, statusFile);
+    const finished = spawnSync(
+      shell,
+      constrained
+        ? [
+            '-NoProfile',
+            '-NonInteractive',
+            '-EncodedCommand',
+            Buffer.from(
+              `${CONSTRAINED}\n${windowsWrapperScript(argvFile, statusFile)}`,
+              'utf16le',
+            ).toString('base64'),
+          ]
+        : wrapped.shellArgs,
+      {encoding: 'utf8'},
+    );
+    return {
+      status: contentOf(statusFile),
+      error: contentOf(`${statusFile}.error`),
+      exit: finished.status,
+    };
+  } finally {
+    rmSync(folder, {recursive: true, force: true});
+  }
+}
