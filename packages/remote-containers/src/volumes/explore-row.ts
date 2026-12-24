@@ -29,15 +29,28 @@ export interface ExploreRowPorts {
   cancellation: AbortSignal;
 }
 
-/** The raw Docker name of the volume a command was given, or none when the argument is not a volume row. */
-export function volumeNameOf(argument: unknown): string | undefined {
+/** The raw Docker name of the volume a command was given when its row is of one of `kinds`, or none. */
+function rowVolumeOf(
+  argument: unknown,
+  kinds: readonly string[],
+): string | undefined {
   const record = recordOf(argument);
   return typeof record?.id === 'string' &&
     record.id !== '' &&
     typeof record.viewItem === 'string' &&
-    record.viewItem.split(' ').some(kind => VOLUME_KINDS.includes(kind))
+    record.viewItem.split(' ').some(kind => kinds.includes(kind))
     ? record.id
     : undefined;
+}
+
+/** The raw Docker name of the volume a command was given, or none when the argument is not a volume row. */
+export function volumeNameOf(argument: unknown): string | undefined {
+  return rowVolumeOf(argument, VOLUME_KINDS);
+}
+
+/** The raw Docker name of the volume a command was given when the row is a `devVolume` one, never a unique volume's. */
+export function plainVolumeNameOf(argument: unknown): string | undefined {
+  return rowVolumeOf(argument, ['devVolume']);
 }
 
 /** Why the engine could not tell that `volumeName` exists, or none when it exists. */

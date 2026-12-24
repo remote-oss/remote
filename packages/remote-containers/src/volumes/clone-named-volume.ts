@@ -16,8 +16,17 @@ import {type DevContainerVolume, volumePayloadOf} from './volume-payload.ts';
 import {type NamedVolumeFact} from './clone-volume.ts';
 import {folderDefaultOf} from './volume-name-rules.ts';
 
+/** What cloning into a volume already chosen needs of the editor and the engine, over the clone command's ports. */
+export interface IntoVolumePorts extends CloneCommandPorts {
+  /** The folder-name box, prefilled with `defaultFolder`: the accepted value, which may be empty, or `undefined` when the box closed. */
+  folderName(defaultFolder: string): Promise<string | undefined>;
+  /** What this window is connected to, when it is a volume workspace: the clone that opened it. */
+  currentClone():
+    {repositoryPath: string; volumeName: string; folder: string} | undefined;
+}
+
 /** What the named-volume command needs of the editor and the engine, over the clone command's ports. */
-export interface NamedVolumeCommandPorts extends CloneCommandPorts {
+export interface NamedVolumeCommandPorts extends IntoVolumePorts {
   /** The named volumes the pick lists: their Docker names and creation dates, as the engine gives them. */
   namedVolumes(): Promise<readonly NamedVolumeFact[]>;
   /** The user's pick of a volume: an existing name, `null` to create a new one, or `undefined` when the pick closed. */
@@ -30,11 +39,6 @@ export interface NamedVolumeCommandPorts extends CloneCommandPorts {
   volumeExists(name: string): Promise<boolean>;
   /** The modal that a volume name that exists already ends the attempt with. */
   volumeAlreadyExists(): Promise<void>;
-  /** The folder-name box, prefilled with `defaultFolder`: the accepted value, which may be empty, or `undefined` when the box closed. */
-  folderName(defaultFolder: string): Promise<string | undefined>;
-  /** What this window is connected to, when it is a volume workspace: the clone that opened it. */
-  currentClone():
-    {repositoryPath: string; volumeName: string; folder: string} | undefined;
 }
 
 /** The volume payload of a named target: the picked volume and folder, named literally. */
@@ -84,16 +88,46 @@ export async function cloneInNamedVolume(
     await ports.volumeAlreadyExists();
     return;
   }
+  await cloneIntoVolume(
+    ports,
+    source,
+    volumeName,
+    windowIsCloneOf(ports, source, volumeName),
+  );
+}
+
+/** Whether this window is already connected to the clone of `source` in `volumeName` at a folder: the check both commands pass. */
+function windowIsCloneOf(
+  ports: IntoVolumePorts,
+  source: CloneSource,
+  volumeName: string,
+): (folder: string) => boolean {
+  return folder => {
+    const current = ports.currentClone();
+    return (
+      current?.repositoryPath === source.repositoryPath &&
+      current.volumeName === volumeName &&
+      current.folder === folder
+    );
+  };
+}
+
+/**
+ * The part of the command that both ways of choosing a volume share, once the source and the volume are known: the
+ * folder-name box, the check `alreadyThere` makes of the folder it gives, and the reload into the volume. It creates no
+ * volume and writes no label.
+ */
+async function cloneIntoVolume(
+  ports: IntoVolumePorts,
+  source: CloneSource,
+  volumeName: string,
+  alreadyThere: (folder: string) => boolean,
+): Promise<void> {
   const folder = await ports.folderName(folderDefaultOf(source));
   if (folder === undefined || folder === '') {
     return;
   }
-  const current = ports.currentClone();
-  if (
-    current?.repositoryPath === source.repositoryPath &&
-    current.volumeName === volumeName &&
-    current.folder === folder
-  ) {
+  if (alreadyThere(folder)) {
     ports.logger.info('the window is connected to this clone already');
     return;
   }
@@ -105,4 +139,28 @@ export async function cloneInNamedVolume(
   );
   await ports.recordTyped(volumePayloadOf(target));
   await ports.reload(volumeWindowUriOf(target));
+}
+
+/**
+ * Clone Repository in Volume on the row of a Dev Volumes view: the row's volume is the volume, so the volume questions
+ * are not asked. A call without the row of a volume that holds a named clone does nothing.
+ */
+export async function cloneInRowVolume(
+  ports: IntoVolumePorts,
+  cancellation: AbortSignal,
+  volumeName: string | undefined,
+): Promise<void> {
+  if (volumeName === undefined) {
+    return;
+  }
+  const source = await givenSourceOf(ports, cancellation);
+  if (source === undefined) {
+    return;
+  }
+  await cloneIntoVolume(
+    ports,
+    source,
+    volumeName,
+    windowIsCloneOf(ports, source, volumeName),
+  );
 }

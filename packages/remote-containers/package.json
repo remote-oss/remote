@@ -294,6 +294,11 @@
         "category": "Dev Containers"
       },
       {
+        "command": "remote-containers.cloneInVolume",
+        "title": "%commands.cloneInVolume.title%",
+        "category": "Dev Containers"
+      },
+      {
         "command": "remote-containers.inspectVolume",
         "title": "%commands.inspectVolume.title%",
         "category": "Dev Containers"
@@ -597,6 +602,10 @@
           "when": "false"
         },
         {
+          "command": "remote-containers.cloneInVolume",
+          "when": "false"
+        },
+        {
           "command": "remote-containers.openRepositoryInUniqueVolume",
           "when": "!hideConnectCommands && remoteName =~ /^(dev-container|attached-container|exec|k8s-container|apple-container|wsl|ssh-remote|tunnel)?$/ && !remote-containers:standingDown"
         },
@@ -864,6 +873,11 @@
           "command": "remote-containers.inspectVolumeFromViewlet",
           "group": "volumes_1_general@2",
           "when": "!hideConnectCommands && (view == dockerVolumes || view == vscode-containers.views.volumes) && viewItem == volume && !remote-containers:standingDown"
+        },
+        {
+          "command": "remote-containers.cloneInVolume",
+          "group": "1_volumes@1",
+          "when": "view == devVolumes && viewItem =~ /(^| )devVolume( |$)/ && !remote-containers:standingDown"
         },
         {
           "command": "remote-containers.inspectInBasicDevContainer",

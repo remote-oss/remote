@@ -3,7 +3,11 @@ import type {
   EngineHost,
   EngineRunOutcome,
 } from '../../src/engine/engine-host.ts';
-import {exploreRowOf, volumeNameOf} from '../../src/volumes/explore-row.ts';
+import {
+  exploreRowOf,
+  plainVolumeNameOf,
+  volumeNameOf,
+} from '../../src/volumes/explore-row.ts';
 import {
   inspectTargetOf,
   inspectWindowUriOf,
@@ -152,5 +156,24 @@ describe('Explore in Dev Container on a Dev Volumes row (card #3830)', () => {
     await command({id: 'c1', label: 'c1', viewItem: 'container'});
     await command(undefined);
     deepStrictEqual(events, []);
+  });
+});
+
+describe('the volume of a plain Dev Volumes row (card #6097, F-0904 AC-4)', () => {
+  it('F-0904 AC-4 (c6097-plain-row): a devVolume row, alone or among other tokens, names its volume, and a unique volume’s row, a container row and no row do not', () => {
+    deepStrictEqual(
+      [
+        plainVolumeNameOf({id: 'plain', label: 'plain', viewItem: 'devVolume'}),
+        plainVolumeNameOf({
+          id: 'plain',
+          label: 'plain',
+          viewItem: 'devVolume other',
+        }),
+        plainVolumeNameOf(VOLUME_ROW),
+        plainVolumeNameOf({id: 'c1', label: 'c1', viewItem: 'container'}),
+        plainVolumeNameOf(undefined),
+      ],
+      ['plain', 'plain', undefined, undefined, undefined],
+    );
   });
 });

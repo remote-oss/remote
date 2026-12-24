@@ -2,6 +2,7 @@ import {deepStrictEqual} from 'node:assert';
 import {MemorySink} from 'lib-log/testing/memory-sink';
 import {
   cloneInNamedVolume,
+  cloneInRowVolume,
   type NamedVolumeCommandPorts,
 } from '../../src/volumes/clone-named-volume.ts';
 import type {NamedVolumeFact} from '../../src/volumes/clone-volume.ts';
@@ -32,6 +33,25 @@ const NAMED_ANSWERS: NamedAnswers = {
   folder: 'r',
   current: undefined,
 };
+
+/** The folder box and the connected clone, answering as `answers` say and recording into `calls`. */
+function folderPortsOf(
+  answers: NamedAnswers,
+  calls: string[],
+): Pick<NamedVolumeCommandPorts, 'folderName' | 'currentClone'> {
+  return {
+    folderName: defaultFolder => {
+      calls.push(
+        `folder ${defaultFolder} -> ${JSON.stringify(answers.folder)}`,
+      );
+      return Promise.resolve(answers.folder);
+    },
+    currentClone: () => {
+      calls.push('current');
+      return answers.current;
+    },
+  };
+}
 
 /** Runs the command over ports that answer as `changes` says, and gives what it did, in order. */
 async function runWith(
@@ -68,16 +88,7 @@ async function runWith(
       calls.push('collision');
       return Promise.resolve();
     },
-    folderName: defaultFolder => {
-      calls.push(
-        `folder ${defaultFolder} -> ${JSON.stringify(answers.folder)}`,
-      );
-      return Promise.resolve(answers.folder);
-    },
-    currentClone: () => {
-      calls.push('current');
-      return answers.current;
-    },
+    ...folderPortsOf(answers, calls),
   };
   await cloneInNamedVolume(ports, new AbortController().signal);
   return {calls, logLines: sink.lines.map(line => line.message)};
@@ -263,5 +274,59 @@ describe('Clone Repository in Named Container Volume, up to the reload (card con
         ['engine', 'pick'],
       ],
     );
+  });
+});
+
+/** Runs Clone Repository in Volume over a row of `volume`, with the clone's answers `changes` give, and gives what it did, in order. */
+async function runRow(
+  volume: string | undefined,
+  changes: Partial<NamedAnswers> = {},
+): Promise<string[]> {
+  const answers: NamedAnswers = {...NAMED_ANSWERS, ...changes};
+  const calls: string[] = [];
+  await cloneInRowVolume(
+    {
+      ...cloneCommandPortsOf(answers, calls, new MemorySink()),
+      ...folderPortsOf(answers, calls),
+    },
+    new AbortController().signal,
+    volume,
+  );
+  return calls;
+}
+
+describe('Clone Repository in Volume on the row of a volume (card #6097, F-0904)', () => {
+  it('F-0904 AC-8 (c6097-row-clone): the row’s volume is the volume, so only the source and the folder are asked, and the window reloads into that volume', async () => {
+    deepStrictEqual(await runRow('data'), [
+      'engine',
+      'pick',
+      'precheck https://github.com/o/r typed',
+      'folder r -> "r"',
+      'current',
+      `typed ${TARGET}`,
+      `reload r ${TARGET}`,
+    ]);
+  });
+
+  it('F-0904 AC-20 (c6097-escape): Escape at the folder box ends the action with no record and no reload', async () => {
+    deepStrictEqual((await runRow('data', {folder: undefined})).slice(-1), [
+      'folder r -> undefined',
+    ]);
+  });
+
+  it('F-0904 AC-20 (c6097-empty): an emptied folder box accepted ends the action with no record and no reload', async () => {
+    deepStrictEqual((await runRow('data', {folder: ''})).slice(-1), [
+      'folder r -> ""',
+    ]);
+  });
+
+  it('F-0904 AC-34 (c6097-nested): a nested folder name reaches the recorded payload whole', async () => {
+    deepStrictEqual((await runRow('data', {folder: 'a/b'})).slice(-2, -1), [
+      `typed ${TARGET.replace('"folder":"r"', '"folder":"a/b"')}`,
+    ]);
+  });
+
+  it('F-0904 AC-8 (c6097-no-volume): a call that names no volume asks nothing', async () => {
+    deepStrictEqual(await runRow(undefined), []);
   });
 });

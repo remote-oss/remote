@@ -65,6 +65,7 @@ import {runFromPalette} from '../windows/palette.ts';
 import {installBrowser, openedUrls} from '../windows/web-ui-support.ts';
 import {
   clonedVolumes,
+  bootstrapContainers,
   containersWith,
   dockerLines,
   FOLDER as REPOSITORY_FOLDER,

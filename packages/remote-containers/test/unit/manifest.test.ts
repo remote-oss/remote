@@ -1256,6 +1256,47 @@ describe('the manifest', () => {
     );
   });
 
+  it('F-0904 AC-4 (c6097-manifest): Clone Repository in Volume has its title and category, no palette entry, and one menu entry, first of the volumes group, whose clause matches a devVolume row and a unique volume’s not', () => {
+    const contributes = MANIFEST.contributes as {
+      commands: Array<Record<string, unknown>>;
+      menus: Record<string, Array<Record<string, unknown>>>;
+    };
+    const command = 'remote-containers.cloneInVolume';
+    const [entry] =
+      contributes.menus['view/item/context']?.filter(
+        each => each.command === command,
+      ) ?? [];
+    const clause = /viewItem =~ \/(.*?)\//.exec(String(entry?.when))?.[1];
+    deepStrictEqual(
+      [
+        contributes.commands.find(each => each.command === command),
+        readJson('package.nls.json')['commands.cloneInVolume.title'],
+        contributes.menus.commandPalette?.find(
+          each => each.command === command,
+        ),
+        entry,
+        ['devVolume', 'uniqueDevVolume'].map(item =>
+          new RegExp(clause ?? '').test(item),
+        ),
+      ],
+      [
+        {
+          command,
+          title: '%commands.cloneInVolume.title%',
+          category: 'Dev Containers',
+        },
+        'Clone Repository in Volume',
+        {command, when: 'false'},
+        {
+          command,
+          group: '1_volumes@1',
+          when: 'view == devVolumes && viewItem =~ /(^| )devVolume( |$)/ && !remote-containers:standingDown',
+        },
+        [true, false],
+      ],
+    );
+  });
+
   it('F-0204 AC-1, AC-2: Install Docker in WSL has its title and category, the palette clause of a local Windows window, and no other menu entry', () => {
     const contributes = MANIFEST.contributes as {
       commands: Array<Record<string, unknown>>;
@@ -2175,6 +2216,11 @@ describe('the manifest', () => {
         ],
         [
           {
+            command: 'remote-containers.cloneInVolume',
+            group: '1_volumes@1',
+            when: 'view == devVolumes && viewItem =~ /(^| )devVolume( |$)/ && !remote-containers:standingDown',
+          },
+          {
             command: 'remote-containers.inspectInBasicDevContainer',
             group: '1_volume@2',
             when: 'view == devVolumes && viewItem =~ /(^| )(devVolume|uniqueDevVolume)( |$)/ && !remote-containers:standingDown',
@@ -2251,7 +2297,7 @@ describe('the manifest', () => {
         clauses.every(clause => clause.endsWith(` && ${STANDING_DOWN}`)),
         JSON.stringify(VIEW_PARTS.views).includes('standingDown'),
       ],
-      [46, true, false],
+      [47, true, false],
     );
   });
 
