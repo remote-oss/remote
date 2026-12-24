@@ -62,7 +62,7 @@ export function matchDistro(
   }
   return {
     kind: 'match',
-    registeredName: folded.name,
+    registeredName: typedName,
     version: folded.version,
     isDefault: folded.isDefault,
   };
