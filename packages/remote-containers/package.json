@@ -967,7 +967,7 @@
           "id": "targetsContainers",
           "name": "%views.targetsContainers.name%",
           "group": "targets@2",
-          "when": "!hideConnectCommands",
+          "when": "!hideConnectCommands && !remoteName",
           "remoteName": [
             "dev-container",
             "attached-container",
