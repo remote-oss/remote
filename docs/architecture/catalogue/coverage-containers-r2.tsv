@@ -787,15 +787,15 @@ F-0418.AC-15	acceptance
 F-0418.AC-16	acceptance	
 F-0418.AC-17	acceptance	
 F-0418.AC-18	open	(c3030-anonymous), (c3032-anonymous)
-F-0418.AC-19	todo	
-F-0418.AC-20	todo	
+F-0418.AC-19	open	(c6047-named-volume), (c6047-compose-named-volume)
+F-0418.AC-20	acceptance	
 F-0418.AC-21	acceptance	
 F-0418.AC-22	todo	
 F-0418.AC-23	acceptance	
 F-0418.AC-24	acceptance	
 F-0418.AC-25	acceptance	
 F-0418.AC-26	todo	
-F-0418.AC-27	todo	
+F-0418.AC-27	acceptance	
 F-0418.AC-28	acceptance	
 F-0418.AC-29	acceptance	
 F-0418.AC-30	acceptance	
@@ -807,7 +807,7 @@ F-0418.AC-35	open	(c3030-label), (c3032-label)
 F-0418.AC-36	open	(c3030-label), (c3032-label)
 F-0418.AC-37	acceptance	
 F-0418.AC-38	acceptance	
-F-0418.AC-39	todo	
+F-0418.AC-39	acceptance	
 F-0418.AC-40	acceptance	
 F-0418.AC-41	acceptance	
 F-0506.AC-1	acceptance	
