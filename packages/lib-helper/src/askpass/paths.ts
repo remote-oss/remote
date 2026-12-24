@@ -37,6 +37,6 @@ export function launcherPath(runtimeFolder: string, text: string): string {
   return path.join(
     runtimeFolder,
     LAUNCHER_FOLDER,
-    `rh-askpass-${digestOf(text)}`,
+    `rh-ask-${digestOf(text)}`,
   );
 }
