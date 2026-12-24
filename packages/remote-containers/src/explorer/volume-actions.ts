@@ -109,7 +109,13 @@ export function removeVolumeOf(
     if (name === undefined) {
       return;
     }
-    if (containersMounting(name, await ports.containers()).length > 0) {
+    const listed = await ports.containers();
+    if (
+      containersMounting(name, listed).length > 0 ||
+      listed.some(
+        container => container.labels['vsch.local.repository.volume'] === name,
+      )
+    ) {
       await ports.inform(filled(translate, VOLUME_TEMPLATES.S394, [name]));
       return;
     }
