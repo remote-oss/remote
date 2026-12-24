@@ -187,7 +187,7 @@ export function eventStoreOf<Event extends TimedEvent>(options: {
         : [
             {
               session: owner,
-              events: eventsIn(files.read(path.join(folder, name))),
+              events: eventsIn(files.read(path.posix.join(folder, name))),
             },
           ];
     });
@@ -215,7 +215,7 @@ export function eventStoreOf<Event extends TimedEvent>(options: {
     const claims: string[] = [];
     const foldBefore = now() - FOLD_AFTER;
     for (const name of files.names(folder)) {
-      const file = path.join(folder, name);
+      const file = path.posix.join(folder, name);
       const owner = ownerOf(name);
       const modified = files.modified(file);
       if (modified === undefined || modified > foldBefore || name === ownName) {
@@ -228,7 +228,7 @@ export function eventStoreOf<Event extends TimedEvent>(options: {
       if (owner === undefined) {
         continue;
       }
-      const claim = path.join(folder, `${owner}.claim-${files.random()}`);
+      const claim = path.posix.join(folder, `${owner}.claim-${files.random()}`);
       try {
         files.rename(file, claim);
       } catch {
@@ -244,7 +244,7 @@ export function eventStoreOf<Event extends TimedEvent>(options: {
   /** Writes this window's events whole, under a temporary name renamed over its file, then ends what it folded. */
   function write(claims: readonly string[]): void {
     files.makeFolder(folder);
-    const file = path.join(folder, ownName);
+    const file = path.posix.join(folder, ownName);
     const temporary = `${file}.tmp-${files.random()}`;
     files.write(temporary, JSON.stringify({events: [...own.values()]}));
     files.rename(temporary, file);
