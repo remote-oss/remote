@@ -73,6 +73,11 @@ export type FolderWatcher = (
 /** A watch that is never called and holds nothing. */
 const NO_WATCH = {dispose: () => undefined};
 
+/** The watch of status files that have none to watch. */
+function watchNothing(): {dispose(): void} {
+  return NO_WATCH;
+}
+
 /** The files that carry the status of a login terminal's ssh, and the wrapper that writes it. */
 export interface StatusFiles {
   /** A new file's path in a folder that only this user can reach. */
@@ -92,7 +97,7 @@ export interface StatusFiles {
 const NO_STATUS_FILES: StatusFiles = {
   create: () => undefined,
   take: () => undefined,
-  watch: () => NO_WATCH,
+  watch: watchNothing,
   wrap: (file, invocation) => ({
     shellPath: invocation.program,
     shellArgs: invocation.arguments,
@@ -132,7 +137,7 @@ export function nodeStatusFiles(
     },
     watch: (file, onStatus) => {
       if (platform !== 'win32') {
-        return NO_WATCH;
+        return watchNothing();
       }
       let stopped = false;
       const folder = watchFolder(dirname(file), () => {
