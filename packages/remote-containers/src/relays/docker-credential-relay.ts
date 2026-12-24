@@ -46,7 +46,7 @@ function entriesOf(
   if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
     for (const [registry, entry] of Object.entries(value)) {
       const picked = pick(entry);
-      if (typeof picked === 'string' && picked !== '') {
+      if (typeof picked === 'string') {
         entries.set(registry, picked);
       }
     }
