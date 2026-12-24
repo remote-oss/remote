@@ -508,7 +508,11 @@ describe('the reconnection loop of a window whose host stops answering (card #27
       process.stdout.write(
         `${name} log since the kill:\n${connectionLog({withTimes: true})
           .slice(mark)
-          .filter(line => !line.includes('Searched for ssh in'))
+          .filter(
+            line =>
+              !line.includes('Searched for ssh in') &&
+              !line.includes('] [remote] '),
+          )
           .slice(0, 400)
           .join('\n')}\n`,
       );
