@@ -9,6 +9,7 @@ import {
   type SerializedUri,
   serializedUriOf,
   windowOriginOf,
+  windowPayloadOf,
 } from '../../src/authority/payload.ts';
 
 const CONFIG_PATH = '/home/u/p/.devcontainer/devcontainer.json';
@@ -674,6 +675,31 @@ describe('the remote origin of a window reached through an outer hop (card #5613
         'linux',
       ),
       {kind: 'remote', authority: 'tunnel+mytunnel', folder: '/home/u/p'},
+    );
+  });
+});
+
+describe('the payload of a dev container window’s authority', () => {
+  it('F-1302 AC-4: a window nested in another remote gives its own segment, cut at the @ or %40 core splits the chain at', () => {
+    deepStrictEqual(
+      [
+        windowPayloadOf('dev-container+7b7d'),
+        windowPayloadOf('dev-container+7b7d@ssh-remote+devbox'),
+        windowPayloadOf('dev-container+7b7d%40ssh-remote+devbox'),
+        windowPayloadOf('dev-container+7b7d@wsl+Ubuntu@ssh-remote+devbox'),
+      ],
+      ['7b7d', '7b7d', '7b7d', '7b7d'],
+    );
+  });
+
+  it('F-1302 AC-4: another authority, or none, gives no payload', () => {
+    deepStrictEqual(
+      [
+        windowPayloadOf('ssh-remote+devbox'),
+        windowPayloadOf('wsl+Ubuntu'),
+        windowPayloadOf(undefined),
+      ],
+      [undefined, undefined, undefined],
     );
   });
 });

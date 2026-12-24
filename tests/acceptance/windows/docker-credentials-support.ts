@@ -5,7 +5,7 @@
  * container holds of the write.
  */
 
-import {spawn} from 'node:child_process';
+import {execFile, spawn} from 'node:child_process';
 import {
   chmodSync,
   cpSync,
@@ -16,12 +16,15 @@ import {
   writeFileSync,
 } from 'node:fs';
 import path from 'node:path';
+import {promisify} from 'node:util';
 import {docker, printedInTerminal, terminalOutput} from './attach-support.ts';
 import {variable} from './harness.ts';
 import {
   compileWindowsProgram,
   windowsRelaySource,
 } from './windows-stand-ins.ts';
+
+const execFileAsync = promisify(execFile);
 
 /** The label of the launch whose editor has the run's own home and Docker configuration folder. */
 export const credentialsLaunch = 'containers-creds';
@@ -209,7 +212,7 @@ async function containerEntry(
   return {mode, owner};
 }
 
-/** The `.docker/config.json` in `home` of the container: its mode, owner and text; none when it is not there. */
+/** The `.docker/config.json` in `home` of the container: its mode, owner and text, exactly as it is, with every line feed; none when it is not there. */
 export async function containerDockerFile(
   containerId: string,
   home: string,
@@ -218,7 +221,12 @@ export async function containerDockerFile(
   const entry = await containerEntry(containerId, file);
   return entry === undefined
     ? undefined
-    : {...entry, text: await docker('exec', containerId, 'cat', file)};
+    : {
+        ...entry,
+        text: (
+          await execFileAsync('docker', ['exec', containerId, 'cat', file])
+        ).stdout,
+      };
 }
 
 /** The `.docker` folder in `home` of the container: its mode and owner; none when it is not there. */
