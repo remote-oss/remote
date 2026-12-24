@@ -1,7 +1,11 @@
 import {deepStrictEqual} from 'node:assert';
 import {spawnSync} from 'node:child_process';
+import {mkdtempSync, symlinkSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {delimiter, join} from 'node:path';
 import {gunzipSync} from 'node:zlib';
 import {FakeClock} from 'lib-helper/testing/fake-clock';
+import {UNDECODED_SCRIPT_STATUS} from 'lib-host';
 import {
   commandsFor,
   decodingOf,
@@ -31,6 +35,41 @@ const AWKWARD =
 function shOutput(commands: string): string {
   return spawnSync('/bin/sh', [], {input: commands}).stdout.toString();
 }
+
+/** A script long enough to be several lines of base64, each line of it different. */
+const LONG = `${Array.from({length: 300}, (entry, line) => `echo ran ${String((line * 7919) % 1000)}`).join('\n')}\n`;
+
+/** The first executable called `name` on this process's PATH. */
+function executablePath(name: string): string {
+  const found = spawnSync('/bin/sh', ['-c', `command -v ${name}`])
+    .stdout.toString()
+    .trim();
+  return found;
+}
+
+/** What a real `sh` prints for `commands`, on a PATH that has `sh` and `gzip` and no `base64`. */
+function shOutputWithoutBase64(commands: string): string {
+  const folder = mkdtempSync(join(tmpdir(), 'no-base64-'));
+  for (const name of ['sh', 'gzip']) {
+    symlinkSync(executablePath(name), join(folder, name));
+  }
+  return spawnSync('/bin/sh', [], {
+    input: commands,
+    env: {PATH: [folder].join(delimiter)},
+  }).stdout.toString();
+}
+
+/** The commands of a run of `script` whose compressed text `damage` has changed. */
+function damagedRun(script: string, damage: (text: string) => string): string {
+  const text = compressedLines(script).join('\n');
+  return commandsFor('d1', {...COMPRESSED, script}).replace(text, damage(text));
+}
+
+const NOTHING_RAN = [
+  'd1:start',
+  `d1:end ${String(UNDECODED_SCRIPT_STATUS)}`,
+  '',
+];
 
 describe('a script sent compressed (card #6010)', () => {
   describe('the text', () => {
@@ -104,6 +143,36 @@ describe('a script sent compressed (card #6010)', () => {
         'from the inputm2:end 0',
         '',
       ]);
+    });
+
+    it('runs nothing and ends with the status of an undecoded script when one character of the text is changed', () => {
+      deepStrictEqual(
+        shOutput(
+          damagedRun(LONG, text => {
+            const position = text.lastIndexOf('\n') - 10;
+            return `${text.slice(0, position)}${text[position] === 'A' ? 'B' : 'A'}${text.slice(position + 1)}`;
+          }),
+        ).split('\n'),
+        NOTHING_RAN,
+      );
+    });
+
+    it('runs nothing and ends with the status of an undecoded script when the text is cut short', () => {
+      deepStrictEqual(
+        shOutput(
+          damagedRun(LONG, text => text.slice(0, text.lastIndexOf('\n'))),
+        ).split('\n'),
+        NOTHING_RAN,
+      );
+    });
+
+    it('runs nothing and ends with the status of an undecoded script on a host that has no base64', () => {
+      deepStrictEqual(
+        shOutputWithoutBase64(
+          commandsFor('d1', {...COMPRESSED, script: LONG}),
+        ).split('\n'),
+        NOTHING_RAN,
+      );
     });
 
     it('leaves no variable of its own in the session once the run has ended', () => {

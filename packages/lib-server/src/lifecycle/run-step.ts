@@ -3,12 +3,13 @@
  * script's output becomes a value.
  */
 
-import type {
-  ChannelFailure,
-  HostChannel,
-  Interpreter,
-  ScriptInput,
-  SessionLock,
+import {
+  type ChannelFailure,
+  type HostChannel,
+  type Interpreter,
+  type ScriptInput,
+  type SessionLock,
+  UNDECODED_SCRIPT_STATUS,
 } from 'lib-host';
 import {
   type BootstrapRequest,
@@ -93,15 +94,15 @@ export async function runStep(
   }
   const interpreter = interpreterOf(channel);
   const lines: string[] = [];
+  const sentCompressed =
+    interpreter === 'posixShell' &&
+    COMPRESSED_STEPS.has(request.step) &&
+    CHANNELS_WITH_GZIP.has(channel);
   const outcome = await channel.runScript(
     {
       script: scriptFor(request, interpreter, parameters),
       interpreter,
-      ...(interpreter === 'posixShell' &&
-      COMPRESSED_STEPS.has(request.step) &&
-      CHANNELS_WITH_GZIP.has(channel)
-        ? {compressed: true}
-        : {}),
+      ...(sentCompressed ? {compressed: true} : {}),
       environment: options.environment ?? {},
       ...(secretVariables.length === 0 ? {} : {secretVariables}),
       input: options.input ?? {kind: 'text', text: ''},
@@ -119,6 +120,15 @@ export async function runStep(
     return {kind: 'channelFailed', failure: outcome.failure};
   }
   const parsed = parseResult(lines);
+  if (
+    sentCompressed &&
+    !('block' in parsed) &&
+    outcome.status === UNDECODED_SCRIPT_STATUS
+  ) {
+    options.onLine?.(
+      `the host could not decode the compressed ${request.step} script (status ${String(outcome.status)})`,
+    );
+  }
   return 'block' in parsed
     ? {kind: 'result', block: parsed.block, exitStatus: outcome.status}
     : {kind: 'noResultBlock', exitStatus: outcome.status};

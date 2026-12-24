@@ -45,6 +45,12 @@ export interface SessionLock {
   action: 'open' | 'release';
 }
 
+/**
+ * The status of a run whose compressed script could not be decoded on the host: nothing ran. It is the one a shell
+ * gives a command it cannot run, less two, so that no script of ours ends with it.
+ */
+export const UNDECODED_SCRIPT_STATUS = 125;
+
 /** A script to run on the remote side. */
 export interface ScriptRequest {
   script: string;

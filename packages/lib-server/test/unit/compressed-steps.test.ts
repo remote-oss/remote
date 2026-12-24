@@ -3,6 +3,7 @@ import {
   RecordingChannel,
   type ScriptAnswer,
 } from 'lib-host/testing/recording-channel';
+import {UNDECODED_SCRIPT_STATUS} from 'lib-host';
 import {probe, RESULT_BEGIN, RESULT_END, runStep} from '../../src/index.ts';
 import {parametersFor, single} from './fake-host.ts';
 
@@ -25,21 +26,40 @@ function probeBlock(...tools: string[]): string[] {
 function channelOf(
   answers: ReadonlyArray<readonly string[]>,
   platform: 'linux' | 'windows' = 'linux',
+  later: {lines: readonly string[]; status: number} = {
+    lines: [RESULT_BEGIN, 'status=Ok', RESULT_END],
+    status: 0,
+  },
 ): RecordingChannel {
   const interpreter = platform === 'windows' ? 'powershell' : 'posixShell';
-  const plain = [RESULT_BEGIN, 'status=Ok', RESULT_END];
   return new RecordingChannel({
     identity: 'h',
     platformHint: platform,
-    scripts: [...answers, ...Array.from({length: 8}, () => plain)].map(
-      (lines): ScriptAnswer => ({
-        interpreter,
-        matches: () => true,
-        lines,
-        ending: {kind: 'exit', status: 0},
-      }),
-    ),
+    scripts: [
+      ...answers.map(lines => ({lines, status: 0})),
+      ...Array.from({length: 8}, () => later),
+    ].map(({lines, status}): ScriptAnswer => ({
+      interpreter,
+      matches: () => true,
+      lines,
+      ending: {kind: 'exit', status},
+    })),
   });
+}
+
+/** The lines the log receives from `step`, run on a host that has `gzip` and answers it with `later`. */
+async function loggedFor(
+  tools: string,
+  later: {lines: readonly string[]; status: number},
+): Promise<string[]> {
+  const channel = channelOf([probeBlock(tools)], 'linux', later);
+  await probe(channel, parametersFor(), NEVER_CANCELLED);
+  const logged: string[] = [];
+  await runStep(channel, single('start'), parametersFor(), {
+    cancellation: NEVER_CANCELLED,
+    onLine: line => logged.push(line),
+  });
+  return logged;
 }
 
 /** Whether each of `steps` is asked to go compressed, when run on `channel` after the probe `tools`. */
@@ -112,5 +132,33 @@ describe('the steps sent compressed (card #6010)', () => {
     const channel = channelOf([probeBlock('gzip=yes')], 'windows');
     await probe(channel, parametersFor(), NEVER_CANCELLED);
     deepStrictEqual(await compressedAfter(channel, ['cleanup']), [undefined]);
+  });
+
+  describe('a script the host could not decode', () => {
+    const NOTHING_RAN = {lines: [], status: UNDECODED_SCRIPT_STATUS};
+
+    it('is logged with its step and status, when the run ended with that status and no block', async () => {
+      deepStrictEqual(await loggedFor('gzip=yes', NOTHING_RAN), [
+        'the host could not decode the compressed start script (status 125)',
+      ]);
+    });
+
+    it('is not logged for a script that was sent as it is', async () => {
+      deepStrictEqual(await loggedFor('gzip=no', NOTHING_RAN), []);
+    });
+
+    it('is not logged for another status, which is the script’s own', async () => {
+      deepStrictEqual(await loggedFor('gzip=yes', {lines: [], status: 1}), []);
+    });
+
+    it('is not logged when the script printed its block', async () => {
+      deepStrictEqual(
+        await loggedFor('gzip=yes', {
+          lines: [RESULT_BEGIN, 'status=Ok', RESULT_END],
+          status: UNDECODED_SCRIPT_STATUS,
+        }),
+        [RESULT_BEGIN, 'status=Ok', RESULT_END],
+      );
+    });
   });
 });
