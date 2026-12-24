@@ -542,6 +542,74 @@ describe('The recovery container (card containers-160, part A)', function () {
     );
   });
 
+  it('F-0410 AC-19, F-0401 AC-14 (c5965-recovery-reopen): in the recovery window Reopen in Container is in the Palette and not in the remote indicator, and it builds the volume’s tree again with an edit made there and no new clone, failing with the same dialog', async () => {
+    await startClone(repository.url);
+    const failed = await waitForDialog(FIRST, 900_000);
+    await recover(FIRST);
+    const palette = (
+      await paletteRows(FIRST, 'Dev Containers: Reopen in Container')
+    ).includes('Dev Containers: Reopen in Container');
+    void inWindow(FIRST, 'workbench.action.remote.showMenu').catch(
+      () => undefined,
+    );
+    await waitForQuickPick(FIRST, 30_000);
+    const indicator = (await quickPickRows(FIRST)).some(
+      entry => entry.label === 'Reopen in Container',
+    );
+    await pressEscape(FIRST);
+    const volume = await volumeOf(repository.url);
+    const [recovery = ''] = await recoveryContainers(volume);
+    const image = await inspected(recovery, '{{.Config.Image}}');
+    // An edit of the working tree, never committed, which the build that follows must find in the volume.
+    await execFileAsync('docker', [
+      'exec',
+      recovery,
+      'sh',
+      '-c',
+      `echo c5965 > /workspaces/${FIRST}/c5965-edit.txt`,
+    ]);
+    const mark = containersLog().length;
+    await startInWindow(FIRST, 'remote-containers.reopenInContainer');
+    const again = await waitForDialog(FIRST, 900_000);
+    const lines = containersLogSince(mark);
+    const edit = await execFileAsync('docker', [
+      'run',
+      '--rm',
+      '--entrypoint',
+      'cat',
+      '-v',
+      `${volume}:/workspaces`,
+      image,
+      `/workspaces/${FIRST}/c5965-edit.txt`,
+    ]);
+    await closeWindow(FIRST);
+    deepStrictEqual(
+      {
+        palette,
+        indicator,
+        openedAsItIs: lines.some(line =>
+          line.includes(
+            `the folder /workspaces/${FIRST} holds files already and is opened as it is`,
+          ),
+        ),
+        cloned: lines.some(line => /\bclone\b.*--/.test(line)),
+        edit: edit.stdout.trim(),
+        buttons: again.buttons,
+        details: again.details,
+      },
+      {
+        palette: true,
+        indicator: false,
+        openedAsItIs: true,
+        cloned: false,
+        edit: 'c5965',
+        buttons: cloneFailureButtons(),
+        details: failed.details,
+      },
+      `the log of the retry: ${JSON.stringify(lines.slice(-40))}`,
+    );
+  });
+
   it('F-0410 AC-29: a stopped recovery container is restarted on its own image after the bootstrap image setting changed', async () => {
     const volume = await volumeOf(repository.url);
     const [container] = await recoveryContainers(volume);
