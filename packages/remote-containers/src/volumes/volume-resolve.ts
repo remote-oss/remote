@@ -297,7 +297,7 @@ async function externalContainer(
     outcome = await ports.prepareOnHost(request, external.text);
   }
   if (outcome.kind !== 'ready') {
-    if (inBootstrap) {
+    if (!inBootstrap) {
       await removeBootstrap(ports, bootstrap);
     }
     return {kind: 'notReady', outcome};
