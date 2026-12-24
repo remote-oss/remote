@@ -154,7 +154,7 @@ export async function reloadIntoContainer(
       family: 'dev-container',
       target: {
         payload,
-        ...(request.outer === undefined ? {} : {outer: request.outer}),
+        ...{},
       },
       rawHostString: payload,
     }),
