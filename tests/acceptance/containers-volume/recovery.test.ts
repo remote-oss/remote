@@ -224,6 +224,29 @@ async function volumeOf(source: string): Promise<string> {
   return String((await clonedVolumes(source))[0]?.split(' ')[0]);
 }
 
+/** What `command` prints in `container`, trimmed; `failed` when it exits otherwise. */
+async function ranIn(container: string, ...command: string[]): Promise<string> {
+  return execFileAsync('docker', ['exec', container, ...command]).then(
+    ({stdout}) => stdout.trim(),
+    () => 'failed',
+  );
+}
+
+/** Whether container `container` is running, read until it has stopped or a minute has passed; `removed` when it is gone. */
+async function waitForStopped(container: string): Promise<string> {
+  const until = Date.now() + 60_000;
+  let state = await inspected(container, '{{.State.Running}}').catch(
+    () => 'removed',
+  );
+  while (state === 'true' && Date.now() < until) {
+    await new Promise(resolve => setTimeout(resolve, 1000));
+    state = await inspected(container, '{{.State.Running}}').catch(
+      () => 'removed',
+    );
+  }
+  return state;
+}
+
 /** What `docker inspect` prints for `container` through the Go template `format`. */
 async function inspected(container: string, format: string): Promise<string> {
   const {stdout} = await execFileAsync('docker', [
@@ -665,6 +688,68 @@ describe('The recovery container (card containers-160, part A)', function () {
         edit: 'c5965',
         buttons: cloneFailureButtons(),
         details: failed.details,
+      },
+      `the log of the retry: ${JSON.stringify(lines.slice(-40))}`,
+    );
+  });
+
+  it('F-0410 AC-30 (c6021-fixed-reopen): a Dockerfile fixed in the recovery container and not committed, then Reopen in Container, builds from the edit with no clone, connects as the repository’s dev container with the edit still in the workspace, and stops the recovery container without removing it', async () => {
+    await startClone(repository.url);
+    await waitForDialog(FIRST, 900_000);
+    await recover(FIRST);
+    const volume = await volumeOf(repository.url);
+    const [recovery = ''] = await recoveryContainers(volume);
+    // The fix and an edit of the working tree, neither committed, which the build that follows must find in the volume.
+    await execFileAsync('docker', [
+      'exec',
+      recovery,
+      'sh',
+      '-c',
+      `printf 'FROM mcr.microsoft.com/devcontainers/javascript-node:22\\nRUN touch /c6021-built\\n' > /workspaces/${FIRST}/.devcontainer/Dockerfile && echo c6021 > /workspaces/${FIRST}/c6021-edit.txt`,
+    ]);
+    const mark = containersLog().length;
+    await startInWindow(FIRST, 'remote-containers.reopenInContainer');
+    // A retry that does not connect is read below by the comparison, not waited for longer.
+    await connectedToContainer(FIRST, 300_000).catch(() => undefined);
+    const [built = ''] = (
+      await execFileAsync('docker', [
+        'ps',
+        '-q',
+        '--filter',
+        `volume=${volume}`,
+      ])
+    ).stdout
+      .split('\n')
+      .filter(each => each !== '' && !recovery.startsWith(each));
+    const lines = containersLogSince(mark);
+    const title = (await windowTitle(FIRST)).includes(
+      `${FIRST} [Dev Container`,
+    );
+    const state = await waitForStopped(recovery);
+    const reading = {
+      title,
+      openedAsItIs: lines.some(line =>
+        line.includes(
+          `the folder /workspaces/${FIRST} holds files already and is opened as it is`,
+        ),
+      ),
+      volumes: (await clonedVolumes(repository.url)).map(
+        entry => entry.split(' ')[0],
+      ),
+      built: await ranIn(built, 'sh', '-c', 'test -e /c6021-built && echo yes'),
+      edit: await ranIn(built, 'cat', `/workspaces/${FIRST}/c6021-edit.txt`),
+      recovery: state,
+    };
+    await closeWindow(FIRST);
+    deepStrictEqual(
+      reading,
+      {
+        title: true,
+        openedAsItIs: true,
+        volumes: [volume],
+        built: 'yes',
+        edit: 'c6021',
+        recovery: 'false',
       },
       `the log of the retry: ${JSON.stringify(lines.slice(-40))}`,
     );
