@@ -383,25 +383,40 @@ describe('the Dev Volumes view (card containers-167)', function () {
     );
   });
 
-  it('F-0904 AC-22 (c6071-outside): volumes made outside the extension, with no label, with a repository label and no unique one, and with unique=false, are rows with their raw names and the file-symlink-directory icon', async () => {
+  it('F-0904 AC-22 (c6071-outside): volumes made outside the extension, with no label, with a repository label and no unique one, and with unique=false, are rows with their raw names, and one with the repository label and unique=true is the row of an extension-made volume, owner/repo, all with the file-symlink-directory icon', async () => {
     await new Promise(resolve => setTimeout(resolve, 1500));
+    const github = 'https://github.com/Octocat/Linguist';
     const unlabelled = await volumeMade('c6071-outside-none');
     const repository = await volumeMade('c6071-outside-repository', {
-      [REPOSITORY]: 'https://github.com/Octocat/Linguist',
+      [REPOSITORY]: github,
     });
     const notUnique = await volumeMade('c6071-outside-not-unique', {
+      [REPOSITORY]: github,
       [UNIQUE]: 'false',
     });
-    const names = [unlabelled, repository, notUnique];
+    await volumeMade('c6071-outside-unique', {
+      [REPOSITORY]: github,
+      [UNIQUE]: 'true',
+    });
+    // The unique one is the row an extension-made volume with these labels shows (c167-labels): owner/repo.
+    const labels = [unlabelled, repository, notUnique, 'Octocat/Linguist'];
     const rows = await rowsOrShown(shown =>
-      names.every(label => shown.some(each => each.label === label)),
+      labels.every(label => shown.some(each => each.label === label)),
     );
     deepStrictEqual(
-      names.map(name => {
-        const own = rows.find(each => each.label === name);
-        return {label: own?.label, icon: own?.icon};
+      labels.map(label => {
+        const own = rows.find(each => each.label === label);
+        return {
+          label: own?.label,
+          description: own?.description,
+          icon: own?.icon,
+        };
       }),
-      names.map(name => ({label: name, icon: 'file-symlink-directory'})),
+      labels.map(label => ({
+        label,
+        description: '',
+        icon: 'file-symlink-directory',
+      })),
     );
   });
 
