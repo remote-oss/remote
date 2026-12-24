@@ -38,6 +38,7 @@ import {sshStartedLine} from '../diagnostics/log-content.ts';
 import {goesOnAfterLoginTimeout} from './connection-request.ts';
 import {
   clientRefusal,
+  isProxiedTimeoutLine,
   CONNECT_WAIT_TIMEOUT,
   ofClassification,
   UNANSWERED_QUESTION,
@@ -174,9 +175,17 @@ export function openTerminalConnectionStep(
           return;
         }
         finished = true;
-        takeDown();
-        disposeTerminal();
-        settle({kind: 'failed', failure});
+        // No process of the attempt is left running once the dialog shows, and the question stays open until then.
+        void terminal.endRecorded().then(detail => {
+          if (detail !== undefined) {
+            dependencies.logger.warn(
+              `the processes of the login were not all ended: ${detail}`,
+            );
+          }
+          takeDown();
+          disposeTerminal();
+          settle({kind: 'failed', failure});
+        });
       }
 
       function onAbort(): void {
@@ -191,6 +200,7 @@ export function openTerminalConnectionStep(
         connectWaitMilliseconds(waitSettings),
         {
           onQuestion: text => {
+            terminal.recordProcesses();
             asking.questions?.onQuestion(text);
           },
           onUnreachable: () => {
@@ -306,6 +316,16 @@ export function openTerminalConnectionStep(
             dependencies.recordHint(hint);
           });
           fail(ofClassification(refusal));
+          return;
+        }
+        // The terminal of a Windows client stays open while a jump host's own ssh waits at a held question, so ssh's last
+        // word on a timed-out hop ends the attempt, not the terminal's end.
+        if (!finished && isProxiedTimeoutLine(line)) {
+          fail(
+            ofClassification(
+              classify(lines, undefined, 'connection', 'terminal'),
+            ),
+          );
           return;
         }
         if (

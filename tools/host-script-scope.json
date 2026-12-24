@@ -92,10 +92,11 @@
       ]
     },
     "packages/remote-ssh/test/unit/login-terminal.test.ts": {
-      "rows": 1,
+      "rows": 2,
       "windowsBranch": [
         "runs PowerShell on an encoded script on Windows, with the arguments of ssh in a JSON file beside the status file and the environment as it was",
-        "runs ssh as the terminal’s own process where the editor gives no status files"
+        "runs ssh as the terminal’s own process where the editor gives no status files",
+        "F-2310 AC-10 (card #5919): the machine has a port on Windows only"
       ]
     },
     "tools/acceptance-keys.test.ts": {

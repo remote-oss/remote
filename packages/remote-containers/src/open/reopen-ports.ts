@@ -57,6 +57,13 @@ interface WindowPort {
   workspaceFile(): {scheme: string; fsPath: string; path: string} | undefined;
   /** The editor's URI for a local file, as the payload writes it. */
   serializedFile(file: string): SerializedUri;
+  /**
+   * The window URI Reopen in Container opens in a Recovery Container window: the volume's own clone, which builds the
+   * volume's working tree as it is. None in any other window.
+   */
+  recoveryRetry(): string | undefined;
+  /** Opens the window URI `uri` in this window. */
+  reopenAt(uri: string): PromiseLike<unknown>;
 }
 
 /** The Docker checks, over the package's engine. */

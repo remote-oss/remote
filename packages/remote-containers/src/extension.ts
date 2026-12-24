@@ -324,6 +324,7 @@ import {hostGitConfigOf} from './personalization/host-git-config.ts';
 import {readHostKnownHosts} from './personalization/known-hosts-copy.ts';
 import {agentRelayKind, hostAgentPath} from './relays/agent-relay.ts';
 import {connectToDisplay} from './relays/net-host-end.ts';
+import {sshRelayPartsOf} from './relays/ssh-gnupg.ts';
 import {gpgRelayKind, type GpgRelayDependencies} from './relays/gpg-relay.ts';
 import {
   hostAgentExtraSocket,
@@ -356,7 +357,10 @@ import {runHostProgram} from './volumes/host-program.ts';
 import {precheck} from './volumes/precheck.ts';
 import {sourceRowsOf} from './volumes/source-pick.ts';
 import {githubOfferOf, pickGithubRepository} from './volumes/github-source.ts';
-import {openRecoveryContainer} from './volumes/recovery-open.ts';
+import {
+  openRecoveryContainer,
+  recoveryRetryUriOf,
+} from './volumes/recovery-open.ts';
 import {
   isRecoveryLog,
   leaveRecoveryLog,
@@ -364,7 +368,10 @@ import {
   takeRecoveryLog,
 } from './volumes/recovery-log.ts';
 import {recordRecoveryPick, recoveryPicked} from './volumes/recovery-record.ts';
-import {recoveryConfigFileOf} from './volumes/recovery-container.ts';
+import {
+  recoveryConfigFileOf,
+  recoveryWindowTargetOf,
+} from './volumes/recovery-container.ts';
 import {volumeTargetOf, windowOnVolume} from './volumes/volume-payload.ts';
 import {
   type AttachPicker,
@@ -1145,6 +1152,11 @@ function effectiveSetting(entry: SettingEntry): unknown {
   );
 }
 
+/** Where this machine starts a process: its platform and its temporary folder. */
+function spawnPlacement(): {platform: NodeJS.Platform; temporary: string} {
+  return {platform: process.platform, temporary: os.tmpdir()};
+}
+
 /** The home folder of the host's Docker configuration: the user's profile on Windows, else the home of the editor's user. */
 function dockerHome(): string {
   return dockerHomeOf(process.platform, {
@@ -1171,7 +1183,7 @@ function hostGnupgPorts(): HostGnupgPorts {
   return {host: {home: os.homedir(), environment: process.env}};
 }
 
-/** What a relay to one of the host's GnuPG sockets needs of this machine; the socket's path and the user's notice are the kind's. */
+/** What a relay to one of this machine's GnuPG sockets needs of it; the socket's path and the user's notice are the kind's. */
 function gnupgRelayDependencies(
   logger: Logger,
   hostSocketPath: GpgRelayDependencies['hostSocketPath'],
@@ -1613,7 +1625,8 @@ export async function activate(
       overrideStoreOf(context.globalStorageUri.fsPath),
       environment,
       logger,
-      ...(volume === undefined ? [] : [volume.rewrite]),
+      volume?.rewrite,
+      volume === undefined ? path.delimiter : undefined,
     );
   }
   /** The clone's trust confirmation over the editor: the profile's record, its modal, and our page about it. */
@@ -1990,8 +2003,9 @@ export async function activate(
             }
           : {}),
         engineFor: file =>
-          withEnvironment(nodeEngineHost(file), () =>
-            engineEnvironment(engineSources()),
+          withEnvironment(
+            nodeEngineHost(file, undefined, spawnPlacement()),
+            () => engineEnvironment(engineSources()),
           ),
         dockerPath: () => effectiveSetting(settings.dockerPath),
         dialogs: {
@@ -3119,7 +3133,11 @@ export async function activate(
           window: {
             remoteName: () => vscode.env.remoteName,
             admits: commandId =>
-              admitsWindow(manifest, commandId, vscode.env.remoteName),
+              admitsWindow(manifest, commandId, vscode.env.remoteName, {
+                [contextKeys.isRecoveryContainer.id]:
+                  recoveryWindowTargetOf(vscode.env.remoteAuthority) !==
+                  undefined,
+              }),
             folders: windowFolders,
             workspaceFile: () => {
               const file = vscode.workspace.workspaceFile;
@@ -3128,6 +3146,13 @@ export async function activate(
                 : {scheme: file.scheme, fsPath: file.fsPath, path: file.path};
             },
             serializedFile: over.serializedFile,
+            recoveryRetry: () => recoveryRetryUriOf(vscode.env.remoteAuthority),
+            reopenAt: uri =>
+              vscode.commands.executeCommand(
+                'vscode.openFolder',
+                vscode.Uri.parse(uri),
+                {forceReuseWindow: true},
+              ),
           },
           informModal: text =>
             vscode.window.showInformationMessage(...modalArguments('', text)),
@@ -4866,11 +4891,11 @@ export async function activate(
                           {kind: 'none'},
                           options,
                         )
-                      : nodeEngineHost(route.file).run(
-                          argv,
-                          {kind: 'none'},
-                          options,
-                        ),
+                      : nodeEngineHost(
+                          route.file,
+                          undefined,
+                          spawnPlacement(),
+                        ).run(argv, {kind: 'none'}, options),
                   readText: file => readFile(file, 'utf8'),
                   environment: process.env,
                   logger: logger.child('compose'),
@@ -5054,7 +5079,7 @@ export async function activate(
       hostKnownHosts: () => readHostKnownHosts(os.homedir()),
       randomName: () => randomBytes(8).toString('hex'),
       randomUuid: () => randomUUID(),
-      gpgRelayKind: socketPath =>
+      gpgRelayKind: (socketPath, sshGnupg) =>
         gpgRelayKind(
           {
             ...gnupgRelayDependencies(
@@ -5065,20 +5090,27 @@ export async function activate(
                 void vscode.window.showInformationMessage(
                   displayText('S097', translate, [
                     displayText('gpgAgent', translate),
-                    displayText('localHost', translate),
+                    displayText(
+                      sshGnupg === undefined ? 'localHost' : 'sshHost',
+                      translate,
+                    ),
                     file,
                   ]),
                   displayText('S122', translate),
                 );
               },
             ),
-            launchHost: async cancellation =>
-              (await launchedHostAgent(hostGnupgPorts(), cancellation)).kind ===
-              'launched',
+            ...(sshGnupg === undefined
+              ? {
+                  launchHost: async (cancellation: AbortSignal) =>
+                    (await launchedHostAgent(hostGnupgPorts(), cancellation))
+                      .kind === 'launched',
+                }
+              : sshRelayPartsOf(sshGnupg, 'gpg')),
           },
           socketPath,
         ),
-      keyboxdRelayKind: socketPath =>
+      keyboxdRelayKind: (socketPath, sshGnupg) =>
         gpgRelayKind(
           {
             ...gnupgRelayDependencies(
@@ -5086,10 +5118,14 @@ export async function activate(
               cancellation => hostKeyboxdSocket(hostGnupgPorts(), cancellation),
               () => undefined,
             ),
-            launchHost: async cancellation => {
-              await launchHostKeyboxd(hostGnupgPorts(), cancellation);
-              return true;
-            },
+            ...(sshGnupg === undefined
+              ? {
+                  launchHost: async (cancellation: AbortSignal) => {
+                    await launchHostKeyboxd(hostGnupgPorts(), cancellation);
+                    return true;
+                  },
+                }
+              : sshRelayPartsOf(sshGnupg, 'keyboxd')),
           },
           socketPath,
           'keyboxd',
@@ -5172,6 +5208,13 @@ export async function activate(
       served.missing.includes('resolvers')
         ? false
         : canReopenLocallyOf(vscode.env.remoteAuthority, process.platform),
+    );
+    void vscode.commands.executeCommand(
+      'setContext',
+      contextKeys.isRecoveryContainer.id,
+      served.missing.includes('resolvers')
+        ? false
+        : recoveryWindowTargetOf(vscode.env.remoteAuthority) !== undefined,
     );
     void vscode.commands.executeCommand(
       'setContext',

@@ -8,7 +8,9 @@ import {
   recoveryDecisionOf,
   recoveryIdLabels,
   recoveryTargetOf,
+  recoveryWindowTargetOf,
   recoveryWorkspaceFolderOf,
+  retryTargetOf,
 } from '../../src/volumes/recovery-container.ts';
 import {
   type DevContainerVolume,
@@ -79,6 +81,48 @@ function container(
 }
 
 describe('the recovery container of a volume (card containers-160, brief-recovery-container §2)', () => {
+  it('F-0401 AC-14 (c5965-recovery-window): a window on a recovery target gives it, nested in another remote too, and the volume’s own clone window and any other window give none', () => {
+    const recovery = recoveryTargetOf(CLONE, 'link');
+    if (recovery === undefined) {
+      throw new Error('the clone has no recovery target');
+    }
+    const payload = volumePayloadOf(recovery);
+    deepStrictEqual(
+      [
+        recoveryWindowTargetOf(`dev-container+${payload}`),
+        recoveryWindowTargetOf(`dev-container+${payload}@ssh-remote+devbox`),
+        recoveryWindowTargetOf(`dev-container+${volumePayloadOf(CLONE)}`),
+        recoveryWindowTargetOf('ssh-remote+devbox'),
+        recoveryWindowTargetOf(undefined),
+      ],
+      [recovery, recovery, undefined, undefined, undefined],
+    );
+  });
+
+  it('F-0410 AC-19 (c5965-retry-target): the retry of a recovery window is the clone of the same volume, by its real name, not explored and not a recovery, so the clone opens the folder as it is', () => {
+    const recovery = recoveryTargetOf(CLONE, 'link');
+    if (recovery === undefined) {
+      throw new Error('the clone has no recovery target');
+    }
+    const retry = retryTargetOf(recovery);
+    deepStrictEqual(
+      [retry, 'recovery' in retry, recovery.recovery, recovery.inspectVolume],
+      [
+        {
+          kind: 'volume',
+          repositoryPath: 'https://github.com/o/r',
+          volumeName: recovery.volumeName,
+          folder: 'r',
+          inspectVolume: false,
+          context: 'remote',
+        },
+        false,
+        true,
+        true,
+      ],
+    );
+  });
+
   it('F-0501 AC-24: the target is the volume named for real, with no clone, to be inspected and marked as the recovery container, on the same engine', () => {
     const name = uniqueVolumeName(
       cloneSourceOf('https://github.com/o/r', 'typed') as never,

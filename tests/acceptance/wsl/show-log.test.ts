@@ -24,6 +24,7 @@ import {
   pressEscape,
   rememberPage,
   rememberPageAt,
+  quickPickOf,
   waitForQuickPick,
 } from '../windows/renderer.ts';
 import {evaluateAt} from '../windows/page-protocol.ts';
@@ -141,6 +142,65 @@ async function folderless(name: string): Promise<string> {
   return empty;
 }
 
+/** Opens the picker of Connect to WSL using Distro... in window `name` and closes it again: each opening reads the distro list and logs it. */
+async function openedAndClosedPicker(name: string): Promise<void> {
+  await startInWindow(name, 'remote-wsl.connectUsingDistro');
+  await waitForQuickPick(name, 30_000);
+  await pressEscape(name);
+}
+
+/**
+ * Waits until the terminal's copy has more than `known` lines after its first `mark` characters, which the picker's
+ * listing adds when it opens, and gives the lines since. A wait that gives up is not the red: the lines it saw are what
+ * the row compares.
+ */
+async function pickerLinesSince(mark: number, known = 0): Promise<string[]> {
+  await waitFor(
+    'the picker’s lines in the WSL terminal',
+    () => Promise.resolve(linesSince(mark).length > known),
+    30_000,
+  ).catch(() => undefined);
+  return linesSince(mark).map(plain);
+}
+
+/**
+ * Shows the log in window `name`, kills its terminal, shows it again and opens the picker: what the new terminal is,
+ * what it replayed, and whether the picker's lines reached it.
+ */
+async function afterKill(name: string): Promise<{
+  last: string | undefined;
+  count: number;
+  focused: boolean;
+  replayed: string[];
+  later: boolean;
+}> {
+  await inWindow(name, 'workbench.action.terminal.new');
+  await showLog(name);
+  // A wait that gives up is not the red: what the window shows is read as values below.
+  await waitForWslActive(name).catch(() => undefined);
+  await inWindow(name, 'workbench.action.terminal.kill');
+  await waitFor(
+    'the WSL terminal to be gone',
+    async () => !(await terminalNames(name)).includes(TERMINAL),
+    30_000,
+  );
+  const mark = wslTerminalText().length;
+  await showLog(name);
+  await waitForWslActive(name).catch(() => undefined);
+  const names = await terminalNames(name);
+  const focused = (await wslFacts(name)).focused;
+  const replayed = linesSince(mark).map(plain);
+  await openedAndClosedPicker(name);
+  return {
+    last: names.at(-1),
+    count: names.filter(each => each === TERMINAL).length,
+    focused,
+    replayed,
+    later:
+      (await pickerLinesSince(mark, replayed.length)).length > replayed.length,
+  };
+}
+
 describe('the WSL log in a connected WSL window (card #5655, F-6002)', function () {
   this.timeout(900_000);
 
@@ -199,12 +259,17 @@ describe('the WSL log in a connected WSL window (card #5655, F-6002)', function 
       await startInWindow(name, 'workbench.action.remote.showMenu');
       await waitForQuickPick(name, 30_000);
       await chooseQuickPickItem(name, 'Show Log');
-      await waitForWslActive(name);
+      // A wait that gives up is not the red: what it waited for is read below and compared with what the criterion says.
+      await waitForWslActive(name).catch(() => undefined);
+      const facts = await wslFacts(name);
       const names = await terminalNames(name);
       const buffer = await terminalBuffer(name);
       deepStrictEqual(
         {
           localLogged: fromLocal.length > 0,
+          panel: facts.panel,
+          active: (facts.active ?? '').startsWith(TERMINAL),
+          focused: facts.focused,
           // A terminal's title changes from '' to the shell's name once the shell starts, so the existing ones are counted, not named.
           existing: names.length - 1,
           added: names.slice(before.length),
@@ -213,6 +278,9 @@ describe('the WSL log in a connected WSL window (card #5655, F-6002)', function 
         },
         {
           localLogged: true,
+          panel: true,
+          active: true,
+          focused: true,
           existing: before.length,
           added: [TERMINAL],
           connectPhases: true,
@@ -320,6 +388,50 @@ describe('the WSL log in a connected WSL window (card #5655, F-6002)', function 
       );
     } finally {
       await closedQuietly(name);
+    }
+  });
+
+  it('F-6002 AC-10 (c5655-after-kill-all): in a local window and in a connected WSL window, after the WSL terminal is killed, WSL: Show Log adds a new empty WSL terminal at the end of the list, with the keyboard focus, and the picker’s line appears in it', async () => {
+    const local = await openFolderWindow(runFolder('c5655-kill-local'));
+    try {
+      const fromLocal = await afterKill(local);
+      const {name} = await connectedWindow('c5655-kill-wsl');
+      const fromConnected = await afterKill(name);
+      deepStrictEqual(
+        [fromLocal, fromConnected],
+        [
+          {last: TERMINAL, count: 1, focused: true, replayed: [], later: true},
+          {last: TERMINAL, count: 1, focused: true, replayed: [], later: true},
+        ],
+      );
+    } finally {
+      await closeWindow(local);
+      await closedQuietly('c5655-kill-wsl');
+    }
+  });
+
+  it('F-6002 AC-8 (c5655-picker-lines): with the WSL terminal open, opening the picker of Connect to WSL using Distro... adds the listing’s lines to it without Show Log running again, and Escape closes the picker', async () => {
+    const name = await openFolderWindow(runFolder('c5655-picker'));
+    try {
+      await showLog(name);
+      await waitForWslActive(name);
+      const before = await terminalNames(name);
+      const mark = wslTerminalText().length;
+      await startInWindow(name, 'remote-wsl.connectUsingDistro');
+      await waitForQuickPick(name, 30_000);
+      const lines = await pickerLinesSince(mark);
+      await pressEscape(name);
+      deepStrictEqual(
+        {
+          added: lines.length > 0,
+          terminals: await terminalNames(name),
+          closed: (await quickPickOf(name)) === undefined,
+        },
+        {added: true, terminals: before, closed: true},
+        lines.join('\n'),
+      );
+    } finally {
+      await closeWindow(name);
     }
   });
 });

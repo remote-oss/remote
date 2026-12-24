@@ -194,6 +194,11 @@ export interface ConnectOptions {
   script?: Parameters<typeof appendScript>[0] | null;
   /** What the row does with window `name` once it is opening, before the wait for its connect or its dialog. */
   during?: (name: string) => Promise<void>;
+  /**
+   * For a failing connect: when the failure dialog does not come in time, the outcome has none, for the row's comparison
+   * to read, and the wait does not throw.
+   */
+  dialogMayBeMissing?: boolean;
 }
 
 /** The time a failing connect has to show its dialog. */
@@ -244,10 +249,14 @@ export async function connectWith<Result>(
         `the failure dialog of ${name}`,
         () => shownFrom(name, mark).length > 0,
         DIALOG_MILLISECONDS,
-      );
+      ).catch((caught: unknown) => {
+        if (options.dialogMayBeMissing !== true) {
+          throw caught;
+        }
+      });
     }
     const dialog = shownFrom(name, mark)[0];
-    if (expectation === 'fails') {
+    if (expectation === 'fails' && dialog !== undefined) {
       await indicatorDisconnects(name);
     }
     return await body(

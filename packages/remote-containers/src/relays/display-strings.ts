@@ -14,6 +14,7 @@ const DISPLAY_TEMPLATES = {
   gpgAgent: 'gpg-agent',
   localHost: 'local',
   wslHost: 'WSL',
+  sshHost: 'SSH',
 } as const;
 
 /** The name of a text of display forwarding. */
