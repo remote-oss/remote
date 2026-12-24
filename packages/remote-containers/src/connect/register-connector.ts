@@ -248,7 +248,7 @@ export async function registerContainerResolver(
       const folder = decodedFolderOf(decoded);
       return (
         sshOuter ??
-        (folder === undefined ? undefined : wslOuterOfFolder(folder))
+        (folder === undefined ? undefined : undefined)
       );
     },
   );
