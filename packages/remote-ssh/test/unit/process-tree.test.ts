@@ -136,6 +136,24 @@ describe('the processes under a Windows login terminal (card #5919)', () => {
     );
   });
 
+  it('F-2310 AC-10: an end that throws for one process, which exited since the listing, still ends the others and is the failure', async () => {
+    const {made, recorded} = await recordedOver([
+      entry(100, 1),
+      entry(101, 100),
+      entry(102, 100),
+    ]);
+    made.port.end = (processId: number) => {
+      if (processId === 101) {
+        throw new Error('no such process');
+      }
+      made.ended.push(processId);
+    };
+    deepStrictEqual(
+      [await recorded.endAll(), made.ended],
+      ['no such process', [102]],
+    );
+  });
+
   it('F-2310 AC-10: a listing that fails at the end is the failure, with nothing ended, whether it threw an error or not', async () => {
     const {made, recorded} = await recordedOver([
       entry(100, 1),

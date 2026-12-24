@@ -129,12 +129,19 @@ export function nodeStatusFiles(
 
 const execFileAsync = promisify(execFile);
 
+/** How long the list of the machine's processes may take: the failure dialog waits for it. */
+const PROCESS_LIST_MILLISECONDS = 10_000;
+
 /** The machine's processes as a login terminal ends them: on Windows, where a terminal leaves a jump host's ssh behind. */
 export function nodeProcessPort(platform: string): ProcessPort | undefined {
   return platform === 'win32'
     ? windowsProcessPort(
         async (program, parameters) =>
-          (await execFileAsync(program, [...parameters])).stdout,
+          (
+            await execFileAsync(program, [...parameters], {
+              timeout: PROCESS_LIST_MILLISECONDS,
+            })
+          ).stdout,
         processId => {
           process.kill(processId);
         },
@@ -147,7 +154,7 @@ export function loginTerminalsOf(
   editor: Pick<typeof vscode, 'window' | 'TerminalExitReason' | 'Uri'>,
   homeFolder: string,
   statusFiles: StatusFiles = NO_STATUS_FILES,
-  processes: ProcessPort | undefined = nodeProcessPort(process.platform),
+  processes?: ProcessPort,
 ): LoginTerminals {
   return {
     open: (invocation, name, reveal) => {

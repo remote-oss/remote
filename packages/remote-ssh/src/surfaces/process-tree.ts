@@ -141,7 +141,11 @@ export function recordedProcessesOf(
         );
         for (const [key, entry] of kept) {
           if (running.has(key)) {
-            port.end(entry.processId);
+            try {
+              port.end(entry.processId);
+            } catch (caught) {
+              failures.push(reasonOf(caught));
+            }
           }
         }
       } catch (caught) {
