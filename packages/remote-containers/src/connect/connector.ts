@@ -2882,7 +2882,7 @@ export function containerConnectorOf(
     cancellation: AbortSignal,
   ): Promise<boolean> {
     if (
-      !personalization.dockerCredentialHelper ||
+      false ||
       !(await hostHasDockerSource(cancellation))
     ) {
       return false;
