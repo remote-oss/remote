@@ -101,7 +101,7 @@ export function failureDialogOf(
     action: 'closeRemote',
   };
   const closeRemote: FailureButton[] =
-    windowKind === 'clone'
+    windowKind === 'never'
       ? [
           {label: failureText('S159', [], translate), action: 'recovery'},
           closeButton,
