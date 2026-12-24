@@ -12,8 +12,9 @@ import {CHECK_MILLISECONDS, type ShutdownRegistry} from './registry.ts';
 export const DRAIN_ACTION = 'drain';
 
 /**
- * How the helper ends: ten seconds after its last lease, once every pending check and lookup is done. A window that is
- * refused while it drains waits for the helper to close as long as a register may take to be answered.
+ * How the helper ends: ten seconds after its last lease, with no check or lookup pending; while one is, it stays whole,
+ * so that a window that comes meanwhile registers in the registry that owes the work. A window that is refused while the
+ * helper drains waits for it to close as long as a register may take to be answered.
  */
 export const SHUTDOWN_END_POLICY = {
   kind: 'delayedCheckAfterLastLease',
@@ -51,6 +52,7 @@ export function createShutdownHandler(
       action === DRAIN_ACTION
         ? registry.drain()
         : Promise.reject(new Error(`the helper has no action ${action}`)),
+    pending: () => registry.pending(),
     onLeasesChanged: leaseIds => {
       registry.leasesChanged(leaseIds);
     },

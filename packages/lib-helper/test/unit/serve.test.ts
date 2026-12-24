@@ -441,6 +441,93 @@ describe('serve', () => {
     );
   });
 
+  const DELAYED_CHECK: EndPolicy = {
+    kind: 'delayedCheckAfterLastLease',
+    milliseconds: 10_000,
+    action: 'stopContainers',
+    actionBound: 12_000,
+  };
+
+  it('a handler with work pending when the policy’s delay runs out, twice, keeps the helper whole: a hello then gets a lease, not ending, and each deferral is traced with its count', async () => {
+    handler.pending = () => true;
+    start(DELAYED_CHECK);
+    const first = await connect();
+    first.connection.close();
+    await settled();
+    clock.advance(10_000);
+    await settled();
+    clock.advance(10_000);
+    await settled();
+    const during = await connect();
+    deepStrictEqual(
+      [
+        during.received.map(message => (message as {type: string}).type),
+        port.isListening(ENDPOINT),
+        traced.filter(line => line.startsWith('the helper stays')),
+        actions,
+      ],
+      [
+        ['welcome'],
+        true,
+        [
+          'the helper stays: its handler has work pending (re-arm 1)',
+          'the helper stays: its handler has work pending (re-arm 2)',
+        ],
+        [],
+      ],
+    );
+  });
+
+  it('a handler that turns idle lets the helper end one delay later by its policy, its action running once and at once', async () => {
+    const calls: string[] = [];
+    let busy = true;
+    handler.pending = () => {
+      calls.push('pending');
+      return busy;
+    };
+    handler.runAction = action => {
+      calls.push(`runAction ${action}`);
+      return Promise.resolve();
+    };
+    start(DELAYED_CHECK);
+    const first = await connect();
+    first.connection.close();
+    await settled();
+    clock.advance(10_000);
+    await settled();
+    busy = false;
+    clock.advance(10_000);
+    await settled();
+    deepStrictEqual(
+      [calls, await ending],
+      [['pending', 'pending', 'runAction stopContainers'], 'policy'],
+    );
+  });
+
+  it('a pending that throws counts as idle: the helper ends at the delay, and logs the failure once', async () => {
+    handler.pending = () => {
+      throw new Error('cannot say');
+    };
+    start(DELAYED_CHECK);
+    const first = await connect();
+    first.connection.close();
+    await settled();
+    clock.advance(10_000);
+    await settled();
+    deepStrictEqual(
+      [
+        await ending,
+        logged.filter(line => line.includes('whether it is busy')),
+        actions,
+      ],
+      [
+        'policy',
+        ['the handler failed to say whether it is busy: cannot say'],
+        ['stopContainers'],
+      ],
+    );
+  });
+
   it('contracts X2: a hello a turn before the end policy would fire is a lease, and the policy does not end the helper', async () => {
     start();
     await settled();

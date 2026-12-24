@@ -4,11 +4,11 @@ import {
   identityLabel,
   type ShutdownReply,
 } from '../../src/shutdown/protocol.ts';
+import type {DockerResult} from '../../src/shutdown/docker-run.ts';
 import {
   CHECK_MILLISECONDS,
   createShutdownRegistry,
   HANDOVER_MILLISECONDS,
-  type DockerResult,
   LOOKUP_ATTEMPTS,
   type ShutdownRegistry,
 } from '../../src/shutdown/registry.ts';
@@ -25,7 +25,9 @@ const OTHER_IDENTITY = {
 
 /** The registry over a fake clock and a fake docker, with what it ran, the container states it read, and what it logged. */
 function scene(
-  answer: (argv: readonly string[]) => DockerResult = () => ({
+  answer: (
+    argv: readonly string[],
+  ) => DockerResult | Promise<DockerResult> = () => ({
     status: 0,
     stdout: '',
   }),
@@ -799,6 +801,104 @@ describe('the shutdown registry (card containers-68)', () => {
     registry.leasesChanged([2]);
     await advance(CHECK_MILLISECONDS);
     deepStrictEqual(runs, [`10s stop ${COFFEE_ID}`]);
+  });
+
+  it('F-0417 POST-1: a lookup still running when another window registers the same identity and names the container finds it held and stops nothing, and the registry is pending until the lookup ends', async () => {
+    const {registry, advance, runs, logs} = scene(argv => ({
+      status: 0,
+      stdout: argv[0] === 'ps' ? listedIds(argv, [COFFEE_ID]) : '',
+    }));
+    connect(registry, 1, 'a');
+    registry.leasesChanged([]);
+    const started = registry.pending();
+    await advance(CHECK_MILLISECONDS - 1);
+    connect(registry, 2, 'b', IDENTITY, STOP);
+    const whileWaiting = registry.pending();
+    await advance(2);
+    deepStrictEqual(
+      [
+        started,
+        whileWaiting,
+        runs.filter(command => command.includes(' stop ')),
+        logs,
+        registry.pending(),
+      ],
+      [
+        true,
+        true,
+        [],
+        [`container ${COFFEE_ID} is in use and stays running`],
+        false,
+      ],
+    );
+  });
+
+  it('F-0417 POST-1: a registry with no check or lookup is not pending, and a hand-over alone does not make it so', async () => {
+    const {registry, advance} = scene();
+    const idle = registry.pending();
+    connect(registry, 1, 'a', IDENTITY, STOP);
+    registry.leasesChanged([]);
+    const owing = registry.pending();
+    await advance(CHECK_MILLISECONDS);
+    deepStrictEqual([idle, owing, registry.pending()], [false, true, false]);
+  });
+
+  it('F-0417 POST-1: the registry is pending while a docker run is in flight, and not before the lookup that run belongs to has ended', async () => {
+    const held: {finish: (result: DockerResult) => void} = {
+      finish: () => undefined,
+    };
+    const {registry, advance} = scene(
+      () =>
+        new Promise<DockerResult>(resolve => {
+          held.finish = resolve;
+        }),
+    );
+    connect(registry, 1, 'a');
+    registry.leasesChanged([]);
+    await advance(CHECK_MILLISECONDS);
+    const inFlight = registry.pending();
+    await advance(5 * CHECK_MILLISECONDS);
+    const stillInFlight = registry.pending();
+    held.finish({status: 1, stdout: ''});
+    await new Promise(resolve => setImmediate(resolve));
+    deepStrictEqual(
+      [inFlight, stillInFlight, registry.pending()],
+      [true, true, false],
+    );
+  });
+
+  it('F-0417 POST-1: a lookup whose docker ps timed out logs it and ends with no second look and no stop, and a check whose docker stop timed out logs it and runs nothing more', async () => {
+    const timedOut: DockerResult = {
+      status: undefined,
+      stdout: '',
+      timedOut: true,
+    };
+    const looking = scene(() => timedOut);
+    connect(looking.registry, 1, 'a');
+    looking.registry.leasesChanged([]);
+    await looking.advance(5 * CHECK_MILLISECONDS);
+    const stopping = scene(argv =>
+      argv[0] === 'stop' ? timedOut : running(argv),
+    );
+    connect(stopping.registry, 1, 'a', IDENTITY, STOP);
+    stopping.registry.leasesChanged([]);
+    await stopping.advance(5 * CHECK_MILLISECONDS);
+    deepStrictEqual(
+      [
+        looking.runs.map(command => command.split(' ')[1]),
+        looking.logs,
+        looking.registry.pending(),
+        stopping.runs,
+        stopping.logs,
+      ],
+      [
+        ['ps'],
+        ['docker ps timed out after 30 s; the lookup ends'],
+        false,
+        [`10s stop ${COFFEE_ID}`],
+        ['docker stop timed out after 30 s'],
+      ],
+    );
   });
 
   it('F-0417 BR-3: drain resolves only when every pending check and lookup is done', async () => {

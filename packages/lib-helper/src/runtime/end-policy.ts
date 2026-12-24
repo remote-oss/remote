@@ -27,11 +27,14 @@ export class PolicyError extends Error {
  * table empty and cancels it when a lease opens, at most one timer at a time; a table that is
  * already empty when the runner is built stays un-armed until a lease is opened and closed.
  * When the timer fires, the table is empty by construction, so the policy's outcome is
- * reported.
+ * reported, unless the consumer still has work pending: the timer is then armed again, so that the helper
+ * stays whole, welcoming windows, until that work is done.
  */
 export class EndPolicyRunner {
   private readonly table: LeaseTable;
   private readonly onOutcome: (outcome: PolicyOutcome) => void;
+  private readonly busy: () => boolean;
+  private readonly onDeferred: () => void;
   private cancelTimer: (() => void) | undefined;
   private readonly unsubscribe: () => void;
 
@@ -44,6 +47,8 @@ export class EndPolicyRunner {
     table: LeaseTable,
     scheduler: Scheduler,
     onOutcome: (outcome: PolicyOutcome) => void,
+    busy: () => boolean = () => false,
+    onDeferred: () => void = () => undefined,
   ) {
     if (!Number.isFinite(policy.milliseconds) || policy.milliseconds <= 0) {
       throw new PolicyError(
@@ -52,6 +57,8 @@ export class EndPolicyRunner {
     }
     this.table = table;
     this.onOutcome = onOutcome;
+    this.busy = busy;
+    this.onDeferred = onDeferred;
     this.unsubscribe = table.onChange(() => {
       if (this.table.live().length > 0) {
         this.cancel();
@@ -76,6 +83,11 @@ export class EndPolicyRunner {
     this.cancel();
     this.cancelTimer = scheduler.setTimer(policy.milliseconds, () => {
       this.cancelTimer = undefined;
+      if (this.busy()) {
+        this.onDeferred();
+        this.armTimer(policy, scheduler);
+        return;
+      }
       const outcome: PolicyOutcome =
         policy.kind === 'delayedCheckAfterLastLease'
           ? {kind: 'runActionThenEnd', action: policy.action}

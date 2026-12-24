@@ -6,6 +6,7 @@
  * nothing is shown.
  */
 
+import {DOCKER_TIMEOUT_MILLISECONDS, type DockerResult} from './docker-run.ts';
 import {
   type ComposeMembership,
   type ContainerIdentity,
@@ -22,12 +23,6 @@ export const CHECK_MILLISECONDS = 10_000;
 
 /** How many times a lookup for a container that was not known looks, ten seconds apart: 120 seconds in all. */
 export const LOOKUP_ATTEMPTS = 12;
-
-/** What a `docker` run gave: its exit status, undefined when it could not start, and its standard output. */
-export interface DockerResult {
-  status: number | undefined;
-  stdout: string;
-}
 
 /** What the registry needs of the world; the program passes the real ones and the rows fake ones. */
 export interface RegistryPorts {
@@ -68,6 +63,8 @@ export interface ShutdownRegistry {
   fail(request: Extract<ShutdownRequest, {type: 'failed'}>): ShutdownReply;
   /** Ends every live connection whose lease is not among `liveLeases`. */
   leasesChanged(liveLeases: readonly number[]): void;
+  /** Whether a check or lookup is pending. */
+  pending(): boolean;
   /** Resolves when no check or lookup is pending. */
   drain(): Promise<void>;
 }
@@ -156,12 +153,30 @@ export function createShutdownRegistry(ports: RegistryPorts): ShutdownRegistry {
     return !other.failed && (other.live || other.ending);
   }
 
+  /**
+   * Runs `docker` with `argv` for `connection`, and says so when the run was killed for taking too long, with `ending`
+   * after the line when the run's work ends there.
+   */
+  async function run(
+    connection: Connection,
+    argv: readonly string[],
+    ending = '',
+  ): Promise<DockerResult> {
+    const result = await ports.runDocker(connection.engine, argv);
+    if (result.timedOut === true) {
+      ports.logLine(
+        `docker ${argv[0] ?? ''} timed out after ${String(DOCKER_TIMEOUT_MILLISECONDS / 1000)} s${ending}`,
+      );
+    }
+    return result;
+  }
+
   /** Whether the container is paused, which a check leaves as it is; a failed read counts as not paused. */
   async function isPaused(
     connection: Connection,
     containerId: string,
   ): Promise<boolean> {
-    const result = await ports.runDocker(connection.engine, [
+    const result = await run(connection, [
       'inspect',
       '-f',
       '{{.State.Status}}',
@@ -214,11 +229,8 @@ export function createShutdownRegistry(ports: RegistryPorts): ShutdownRegistry {
       ports.logDecision(
         `the check of connection ${connection.connectionId} stops container ${containerId}`,
       );
-      const result = await ports.runDocker(connection.engine, [
-        'stop',
-        containerId,
-      ]);
-      if (result.status !== 0) {
+      const result = await run(connection, ['stop', containerId]);
+      if (result.status !== 0 && result.timedOut !== true) {
         ports.logLine(
           `docker stop ${containerId} failed with status ${String(result.status)}`,
         );
@@ -259,7 +271,7 @@ export function createShutdownRegistry(ports: RegistryPorts): ShutdownRegistry {
     project: string,
   ): Promise<Array<{id: string; service: string}> | undefined> {
     // The whole ids: the windows tell the helper the ids Docker gives in full, and `docker ps` shortens them without this.
-    const result = await ports.runDocker(connection.engine, [
+    const result = await run(connection, [
       'ps',
       '--no-trunc',
       '--filter',
@@ -268,9 +280,11 @@ export function createShutdownRegistry(ports: RegistryPorts): ShutdownRegistry {
       `{{.ID}}\t{{.Label "${SERVICE_LABEL}"}}`,
     ]);
     if (result.status !== 0) {
-      ports.logLine(
-        `docker ps for the project ${project} failed with status ${String(result.status)}`,
-      );
+      if (result.timedOut !== true) {
+        ports.logLine(
+          `docker ps for the project ${project} failed with status ${String(result.status)}`,
+        );
+      }
       return undefined;
     }
     return result.stdout
@@ -335,13 +349,10 @@ export function createShutdownRegistry(ports: RegistryPorts): ShutdownRegistry {
       if (await isPaused(connection, container.id)) {
         continue;
       }
-      const result = await ports.runDocker(connection.engine, [
-        'kill',
-        container.id,
-      ]);
+      const result = await run(connection, ['kill', container.id]);
       if (result.status === 0) {
         remembered.delete(container.service);
-      } else {
+      } else if (result.timedOut !== true) {
         ports.logLine(
           `docker kill ${container.id} failed with status ${String(result.status)}`,
         );
@@ -356,16 +367,17 @@ export function createShutdownRegistry(ports: RegistryPorts): ShutdownRegistry {
     attempt: number,
   ): Promise<void> {
     // The whole id: another window tells the helper the whole ids of its container, and it is compared with this one.
-    const result = await ports.runDocker(connection.engine, [
-      'ps',
-      '-q',
-      '--no-trunc',
-      ...identityFilters(connection.identity),
-    ]);
+    const result = await run(
+      connection,
+      ['ps', '-q', '--no-trunc', ...identityFilters(connection.identity)],
+      '; the lookup ends',
+    );
     if (result.status !== 0) {
-      ports.logLine(
-        `docker ps failed with status ${String(result.status)}; the lookup ends`,
-      );
+      if (result.timedOut !== true) {
+        ports.logLine(
+          `docker ps failed with status ${String(result.status)}; the lookup ends`,
+        );
+      }
       return;
     }
     const [found] = result.stdout
@@ -563,6 +575,7 @@ export function createShutdownRegistry(ports: RegistryPorts): ShutdownRegistry {
         }
       }
     },
+    pending: () => pending.size > 0,
     drain: async () => {
       while (pending.size > 0) {
         await Promise.all([...pending]);
