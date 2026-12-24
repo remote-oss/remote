@@ -3732,9 +3732,13 @@ export function containerConnectorOf(
     };
     if (target.recovery === true) {
       // A reload of a recovery window finds its container running; the helper learns of the connection now, so that the
-      // check of the old connection finds the new one using it.
+      // check of the old connection finds the new one using it. The identity is the recovery container's own labels, so
+      // the dev container a reopen connects to is never taken for it.
       registerConnection(
-        {volumeName: target.volumeName, folder: target.folder},
+        {
+          volumeName: target.volumeName,
+          configFile: volumes.recoveryConfigFile(target.volumeName),
+        },
         {dockerPath: dockerFile, environment},
       );
     }

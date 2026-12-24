@@ -257,7 +257,7 @@ F-0202.AC-68	acceptance
 F-0202.AC-69	acceptance	
 F-0202.AC-70	unit	
 F-0202.AC-71	unit	
-F-0202.AC-72	todo	
+F-0202.AC-72	open	(c5640-podman-machine-win), (c5640-podman-machine-cancel), (c5622-podman-nodaemon), (podman-machine-host.test.ts: the Podman machine's re-check bounds): the macOS client's machine start isn't run on a hosted macOS runner, Runner limitation #5854
 F-0203.AC-1	acceptance	
 F-0203.AC-2	todo	
 F-0203.AC-3	todo	
@@ -747,7 +747,7 @@ F-0413.AC-45	acceptance
 F-0413.AC-46	acceptance	
 F-0413.AC-47	acceptance	
 F-0413.AC-48	todo	
-F-0413.AC-49	todo	
+F-0413.AC-49	acceptance	
 F-0413.AC-50	acceptance	
 F-0413.AC-51	acceptance	
 F-0413.AC-52	acceptance	
@@ -1898,7 +1898,7 @@ F-1005.AC-40	todo
 F-1005.AC-41	todo	
 F-1005.AC-42	acceptance	
 F-1005.AC-43	todo	
-F-1005.AC-44	todo	
+F-1005.AC-44	acceptance	
 F-1005.AC-45	acceptance	
 F-1005.AC-46	acceptance	
 F-1006.AC-1	todo	

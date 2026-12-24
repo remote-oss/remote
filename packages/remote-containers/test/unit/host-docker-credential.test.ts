@@ -13,6 +13,7 @@ import {localChannel} from 'lib-host/testing/local-channel';
 import {describeHostScriptRuns} from '../../../../tools/platform-scope.ts';
 import {
   dockerHomeOf,
+  hostDockerHelperFound,
   readHostDockerConfiguration,
   runHostDockerHelper,
 } from '../../src/relays/host-docker-credential.ts';
@@ -120,6 +121,22 @@ describe('the host’s Docker credential helpers and configuration (F-1005 BR-13
       deepStrictEqual(await run('absent'), undefined);
     });
 
+    it('F-1005 AC-44 (c5952-found-here): a helper whose program is a file of a folder of the PATH is found, one that no folder holds is not, and a name that is not a plain helper name never is, even where a file of that name exists', async () => {
+      await helper('fixture', 0);
+      await program('docker-credential-a b', '#!/bin/sh\n');
+      const host = {home: folder, environment: {PATH: folder}};
+      deepStrictEqual(
+        [
+          await hostDockerHelperFound('fixture', host),
+          await hostDockerHelperFound('absent-prog', host),
+          await hostDockerHelperFound('a b', host),
+          await hostDockerHelperFound('../x', host),
+          await hostDockerHelperFound('', host),
+        ],
+        [true, false, false, false, false],
+      );
+    });
+
     it('F-1005 AC-44: a name that is not a plain helper name is never run, even where a program of that name exists', async () => {
       const marker = path.join(folder, 'ran');
       const names = ['', '../x', 'sub/x', 'a b', 'a;b', 'fixture\n', '$(x)'];
@@ -138,6 +155,55 @@ describe('the host’s Docker credential helpers and configuration (F-1005 BR-13
         [names.map(() => undefined), false],
       );
     });
+  });
+});
+
+describe('whether the host’s Docker credential helper is found, by a lookup the row gives (F-1005 AC-44, card #5952)', () => {
+  const host = {home: tmpdir(), environment: {PATH: '/opt/bin:/usr/bin'}};
+
+  it('F-1005 AC-44 (c5952-found-lookup): the program docker-credential-<name> of a plain name is asked of the lookup, in each folder of the PATH, and found where the lookup has it', async () => {
+    const asked: string[] = [];
+    const lookup = {
+      windows: false,
+      isFile: (file: string) => {
+        asked.push(file);
+        return file === '/usr/bin/docker-credential-desktop';
+      },
+    };
+    const found = await hostDockerHelperFound('desktop', host, lookup);
+    const askedFirst = [...asked];
+    deepStrictEqual(
+      [
+        found,
+        askedFirst,
+        await hostDockerHelperFound('absent-prog', host, lookup),
+        await hostDockerHelperFound('a/b', host, lookup),
+      ],
+      [
+        true,
+        [
+          '/opt/bin/docker-credential-desktop',
+          '/usr/bin/docker-credential-desktop',
+        ],
+        false,
+        false,
+      ],
+    );
+  });
+
+  it('F-1005 AC-44 (c5952-found-lookup-windows): on Windows it is the program the PATH holds as an .exe, and a missing one is not found', async () => {
+    const lookup = {
+      windows: true,
+      isFile: (file: string) => file === 'C:\\D\\docker-credential-desktop.exe',
+    };
+    const windowsHost = {home: tmpdir(), environment: {PATH: 'C:\\D'}};
+    deepStrictEqual(
+      [
+        await hostDockerHelperFound('desktop', windowsHost, lookup),
+        await hostDockerHelperFound('absent-prog', windowsHost, lookup),
+      ],
+      [true, false],
+    );
   });
 });
 

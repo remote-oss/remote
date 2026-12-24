@@ -207,6 +207,8 @@ interface FakeBridge extends CliBridge {
   /** The events `up` and `run-user-commands` print, before they answer. */
   upEvents: CliEvent[];
   runEvents: CliEvent[];
+  /** Whether the CLI runs on the client: the data folder is given only to a CLI there. */
+  onClient: boolean;
 }
 
 function fakeBridge(): FakeBridge {
@@ -219,6 +221,7 @@ function fakeBridge(): FakeBridge {
     runResult: Promise.resolve({kind: 'done'}),
     upEvents: [],
     runEvents: [],
+    onClient: true,
     up: (target, options, onEvent, signal, onStdin) => {
       bridge.ups.push({target, options, stdin: onStdin});
       onStdin?.(() => undefined, 'plain');
@@ -2206,6 +2209,7 @@ describe('containerLifecycleOf', () => {
 
   it('F-0207 BR-15, F-0411 AC-25: a CLI in a WSL distro is given its own folder, finds and labels the container by the request’s pair, and keeps its data where it chooses', async () => {
     const bridge = fakeBridge();
+    bridge.onClient = false;
     const {lifecycle} = composeLifecycle({kind: 'none'}, bridge);
     const outcome = await prepareOf(lifecycle, undefined, {
       ...REQUEST,
@@ -2229,6 +2233,34 @@ describe('containerLifecycleOf', () => {
         ],
         false,
       ],
+    );
+  });
+
+  it('F-0413 AC-49: a CLI on an SSH host is given no data folder, for a Compose configuration or none, and keeps its own under the host’s /tmp', async () => {
+    const compose = fakeBridge();
+    compose.onClient = false;
+    await prepareOf(composeLifecycle(composeReady('proj'), compose).lifecycle);
+    const plain = fakeBridge();
+    plain.onClient = false;
+    await prepareOf(composeLifecycle({kind: 'none'}, plain).lifecycle);
+    deepStrictEqual(
+      [compose, plain].map(
+        bridge =>
+          bridge.ups[0] !== undefined &&
+          'userDataFolder' in bridge.ups[0].target,
+      ),
+      [false, false],
+    );
+  });
+
+  it('F-0413 AC-49: a CLI on the client is given the data folder, for a Compose configuration and for none', async () => {
+    const compose = fakeBridge();
+    await prepareOf(composeLifecycle(composeReady('proj'), compose).lifecycle);
+    const plain = fakeBridge();
+    await prepareOf(composeLifecycle({kind: 'none'}, plain).lifecycle);
+    deepStrictEqual(
+      [compose, plain].map(bridge => bridge.ups[0]?.target.userDataFolder),
+      ['/storage/data', '/storage/data'],
     );
   });
 

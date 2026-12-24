@@ -942,7 +942,7 @@ export function containerLifecycleOf(dependencies: {
         ...(request.extraMounts ?? []),
       ],
       logLevel: request.logLevel,
-      ...(userDataFolder === undefined || request.distroFolder !== undefined
+      ...(userDataFolder === undefined || !bridge.onClient
         ? {}
         : {userDataFolder}),
       ...(request.updateRemoteUserUidDefault === undefined

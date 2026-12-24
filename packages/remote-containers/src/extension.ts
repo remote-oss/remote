@@ -227,6 +227,7 @@ import {configWatchOf} from './config-watch/config-watch.ts';
 import {engineBaseOf, executableOf, fileOf} from './engine/executable.ts';
 import {PODMAN_PROGRAM} from './engine/offer-podman.ts';
 import {RANCHER_ENGINE_DOCUMENTATION} from './engine/offer-rancher.ts';
+import {podmanPortsOf} from './engine/podman-machine-host.ts';
 import {rancherPortsOf} from './engine/rancher-host.ts';
 import {
   type FirstCheckHost,
@@ -343,6 +344,7 @@ import {answerDockerCredential} from './relays/docker-credential-relay.ts';
 import {
   dockerHomeOf,
   readHostDockerConfiguration,
+  hostDockerHelperFound,
   runHostDockerHelper,
 } from './relays/host-docker-credential.ts';
 import {runHostGitCredential} from './relays/host-git-credential.ts';
@@ -2061,6 +2063,7 @@ export async function activate(
                 vscode.ConfigurationTarget.Global,
               ),
         },
+        podmanMachine: program => podmanPortsOf(process.platform, program),
         ...(rancher === undefined
           ? {}
           : {
@@ -5092,6 +5095,11 @@ export async function activate(
                     helperCancellation,
                     {home: os.homedir(), environment: process.env},
                   ),
+                helperFound: name =>
+                  hostDockerHelperFound(name, {
+                    home: os.homedir(),
+                    environment: process.env,
+                  }),
               },
               operation,
               input,
