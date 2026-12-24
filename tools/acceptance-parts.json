@@ -188,6 +188,9 @@
     "containers-a-composename": {
       "compose-name-process.test.ts": 2
     },
+    "containers-a-composefile": {
+      "compose-file-process.test.ts": 2
+    },
     "containers-context": {
       "attach-apply.test.ts": 17.4,
       "attach-labels.test.ts": 7.8,

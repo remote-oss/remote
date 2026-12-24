@@ -19,12 +19,13 @@ import {
   derivedImageIds,
   FEW_SECONDS,
   openedCompose,
-  printedIn,
   rebuiltPrimary,
   removeComposeContainers,
   runningServicesOf,
   serviceContainerOf,
   docker,
+  variableAndFilesOf,
+  variableOverride,
 } from '../windows/compose-support.ts';
 
 /** The generic dialog of a setup that fails (F-0410's). */
@@ -55,41 +56,6 @@ async function lastConfigFile(container: string): Promise<string> {
     container,
   );
   return files.split(',').at(-1) ?? '';
-}
-
-/** The generated file's name, which Compose lists last among the files of a project the extension starts. */
-const GENERATED_FILE =
-  /^docker-compose\.devcontainer\.containerFeatures-\d+-[0-9a-f-]{36}\.yml$/u;
-
-/** The text of a compose file that sets `C5897_VAR` to `value` in `app`. */
-function variableOverride(value: string): string {
-  return `services:\n  app:\n    environment:\n      - C5897_VAR=${value}\n`;
-}
-
-/** What container `containerId` holds of `C5897_VAR`, and the base names of the files its project was started from. */
-async function variableAndFilesOf(
-  containerId: string,
-): Promise<{variable: string | undefined; files: string[]}> {
-  if (containerId === '') {
-    return {variable: undefined, files: []};
-  }
-  const labelled = await docker(
-    'inspect',
-    '-f',
-    '{{index .Config.Labels "com.docker.compose.project.config_files"}}',
-    containerId,
-  ).catch(() => '');
-  return {
-    variable: await printedIn(containerId, 'printenv C5897_VAR').catch(
-      () => undefined,
-    ),
-    files: labelled
-      .trim()
-      .split(',')
-      .filter(file => file !== '')
-      .map(file => path.basename(file))
-      .map(file => (GENERATED_FILE.test(file) ? '(generated)' : file)),
-  };
 }
 
 describe('the Compose project of a configuration (card containers-143)', function () {
@@ -301,7 +267,7 @@ describe('the Compose project of a configuration (card containers-143)', functio
     }
   });
 
-  it('F-0413 AC-67 (c5897-compose-file-part): with an empty dockerComposeFile, the workspace’s docker-compose.override.yml, then a .env COMPOSE_FILE, decide the files and the variable', async () => {
+  it('F-0413 AC-67 (c5897-compose-file): with an empty dockerComposeFile, the workspace’s docker-compose.override.yml, then a .env COMPOSE_FILE, decide the files and the variable', async () => {
     const folder = composeFolder({
       name: 'c5897-compose-file',
       place: 'workspace',

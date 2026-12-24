@@ -250,6 +250,7 @@ const CONTAINERS_LAUNCHES = [
   'containers-agent-none',
   'containers-agent-dead',
   'containers-a-composename',
+  'containers-a-composefile',
   'containers-volume',
   'containers-first-clone',
   'containers-first-pr',
@@ -980,6 +981,12 @@ describe('the launches of the VSCodium run', () => {
           undefined,
         ],
         [
+          'containers-a-composefile',
+          ['remote-oss.remote-containers'],
+          true,
+          undefined,
+        ],
+        [
           'containers-volume',
           ['remote-oss.remote-containers'],
           true,
@@ -1301,6 +1308,13 @@ describe('the launches of the VSCodium run', () => {
         ],
         [
           'containers-a-composename',
+          'containers-config',
+          shared,
+          undefined,
+          undefined,
+        ],
+        [
+          'containers-a-composefile',
           'containers-config',
           shared,
           undefined,
@@ -3783,6 +3797,14 @@ describe('the platform cases (card coverage-12)', () => {
         ['containers-agent-keyboxd', {GNUPGHOME: '<run>/gnupg-keyboxd'}],
         ['containers-agent-dead', {SSH_AUTH_SOCK: '<run>/dead-agent.sock'}],
         ['containers-a-composename', {COMPOSE_PROJECT_NAME: 'c5850-process'}],
+        [
+          'containers-a-composefile',
+          {
+            COMPOSE_FILE: ['docker-compose.yml', 'proc-override.yml'].join(
+              path.delimiter,
+            ),
+          },
+        ],
         [
           'containers-volume',
           {
