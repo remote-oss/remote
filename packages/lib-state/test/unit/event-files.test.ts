@@ -16,6 +16,11 @@ const ONE_DAY = 24 * 60 * 60 * 1000;
 /** The folder of the rows' event files. */
 const FOLDER = '/profile/globalStorage/remote-oss.remote-ssh/events';
 
+/** The key of file `name` of the rows' folder, as the product joins it. */
+function inFolder(name: string): string {
+  return path.join(FOLDER, name);
+}
+
 /** An event of the rows: what it is about, when it happened and what it says. */
 interface Note {
   key: string;
@@ -77,7 +82,7 @@ function read(store: EventStore<Note>): string[] {
  */
 async function afterLeftover(name: string, key: string) {
   const files = new MemoryFiles();
-  files.files.set(`${FOLDER}/${name}`, {
+  files.files.set(inFolder(name), {
     text: JSON.stringify({events: [{key, time: 900, value: 'left'}]}),
     modified: files.clock,
   });
@@ -150,7 +155,7 @@ describe('the event files of the windows of one folder', () => {
     deepStrictEqual(
       [
         read(window),
-        JSON.parse(files.read(`${FOLDER}/aaaa.json`) ?? '{}') as unknown,
+        JSON.parse(files.read(inFolder('aaaa.json')) ?? '{}') as unknown,
       ],
       [['kept=one'], {events: [{key: 'kept', time: 1, value: 'one'}]}],
     );
@@ -182,7 +187,7 @@ describe('the folding of other windows’ files', () => {
 
   it('a fold never replaces this window’s newer note of a key with the older one of the file it claims', async () => {
     const files = new MemoryFiles();
-    files.files.set(`${FOLDER}/bbbb.json`, {
+    files.files.set(inFolder('bbbb.json'), {
       text: JSON.stringify({
         events: [
           {key: 'a', time: 2, value: 'older'},
@@ -196,7 +201,7 @@ describe('the folding of other windows’ files', () => {
     await appendNote(files, writer, 'a', 'newer');
     files.clock = ONE_DAY + 10;
     await appendNote(files, writer, 'c', 'last');
-    const own = JSON.parse(files.read(`${FOLDER}/aaaa.json`) ?? '{}') as {
+    const own = JSON.parse(files.read(inFolder('aaaa.json')) ?? '{}') as {
       events: Note[];
     };
     deepStrictEqual(
@@ -278,7 +283,7 @@ describe('the folding of other windows’ files', () => {
 
   it('a day-old file of another name is left alone', async () => {
     const files = new MemoryFiles();
-    files.files.set(`${FOLDER}/notes.txt`, {text: 'x', modified: files.clock});
+    files.files.set(inFolder('notes.txt'), {text: 'x', modified: files.clock});
     files.clock += ONE_DAY + 1;
     await appendNote(files, windowOn(files, 'bbbb'), 'new', 'y');
     deepStrictEqual(files.names(FOLDER).sort(), ['bbbb.json', 'notes.txt']);
@@ -307,7 +312,7 @@ describe('the files of other windows that are not events', () => {
       ],
     ];
     for (const [name, text] of written) {
-      files.files.set(`${FOLDER}/${name}`, {text, modified: files.clock});
+      files.files.set(inFolder(name), {text, modified: files.clock});
     }
     deepStrictEqual(read(windowOn(files, 'eeee')), ['good=kept']);
   });
