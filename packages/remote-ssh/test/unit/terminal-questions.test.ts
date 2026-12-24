@@ -143,7 +143,7 @@ describe('the login terminal questions: shown to the user', () => {
     );
   });
 
-  it("F-2310 AC-7: a password asked again after ssh's deny line has that line as its message, past a debug line, while the first and another host's have none", async () => {
+  it("F-2306 AC-9: a password asked again after ssh's deny line has the same placeholder and no message, past a debug line, as has another host's", async () => {
     const context = setup([{value: 'a'}, {value: 'b'}, {value: 'c'}]);
     context.onQuestion(PASSWORD_TEXT);
     await until(() => context.sent.length === 1);
@@ -157,10 +157,7 @@ describe('the login terminal questions: shown to the user', () => {
       context.editor.shown.map(each => each.request),
       [
         {placeholder: '<Enter password for alex@dev>'},
-        {
-          placeholder: '<Enter password for alex@dev>',
-          message: 'Permission denied, please try again.',
-        },
+        {placeholder: '<Enter password for alex@dev>'},
         {placeholder: '<Enter password for bob@other>'},
       ],
     );

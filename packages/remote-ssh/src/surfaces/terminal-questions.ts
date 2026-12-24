@@ -6,11 +6,7 @@
  */
 
 import {classifyPrompt, type TerminalLogin} from 'lib-ssh';
-import {
-  askQuestion,
-  type PromptEditor,
-  RetryMessage,
-} from './prompt-surface.ts';
+import {askQuestion, type PromptEditor} from './prompt-surface.ts';
 
 /**
  * Shows each question the reader reports and answers the terminal; a dismissal refuses the rest of the attempt,
@@ -31,19 +27,12 @@ export function attachTerminalQuestions(
   let disposed = false;
   let refusing = false;
   let controller: AbortController | undefined;
-  const retry = new RetryMessage();
 
   /** The refusing answer for this question: an empty line for a credential, no for a host key. */
   function refusalFor(text: string): string {
     return classifyPrompt(text, displayHost).surface === 'maskedInput'
       ? '\r'
       : 'no\r';
-  }
-
-  /** The retry message after it has heard the lines before the question's own line: ssh's text since the last answer. */
-  function heardBefore(text: string): RetryMessage {
-    retry.hear(text.split('\n').slice(0, -1));
-    return retry;
   }
 
   function onQuestion(text: string): void {
@@ -69,13 +58,7 @@ export function attachTerminalQuestions(
       controller = current;
       const answer = refusing
         ? undefined
-        : await askQuestion(
-            editor,
-            text,
-            displayHost,
-            current.signal,
-            heardBefore(text),
-          );
+        : await askQuestion(editor, text, displayHost, current.signal);
       controller = undefined;
       if (!disposed) {
         if (answer !== undefined) {

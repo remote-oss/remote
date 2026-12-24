@@ -32,6 +32,7 @@ import {
   type RouteCut,
 } from '../../../tools/acceptance-network.ts';
 import {productFileOf} from '../../../tools/acceptance-cli-editor.ts';
+import {askpassFileOf} from '../../../tools/acceptance-askpass.ts';
 import {engineEnvironment} from '../../../tools/acceptance-engine.ts';
 import {hostlessReadProblem} from '../../../tools/acceptance-hostless.ts';
 import {runCommand} from '../../../tools/command-runner.ts';
@@ -2680,10 +2681,7 @@ async function withAgent(
       env: {
         ...process.env,
         SSH_AUTH_SOCK: variable('HARNESS_AGENT_SOCKET'),
-        SSH_ASKPASS: path.join(
-          variable('HARNESS_RUN_FOLDER'),
-          'askpass-passphrase',
-        ),
+        SSH_ASKPASS: askpassFileOf(variable('HARNESS_RUN_FOLDER')),
         SSH_ASKPASS_REQUIRE: 'force',
         DISPLAY: '',
       },

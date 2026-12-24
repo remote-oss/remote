@@ -12,6 +12,7 @@ interface Gated {
   readonly command?: string;
   readonly id?: string;
   readonly when?: string;
+  readonly group?: string;
 }
 
 interface Manifest {
@@ -191,6 +192,35 @@ describe('the WSL manifest (wsl.package)', () => {
     deepStrictEqual(
       [showLog('commandPalette'), showLog('statusBar/remoteIndicator')],
       ['!wsl.standingDown', '(remoteName == wsl) && !wsl.standingDown'],
+    );
+  });
+
+  it('F-6002 AC-3 (c5655-indicator-group-manifest-part): in a WSL window the remote indicator lists Connect to WSL, then Connect to WSL using Distro..., then Show Log, by the groups of their entries, and no entry of the first two is hidden there', () => {
+    const entries =
+      MANIFEST.contributes.menus['statusBar/remoteIndicator'] ?? [];
+    /** The place of the entry whose command is `command`: its group's name, then its number. */
+    function placeOf(command: string): [string, number] {
+      const group = entries.find(each => each.command === command)?.group ?? '';
+      const [name = '', number = ''] = group.split('@');
+      return [name, Number(number)];
+    }
+    const places = [
+      'remote-wsl.connect',
+      'remote-wsl.connectUsingDistro',
+      'remote-wsl.showLog',
+    ].map(placeOf);
+    deepStrictEqual(
+      {
+        ordered: [...places].sort(
+          (left, right) =>
+            left[0].localeCompare(right[0]) || left[1] - right[1],
+        ),
+        hiddenInAWslWindow: [
+          entry('remote-wsl.connect'),
+          entry('remote-wsl.connectUsingDistro'),
+        ].map(when => when?.includes('remoteName') === true),
+      },
+      {ordered: places, hiddenInAWslWindow: [false, false]},
     );
   });
 

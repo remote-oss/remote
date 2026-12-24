@@ -12,7 +12,8 @@ import {
 } from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
-import {type HostChannel, localChannel} from 'lib-host';
+import {type HostChannel} from 'lib-host';
+import {localChannel} from 'lib-host/testing/local-channel';
 import {
   describeHostScriptRuns,
   describePosixClientPaths,

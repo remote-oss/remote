@@ -7,7 +7,7 @@ import {
 } from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
-import {localChannel} from '../../src/index.ts';
+import {localChannel} from '../../src/testing/local-channel.ts';
 import {
   channelContractCases,
   LARGE_COPY_LENGTH,
