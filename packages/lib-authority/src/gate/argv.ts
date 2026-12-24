@@ -20,7 +20,7 @@ const ARGV_FILE = 'argv.json';
 export function argvPath(location: ArgvLocation): string {
   return location.portableFolder === undefined || location.portableFolder === ''
     ? path.join(location.homeFolder, location.dataFolderName, ARGV_FILE)
-    : path.join(location.portableFolder, ARGV_FILE);
+    : `${location.portableFolder}/${ARGV_FILE}`;
 }
 
 /** Whether the paths name the same file; the case is ignored on the platforms whose file systems ignore it. */
