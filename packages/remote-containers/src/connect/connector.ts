@@ -2792,7 +2792,8 @@ export function containerConnectorOf(
         sshGnupg === undefined
           ? launchCancellation =>
               dependencies.launchGpgAgent(launchCancellation)
-          : launchCancellation => sshGnupg.launch(launchCancellation);
+          : launchCancellation =>
+              sshGnupg.launch('gpg-agent', launchCancellation);
       const plan = await keyringPlanOf(
         tail.channel,
         gnupg.home,
@@ -2807,7 +2808,9 @@ export function containerConnectorOf(
         cancellation,
       });
       const keys = plan.importKeys
-        ? await dependencies.hostKeys(cancellation)
+        ? await (sshGnupg === undefined
+            ? dependencies.hostKeys(cancellation)
+            : sshGnupg.exportKeys(cancellation))
         : undefined;
       if (keys !== undefined) {
         await importKeys({

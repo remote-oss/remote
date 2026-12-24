@@ -12,7 +12,13 @@ export function unusedSshGnupg(): SshGnupg {
   function unused(): never {
     throw new Error('these rows do not read the SSH host’s GnuPG');
   }
-  return {keyring: unused, socket: unused, connect: unused, launch: unused};
+  return {
+    keyring: unused,
+    socket: unused,
+    connect: unused,
+    launch: unused,
+    exportKeys: unused,
+  };
 }
 
 /** The Remote - SSH window the rows nest in. */
@@ -51,6 +57,7 @@ export function sshScene(failure?: string, volumes = false, attached = false) {
   const gnupgHost: {
     keyring: HostGnupg;
     launch: GpgAgentLaunch;
+    keys: string | undefined;
     asked: string[];
   } = {
     keyring: {
@@ -58,6 +65,7 @@ export function sshScene(failure?: string, volumes = false, attached = false) {
       files: [{name: 'pubring.gpg', bytes: Buffer.from('ssh host keys')}],
     },
     launch: {kind: 'launched'},
+    keys: '-----BEGIN PGP PUBLIC KEY BLOCK-----\nSSH HOST KEYS\n',
     asked: [],
   };
   const gnupg: SshGnupg = {
@@ -70,9 +78,13 @@ export function sshScene(failure?: string, volumes = false, attached = false) {
       return Promise.resolve(undefined);
     },
     connect: () => Promise.reject(new Error('no host agent in a row')),
-    launch: () => {
-      gnupgHost.asked.push('launch');
+    launch: component => {
+      gnupgHost.asked.push(`launch ${component}`);
       return Promise.resolve(gnupgHost.launch);
+    },
+    exportKeys: () => {
+      gnupgHost.asked.push('exportKeys');
+      return Promise.resolve(gnupgHost.keys);
     },
   };
   const scene = sceneOf(

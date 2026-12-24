@@ -66,7 +66,7 @@ describe('the GPG agent of a connect over an SSH host (card #5878, F-1004)', () 
     await opened(scene, 2);
     deepStrictEqual(
       [gnupgHost.asked, scene.gpgLaunches],
-      [['keyring', 'launch'], 0],
+      [['keyring', 'launch gpg-agent'], 0],
     );
   });
 
@@ -86,5 +86,34 @@ describe('the GPG agent of a connect over an SSH host (card #5878, F-1004)', () 
       ],
       [[KEYBOXD_SOCKET], true, ['trustdb.gpg', 'common.conf']],
     );
+  });
+
+  it('F-1004 AC-20, AC-21: a classic SSH host and a container whose common.conf reads use-keyboxd get the SSH host’s exported keys imported, and this machine’s keys are not exported', async () => {
+    const {scene, gnupgHost} = sshScene();
+    withGnupg(scene);
+    scene.containerGnupg = ['conf use-keyboxd'];
+    scene.hostKeysText = '-----BEGIN PGP PUBLIC KEY BLOCK-----\nLOCAL KEYS\n';
+    await scene.connector.connect(nestedInput({}));
+    deepStrictEqual(
+      [
+        gnupgHost.asked.filter(asked => asked === 'exportKeys'),
+        scene.hostKeysAsked,
+        scene.gpgImports.length,
+        scene.gpgImports[0]?.includes(
+          Buffer.from(gnupgHost.keys ?? '').toString('base64'),
+        ),
+      ],
+      [['exportKeys'], 0, 1, true],
+    );
+  });
+
+  it('F-1004 AC-20, AC-21: an SSH host that exports no keys gets nothing imported, and none of this machine’s', async () => {
+    const {scene, gnupgHost} = sshScene();
+    withGnupg(scene);
+    scene.containerGnupg = ['conf use-keyboxd'];
+    scene.hostKeysText = '-----BEGIN PGP PUBLIC KEY BLOCK-----\nLOCAL KEYS\n';
+    gnupgHost.keys = undefined;
+    await scene.connector.connect(nestedInput({}));
+    deepStrictEqual([scene.hostKeysAsked, scene.gpgImports], [0, []]);
   });
 });

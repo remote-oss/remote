@@ -4,6 +4,11 @@
  * host's `gpgconf` (on the `PATH` of the exec server's shell), the keyring files are read with the exec server's file
  * system, and a relay stream connects to the socket through the exec server, so nothing of this machine's GnuPG is read
  * or reached. A host with no `gpgconf`, or that does not answer with one absolute path, has no agent and no keyring.
+ *
+ * The single-name form `gpgconf --list-dirs <name>` prints the value as it is: the GnuPG manual says that "if names are
+ * given only the directories or file names specified by the list names are printed without any escaping"
+ * ([gnupg-manual] "Invoking gpgconf", `--list-dirs`), so a home with a space or a `%` is used as printed, and it is not
+ * unescaped, which only the colon-separated form without names needs.
  */
 
 import path from 'node:path';
@@ -12,24 +17,31 @@ import type {ExecConnection, ExecServer} from 'lib-server';
 import {hostFileBytes} from '../exec/host-file-bytes.ts';
 import {runScriptLines} from '../exec/script-lines.ts';
 import {type GpgAgentLaunch, type HostGnupg, keyringOf} from './host-gpg.ts';
+import type {GpgRelayDependencies} from './gpg-relay.ts';
 import type {HostEnd} from './relay-session.ts';
 
 /** How long the host's `gpgconf` may take, in milliseconds. */
 const GPGCONF_MILLISECONDS = 10_000;
 
-/** The single-item form of `gpgconf --list-dirs`, which prints the path as it is. */
+/** The single-name form of `gpgconf --list-dirs`, which prints the path without any escaping. */
 const LIST_SCRIPT =
   'gpgconf --list-dirs "$REMOTE_OSS_GPG_DIRECTORY" 2>/dev/null';
 
 /** The status the launch script ends with when the host has no home folder for GnuPG. */
 const NO_HOME = 5;
 
-/** The launch: only when the home folder exists, as the local launch is. */
+/** The launch of the component in `REMOTE_OSS_GPG_COMPONENT`: only when the home folder exists, as the local launch is. */
 const LAUNCH_SCRIPT = [
   'home=$(gpgconf --list-dirs homedir) || exit 4',
   `[ -d "$home" ] || exit ${String(NO_HOME)}`,
-  'gpgconf --launch gpg-agent',
+  'gpgconf --launch "$REMOTE_OSS_GPG_COMPONENT"',
 ].join('\n');
+
+/** The export of the host's public keys, which the container's keyboxd gets imported. */
+const EXPORT_SCRIPT = 'gpg --batch --armor --export 2>/dev/null';
+
+/** The programs `gpgconf --launch` starts for the host's GnuPG. */
+type GpgComponent = 'gpg-agent' | 'keyboxd';
 
 /** The part of the exec server's file system that the host's GnuPG uses. */
 export interface SshFileSystem {
@@ -47,8 +59,13 @@ export interface SshGnupg {
   ): Promise<string | undefined>;
   /** A relay stream's host end: a connection to the Unix socket at `socket` on the host; it rejects when nothing accepts there. */
   connect(socket: string, cancellation: AbortSignal): Promise<HostEnd>;
-  /** Starts the host's `gpg-agent` when the host has a home folder; it never rejects. */
-  launch(cancellation: AbortSignal): Promise<GpgAgentLaunch>;
+  /** Starts the host's `component` when the host has a home folder; it never rejects. */
+  launch(
+    component: GpgComponent,
+    cancellation: AbortSignal,
+  ): Promise<GpgAgentLaunch>;
+  /** The host's public keys as armored text, never logged; none when the host has none or does not answer. */
+  exportKeys(cancellation: AbortSignal): Promise<string | undefined>;
 }
 
 /** The stream's host end over the host's `connection`. */
@@ -92,21 +109,34 @@ export function sshGnupgOf(
   server: SshFileSystem,
   channel: HostChannel,
 ): SshGnupg {
-  /** What `gpgconf --list-dirs <name>` printed, when it is one absolute path on one line. */
-  async function listed(
-    name: string,
+  /** Runs `script` on the host with `environment`, ended after the bound or when `cancellation` ends. */
+  function bounded(
+    script: string,
+    environment: Record<string, string>,
     cancellation: AbortSignal,
-  ): Promise<string | undefined> {
-    const outcome = await runScriptLines(channel, {
-      script: LIST_SCRIPT,
+  ): ReturnType<typeof runScriptLines> {
+    return runScriptLines(channel, {
+      script,
       interpreter: 'posixShell',
-      environment: {REMOTE_OSS_GPG_DIRECTORY: name},
+      environment,
       input: {kind: 'text', text: ''},
       cancellation: AbortSignal.any([
         cancellation,
         AbortSignal.timeout(GPGCONF_MILLISECONDS),
       ]),
     });
+  }
+
+  /** What `gpgconf --list-dirs <name>` printed, when it is one absolute path on one line. */
+  async function listed(
+    name: string,
+    cancellation: AbortSignal,
+  ): Promise<string | undefined> {
+    const outcome = await bounded(
+      LIST_SCRIPT,
+      {REMOTE_OSS_GPG_DIRECTORY: name},
+      cancellation,
+    );
     const lines =
       outcome.kind === 'ran' ? outcome.lines.filter(line => line !== '') : [];
     const [line] = lines;
@@ -137,17 +167,12 @@ export function sshGnupgOf(
       }
       return hostEndOver(connection);
     },
-    launch: async cancellation => {
-      const outcome = await runScriptLines(channel, {
-        script: LAUNCH_SCRIPT,
-        interpreter: 'posixShell',
-        environment: {},
-        input: {kind: 'text', text: ''},
-        cancellation: AbortSignal.any([
-          cancellation,
-          AbortSignal.timeout(GPGCONF_MILLISECONDS),
-        ]),
-      });
+    launch: async (component, cancellation) => {
+      const outcome = await bounded(
+        LAUNCH_SCRIPT,
+        {REMOTE_OSS_GPG_COMPONENT: component},
+        cancellation,
+      );
       if (outcome.kind === 'failed') {
         return {kind: 'failed', detail: outcome.detail};
       }
@@ -158,8 +183,48 @@ export function sshGnupgOf(
         ? {kind: 'launched'}
         : {
             kind: 'failed',
-            detail: `gpgconf --launch gpg-agent ended with status ${String(outcome.status)}`,
+            detail: `gpgconf --launch ${component} ended with status ${String(outcome.status)}`,
           };
+    },
+    exportKeys: async cancellation => {
+      const outcome = await bounded(EXPORT_SCRIPT, {}, cancellation);
+      const text =
+        outcome.kind === 'ran' ? `${outcome.lines.join('\n')}\n` : '';
+      return outcome.kind === 'ran' &&
+        outcome.status === 0 &&
+        text.trim() !== ''
+        ? text
+        : undefined;
+    },
+  };
+}
+
+/**
+ * The parts of a relay's dependencies of `kind` that reach the SSH host `sshGnupg`: the path of its socket, its Unix
+ * connection and its launch, which the keyboxd kind never fails on, as the local one does not.
+ */
+export function sshRelayPartsOf(
+  sshGnupg: SshGnupg,
+  kind: 'gpg' | 'keyboxd',
+): Pick<
+  GpgRelayDependencies,
+  'platform' | 'hostSocketPath' | 'connectUnix' | 'launchHost'
+> {
+  return {
+    platform: 'linux',
+    hostSocketPath: cancellation =>
+      sshGnupg.socket(
+        kind === 'gpg' ? 'agent-extra-socket' : 'keyboxd-socket',
+        cancellation,
+      ),
+    connectUnix: (socket, cancellation) =>
+      sshGnupg.connect(socket, cancellation),
+    launchHost: async cancellation => {
+      const outcome = await sshGnupg.launch(
+        kind === 'gpg' ? 'gpg-agent' : 'keyboxd',
+        cancellation,
+      );
+      return kind === 'keyboxd' || outcome.kind === 'launched';
     },
   };
 }

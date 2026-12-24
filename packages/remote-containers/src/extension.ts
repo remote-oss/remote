@@ -323,7 +323,7 @@ import {hostGitConfigOf} from './personalization/host-git-config.ts';
 import {readHostKnownHosts} from './personalization/known-hosts-copy.ts';
 import {agentRelayKind, hostAgentPath} from './relays/agent-relay.ts';
 import {connectToDisplay} from './relays/net-host-end.ts';
-import type {SshGnupg} from './relays/ssh-gnupg.ts';
+import {sshRelayPartsOf} from './relays/ssh-gnupg.ts';
 import {gpgRelayKind, type GpgRelayDependencies} from './relays/gpg-relay.ts';
 import {
   hostAgentExtraSocket,
@@ -1171,26 +1171,20 @@ function hostGnupgPorts(): HostGnupgPorts {
   return {host: {home: os.homedir(), environment: process.env}};
 }
 
-/**
- * What a relay to one of the host's GnuPG sockets needs of this machine, or of the SSH host `sshGnupg` when given, whose
- * sockets are Unix ones reached through its exec server; the socket's path and the user's notice are the kind's.
- */
+/** What a relay to one of this machine's GnuPG sockets needs of it; the socket's path and the user's notice are the kind's. */
 function gnupgRelayDependencies(
   logger: Logger,
   hostSocketPath: GpgRelayDependencies['hostSocketPath'],
   unreachable: GpgRelayDependencies['unreachable'],
-  sshGnupg?: SshGnupg,
 ): GpgRelayDependencies {
   return {
     logger,
-    platform: sshGnupg === undefined ? process.platform : 'linux',
+    platform: process.platform,
     processId: process.pid,
     hostSocketPath,
     readSocketFile: file => readFile(file),
     connectUnix: (file, cancellation) =>
-      sshGnupg === undefined
-        ? connectToDisplay({kind: 'unix', path: file}, cancellation)
-        : sshGnupg.connect(file, cancellation),
+      connectToDisplay({kind: 'unix', path: file}, cancellation),
     connectTcp: (port, cancellation) =>
       connectToDisplay({kind: 'tcp', host: '127.0.0.1', port}, cancellation),
     unreachable,
@@ -5069,9 +5063,7 @@ export async function activate(
             ...gnupgRelayDependencies(
               served.logger,
               cancellation =>
-                sshGnupg === undefined
-                  ? hostAgentExtraSocket(hostGnupgPorts(), cancellation)
-                  : sshGnupg.socket('agent-extra-socket', cancellation),
+                hostAgentExtraSocket(hostGnupgPorts(), cancellation),
               file => {
                 void vscode.window.showInformationMessage(
                   displayText('S097', translate, [
@@ -5085,13 +5077,14 @@ export async function activate(
                   displayText('S122', translate),
                 );
               },
-              sshGnupg,
             ),
-            launchHost: async cancellation =>
-              (sshGnupg === undefined
-                ? await launchedHostAgent(hostGnupgPorts(), cancellation)
-                : await sshGnupg.launch(cancellation)
-              ).kind === 'launched',
+            ...(sshGnupg === undefined
+              ? {
+                  launchHost: async (cancellation: AbortSignal) =>
+                    (await launchedHostAgent(hostGnupgPorts(), cancellation))
+                      .kind === 'launched',
+                }
+              : sshRelayPartsOf(sshGnupg, 'gpg')),
           },
           socketPath,
         ),
@@ -5100,12 +5093,8 @@ export async function activate(
           {
             ...gnupgRelayDependencies(
               served.logger,
-              cancellation =>
-                sshGnupg === undefined
-                  ? hostKeyboxdSocket(hostGnupgPorts(), cancellation)
-                  : sshGnupg.socket('keyboxd-socket', cancellation),
+              cancellation => hostKeyboxdSocket(hostGnupgPorts(), cancellation),
               () => undefined,
-              sshGnupg,
             ),
             ...(sshGnupg === undefined
               ? {
@@ -5114,7 +5103,7 @@ export async function activate(
                     return true;
                   },
                 }
-              : {}),
+              : sshRelayPartsOf(sshGnupg, 'keyboxd')),
           },
           socketPath,
           'keyboxd',
