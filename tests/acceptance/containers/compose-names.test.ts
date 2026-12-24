@@ -1,5 +1,5 @@
 import {deepStrictEqual} from 'node:assert';
-import {existsSync, readdirSync, rmSync} from 'node:fs';
+import {existsSync, readdirSync, rmSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
 import {
   closeWindow,
@@ -19,6 +19,8 @@ import {
   derivedImageIds,
   FEW_SECONDS,
   openedCompose,
+  printedIn,
+  rebuiltPrimary,
   removeComposeContainers,
   runningServicesOf,
   serviceContainerOf,
@@ -53,6 +55,41 @@ async function lastConfigFile(container: string): Promise<string> {
     container,
   );
   return files.split(',').at(-1) ?? '';
+}
+
+/** The generated file's name, which Compose lists last among the files of a project the extension starts. */
+const GENERATED_FILE =
+  /^docker-compose\.devcontainer\.containerFeatures-\d+-[0-9a-f-]{36}\.yml$/u;
+
+/** The text of a compose file that sets `C5897_VAR` to `value` in `app`. */
+function variableOverride(value: string): string {
+  return `services:\n  app:\n    environment:\n      - C5897_VAR=${value}\n`;
+}
+
+/** What container `containerId` holds of `C5897_VAR`, and the base names of the files its project was started from. */
+async function variableAndFilesOf(
+  containerId: string,
+): Promise<{variable: string | undefined; files: string[]}> {
+  if (containerId === '') {
+    return {variable: undefined, files: []};
+  }
+  const labelled = await docker(
+    'inspect',
+    '-f',
+    '{{index .Config.Labels "com.docker.compose.project.config_files"}}',
+    containerId,
+  ).catch(() => '');
+  return {
+    variable: await printedIn(containerId, 'printenv C5897_VAR').catch(
+      () => undefined,
+    ),
+    files: labelled
+      .trim()
+      .split(',')
+      .filter(file => file !== '')
+      .map(file => path.basename(file))
+      .map(file => (GENERATED_FILE.test(file) ? '(generated)' : file)),
+  };
 }
 
 describe('the Compose project of a configuration (card containers-143)', function () {
@@ -260,6 +297,58 @@ describe('the Compose project of a configuration (card containers-143)', functio
       );
     } finally {
       await closeWindow(opened.name);
+      await removeComposeContainers();
+    }
+  });
+
+  it('F-0413 AC-67 (c5897-compose-file-part): with an empty dockerComposeFile, the workspace’s docker-compose.override.yml, then a .env COMPOSE_FILE, decide the files and the variable', async () => {
+    const folder = composeFolder({
+      name: 'c5897-compose-file',
+      place: 'workspace',
+      configuration: {dockerComposeFile: []},
+    });
+    writeFileSync(
+      path.join(folder, 'docker-compose.override.yml'),
+      variableOverride('override'),
+    );
+    writeFileSync(
+      path.join(folder, 'alt-override.yml'),
+      variableOverride('alt'),
+    );
+    const {name, containerId, project} = await openedCompose(folder);
+    try {
+      const first = await variableAndFilesOf(containerId);
+      writeFileSync(
+        path.join(folder, '.env'),
+        `COMPOSE_FILE=${['docker-compose.yml', 'alt-override.yml'].join(path.delimiter)}\n`,
+      );
+      await rebuiltPrimary(
+        name,
+        project,
+        'remote-containers.rebuildContainer',
+      ).catch(() => undefined);
+      const second = await variableAndFilesOf(
+        await serviceContainerOf(project, 'app'),
+      );
+      deepStrictEqual(
+        {first, second},
+        {
+          first: {
+            variable: 'override',
+            files: [
+              'docker-compose.yml',
+              'docker-compose.override.yml',
+              '(generated)',
+            ],
+          },
+          second: {
+            variable: 'alt',
+            files: ['docker-compose.yml', 'alt-override.yml', '(generated)'],
+          },
+        },
+      );
+    } finally {
+      await closeWindow(name).catch(() => undefined);
       await removeComposeContainers();
     }
   });

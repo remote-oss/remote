@@ -15,11 +15,14 @@ import {
 import path from 'node:path';
 import {promisify} from 'node:util';
 import {
+  connectedToContainer,
   containersLog,
   containersStorage,
   devContainersOf,
+  reloadingCommand,
   reopenInContainer,
   variable,
+  waitFor,
   withLogTail,
 } from './harness.ts';
 import {dialogOf} from './renderer.ts';
@@ -404,6 +407,41 @@ export async function printedIn(
   command: string,
 ): Promise<string> {
   return docker('exec', containerId, 'sh', '-c', command);
+}
+
+/** How long a rebuild may take, in milliseconds. */
+export const REBUILD_MILLISECONDS = 240_000;
+
+/**
+ * Runs `command`, a rebuild, in window `name`, waits for the new container of the primary service `app` of `project` and
+ * for the window to connect to it; a rebuild that makes none fails with the dialog and the log's tail.
+ */
+export async function rebuiltPrimary(
+  name: string,
+  project: string,
+  command: string,
+): Promise<void> {
+  const before = await serviceContainerOf(project, 'app');
+  await reloadingCommand(name, command);
+  try {
+    await waitFor(
+      'the rebuild to make a new primary container',
+      async () => {
+        const now = await serviceContainerOf(project, 'app');
+        return now !== '' && now !== before;
+      },
+      REBUILD_MILLISECONDS,
+    );
+  } catch (caught) {
+    throw new Error(
+      withLogTail(
+        `${caught instanceof Error ? caught.message : String(caught)}\ndialog: ${JSON.stringify(await dialogOf(name).catch(() => 'unreadable'))}`,
+        containersLog(),
+      ),
+      {cause: caught},
+    );
+  }
+  await connectedToContainer(name, REBUILD_MILLISECONDS);
 }
 
 /** Runs `docker` with `parameters` and gives what it printed, trimmed. */
