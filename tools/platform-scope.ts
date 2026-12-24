@@ -7,7 +7,7 @@
  * POSIX clients only, through `describePlayedWindowsHost`. On a Windows client each registers its suite as skipped,
  * under its title and a suffix that names the reason; a suite that needs the real Windows host runs there alone,
  * through `describeWindowsClientRuns`, and is skipped elsewhere under its own suffix. A row whose
- * expectation depends on the platform reads `KEEPS_MODES`, `HAS_PROCESS_GROUPS` or `HAS_CLI_PTY`, and a row whose
+ * expectation depends on the platform reads `KEEPS_MODES`, `HAS_PROCESS_GROUPS`, `HAS_FIFOS`, `UNDER_A_FILE_CODE` or `HAS_CLI_PTY`, and a row whose
  * criterion is given a Linux client reads `IS_LINUX_CLIENT`.
  */
 
@@ -29,6 +29,13 @@ export const KEEPS_MODES: boolean = process.platform !== 'win32';
 
 /** Whether the client has process groups and POSIX signals. */
 export const HAS_PROCESS_GROUPS: boolean = process.platform !== 'win32';
+
+/** Whether the client's file systems have named pipes (FIFOs) as files; NTFS and ReFS have none, and a pipe there lives in the pipe namespace, not in a folder. */
+export const HAS_FIFOS: boolean = process.platform !== 'win32';
+
+/** The code of the error that a create of a path under a file gives: ENOTDIR on POSIX clients, ENOENT on Windows. */
+export const UNDER_A_FILE_CODE: string =
+  process.platform === 'win32' ? 'ENOENT' : 'ENOTDIR';
 
 /** Whether the client is a Linux client: a criterion given a Linux client is read there alone. */
 export const IS_LINUX_CLIENT: boolean = process.platform === 'linux';

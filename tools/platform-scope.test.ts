@@ -5,12 +5,14 @@ import {
   describePosixClientPaths,
   describeWindowsClientRuns,
   HAS_CLI_PTY,
+  HAS_FIFOS,
   HAS_PROCESS_GROUPS,
   HOST_SCRIPT_SUFFIX,
   IS_LINUX_CLIENT,
   KEEPS_MODES,
   PLAYED_WINDOWS_HOST_SUFFIX,
   POSIX_CLIENT_PATH_SUFFIX,
+  UNDER_A_FILE_CODE,
   WINDOWS_CLIENT_SUFFIX,
   whereModesAreKept,
 } from './platform-scope.ts';
@@ -111,6 +113,8 @@ describe('the platform scope of the unit rows (card #4121)', () => {
         KEEPS_MODES,
         HAS_PROCESS_GROUPS,
         HAS_CLI_PTY,
+        HAS_FIFOS,
+        UNDER_A_FILE_CODE,
         IS_LINUX_CLIENT,
       ],
       [
@@ -120,6 +124,8 @@ describe('the platform scope of the unit rows (card #4121)', () => {
         process.platform !== 'win32',
         process.platform !== 'win32',
         process.platform === 'linux' || process.platform === 'darwin',
+        process.platform !== 'win32',
+        process.platform === 'win32' ? 'ENOENT' : 'ENOTDIR',
         process.platform === 'linux',
       ],
     );

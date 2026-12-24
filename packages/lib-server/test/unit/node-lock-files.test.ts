@@ -12,6 +12,7 @@ import {
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {nodeLockFiles} from '../../src/index.ts';
+import {UNDER_A_FILE_CODE} from '../../../../tools/platform-scope.ts';
 
 /** Runs `body` in a folder of its own, removed afterwards. */
 async function inFolder(
@@ -34,6 +35,23 @@ async function codeOfRejection(work: () => Promise<unknown>): Promise<unknown> {
     return (caught as NodeJS.ErrnoException).code;
   }
 }
+
+/** What `work` rejected with the code of, or else gave. */
+async function outcomeOf(work: () => Promise<unknown>): Promise<unknown> {
+  try {
+    return await work();
+  } catch (caught) {
+    return (caught as NodeJS.ErrnoException).code;
+  }
+}
+
+/**
+ * What the age and the modification time of a path under a file give: the error where the file system says that a
+ * parent is no folder (ENOTDIR), and no time where it says the path is absent (ENOENT, as Windows does), since the
+ * product reads ENOENT as an absent file and the create then reports what is wrong with the path.
+ */
+const READ_UNDER_A_FILE: unknown =
+  UNDER_A_FILE_CODE === 'ENOENT' ? undefined : UNDER_A_FILE_CODE;
 
 describe('the client lock files on Node.js (V5, F-2408 BR-6)', () => {
   it('BR-6: the first create makes an empty file, the second finds it', async () => {
@@ -90,15 +108,28 @@ describe('the client lock files on Node.js (V5, F-2408 BR-6)', () => {
     });
   });
 
-  it('BR-8: the age of a path under a file rejects with the error', async () => {
+  it('BR-8: the age of a path under a file is the file system’s answer for it: the error, or no time where the path reads as absent', async () => {
+    await inFolder(async folder => {
+      const file = path.join(folder, 'plain');
+      writeFileSync(file, '');
+      deepStrictEqual(
+        await outcomeOf(() =>
+          nodeLockFiles.ageMilliseconds(path.join(file, 'a.lock')),
+        ),
+        READ_UNDER_A_FILE,
+      );
+    });
+  });
+
+  it('BR-6: a create of a path under a file rejects with the error', async () => {
     await inFolder(async folder => {
       const file = path.join(folder, 'plain');
       writeFileSync(file, '');
       deepStrictEqual(
         await codeOfRejection(() =>
-          nodeLockFiles.ageMilliseconds(path.join(file, 'a.lock')),
+          nodeLockFiles.createExclusive(path.join(file, 'a.lock')),
         ),
-        'ENOTDIR',
+        UNDER_A_FILE_CODE,
       );
     });
   });
@@ -157,7 +188,7 @@ describe('the client lock files on Node.js (V5, F-2408 BR-6)', () => {
     });
   });
 
-  it("BR-8 (card #2918): the modification time is the file's own, an absent file has none, and a path under a file rejects", async () => {
+  it("BR-8 (card #2918): the modification time is the file's own, an absent file has none, and a path under a file gives the file system's answer", async () => {
     await inFolder(async folder => {
       const file = path.join(folder, 'a.lock');
       writeFileSync(file, '');
@@ -165,11 +196,11 @@ describe('the client lock files on Node.js (V5, F-2408 BR-6)', () => {
         [
           await nodeLockFiles.modifiedMilliseconds(file),
           await nodeLockFiles.modifiedMilliseconds(path.join(folder, 'b.lock')),
-          await codeOfRejection(() =>
+          await outcomeOf(() =>
             nodeLockFiles.modifiedMilliseconds(path.join(file, 'a.lock')),
           ),
         ],
-        [statSync(file).mtimeMs, undefined, 'ENOTDIR'],
+        [statSync(file).mtimeMs, undefined, READ_UNDER_A_FILE],
       );
     });
   });
