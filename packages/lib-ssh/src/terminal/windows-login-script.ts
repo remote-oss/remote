@@ -17,7 +17,7 @@ export const LOGIN_TERMINAL_SCRIPT = `'use strict';
 const fs = require('node:fs');
 const {spawn} = require('node:child_process');
 const [statusFile, argvFile] = process.argv.slice(2);
-process.on('SIGINT', () => undefined);
+
 process.on('SIGBREAK', () => undefined);
 function finish(status, error) {
   if (error !== undefined) {
