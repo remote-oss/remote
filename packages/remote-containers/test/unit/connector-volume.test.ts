@@ -1,6 +1,7 @@
 import {deepStrictEqual} from 'node:assert';
 import path from 'node:path';
 import {REGISTER_WAIT_MILLISECONDS} from '../../src/shutdown/helper-request.ts';
+import {sameIdentity} from '../../src/shutdown/protocol.ts';
 import type {CliTarget} from '../../src/cli/cli-arguments.ts';
 import type {EngineRunOutcome} from '../../src/engine/engine-host.ts';
 import {containerSetupFailed} from '../../src/connect/failures.ts';
@@ -93,6 +94,29 @@ function pickedRecoveryScene(): {
   return {recovery, scene};
 }
 
+/** Connects the clone of `https://github.com/o/r` whose settings give `text` as the external configuration at `file`. */
+async function connectedExternal(file: string, text: string) {
+  const scene = volumeScene(
+    plainPass(argv => (argv.includes('test') ? exited(1) : undefined)),
+  );
+  scene.derived['https://github.com/o/r'] = {file, text};
+  const connected = await scene.connector.connect(
+    inputOf(
+      volumePayloadOf({
+        kind: 'volume',
+        repositoryPath: 'https://github.com/o/r',
+        volumeName: '__UNIQUE__',
+        folder: 'r',
+        cloneInfo: {urlToClone: 'https://github.com/o/r'},
+        externalConfiguration: file,
+        inspectVolume: false,
+      }),
+    ),
+  );
+  await new Promise(setImmediate);
+  return {scene, connected: 'connectionToken' in connected};
+}
+
 describe('the connector of a clone in a volume (card containers-151)', () => {
   /** The account id update a clone into a volume asks for on a client of `clientPlatform`. */
   async function uidUpdateOn(clientPlatform: string): Promise<unknown[]> {
@@ -122,6 +146,41 @@ describe('the connector of a clone in a volume (card containers-151)', () => {
         await uidUpdateOn('linux'),
       ],
       [['never'], ['never'], ['never']],
+    );
+  });
+
+  /** The Compose workspace mount the volume request carries for a clone whose configuration is `configText`, the volume's name replaced by VOLUME. */
+  async function composeMountOf(
+    configText: string,
+  ): Promise<Array<string | undefined>> {
+    const scene = volumeScene(
+      plainPass(argv =>
+        argv.includes('cat') ? exited(0, configText) : undefined,
+      ),
+    );
+    await scene.connector.connect(inputOf(VOLUME_PAYLOAD));
+    await new Promise(setImmediate);
+    scene.backgroundStages[0]?.ended();
+    return scene.prepared.map(request =>
+      request.composeWorkspaceMount?.replace(
+        /source=r-[0-9a-f]+/,
+        'source=VOLUME',
+      ),
+    );
+  }
+
+  it('F-0413 AC-48: the volume request of a Compose clone carries the volume at /workspaces as an external mount, and that of an image clone none', async () => {
+    deepStrictEqual(
+      [
+        await composeMountOf(
+          '{"dockerComposeFile": "docker-compose.yml", "service": "app"}',
+        ),
+        await composeMountOf('{"image": "alpine"}'),
+      ],
+      [
+        ['type=volume,source=VOLUME,target=/workspaces,external=true'],
+        [undefined],
+      ],
     );
   });
 
@@ -467,6 +526,42 @@ describe('the connector of a clone in a volume (card containers-151)', () => {
     deepStrictEqual(
       [registerAt >= 0, before.includes('volume'), before.includes('build')],
       [true, false, false],
+    );
+  });
+
+  it('F-0410 6.1 step 5, AC-30 (card #6075): a recovery window names the recovery container by its own volume and file, and a clone window on the same volume names its dev container, two identities the shutdown helper keeps apart', async () => {
+    const {recovery, scene} = pickedRecoveryScene();
+    await scene.connector.connect(inputOf(recovery));
+    const clone = volumeScene();
+    await clone.connector.connect(inputOf(VOLUME_PAYLOAD));
+    await new Promise(setImmediate);
+    clone.backgroundStages[0]?.ended();
+    const identities = [scene, clone].map(each =>
+      each.shutdownSent.find(request => request.type === 'register'),
+    );
+    const [recoveryIdentity, cloneIdentity] = identities.map(request =>
+      request !== undefined && 'identity' in request
+        ? request.identity
+        : undefined,
+    );
+    deepStrictEqual(
+      {
+        recovery: recoveryIdentity,
+        cloneHasFolder:
+          cloneIdentity !== undefined && 'folder' in cloneIdentity,
+        same:
+          recoveryIdentity !== undefined &&
+          cloneIdentity !== undefined &&
+          sameIdentity(recoveryIdentity, cloneIdentity),
+      },
+      {
+        recovery: {
+          volumeName: 'r-volume',
+          configFile: '/tmp/recovery/r-volume/.devcontainer.json',
+        },
+        cloneHasFolder: true,
+        same: false,
+      },
     );
   });
 
@@ -876,30 +971,13 @@ describe('the connector of a clone in a volume (card containers-151)', () => {
 
   it('F-0102 AC-12: a clone whose payload carries a file of the host runs up on the host from that file as given, with the bootstrap removed and no picker', async () => {
     const file = '/roots/github.com/o/r/.devcontainer/devcontainer.json';
-    const scene = volumeScene(
-      plainPass(argv => (argv.includes('test') ? exited(1) : undefined)),
-    );
-    scene.derived['https://github.com/o/r'] = {
+    const {scene, connected} = await connectedExternal(
       file,
-      text: '{"image": "external"}',
-    };
-    const connected = await scene.connector.connect(
-      inputOf(
-        volumePayloadOf({
-          kind: 'volume',
-          repositoryPath: 'https://github.com/o/r',
-          volumeName: '__UNIQUE__',
-          folder: 'r',
-          cloneInfo: {urlToClone: 'https://github.com/o/r'},
-          externalConfiguration: file,
-          inspectVolume: false,
-        }),
-      ),
+      '{"image": "external"}',
     );
-    await new Promise(setImmediate);
     deepStrictEqual(
       {
-        connected: 'connectionToken' in connected,
+        connected,
         prepared: scene.prepared.map(request => [
           request.folder,
           request.configFile,
@@ -923,6 +1001,45 @@ describe('the connector of a clone in a volume (card containers-151)', () => {
         added: [],
         bridges: [],
         removed: true,
+      },
+    );
+  });
+
+  it('F-0413 6.4a (c6013-connector): a clone whose external configuration names no Compose file runs up in the bootstrap from the copy with the clone’s folder as the workspace, keeps the bootstrap until connected, and reads the host’s file with the stand-in for the runs after', async () => {
+    const file = '/roots/github.com/o/r/.devcontainer/devcontainer.json';
+    const {scene, connected} = await connectedExternal(
+      file,
+      '{"dockerComposeFile": [], "service": "app"}',
+    );
+    deepStrictEqual(
+      {
+        connected,
+        copied: scene.volumeCalls.filter(call =>
+          call.startsWith('copyConfiguration'),
+        ),
+        prepared: scene.prepared.map(request => [
+          request.folder,
+          request.configFile,
+        ]),
+        read: scene.configurationReads.map(read => [
+          read.target.workspaceFolder,
+          read.target.configFile,
+        ]),
+        bridges: scene.volumeCalls.filter(call =>
+          call.startsWith('bootstrapBridge'),
+        ).length,
+      },
+      {
+        connected: true,
+        copied: [`copyConfiguration boot1 ${file}`],
+        prepared: [
+          [
+            '/workspaces/r',
+            '/tmp/external-configuration/.devcontainer/devcontainer.json',
+          ],
+        ],
+        read: [['/tmp/stand-in', file]],
+        bridges: 1,
       },
     );
   });

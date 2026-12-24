@@ -27,6 +27,7 @@ import {
   notifications,
 } from '../windows/renderer.ts';
 import {closeAllButLocal} from '../windows/maintenance.ts';
+import {skipWhereNoLocalServer} from '../windows/client-skips.ts';
 import {
   answering,
   askpassCalls,
@@ -70,17 +71,6 @@ function loginsTo(alias: string) {
 /** What the ssh recorder saw, for a failure of a row to name. */
 function recorded(): string {
   return JSON.stringify(sshEnvironments());
-}
-
-/**
- * Skips the row on a Windows client: there the extension reads `remote.SSH.useLocalServer` as off, so ssh asks no askpass
- * and the setting `remote.SSH.externalSSH_ASKPASS`, which needs the shared connection, has no effect for now (limitation
- * #3943). The rows of what a Windows client does instead are the ones whose title ends in `-windows`.
- */
-function skipWhereNoUserProgram(context: Mocha.Context): void {
-  if (process.platform === 'win32') {
-    context.skip();
-  }
 }
 
 /** Skips the row on a platform that is not Windows: it is the Windows form of a row that skips there. */
@@ -142,7 +132,7 @@ describe('the login through the user’s own askpass program (card #2596, F-2309
   });
 
   it('F-2309 AC-2, AC-3 (c2596-user-program): with the setting true and SSH_ASKPASS naming a program that answers the password, a window on the password host connects with no VS Code input, and ssh runs with the user’s SSH_ASKPASS, the editor’s DISPLAY and no askpass variable of the extension’s', async function () {
-    skipWhereNoUserProgram(this);
+    skipWhereNoLocalServer(this);
     await withSettings({[EXTERNAL]: true, ...PLATFORMS});
     answering([passwordRule()]);
     const watched = await watchedConnect('password', 'as1', 120_000);
@@ -176,7 +166,7 @@ describe('the login through the user’s own askpass program (card #2596, F-2309
   });
 
   it('F-2309 AC-6, AC-18, AC-29 (c2596-setting-off): with the setting false (the default) and SSH_ASKPASS set, the window asks for the password in a VS Code input, the user’s program is never called, and the login ssh runs with the extension’s own askpass and SSH_ASKPASS_REQUIRE=force', async function () {
-    skipWhereNoUserProgram(this);
+    skipWhereNoLocalServer(this);
     await withSettings({[EXTERNAL]: false, ...PLATFORMS});
     answering([passwordRule()]);
     const watched = await watchedConnect('password', 'as1', 30_000);
@@ -207,7 +197,7 @@ describe('the login through the user’s own askpass program (card #2596, F-2309
   });
 
   it('F-2309 AC-4 (c2596-host-key): with the setting true and an unknown host key, the host-key question goes to the program and no VS Code input appears, and the key is in the known-hosts file afterwards', async function () {
-    skipWhereNoUserProgram(this);
+    skipWhereNoLocalServer(this);
     forgetHostKey('password_ask');
     await withSettings({[EXTERNAL]: true, ...PLATFORMS});
     answering([{match: 'continue connecting', answer: 'yes'}, passwordRule()]);
@@ -303,17 +293,17 @@ describe('the login through the user’s own askpass program (card #2596, F-2309
   });
 
   it('F-2309 AC-23 (c2596-no-exec-server): with the exec server off the program is called, no VS Code input and no install login terminal appear, and the window connects', async function () {
-    skipWhereNoUserProgram(this);
+    skipWhereNoLocalServer(this);
     await unchangedLoginRow({'remote.SSH.useExecServer': false});
   });
 
   it('F-2309 AC-23 (c2596-login-terminal): with the login terminal shown the program is called, no VS Code input and no install login terminal appear, and the window connects', async function () {
-    skipWhereNoUserProgram(this);
+    skipWhereNoLocalServer(this);
     await unchangedLoginRow({'remote.SSH.showLoginTerminal': true});
   });
 
   it('F-2309 AC-9 (c2596-setting-change): changing the setting in a connected window shows no notification or reload prompt, and a reload that reuses the local server performs no login', async function () {
-    skipWhereNoUserProgram(this);
+    skipWhereNoLocalServer(this);
     await withSettings({[EXTERNAL]: true, ...PLATFORMS});
     answering([passwordRule()]);
     await watchedConnect('password', 'as1', 120_000);
@@ -334,7 +324,7 @@ describe('the login through the user’s own askpass program (card #2596, F-2309
   });
 
   it('F-2309 AC-11 (c2596-new-window): a New Window on Active Host connects without calling the program again', async function () {
-    skipWhereNoUserProgram(this);
+    skipWhereNoLocalServer(this);
     await withSettings({[EXTERNAL]: true, ...PLATFORMS});
     answering([passwordRule()]);
     await watchedConnect('password', 'as1', 120_000);
@@ -354,7 +344,7 @@ describe('the login through the user’s own askpass program (card #2596, F-2309
   });
 
   it('F-2309 AC-5 (c2596-passphrase): with the setting true and a host that takes only a key with a passphrase, the passphrase is asked of the program and no VS Code passphrase input appears', async function () {
-    skipWhereNoUserProgram(this);
+    skipWhereNoLocalServer(this);
     await withSettings({[EXTERNAL]: true, ...PLATFORMS});
     answering([{match: 'passphrase', answer: passphrase()}]);
     const watched = await watchedConnect('passkey', 'ak1', 120_000);
@@ -370,7 +360,7 @@ describe('the login through the user’s own askpass program (card #2596, F-2309
   });
 
   it('F-2309 AC-28 (c2596-nothing-stored): after a login through the user’s program the extension’s global state holds no entry of this feature', async function () {
-    skipWhereNoUserProgram(this);
+    skipWhereNoLocalServer(this);
     const before = await extensionState();
     await withSettings({[EXTERNAL]: true, ...PLATFORMS});
     answering([passwordRule()]);

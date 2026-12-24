@@ -23,6 +23,10 @@ import {
   MODES,
   plainSsh,
 } from '../windows/config-keywords-support.ts';
+import {skipWhereNoLocalServer} from '../windows/client-skips.ts';
+import {aliasLineCommand} from '../windows/platform-forms.ts';
+import {scriptProgram, shellPath} from '../windows/script-program.ts';
+import {sshConfigPath} from '../../../tools/acceptance-keys.ts';
 
 const CIPHER_LINES = [
   'Ciphers aes256-ctr',
@@ -34,11 +38,11 @@ const CIPHER_LINES = [
 /** The buttons of the failure dialog, as the other rows of the suite name them. */
 const FAILURE_BUTTONS = ['Close Remote', 'Retry', 'More Actions...'];
 
-/** The non-empty lines of `file`, none when it does not exist. */
+/** The non-empty lines of `file`, none when it does not exist; cmd ends a line with CR LF. */
 function linesOf(file: string): string[] {
   return existsSync(file)
     ? readFileSync(file, 'utf8')
-        .split('\n')
+        .split(/\r?\n/u)
         .filter(line => line !== '')
     : [];
 }
@@ -295,7 +299,7 @@ describe('ssh_config keywords passed through to ssh (card #2593)', function () {
     const output = path.join(variable('HARNESS_RUN_FOLDER'), `${alias}.out`);
     const result = await connectWith(
       alias,
-      ['PermitLocalCommand yes', `LocalCommand echo "%n" >> ${output}; exit 3`],
+      ['PermitLocalCommand yes', `LocalCommand ${aliasLineCommand(output)}`],
       'connects',
       async () => {
         const once = linesOf(output);
@@ -324,8 +328,10 @@ describe('ssh_config keywords passed through to ssh (card #2593)', function () {
   it('F-2109 AC-4 (c2593-logverbose-terminal): LogVerbose naming ssh source functions puts debug2 or debug3 lines in the log in terminal mode', () =>
     logVerboseIn('terminal'));
 
-  it('F-2109 AC-12 (c2593-localcommand-server-part): PermitLocalCommand runs the LocalCommand once in server mode with the tokens expanded, its failing exit leaves the connection working, and a reload does not run it again', () =>
-    localCommandIn('server'));
+  it('F-2109 AC-12 (c2593-localcommand-server-part): PermitLocalCommand runs the LocalCommand once in server mode with the tokens expanded, its failing exit leaves the connection working, and a reload does not run it again', async function () {
+    skipWhereNoLocalServer(this);
+    await localCommandIn('server');
+  });
 
   it('F-2109 AC-18 (c2593-localcommand-terminal): with useLocalServer false, PermitLocalCommand runs the LocalCommand once with the tokens expanded, its failing exit leaves the connection working, and the window connects', () =>
     localCommandIn('terminal'));
@@ -476,6 +482,7 @@ describe('ssh_config keywords passed through to ssh (card #2593)', function () {
       ['LogLevel ERROR', 'Compression yes', 'LogVerbose kex.c:*'],
       'connects',
       outcome => outcome,
+      {settings: {'remote.SSH.remotePlatform': {'c2593-nothing': 'linux'}}},
     );
     deepStrictEqual(
       [result.settingsAfter, result.toasts],
@@ -520,12 +527,17 @@ describe('ssh_config keywords passed through to ssh (card #2593)', function () {
     const keys = path.join(variable('HARNESS_RUN_FOLDER'), `${alias}.keys`);
     writeFileSync(known, '');
     writeFileSync(keys, `${(await hostKeyLines('ed25519')).join('\n')}\n`);
+    const command = scriptProgram(
+      variable('HARNESS_RUN_FOLDER'),
+      `${alias}-keys`,
+      `cat '${shellPath(keys)}'`,
+    );
     const result = await connectWith(
       alias,
       [
         'StrictHostKeyChecking yes',
         `UserKnownHostsFile ${known}`,
-        `KnownHostsCommand /bin/cat ${keys}`,
+        `KnownHostsCommand ${sshConfigPath(command)}`,
       ],
       'connects',
       () => ({
@@ -537,7 +549,8 @@ describe('ssh_config keywords passed through to ssh (card #2593)', function () {
     deepStrictEqual(result, {written: '', questions: 0});
   });
 
-  it('F-2109 AC-8 (c2593-other-key-type): a keyword that makes ssh select a host key type the known-hosts file lacks shows the dialog about the changed host key', async () => {
+  it('F-2109 AC-8 (c2593-other-key-type): a keyword that makes ssh select a host key type the known-hosts file lacks shows the dialog about the changed host key', async function () {
+    skipWhereNoLocalServer(this);
     const alias = 'c2593-keytype';
     const known = path.join(variable('HARNESS_RUN_FOLDER'), `${alias}.known`);
     writeFileSync(known, `${(await hostKeyLines('ed25519')).join('\n')}\n`);

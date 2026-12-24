@@ -2,6 +2,7 @@ import {deepStrictEqual} from 'node:assert';
 import type {
   CredentialRun,
   DockerOperation,
+  DockerRequestOperation,
 } from '../../src/relays/credential-relay.ts';
 import {
   answerDockerCredential,
@@ -16,15 +17,21 @@ const NEVER = new AbortController().signal;
 type HelperAnswer = CredentialRun | undefined;
 
 /** The Docker end over a configuration text, with the helpers it ran, in order, and a helper's answer. */
-function endOf(configuration: unknown, helper: HelperAnswer) {
+function endOf(
+  configuration: unknown,
+  helper: HelperAnswer,
+  found = helper !== undefined,
+) {
   const helpersRun: Array<[string, DockerOperation, string]> = [];
+  const helpersAsked: string[] = [];
   const text =
     typeof configuration === 'string'
       ? configuration
       : JSON.stringify(configuration);
   return {
     helpersRun,
-    answer: (operation: DockerOperation, input: string) =>
+    helpersAsked,
+    answer: (operation: DockerRequestOperation, input: string) =>
       answerDockerCredential(
         {
           readConfiguration: () =>
@@ -32,6 +39,10 @@ function endOf(configuration: unknown, helper: HelperAnswer) {
           runHelper: (name, helperOperation, request) => {
             helpersRun.push([name, helperOperation, request]);
             return Promise.resolve(helper);
+          },
+          helperFound: name => {
+            helpersAsked.push(name);
+            return Promise.resolve(found);
           },
         },
         operation,
@@ -164,6 +175,52 @@ describe('the Docker credential relay’s host end (F-1005 BR-13, AC-18, card #5
         "Docker credential helper 'docker-credential-missing' not found: write EPIPE.",
       stderr: '',
     });
+  });
+
+  it('F-1005 AC-44 (c5952-other-named): other with a credsStore whose program is not found answers the failure that names it, as list does, and runs no helper', async () => {
+    const end = endOf(
+      {credsStore: 'absent-prog', credHelpers: {'r.example': 'pass'}},
+      undefined,
+    );
+    const answered = await end.answer('other', 'ignored');
+    const helpersAsked = [...end.helpersAsked];
+    const helpersRun = [...end.helpersRun];
+    deepStrictEqual(
+      [answered, helpersAsked, helpersRun, await end.answer('list', '')],
+      [
+        {
+          status: 1,
+          stdout:
+            "Docker credential helper 'docker-credential-absent-prog' not found: write EPIPE.",
+          stderr: '',
+        },
+        ['absent-prog'],
+        [],
+        answered,
+      ],
+    );
+  });
+
+  it('F-1005 AC-44 (c5952-other-found): other with a credsStore whose program is found, or with none named, answers that only get, store, erase and list are passed, and runs no helper', async () => {
+    const found = endOf({credsStore: 'desktop'}, FOUND);
+    const none = endOf({auths: {'r.example': {auth: AUTH}}}, undefined);
+    const text = {
+      status: 1,
+      stdout:
+        'the host passes only get, store, erase and list to its credential helper',
+      stderr: '',
+    };
+    deepStrictEqual(
+      [
+        await found.answer('other', ''),
+        await none.answer('other', ''),
+        found.helpersAsked,
+        none.helpersAsked,
+        found.helpersRun,
+        none.helpersRun,
+      ],
+      [text, text, ['desktop'], [], [], []],
+    );
   });
 
   it('F-1005 BR-13: a helper that ended with no status is a failure that names its program, with exit status 1', async () => {

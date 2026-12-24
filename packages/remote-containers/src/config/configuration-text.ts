@@ -186,3 +186,13 @@ export function isComposeConfiguration(
     !namesNonComposeSource(configuration)
   );
 }
+
+/** Whether `configText` is a Compose configuration that names no Compose file: an empty `dockerComposeFile` list. */
+export function namesNoComposeFile(configText: string): boolean {
+  const configuration = parseConfiguration(configText);
+  return (
+    configuration !== undefined &&
+    isComposeConfiguration(configuration) &&
+    composeFileNamesOf(configuration.dockerComposeFile)?.length === 0
+  );
+}

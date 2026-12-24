@@ -23,6 +23,7 @@ import {
   freshHost,
 } from '../windows/maintenance.ts';
 import {portsRows, statusItem} from '../windows/renderer.ts';
+import {unbindablePort} from '../windows/unbindable-port.ts';
 import {
   addedSince,
   connectedWith,
@@ -216,37 +217,42 @@ describe('the tunnel of a window that its host or its configuration refuses (car
     const seen: Array<
       [boolean, number, string | undefined, string[] | undefined, string]
     > = [];
-    for (const settings of [
-      {...SECOND_SSH, 'remote.SSH.preferredLocalPortRange': '80-80'},
-      {
-        ...SECOND_SSH,
-        'remote.SSH.preferredLocalPortRange': '80-80',
-        'remote.SSH.connectTimeout': 30,
-      },
-    ]) {
-      await closeAllButLocal();
-      await keepingSettings(async () => {
-        const failed = await failing(
-          'c79-bind-wait',
-          'fwd-bind-wait',
-          settings,
-          25_000,
-        );
-        const waiting = phaseOf(
-          failed,
-          'Waiting for port forwarding to be ready',
-        );
-        const dialog = dialogsOf(failed)[0];
-        seen.push([
-          waiting !== undefined,
-          Math.round(
-            ((dialog?.elapsed ?? 0) - (waiting?.elapsed ?? Number.NaN)) / 1000,
-          ),
-          dialog?.question,
-          dialog?.buttons,
-          failed.indicator,
-        ]);
-      });
+    const {port, release} = await unbindablePort();
+    const range = {
+      'remote.SSH.preferredLocalPortRange': `${String(port)}-${String(port)}`,
+    };
+    try {
+      for (const settings of [
+        {...SECOND_SSH, ...range},
+        {...SECOND_SSH, ...range, 'remote.SSH.connectTimeout': 30},
+      ]) {
+        await closeAllButLocal();
+        await keepingSettings(async () => {
+          const failed = await failing(
+            'c79-bind-wait',
+            'fwd-bind-wait',
+            settings,
+            25_000,
+          );
+          const waiting = phaseOf(
+            failed,
+            'Waiting for port forwarding to be ready',
+          );
+          const dialog = dialogsOf(failed)[0];
+          seen.push([
+            waiting !== undefined,
+            Math.round(
+              ((dialog?.elapsed ?? 0) - (waiting?.elapsed ?? Number.NaN)) /
+                1000,
+            ),
+            dialog?.question,
+            dialog?.buttons,
+            failed.indicator,
+          ]);
+        });
+      }
+    } finally {
+      await release();
     }
     const exhausted =
       'Could not establish connection to "fwd-bind-wait": Error establishing tunnel (Max wait time exhausted).';

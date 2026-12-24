@@ -9,6 +9,7 @@ import {
   openWindow,
   reloadWindow,
   settingIn,
+  shownTerminalNames,
   terminalNames,
   waitFor,
 } from '../windows/harness.ts';
@@ -41,7 +42,7 @@ async function windowWithTerminal(folder: string): Promise<void> {
   await inWindow(folder, 'workbench.action.terminal.new');
   await waitFor(
     'the first terminal',
-    async () => (await terminalNames(folder)).length === 1,
+    async () => (await shownTerminalNames(folder)).length === 1,
     30_000,
   );
   await new Promise(resolve => setTimeout(resolve, 4000));
@@ -263,11 +264,11 @@ describe('the lists and the reload of an SSH window that uses its terminals (car
       await inWindow('c125-reload', 'workbench.action.terminal.new');
       await waitFor(
         'two terminals',
-        async () => (await terminalNames('c125-reload')).length === 2,
+        async () => (await shownTerminalNames('c125-reload')).length === 2,
         30_000,
       );
       await new Promise(resolve => setTimeout(resolve, 5000));
-      const before = await terminalNames('c125-reload');
+      const before = await shownTerminalNames('c125-reload');
       const serverBefore = await serverProcessIds();
       await reloadWindow('c125-reload');
       await connectedWithin('c125-reload', 60_000);
@@ -275,12 +276,12 @@ describe('the lists and the reload of an SSH window that uses its terminals (car
       await waitFor(
         'the terminals to be revived under their names',
         async () =>
-          JSON.stringify(await terminalNames('c125-reload')) ===
+          JSON.stringify(await shownTerminalNames('c125-reload')) ===
           JSON.stringify(before),
         60_000,
       );
       deepStrictEqual(
-        [await terminalNames('c125-reload'), await serverProcessIds()],
+        [await shownTerminalNames('c125-reload'), await serverProcessIds()],
         [before, serverBefore],
       );
     } finally {
@@ -301,10 +302,10 @@ describe('the lists and the reload of an SSH window that uses its terminals (car
       await inWindow('c125-zsh', 'workbench.action.terminal.new');
       await waitFor(
         'a tab named zsh',
-        async () => (await terminalNames('c125-zsh')).includes('zsh'),
+        async () => (await shownTerminalNames('c125-zsh')).includes('zsh'),
         30_000,
       );
-      deepStrictEqual(await terminalNames('c125-zsh'), ['zsh']);
+      deepStrictEqual(await shownTerminalNames('c125-zsh'), ['zsh']);
     } catch (error) {
       failures.push(error);
     }

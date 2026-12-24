@@ -20,6 +20,13 @@ import {
   notificationCentre,
   waitForDialogReading,
 } from '../windows/renderer.ts';
+import {
+  composeFolder,
+  openedCompose,
+  removeComposeContainers,
+  runLabels,
+  serviceContainerOf,
+} from '../windows/compose-support.ts';
 import {docker} from './resolve-support.ts';
 
 /** How a configuration names its image: the run's image itself, or a Dockerfile that builds on it. */
@@ -42,6 +49,7 @@ interface Created {
 
 /** The fields of `docker inspect` that the rows read. */
 interface Inspected {
+  Id: string;
   Config: {
     Hostname: string;
     Labels: Record<string, string>;
@@ -134,16 +142,16 @@ async function removedImage(reference: string): Promise<void> {
 }
 
 /**
- * Connects a window on a new folder named `label` whose configuration is `configuration` over the run's image, or over a
- * Dockerfile that builds on it for the kind `Dockerfile`, and gives the window, its container and the folder.
+ * Writes a new folder named `label` whose configuration is `configuration` over the run's image, or over a Dockerfile that
+ * builds on it for the kind `Dockerfile`, with `files` beside the configuration, and gives its path.
  */
-async function created(
+function configuredFolder(
   label: string,
   kind: Kind,
-  configuration: Readonly<Record<string, unknown>> = {},
-  files: Readonly<Record<string, string>> = {},
-  dockerfileLines: readonly string[] = [],
-): Promise<Created> {
+  configuration: Readonly<Record<string, unknown>>,
+  files: Readonly<Record<string, string>>,
+  dockerfileLines: readonly string[],
+): string {
   const folder = devContainerFolder(`${label}-${kind.toLowerCase()}`, {
     name: label,
     ...(kind === 'Dockerfile'
@@ -164,6 +172,24 @@ async function created(
   for (const [relative, text] of Object.entries(files)) {
     writeFileSync(path.join(folder, '.devcontainer', relative), text);
   }
+  return folder;
+}
+
+/** Connects a window on a folder `configuredFolder` writes, and gives the window, its container and the folder. */
+async function created(
+  label: string,
+  kind: Kind,
+  configuration: Readonly<Record<string, unknown>> = {},
+  files: Readonly<Record<string, string>> = {},
+  dockerfileLines: readonly string[] = [],
+): Promise<Created> {
+  const folder = configuredFolder(
+    label,
+    kind,
+    configuration,
+    files,
+    dockerfileLines,
+  );
   const name = await openFolderWindow(folder);
   try {
     await reopenInContainer(name);
@@ -210,6 +236,123 @@ async function readEach<Reading>(
   return readings as Record<Kind, Reading>;
 }
 
+/** A window connected to the container of a Docker Compose configuration. */
+interface ComposeCreated extends Created {
+  project: string;
+}
+
+/**
+ * Connects a window on a new Compose folder named `label` whose configuration is `configuration`, with the compose file's
+ * own text `composeText` in place of the two plain services when given, and gives the window, its `app` container, the
+ * folder and the Compose project.
+ */
+async function composeCreated(
+  label: string,
+  configuration: Readonly<Record<string, unknown>> = {},
+  composeText?: string,
+): Promise<ComposeCreated> {
+  const folder = composeFolder({
+    name: label,
+    place: 'devcontainer',
+    configuration,
+    ...(composeText === undefined ? {} : {composeText}),
+  });
+  const opened = await openedCompose(folder);
+  return {
+    name: opened.name,
+    containerId: opened.containerId,
+    folder,
+    project: opened.project,
+  };
+}
+
+/** Closes the window of `connected` and removes the run's Compose containers. */
+async function composeReleased(connected: Created): Promise<void> {
+  await closeWindow(connected.name).catch(() => undefined);
+  await removeComposeContainers();
+}
+
+/** The text of a compose file whose `app` service runs `command` and mounts the workspace at `/workspaces/<name>`, with a plain `db` beside it. */
+function composeTextOf(name: string, image: string, command: string): string {
+  return [
+    'services:',
+    '  app:',
+    `    image: ${image}`,
+    `    command: ${JSON.stringify(['sh', '-c', command])}`,
+    '    volumes:',
+    `      - "..:/workspaces/${name}"`,
+    '    labels:',
+    runLabels(),
+    '  db:',
+    `    image: ${variable('HARNESS_DEVCONTAINER_IMAGE')}`,
+    '    command: sleep infinity',
+    '    labels:',
+    runLabels(),
+    '',
+  ].join('\n');
+}
+
+/** The detail of the dialog for a mount the engine rejects (S018). */
+const MOUNT_INVALID =
+  'A mount config is invalid. Make sure it has the right format and a source folder that exists on the machine where the Docker daemon is running.';
+
+/** The detail of the generic dialog (S034). */
+const SETUP_FAILED = 'An error occurred setting up the container.';
+
+/** How long a window may take to show the dialog of a configuration that cannot make a container, in milliseconds. */
+const REFUSAL_MILLISECONDS = 120_000;
+
+/** What a window on `folder` shows when its configuration cannot make a container: the dialog it reads, and the folder's containers. */
+async function refused(folder: string) {
+  const name = await openFolderWindow(folder);
+  try {
+    await reopenStarted(name);
+    // A value, not a throw: a container that is made shows no dialog, and the comparison then shows what the window read.
+    return {
+      dialog: await waitForDialogReading(name, REFUSAL_MILLISECONDS).catch(
+        () => undefined,
+      ),
+      containers: await devContainersOf(folder),
+    };
+  } finally {
+    await closeWindow(name).catch(() => undefined);
+    await removeContainers(folder);
+  }
+}
+
+/** The same for each kind of configuration and each entry of `edges`, by `kind edge`; the folder of an entry is named for it. */
+async function refusedEach(
+  label: string,
+  edges: Readonly<Record<string, Readonly<Record<string, unknown>>>>,
+  kinds: readonly Kind[] = KINDS,
+): Promise<Record<string, Awaited<ReturnType<typeof refused>>>> {
+  const readings: Record<string, Awaited<ReturnType<typeof refused>>> = {};
+  for (const kind of kinds) {
+    for (const [edge, configuration] of Object.entries(edges)) {
+      readings[`${kind} ${edge}`] = await refused(
+        configuredFolder(`${label}-${edge}`, kind, configuration, {}, []),
+      );
+    }
+  }
+  return readings;
+}
+
+/** The reading every entry of `readings` is expected to have: the dialog with `details`, and no container. */
+function allRefused(
+  readings: Readonly<Record<string, unknown>>,
+  details: string,
+): Record<
+  string,
+  {dialog: ReturnType<typeof recoveryDialog>; containers: string[]}
+> {
+  return Object.fromEntries(
+    Object.keys(readings).map(key => [
+      key,
+      {dialog: recoveryDialog(details), containers: []},
+    ]),
+  );
+}
+
 describe('The creation options of an image or Dockerfile configuration (card #3030, F-0418)', function () {
   this.timeout(900_000);
 
@@ -241,7 +384,7 @@ describe('The creation options of an image or Dockerfile configuration (card #30
     });
   });
 
-  it('F-0418 AC-4, AC-5, AC-6, AC-7 (c3030-options-part): init, privileged, capAdd and securityOpt reach the container, and docker-init is its first process', async () => {
+  it('F-0418 AC-4, AC-5, AC-6, AC-7 (c3030-options): init, privileged, capAdd and securityOpt reach the container, and docker-init is its first process', async () => {
     const readings = await readEach(
       'c3030-options',
       {
@@ -408,7 +551,7 @@ describe('The creation options of an image or Dockerfile configuration (card #30
     }
   });
 
-  it('F-0418 AC-18 (c3030-anonymous-part): a volume mount with no source is a volume under the engine’s own generated name, in an image and a Dockerfile configuration', async () => {
+  it('F-0418 AC-18 (c3030-anonymous): a volume mount with no source is a volume under the engine’s own generated name, in an image and a Dockerfile configuration', async () => {
     const readings = await readEach(
       'c3030-anonymous',
       {mounts: [{type: 'volume', target: '/c3030-anonymous'}]},
@@ -469,7 +612,7 @@ describe('The creation options of an image or Dockerfile configuration (card #30
     }
   });
 
-  it('F-0418 AC-32 (c3030-first-line-part): the first line of the logs of a created container is Container started', async () => {
+  it('F-0418 AC-32 (c3030-first-line): the first line of the logs of a created container is Container started', async () => {
     const readings = await readEach(
       'c3030-first-line',
       {},
@@ -669,7 +812,7 @@ describe('The creation options of an image or Dockerfile configuration (card #30
     }
   });
 
-  it('F-0418 AC-35, AC-36 (c3030-label-part): the metadata label of the image gives the container its init, capabilities, security option and volume, and meets the configuration’s own values by the merge rules', async () => {
+  it('F-0418 AC-35, AC-36 (c3030-label): the metadata label of the image gives the container its init, capabilities, security option and volume, and meets the configuration’s own values by the merge rules', async () => {
     const run = variable('HARNESS_RUN_ID');
     async function labelled(
       label: string,
@@ -776,6 +919,569 @@ describe('The creation options of an image or Dockerfile configuration (card #30
       for (const reference of [first, second]) {
         await removedImage(reference);
       }
+    }
+  });
+});
+
+describe('The creation options of a Docker Compose configuration (card #3032, F-0418)', function () {
+  this.timeout(900_000);
+
+  it('F-0418 AC-3 (c3032-run-args): the runArgs of a Compose configuration take no effect, and no dialog or warning is shown', async () => {
+    const connected = await composeCreated('c3032-run-args', {
+      runArgs: [
+        '--hostname=c3032-host',
+        '--label',
+        'c3032-label=plain',
+        '-e',
+        'C3032_VARIABLE=plain',
+      ],
+    });
+    try {
+      const record = await inspected(connected.containerId);
+      deepStrictEqual(
+        {
+          hostname: record.Config.Hostname === 'c3032-host',
+          label: record.Config.Labels['c3032-label'],
+          variable: record.Config.Env.includes('C3032_VARIABLE=plain'),
+          dialog: (await dialogOf(connected.name)) === undefined,
+          warned: (await notificationCentre(connected.name)).filter(text =>
+            /runArgs|warn|error|fail|ignor/i.test(text),
+          ),
+        },
+        {
+          hostname: false,
+          label: undefined,
+          variable: false,
+          dialog: true,
+          warned: [],
+        },
+      );
+    } finally {
+      await composeReleased(connected);
+    }
+  });
+
+  it('F-0418 AC-4, AC-5, AC-6, AC-7 (c3032-options): init, privileged, capAdd and securityOpt reach the app container of a Compose configuration, and docker-init is its first process', async () => {
+    const connected = await composeCreated('c3032-options', {
+      init: true,
+      privileged: true,
+      capAdd: ['SYS_PTRACE'],
+      securityOpt: ['seccomp=unconfined'],
+    });
+    try {
+      const record = await inspected(connected.containerId);
+      const processes = await docker(
+        'top',
+        connected.containerId,
+        '-o',
+        'pid,user,comm',
+      );
+      deepStrictEqual(
+        {
+          init: record.HostConfig.Init,
+          privileged: record.HostConfig.Privileged,
+          capAdd: record.HostConfig.CapAdd,
+          securityOpt:
+            record.HostConfig.SecurityOpt?.includes('seccomp=unconfined') ===
+            true,
+          firstProcess: (processes.split('\n')[1] ?? '')
+            .trim()
+            .split(/\s+/)
+            .pop(),
+        },
+        {
+          init: true,
+          privileged: true,
+          capAdd: ['CAP_SYS_PTRACE'],
+          securityOpt: true,
+          firstProcess: 'docker-init',
+        },
+      );
+    } finally {
+      await composeReleased(connected);
+    }
+  });
+
+  it('F-0418 AC-10 (c3032-volume-name): the same volume mount keeps its literal name on an image configuration and gets the Compose project’s prefix on a Compose one', async () => {
+    const volume = `c3032-named-${variable('HARNESS_RUN_ID')}`;
+    const mounts = [{type: 'volume', source: volume, target: '/c3032-volume'}];
+    const volumes: string[] = [volume];
+    try {
+      const plain = await created('c3032-volume-plain', 'image', {mounts});
+      let plainName;
+      try {
+        plainName = mountAt(
+          await inspected(plain.containerId),
+          '/c3032-volume',
+        )?.Name;
+      } finally {
+        await released(plain);
+      }
+      const composed = await composeCreated('c3032-volume-compose', {mounts});
+      volumes.push(`${composed.project}_${volume}`);
+      let composedName;
+      try {
+        composedName = mountAt(
+          await inspected(composed.containerId),
+          '/c3032-volume',
+        )?.Name;
+      } finally {
+        await composeReleased(composed);
+      }
+      deepStrictEqual(
+        [plainName, composedName],
+        [volume, `${composed.project}_${volume}`],
+      );
+    } finally {
+      for (const each of volumes) {
+        await removedVolume(each);
+      }
+    }
+  });
+
+  it('F-0418 AC-18 (c3032-anonymous): a volume mount with no source of a Compose configuration is a volume under the engine’s own generated name, not one derived from the project', async () => {
+    const connected = await composeCreated('c3032-anonymous', {
+      mounts: [{type: 'volume', target: '/c3032-anonymous'}],
+    });
+    try {
+      const mount = mountAt(
+        await inspected(connected.containerId),
+        '/c3032-anonymous',
+      );
+      deepStrictEqual(
+        [mount?.Type, anonymousName(mount?.Name)],
+        ['volume', true],
+      );
+    } finally {
+      await composeReleased(connected);
+    }
+  });
+
+  it('F-0418 AC-32 (c3032-first-line): the first line of the logs of the app container of a Compose configuration is Container started', async () => {
+    const connected = await composeCreated('c3032-first-line');
+    try {
+      deepStrictEqual(
+        (await docker('logs', connected.containerId)).split('\n')[0],
+        'Container started',
+      );
+    } finally {
+      await composeReleased(connected);
+    }
+  });
+
+  it('F-0418 AC-13, AC-14 (c3032-override): the compose service’s own command runs with overrideCommand unset and does not run with it set to true, and the container stays up', async () => {
+    const readings = [];
+    for (const [label, configuration] of [
+      ['c3032-override-unset', {}],
+      ['c3032-override-true', {overrideCommand: true}],
+    ] as const) {
+      const connected = await composeCreated(
+        label,
+        configuration,
+        composeTextOf(
+          label,
+          variable('HARNESS_DEVCONTAINER_IMAGE'),
+          'echo c3032-own-command; exec sleep 31337',
+        ),
+      );
+      try {
+        const record = await inspected(connected.containerId);
+        readings.push({
+          output: (await docker('logs', connected.containerId)).includes(
+            'c3032-own-command',
+          ),
+          process: (await docker('top', connected.containerId)).includes(
+            'sleep 31337',
+          ),
+          running: record.State.Running,
+        });
+      } finally {
+        await composeReleased(connected);
+      }
+    }
+    deepStrictEqual(readings, [
+      {output: true, process: true, running: true},
+      {output: false, process: false, running: true},
+    ]);
+  });
+
+  it('F-0418 AC-29 (c3032-mount-edges): a Compose configuration whose mounts hold a bind with a missing source folder, a bind with no source, an unknown type or a string tmpfs connects without error, the missing folder made and bind-mounted and each of the others an anonymous volume', async () => {
+    const readings = [];
+    const expected = [];
+    for (const edge of ['missing', 'no-source', 'bogus-type', 'tmpfs']) {
+      const label = `c3032-mount-${edge}`;
+      const folder = path.join(variable('HARNESS_RUN_FOLDER'), label);
+      const source = path.join(folder, 'missing');
+      const entry = {
+        missing: `type=bind,source=${source},target=/c3032-edge`,
+        'no-source': 'type=bind,target=/c3032-edge',
+        'bogus-type': 'type=bogus,target=/c3032-edge',
+        tmpfs: 'type=tmpfs,target=/c3032-edge',
+      }[edge];
+      const connected = await composeCreated(label, {mounts: [entry]});
+      try {
+        const mount = mountAt(
+          await inspected(connected.containerId),
+          '/c3032-edge',
+        );
+        readings.push({
+          edge,
+          dialog: (await dialogOf(connected.name)) === undefined,
+          mount:
+            edge === 'missing'
+              ? [mount?.Type, mount?.Source]
+              : [mount?.Type, anonymousName(mount?.Name)],
+        });
+      } finally {
+        await composeReleased(connected);
+      }
+      expected.push({
+        edge,
+        dialog: true,
+        mount:
+          edge === 'missing'
+            ? ['bind', engineMountSourceOf(source)]
+            : ['volume', true],
+      });
+    }
+    deepStrictEqual(readings, expected);
+  });
+
+  it('F-0418 AC-30 (c3032-second-service): the creation options and mounts of a Compose configuration reach only its app container, not a second service started through runServices', async () => {
+    const connected = await composeCreated('c3032-second-service', {
+      runServices: ['app', 'db'],
+      init: true,
+      privileged: true,
+      capAdd: ['SYS_PTRACE'],
+      securityOpt: ['seccomp=unconfined'],
+      mounts: [{type: 'volume', target: '/c3032-only-app'}],
+    });
+    try {
+      const other = await serviceContainerOf(connected.project, 'db');
+      async function reading(containerId: string) {
+        const record = await inspected(containerId);
+        return {
+          init: record.HostConfig.Init === true,
+          privileged: record.HostConfig.Privileged,
+          capAdd: record.HostConfig.CapAdd ?? [],
+          securityOpt: (record.HostConfig.SecurityOpt ?? []).filter(
+            option => option !== 'label=disable',
+          ),
+          mounted: mountAt(record, '/c3032-only-app') !== undefined,
+          started: (await docker('logs', containerId)).includes(
+            'Container started',
+          ),
+        };
+      }
+      deepStrictEqual(
+        [await reading(connected.containerId), await reading(other)],
+        [
+          {
+            init: true,
+            privileged: true,
+            capAdd: ['CAP_SYS_PTRACE'],
+            securityOpt: ['seccomp=unconfined'],
+            mounted: true,
+            started: true,
+          },
+          {
+            init: false,
+            privileged: false,
+            capAdd: [],
+            securityOpt: [],
+            mounted: false,
+            started: false,
+          },
+        ],
+      );
+    } finally {
+      await composeReleased(connected);
+    }
+  });
+
+  it('F-0418 AC-34 (c3032-mounts-object): an object volume mount with an extra readonly key of a Compose configuration gives no dialog or notification, and is a read-write mount of the volume under the project’s prefix', async () => {
+    const volume = `c3032-readonly-${variable('HARNESS_RUN_ID')}`;
+    const connected = await composeCreated('c3032-mounts-object', {
+      mounts: [
+        {source: volume, target: '/c3032-y', type: 'volume', readonly: true},
+      ],
+    });
+    try {
+      const mount = mountAt(await inspected(connected.containerId), '/c3032-y');
+      deepStrictEqual(
+        {
+          dialog: (await dialogOf(connected.name)) === undefined,
+          warned: await mountWarnings(connected.name),
+          mount: [mount?.Type, mount?.Name, mount?.RW],
+        },
+        {
+          dialog: true,
+          warned: [],
+          mount: ['volume', `${connected.project}_${volume}`, true],
+        },
+      );
+    } finally {
+      await composeReleased(connected);
+      await removedVolume(`${connected.project}_${volume}`);
+    }
+  });
+
+  it('F-0418 AC-35, AC-36 (c3032-label): the metadata label of the service’s image gives the container its init, capabilities, security option and volume, and meets the configuration’s own values by the merge rules', async () => {
+    const run = variable('HARNESS_RUN_ID');
+    async function labelled(
+      label: string,
+      metadata: unknown[],
+    ): Promise<string> {
+      const reference = `${label}:${run}`;
+      await builtImage(reference, [
+        `LABEL devcontainer.metadata='${JSON.stringify(metadata)}'`,
+        'ENTRYPOINT ["sh", "-c", "echo c3032-label-command; exec sleep 1000000"]',
+      ]);
+      return reference;
+    }
+    const first = await labelled('c3032-label-first', [
+      {
+        init: true,
+        capAdd: ['NET_ADMIN'],
+        securityOpt: ['seccomp=unconfined'],
+        mounts: [
+          {
+            type: 'volume',
+            source: 'c3032-label-volume',
+            target: '/c3032-label',
+          },
+        ],
+      },
+    ]);
+    const second = await labelled('c3032-label-second', [
+      {
+        init: true,
+        privileged: true,
+        capAdd: ['NET_ADMIN'],
+        overrideCommand: false,
+        mounts: [
+          {type: 'volume', source: 'c3032-label-volume', target: '/c3032-t'},
+        ],
+      },
+    ]);
+    let ownProject: string;
+    let mergedProject: string;
+    const projects: string[] = [];
+    try {
+      const own = await composeCreated(
+        'c3032-label-own',
+        {},
+        composeTextOf('c3032-label-own', first, 'exec sleep 1000000'),
+      );
+      projects.push(own.project);
+      ownProject = own.project;
+      let firstReading;
+      try {
+        const record = await inspected(own.containerId);
+        firstReading = {
+          init: record.HostConfig.Init,
+          capAdd: record.HostConfig.CapAdd,
+          securityOpt:
+            record.HostConfig.SecurityOpt?.includes('seccomp=unconfined'),
+          volume: mountAt(record, '/c3032-label')?.Name,
+        };
+      } finally {
+        await composeReleased(own);
+      }
+      const merged = await composeCreated(
+        'c3032-label-merged',
+        {
+          init: false,
+          privileged: false,
+          capAdd: ['SYS_PTRACE'],
+          overrideCommand: true,
+          mounts: [
+            {type: 'volume', source: 'c3032-json-volume', target: '/c3032-t'},
+          ],
+        },
+        composeTextOf('c3032-label-merged', second, 'exec sleep 1000000'),
+      );
+      projects.push(merged.project);
+      mergedProject = merged.project;
+      let secondReading;
+      try {
+        const record = await inspected(merged.containerId);
+        secondReading = {
+          init: record.HostConfig.Init,
+          privileged: record.HostConfig.Privileged,
+          capAdd: [...(record.HostConfig.CapAdd ?? [])].sort(),
+          volume: mountAt(record, '/c3032-t')?.Name,
+          labelVolume: await docker(
+            'volume',
+            'ls',
+            '--quiet',
+            '--filter',
+            `name=${merged.project}_c3032-label-volume`,
+          ),
+          commandRan: (await docker('logs', merged.containerId)).includes(
+            'c3032-label-command',
+          ),
+        };
+      } finally {
+        await composeReleased(merged);
+      }
+      deepStrictEqual(
+        [firstReading, secondReading],
+        [
+          {
+            init: true,
+            capAdd: ['CAP_NET_ADMIN'],
+            securityOpt: true,
+            volume: `${ownProject}_c3032-label-volume`,
+          },
+          {
+            init: true,
+            privileged: true,
+            capAdd: ['CAP_NET_ADMIN', 'CAP_SYS_PTRACE'],
+            volume: `${mergedProject}_c3032-json-volume`,
+            labelVolume: '',
+            commandRan: false,
+          },
+        ],
+      );
+    } finally {
+      for (const project of projects) {
+        for (const volume of ['c3032-label-volume', 'c3032-json-volume']) {
+          await removedVolume(`${project}_${volume}`);
+        }
+      }
+      for (const reference of [first, second]) {
+        await removedImage(reference);
+      }
+    }
+  });
+});
+
+describe('The creation failures of an image, Dockerfile or Compose configuration (card #3031, F-0418)', function () {
+  this.timeout(1_800_000);
+
+  it('F-0418 AC-16 (c3031-mount-bind): a bind mount whose source folder does not exist, or whose target is not absolute, shows the mount dialog with the three buttons and leaves no container', async () => {
+    const existing = variable('HARNESS_RUN_FOLDER');
+    const missing = path.join(existing, 'c3031-missing');
+    const readings = await refusedEach('c3031-mount-bind', {
+      'missing-source': {
+        mounts: [`type=bind,source=${missing},target=/c3031-target`],
+      },
+      'relative-target': {
+        mounts: [`type=bind,source=${existing},target=c3031-relative`],
+      },
+    });
+    deepStrictEqual(readings, allRefused(readings, MOUNT_INVALID));
+  });
+
+  it('F-0418 AC-21 (c3031-mount-no-source): a bind mount with no source, as a string and as an object, shows the same mount dialog as a missing folder and leaves no container', async () => {
+    const readings = await refusedEach('c3031-mount-no-source', {
+      string: {mounts: ['type=bind,target=/c3031-target']},
+      object: {mounts: [{type: 'bind', target: '/c3031-target'}]},
+    });
+    deepStrictEqual(readings, allRefused(readings, MOUNT_INVALID));
+  });
+
+  it('F-0418 AC-31 (c3031-mount-relative-volume): a volume mount whose target is relative shows the generic dialog, not the mount dialog, and leaves no container', async () => {
+    const readings = await refusedEach('c3031-mount-relative-volume', {
+      relative: {mounts: ['source=c3031-volume,target=relative,type=volume']},
+    });
+    deepStrictEqual(readings, allRefused(readings, SETUP_FAILED));
+  });
+
+  it('F-0418 AC-17 (c3031-unrecognized): a capAdd entry or a securityOpt entry Docker does not know, on an image, a Dockerfile and a Compose configuration, and a mount type it does not know on an image and a Dockerfile, show the generic dialog and leave no container', async () => {
+    const readings = await refusedEach('c3031-unrecognized', {
+      capAdd: {capAdd: ['C3031_NOT_A_CAPABILITY']},
+      securityOpt: {securityOpt: ['c3031-not-an-option=1']},
+      'mount-type': {mounts: ['type=c3031-bogus,target=/c3031-target']},
+    });
+    for (const [edge, configuration] of Object.entries({
+      capAdd: {capAdd: ['C3031_NOT_A_CAPABILITY']},
+      securityOpt: {securityOpt: ['c3031-not-an-option=1']},
+    })) {
+      try {
+        readings[`Compose ${edge}`] = await refused(
+          composeFolder({
+            name: `c3031-unrecognized-${edge}`,
+            place: 'devcontainer',
+            configuration,
+          }),
+        );
+      } finally {
+        await removeComposeContainers();
+      }
+    }
+    deepStrictEqual(readings, allRefused(readings, SETUP_FAILED));
+  });
+
+  it('F-0418 AC-23 (c3031-run-args): a runArgs entry Docker does not recognize, on an image and a Dockerfile configuration, shows the generic dialog and leaves no container', async () => {
+    const readings = await refusedEach('c3031-run-args', {
+      unknown: {runArgs: [...runLabelArguments(), '--c3031-not-an-option']},
+    });
+    deepStrictEqual(readings, allRefused(readings, SETUP_FAILED));
+  });
+
+  it('F-0418 AC-40 (c3031-name-in-use): runArgs --name of a container that exists shows the generic dialog, leaves no container for the folder, and leaves the other container as it was', async () => {
+    const taken = `c3031-taken-${variable('HARNESS_RUN_ID')}`;
+    await docker(
+      'run',
+      '--detach',
+      '--name',
+      taken,
+      ...runLabelArguments(),
+      variable('HARNESS_DEVCONTAINER_IMAGE'),
+      'sleep',
+      'infinity',
+    );
+    try {
+      const before = await inspected(taken);
+      const reading = await refused(
+        configuredFolder(
+          'c3031-name-in-use',
+          'image',
+          {runArgs: [...runLabelArguments(), '--name', taken]},
+          {},
+          [],
+        ),
+      );
+      const after = await inspected(taken).catch(() => undefined);
+      deepStrictEqual(
+        {
+          ...reading,
+          otherUnchanged: after?.Id === before.Id && after.State.Running,
+        },
+        {
+          dialog: recoveryDialog(SETUP_FAILED),
+          containers: [],
+          otherUnchanged: true,
+        },
+      );
+    } finally {
+      await docker('rm', '--force', taken).catch(() => undefined);
+    }
+  });
+
+  it('F-0418 AC-41 (c3031-workspace-target): a mount whose target is the workspace folder shows the generic dialog and leaves no container', async () => {
+    const volume = `c3031-workspace-${variable('HARNESS_RUN_ID')}`;
+    try {
+      const readings = await refusedEach(
+        'c3031-workspace-target',
+        {
+          workspace: {
+            mounts: [
+              {
+                type: 'volume',
+                source: volume,
+                target: '/workspaces/c3031-workspace-target-workspace-image',
+              },
+            ],
+          },
+        },
+        ['image'],
+      );
+      deepStrictEqual(readings, allRefused(readings, SETUP_FAILED));
+    } finally {
+      await removedVolume(volume);
     }
   });
 });
