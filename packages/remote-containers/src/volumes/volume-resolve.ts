@@ -268,7 +268,7 @@ async function externalContainer(
     `the clone holds no dev container configuration: building from ${external.file}`,
   );
   const hostRequest = externalRequestOf(ports, external, clone);
-  const inBootstrap = namesNoComposeFile(external.text);
+  const inBootstrap = namesNoComposeFile('');
   let request = hostRequest;
   let outcome: ContainerOutcome;
   if (inBootstrap) {
