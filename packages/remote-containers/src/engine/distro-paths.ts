@@ -49,7 +49,7 @@ export async function distroFilesOf(
   }
   const workspaceFolder =
     choice.chosenBy === 'settings'
-      ? await linuxPathOf(hostFolder)
+      ? {linuxPath: hostFolder}
       : {linuxPath: choice.folder};
   if ('detail' in workspaceFolder) {
     return workspaceFolder;
