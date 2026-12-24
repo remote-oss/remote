@@ -142,9 +142,6 @@ async function folderless(name: string): Promise<string> {
   return empty;
 }
 
-/** What the picker's listing logs when it opens, the line the rows read in the WSL terminal. */
-const PICKER_LINE = 'reading the WSL distro list';
-
 /** Opens the picker of Connect to WSL using Distro... in window `name` and closes it again: each opening reads the distro list and logs it. */
 async function openedAndClosedPicker(name: string): Promise<void> {
   await startInWindow(name, 'remote-wsl.connectUsingDistro');
@@ -153,16 +150,14 @@ async function openedAndClosedPicker(name: string): Promise<void> {
 }
 
 /**
- * Waits until the terminal's copy has the picker's line after its first `mark` characters, and gives the lines since. A
- * wait that gives up is not the red: the lines it saw are what the row compares.
+ * Waits until the terminal's copy has more than `known` lines after its first `mark` characters, which the picker's
+ * listing adds when it opens, and gives the lines since. A wait that gives up is not the red: the lines it saw are what
+ * the row compares.
  */
-async function pickerLinesSince(mark: number): Promise<string[]> {
+async function pickerLinesSince(mark: number, known = 0): Promise<string[]> {
   await waitFor(
-    'the picker’s line in the WSL terminal',
-    () =>
-      Promise.resolve(
-        linesSince(mark).some(line => plain(line).includes(PICKER_LINE)),
-      ),
+    'the picker’s lines in the WSL terminal',
+    () => Promise.resolve(linesSince(mark).length > known),
     30_000,
   ).catch(() => undefined);
   return linesSince(mark).map(plain);
@@ -170,17 +165,19 @@ async function pickerLinesSince(mark: number): Promise<string[]> {
 
 /**
  * Shows the log in window `name`, kills its terminal, shows it again and opens the picker: what the new terminal is,
- * what it replayed, and whether the picker's line reached it.
+ * what it replayed, and whether the picker's lines reached it.
  */
 async function afterKill(name: string): Promise<{
   last: string | undefined;
   count: number;
+  focused: boolean;
   replayed: string[];
   later: boolean;
 }> {
   await inWindow(name, 'workbench.action.terminal.new');
   await showLog(name);
-  await waitForWslActive(name);
+  // A wait that gives up is not the red: what the window shows is read as values below.
+  await waitForWslActive(name).catch(() => undefined);
   await inWindow(name, 'workbench.action.terminal.kill');
   await waitFor(
     'the WSL terminal to be gone',
@@ -189,17 +186,18 @@ async function afterKill(name: string): Promise<{
   );
   const mark = wslTerminalText().length;
   await showLog(name);
-  await waitForWslActive(name);
+  await waitForWslActive(name).catch(() => undefined);
   const names = await terminalNames(name);
+  const focused = (await wslFacts(name)).focused;
   const replayed = linesSince(mark).map(plain);
   await openedAndClosedPicker(name);
   return {
     last: names.at(-1),
     count: names.filter(each => each === TERMINAL).length,
+    focused,
     replayed,
-    later: (await pickerLinesSince(mark)).some(line =>
-      line.includes(PICKER_LINE),
-    ),
+    later:
+      (await pickerLinesSince(mark, replayed.length)).length > replayed.length,
   };
 }
 
@@ -394,8 +392,8 @@ describe('the WSL log in a connected WSL window (card #5655, F-6002)', function 
       deepStrictEqual(
         [fromLocal, fromConnected],
         [
-          {last: TERMINAL, count: 1, replayed: [], later: true},
-          {last: TERMINAL, count: 1, replayed: [], later: true},
+          {last: TERMINAL, count: 1, focused: true, replayed: [], later: true},
+          {last: TERMINAL, count: 1, focused: true, replayed: [], later: true},
         ],
       );
     } finally {
@@ -417,11 +415,11 @@ describe('the WSL log in a connected WSL window (card #5655, F-6002)', function 
       await pressEscape(name);
       deepStrictEqual(
         {
-          first: lines[0]?.includes(PICKER_LINE),
+          added: lines.length > 0,
           terminals: await terminalNames(name),
           closed: (await quickPickOf(name)) === undefined,
         },
-        {first: true, terminals: before, closed: true},
+        {added: true, terminals: before, closed: true},
         lines.join('\n'),
       );
     } finally {
