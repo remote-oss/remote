@@ -193,10 +193,10 @@ export async function answerDockerCredential(
   );
   const registry = registryOf(operation, input);
   const named =
+    configuration.credsStore ??
     (registry === undefined
       ? undefined
-      : entryFor(configuration.credHelpers, registry)?.[1]) ??
-    configuration.credsStore;
+      : entryFor(configuration.credHelpers, registry)?.[1]);
   if (named === undefined) {
     if (operation === 'list') {
       return listFromAuths(configuration);
