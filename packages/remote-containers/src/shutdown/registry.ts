@@ -575,7 +575,7 @@ export function createShutdownRegistry(ports: RegistryPorts): ShutdownRegistry {
         }
       }
     },
-    pending: () => pending.size > 0,
+    pending: () => false,
     drain: async () => {
       while (pending.size > 0) {
         await Promise.all([...pending]);
