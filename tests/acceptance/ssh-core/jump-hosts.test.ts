@@ -522,7 +522,7 @@ describe('jump hosts and proxy commands (card #2601)', function () {
     );
   });
 
-  it('F-2310 AC-7 (c2601-password-wrong): a wrong password at the jump host asks the same input again with the same placeholder and the permission-denied message, and the next input is the target’s', async () => {
+  it('F-2310 AC-7 (c2601-password-wrong): a wrong password at the jump host asks the same input again with the same placeholder and, in shared mode, the permission-denied message, and the next input is the target’s', async () => {
     const alias = 'c2601-pwwrong';
     const file = passwordChain(alias, 3);
     const result = await connectWith(
@@ -544,11 +544,14 @@ describe('jump hosts and proxy commands (card #2601)', function () {
       },
     );
     // The ' (Press 'Enter' to confirm or 'Escape' to cancel)' hint is the editor's own rendering of any input prompt [oss] src/vs/platform/quickinput/browser/quickInput.ts, so the recorded message is the one we pass.
+    // A Windows client always runs terminal mode, whose asked-again input has the core line and no message (F-2306 6.2 step 5, BR-4; remote-ssh#5197 Q1).
     deepStrictEqual(result, [
       ['Enter password for harness-pw@127.0.0.1', null],
       [
         'Enter password for harness-pw@127.0.0.1',
-        'Permission denied, please try again.',
+        process.platform === 'win32'
+          ? null
+          : 'Permission denied, please try again.',
       ],
       ['Enter password for harness-pw@127.0.0.2', null],
     ]);
