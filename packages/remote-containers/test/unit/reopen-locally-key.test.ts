@@ -63,10 +63,10 @@ describe('the rule of canReopenLocally (card #5452, F-0406, F-0901 AC-27)', () =
     );
   });
 
-  it('F-0410 AC-26 (c6025-key-locally): a volume window reached through a Remote - WSL window is offered it', () => {
+  it('F-0410 AC-26 (c6025-key-locally): a volume window cloned from a Remote - WSL window, whose payload names the distro, is offered it', () => {
     deepStrictEqual(
       canReopenLocallyOf(
-        containerAuthority(volumePayload(), 'wsl+Ubuntu'),
+        containerAuthority(volumePayload({wslDistro: 'Ubuntu'})),
         'linux',
       ),
       true,

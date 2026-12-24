@@ -214,6 +214,7 @@ import {
 import {openWorkspaceInContainer} from './open/open-workspace.ts';
 import {canReopenInSSHOf, volumeOnSSHOf} from './open/reopen-in-ssh-key.ts';
 import {volumeOnWSLOf} from './authority/reopen-in-wsl.ts';
+import {pinnedInWindowDistro} from './engine/engine-host-of.ts';
 import {canReopenLocallyOf} from './open/reopen-locally-key.ts';
 import {reopenOriginHandlersOf} from './open/reopen-origin.ts';
 import {
@@ -2599,7 +2600,11 @@ export async function activate(
                     ),
                   );
                 },
-                pinnedEngine: windowPinnedEngine,
+                pinnedEngine: async () =>
+                  pinnedInWindowDistro(
+                    await windowPinnedEngine(),
+                    vscode.env.remoteAuthority,
+                  ),
                 portsOf: clonePortsOf,
               },
               argument,

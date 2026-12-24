@@ -9,6 +9,7 @@ import {
   shareHostFor,
   shareToDistro,
 } from 'lib-wsl';
+import type {PinnedEngine} from './effective-engine.ts';
 
 /** The prefix of a Remote - WSL window's authority, before the distro's name. */
 const WSL_AUTHORITY_PREFIX = 'wsl+';
@@ -22,6 +23,19 @@ export function windowDistroOf(
       ? authority.slice(WSL_AUTHORITY_PREFIX.length)
       : '';
   return distro === '' ? undefined : distro;
+}
+
+/**
+ * `engine` as a clone started in the window of `authority` pins it: in a Remote - WSL window it names the distro the
+ * window is connected to, which a volume's window reads back to tell that it was reached through WSL; in any other
+ * window it is `engine` as it is.
+ */
+export function pinnedInWindowDistro(
+  engine: PinnedEngine,
+  authority: string | undefined,
+): PinnedEngine {
+  const distro = windowDistroOf(authority);
+  return distro === undefined ? engine : {...engine, wslDistro: distro};
 }
 
 /**

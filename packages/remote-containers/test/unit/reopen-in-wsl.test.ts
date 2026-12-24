@@ -76,21 +76,25 @@ describe('Reopen Folder in WSL is offered (card containers-203, F-0207 AC-53, F-
 });
 
 describe('Reopen Folder in WSL is offered in a volume window reached through WSL (card #6025, F-0410 AC-26)', () => {
-  const VOLUME = volumePayloadOf({
-    kind: 'volume',
-    repositoryPath: 'https://example.test/repo.git',
-    volumeName: 'data',
-    folder: 'repo',
-    inspectVolume: false,
-  });
+  /** The payload of a clone, from a Remote - WSL window when it is given the distro `wslDistro`. */
+  function volumeFrom(wslDistro?: string): string {
+    return volumePayloadOf({
+      kind: 'volume',
+      repositoryPath: 'https://example.test/repo.git',
+      volumeName: 'data',
+      folder: 'repo',
+      inspectVolume: false,
+      ...(wslDistro === undefined ? {} : {wslDistro}),
+    });
+  }
   const FOLDER_PAYLOAD = devContainerPayloadOf(FOLDER);
 
-  it('F-0410 AC-26 (c6025-key-wsl): a volume window with a wsl+ outer offers it, and a volume window with no outer or an SSH outer, a folder window with a distro, and no authority do not', () => {
+  it('F-0410 AC-26 (c6025-key-wsl): a volume window whose payload names a distro offers it, and a volume window that names none, one reached through an SSH host, a folder window with a distro, and no authority do not', () => {
     deepStrictEqual(
       [
-        volumeOnWSLOf(`dev-container+${VOLUME}@wsl+Ubuntu`),
-        volumeOnWSLOf(`dev-container+${VOLUME}`),
-        volumeOnWSLOf(`dev-container+${VOLUME}@ssh-remote+devbox`),
+        volumeOnWSLOf(`dev-container+${volumeFrom('Ubuntu')}`),
+        volumeOnWSLOf(`dev-container+${volumeFrom()}`),
+        volumeOnWSLOf(`dev-container+${volumeFrom()}@ssh-remote+devbox`),
         volumeOnWSLOf(authorityOf({...FOLDER, wslDistro: 'Ubuntu'})),
         volumeOnWSLOf(`dev-container+${FOLDER_PAYLOAD}@wsl+Ubuntu`),
         volumeOnWSLOf(undefined),
