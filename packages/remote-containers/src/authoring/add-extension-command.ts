@@ -284,8 +284,6 @@ export function addExtensionCommandOf(
       ports.notifyError(text(ADD_TEMPLATES.failed, [ADD_TEMPLATES.notAnId]));
       return {kind: 'failed'};
     }
-    const outcome = await attempt(extensionId);
-    logger.info(`Add to devcontainer.json ended: ${outcome.kind}`);
-    return outcome;
+    return attempt(extensionId);
   };
 }

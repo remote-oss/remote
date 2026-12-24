@@ -543,6 +543,7 @@ const LOGIN_SHELLS_UBUNTU_FILES: readonly string[] = [
 
 /** The first part of the containers suite's test files: about half its time, from the start of the alphabet. */
 const CONTAINERS_A_FILES: readonly string[] = [
+  'add-extension.test.ts',
   'apple-command.test.ts',
   'attach-command.test.ts',
   'attach-container-apple.test.ts',
