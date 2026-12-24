@@ -564,6 +564,7 @@ const CONTAINERS_A_FILES: readonly string[] = [
   'authoring.test.ts',
   'cache-volume.test.ts',
   'compose-checks.test.ts',
+  'compose-commands.test.ts',
   'compose-dialog-actions.test.ts',
   'compose-empty-lists.test.ts',
   'compose-engine.test.ts',
@@ -602,6 +603,7 @@ const CONTAINERS_A_FILES: readonly string[] = [
   'dotfiles-commands.test.ts',
   'dotfiles-edge.test.ts',
   'dotfiles-lifecycle.test.ts',
+  'dotfiles-long.test.ts',
   'dotless-configuration.test.ts',
   'edit-session-dormant.test.ts',
   'engine-dialogs.test.ts',
@@ -1744,6 +1746,7 @@ export function launchesOf(root: string): Launch[] {
         'attach.test.ts',
         'clean-up.test.ts',
         'clone.test.ts',
+        'dotfiles-ssh.test.ts',
         'explore-volume.test.ts',
         'gpg-ssh.test.ts',
         'host-requirements-ssh.test.ts',
@@ -1834,7 +1837,7 @@ export function launchesOf(root: string): Launch[] {
       ...RENDERER_LAUNCH,
       label: 'wsl-mac',
       suite: 'wsl',
-      files: ['no-distro-button.test.ts'],
+      files: ['desktop-ids.test.ts', 'no-distro-button.test.ts'],
       withExtensions: ['remote-oss.remote-wsl'],
       namedOnly: true,
       settings: {...RENDERER_LAUNCH.settings, ...PALETTE_HISTORY_OFF},
@@ -1851,6 +1854,7 @@ export function launchesOf(root: string): Launch[] {
         'distros.test.ts',
         'picker.test.ts',
         'quiet-start.test.ts',
+        'show-log.test.ts',
       ],
       withExtensions: ['remote-oss.remote-wsl'],
       namedOnly: true,
@@ -2370,6 +2374,7 @@ export function launchesOf(root: string): Launch[] {
       files: [
         'agent-reachable.test.ts',
         'agent-reconnect.test.ts',
+        'dotfiles-agent.test.ts',
         'gpg-agent.test.ts',
       ],
       environment: {GNUPGHOME: `${RUN_FOLDER_TOKEN}/gnupg`},
@@ -2408,6 +2413,20 @@ export function launchesOf(root: string): Launch[] {
       // The launch's label would put the editor's socket past the length the editor warns at.
       userDataFolder: 'user-data-cname',
     },
+    // The editor's own process environment lists the Compose files of a configuration with no compose file, which only the row of AC-67's second half reads.
+    {
+      ...CONTAINERS_LAUNCH,
+      label: 'containers-a-composefile',
+      suite: 'containers-config',
+      files: ['compose-file-process.test.ts'],
+      environment: {
+        COMPOSE_FILE: ['docker-compose.yml', 'proc-override.yml'].join(
+          path.delimiter,
+        ),
+      },
+      // The launch's label would put the editor's socket past the length the editor warns at.
+      userDataFolder: 'user-data-cfile',
+    },
     {
       ...CONTAINERS_LAUNCH,
       label: 'containers-volume',
@@ -2428,6 +2447,9 @@ export function launchesOf(root: string): Launch[] {
         'clone-pull-request-head.test.ts',
         'clone-requirements.test.ts',
         'clone.test.ts',
+        'compose-env.test.ts',
+        'compose-external.test.ts',
+        'compose-missing.test.ts',
         'gpg-volume.test.ts',
         'history.test.ts',
         'new-dev-container.test.ts',
@@ -2475,7 +2497,7 @@ export function launchesOf(root: string): Launch[] {
       ...CONTAINERS_LAUNCH,
       label: 'containers-config',
       suite: 'containers-config',
-      // Its own file, below, runs in a launch whose editor environment names a Compose project.
+      // Its own files, below, run in launches whose editor environment names a Compose project or lists its files.
       files: [
         'failures.test.ts',
         'image-label.test.ts',

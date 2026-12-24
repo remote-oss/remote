@@ -1,6 +1,7 @@
 import {deepStrictEqual} from 'node:assert';
 import {
   activationLines,
+  activationsIn,
   newlyOpenWindows,
 } from '../tests/acceptance/windows/new-windows.ts';
 
@@ -30,6 +31,53 @@ describe('the windows an attach opened among the open ones (card #4802)', () => 
     deepStrictEqual(
       newlyOpenWindows(['local', 'empty-4'], ['local'], ['local', 'empty-4']),
       ['empty-4'],
+    );
+  });
+
+  it('#5587: a window that takes the name of one open at the start is new when its name’s agent activated since', () => {
+    deepStrictEqual(
+      newlyOpenWindows(
+        ['local', 'tmp'],
+        ['local', 'tmp'],
+        ['local', 'tmp'],
+        name => name === 'tmp',
+      ),
+      ['tmp'],
+    );
+  });
+
+  it('#5587: a window open at the start whose agent did not activate since is not new, as a reload leaves it', () => {
+    deepStrictEqual(
+      newlyOpenWindows(
+        ['local', 'tmp'],
+        ['local', 'tmp'],
+        ['local', 'tmp'],
+        () => false,
+      ),
+      [],
+    );
+  });
+});
+
+describe('the activations of a window name (#5587)', () => {
+  it('#5587: only the activations count, so that a deactivation of a stale agent, early or late, never lowers the number', () => {
+    deepStrictEqual(
+      [
+        activationsIn([]),
+        activationsIn([{event: 'activated'}]),
+        activationsIn([
+          {event: 'activated'},
+          {event: 'deactivated'},
+          {event: 'activated'},
+        ]),
+        activationsIn([
+          {event: 'activated'},
+          {event: 'state'},
+          {event: 'activated'},
+          {event: 'deactivated'},
+        ]),
+      ],
+      [0, 1, 2, 2],
     );
   });
 });

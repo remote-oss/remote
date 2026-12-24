@@ -11,8 +11,12 @@ import {engineEnvironment} from '../../../tools/acceptance-engine.ts';
 import {drive} from './display.ts';
 import {isUriAddress} from './platform-forms.ts';
 import {
+  acceptQuickPick,
   chooseQuickPickItem,
+  editorTabs,
+  quickPickOf,
   rememberPage,
+  typeInQuickPick,
   waitForQuickPick,
 } from './renderer.ts';
 import {promisify} from 'node:util';
@@ -29,6 +33,7 @@ import {
   reopenInContainer,
   settingIn,
   silentWindowState,
+  startInWindow,
   userScopeHolds,
   variable,
   waitFor,
@@ -364,6 +369,31 @@ export async function connectedWindow(
   }
   const [containerId = ''] = await devContainersOf(folder);
   return {name, containerId, folder};
+}
+
+/** Opens `file` of window `name`'s folder by quick open, and waits for it to be in an editor. */
+export async function openedByQuickOpen(
+  name: string,
+  file: string,
+): Promise<void> {
+  await startInWindow(name, 'workbench.action.quickOpen');
+  await typeInQuickPick(name, file);
+  await waitFor(
+    'the file in the quick open list',
+    async () =>
+      (await quickPickOf(name))?.items.some(item => item.includes(file)) ===
+      true,
+    30_000,
+  );
+  await acceptQuickPick(name);
+  await waitFor(
+    'the file in an editor',
+    async () =>
+      (await editorTabs(name)).some(editor =>
+        editor.label.startsWith(path.parse(file).name),
+      ),
+    30_000,
+  );
 }
 
 /** Removes every container of the run made for `folder`, on the run's engine (#4476). */

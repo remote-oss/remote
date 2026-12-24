@@ -15,17 +15,23 @@ import {
 import path from 'node:path';
 import {promisify} from 'node:util';
 import {
+  connectedToContainer,
   containersLog,
   containersStorage,
   devContainersOf,
+  reloadingCommand,
   reopenInContainer,
   variable,
+  waitFor,
   withLogTail,
 } from './harness.ts';
 import {dialogOf} from './renderer.ts';
 import {openFolderWindow} from './folder-windows.ts';
 
 const execFileAsync = promisify(execFile);
+
+/** How long a failure dialog may take to come after Reopen in Container, in milliseconds: a few seconds. */
+export const FEW_SECONDS = 30_000;
 
 /** Where the compose file lies, below the workspace folder. */
 export type ComposePlace = 'workspace' | 'devcontainer' | 'nested' | 'root';
@@ -361,6 +367,14 @@ export async function composeNetworks(project?: string): Promise<string[]> {
     .filter(line => line !== '');
 }
 
+/** The ids of every image the CLI derived, whatever the workspace folder: the `vsc-*` images, sorted. */
+export async function derivedImageIds(): Promise<string[]> {
+  return (await docker('images', '--quiet', '--filter', 'reference=vsc-*'))
+    .split('\n')
+    .filter(line => line !== '')
+    .sort();
+}
+
 /** The images derived for a workspace folder named `folderName`, which the CLI tags `vsc-<name>-<hash>`. */
 export async function derivedImagesOf(folderName: string): Promise<string[]> {
   return (
@@ -393,6 +407,76 @@ export async function printedIn(
   command: string,
 ): Promise<string> {
   return docker('exec', containerId, 'sh', '-c', command);
+}
+
+/** The generated file's name, which Compose lists last among the files of a project the extension starts. */
+const GENERATED_FILE =
+  /^docker-compose\.devcontainer\.containerFeatures-\d+-[0-9a-f-]{36}\.yml$/u;
+
+/** The text of a compose file that sets `C5897_VAR` to `value` in `app`. */
+export function variableOverride(value: string): string {
+  return `services:\n  app:\n    environment:\n      - C5897_VAR=${value}\n`;
+}
+
+/** What container `containerId` holds of `C5897_VAR`, and the base names of the files its project was started from. */
+export async function variableAndFilesOf(
+  containerId: string,
+): Promise<{variable: string | undefined; files: string[]}> {
+  if (containerId === '') {
+    return {variable: undefined, files: []};
+  }
+  const labelled = await docker(
+    'inspect',
+    '-f',
+    '{{index .Config.Labels "com.docker.compose.project.config_files"}}',
+    containerId,
+  ).catch(() => '');
+  return {
+    variable: await printedIn(containerId, 'printenv C5897_VAR').catch(
+      () => undefined,
+    ),
+    files: labelled
+      .trim()
+      .split(',')
+      .filter(file => file !== '')
+      .map(file => path.basename(file))
+      .map(file => (GENERATED_FILE.test(file) ? '(generated)' : file)),
+  };
+}
+
+/** How long a rebuild may take, in milliseconds. */
+export const REBUILD_MILLISECONDS = 240_000;
+
+/**
+ * Runs `command`, a rebuild, in window `name`, waits for the new container of the primary service `app` of `project` and
+ * for the window to connect to it; a rebuild that makes none fails with the dialog and the log's tail.
+ */
+export async function rebuiltPrimary(
+  name: string,
+  project: string,
+  command: string,
+): Promise<void> {
+  const before = await serviceContainerOf(project, 'app');
+  await reloadingCommand(name, command);
+  try {
+    await waitFor(
+      'the rebuild to make a new primary container',
+      async () => {
+        const now = await serviceContainerOf(project, 'app');
+        return now !== '' && now !== before;
+      },
+      REBUILD_MILLISECONDS,
+    );
+  } catch (caught) {
+    throw new Error(
+      withLogTail(
+        `${caught instanceof Error ? caught.message : String(caught)}\ndialog: ${JSON.stringify(await dialogOf(name).catch(() => 'unreadable'))}`,
+        containersLog(),
+      ),
+      {cause: caught},
+    );
+  }
+  await connectedToContainer(name, REBUILD_MILLISECONDS);
 }
 
 /** Runs `docker` with `parameters` and gives what it printed, trimmed. */

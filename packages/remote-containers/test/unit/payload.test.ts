@@ -9,6 +9,8 @@ import {
   type SerializedUri,
   serializedUriOf,
   windowOriginOf,
+  windowOuterHopOf,
+  windowPayloadOf,
 } from '../../src/authority/payload.ts';
 
 const CONFIG_PATH = '/home/u/p/.devcontainer/devcontainer.json';
@@ -674,6 +676,57 @@ describe('the remote origin of a window reached through an outer hop (card #5613
         'linux',
       ),
       {kind: 'remote', authority: 'tunnel+mytunnel', folder: '/home/u/p'},
+    );
+  });
+});
+
+describe('the payload of a dev container window’s authority', () => {
+  it('F-1302 AC-4 (c5965-outer-hop): a window nested in another remote gives the chain after its own segment, cut where core splits it', () => {
+    deepStrictEqual(
+      [
+        windowOuterHopOf('dev-container+7b7d@ssh-remote+devbox'),
+        windowOuterHopOf('dev-container+7b7d%40ssh-remote+devbox'),
+        windowOuterHopOf('dev-container+7b7d@wsl+Ubuntu@ssh-remote+devbox'),
+      ],
+      [
+        'ssh-remote+devbox',
+        'ssh-remote+devbox',
+        'wsl+Ubuntu@ssh-remote+devbox',
+      ],
+    );
+  });
+
+  it('F-1302 AC-4 (c5965-outer-hop): a window on this machine, another authority, or none, gives no outer hop', () => {
+    deepStrictEqual(
+      [
+        windowOuterHopOf('dev-container+7b7d'),
+        windowOuterHopOf('ssh-remote+devbox'),
+        windowOuterHopOf(undefined),
+      ],
+      [undefined, undefined, undefined],
+    );
+  });
+
+  it('F-1302 AC-4: a window nested in another remote gives its own segment, cut at the @ or %40 core splits the chain at', () => {
+    deepStrictEqual(
+      [
+        windowPayloadOf('dev-container+7b7d'),
+        windowPayloadOf('dev-container+7b7d@ssh-remote+devbox'),
+        windowPayloadOf('dev-container+7b7d%40ssh-remote+devbox'),
+        windowPayloadOf('dev-container+7b7d@wsl+Ubuntu@ssh-remote+devbox'),
+      ],
+      ['7b7d', '7b7d', '7b7d', '7b7d'],
+    );
+  });
+
+  it('F-1302 AC-4: another authority, or none, gives no payload', () => {
+    deepStrictEqual(
+      [
+        windowPayloadOf('ssh-remote+devbox'),
+        windowPayloadOf('wsl+Ubuntu'),
+        windowPayloadOf(undefined),
+      ],
+      [undefined, undefined, undefined],
     );
   });
 });

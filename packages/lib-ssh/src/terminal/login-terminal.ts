@@ -29,6 +29,16 @@ export interface LoginTerminalSession {
   send(text: string): void;
   /** Shows the terminal and gives it focus. */
   reveal(): void;
+  /**
+   * Keeps the processes now under the terminal's own, where a client has them to end by hand (Windows, whose terminals
+   * leave a jump host's own ssh behind). The records of several calls are merged.
+   */
+  recordProcesses(): void;
+  /**
+   * Ends each recorded process that still runs as it did when it was recorded, and gives the failure's text, none
+   * when it went well. It never rejects.
+   */
+  endRecorded(): Promise<string | undefined>;
   /** Closes the terminal, which ends its process. Safe to call more than once and after the end. */
   dispose(): void;
 }

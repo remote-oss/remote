@@ -17,6 +17,7 @@ import type {
 } from '../../src/cli/cli-arguments.ts';
 import type {KeyringFile} from '../../src/personalization/gpg-agent.ts';
 import type {GpgAgentLaunch} from '../../src/relays/host-gpg.ts';
+import type {SshGnupg} from '../../src/relays/ssh-gnupg.ts';
 import type {BootstrapCli} from '../../src/cli/bootstrap-cli.ts';
 import type {NodeCliPorts} from '../../src/cli/node-cli-ports.ts';
 import type {ContainerEnvironment} from '../../src/relays/container-environment.ts';
@@ -291,6 +292,9 @@ export interface Scene {
   /** The files of the machine's keyring, and the paths the `gpg` kind was made for. */
   hostKeyring: KeyringFile[];
   gpgKindsAsked: string[];
+  /** The SSH host each ask for the `gpg` kind and the `keyboxd` kind named, in order: none when the kind is for this machine. */
+  gpgKindHosts: Array<SshGnupg | undefined>;
+  keyboxdKindHosts: Array<SshGnupg | undefined>;
   /** What starting the machine's GnuPG agent comes to, and how many times it was asked to. */
   gpgLaunch: GpgAgentLaunch;
   gpgLaunches: number;
@@ -591,6 +595,12 @@ function volumeDependenciesOf(
       scene.volumeCalls.push(`addConfiguration ${bootstrap} ${folder}`);
       return Promise.resolve('written');
     },
+    copyConfiguration: (bootstrap, external) => {
+      scene.volumeCalls.push(`copyConfiguration ${bootstrap} ${external.file}`);
+      return Promise.resolve({
+        file: '/tmp/external-configuration/.devcontainer/devcontainer.json',
+      });
+    },
   };
 }
 
@@ -682,6 +692,8 @@ export function sceneOf(
     gpgCopies: [],
     hostKeyring: [],
     gpgKindsAsked: [],
+    gpgKindHosts: [],
+    keyboxdKindHosts: [],
     gpgLaunch: {kind: 'launched'},
     gpgLaunches: 0,
     relayKindsAsked: [],
@@ -1405,8 +1417,9 @@ export function sceneOf(
     randomUuid: () => scene.uuid,
     hostDockerConfiguration: () =>
       Promise.resolve(scene.hostDockerConfiguration),
-    gpgRelayKind: socketPath => {
+    gpgRelayKind: (socketPath, sshGnupg) => {
       scene.gpgKindsAsked.push(socketPath);
+      scene.gpgKindHosts.push(sshGnupg);
       return {
         kind: 'gpg',
         variables: () => ({}),
@@ -1418,8 +1431,9 @@ export function sceneOf(
       scene.hostKeysAsked += 1;
       return Promise.resolve(scene.hostKeysText);
     },
-    keyboxdRelayKind: socketPath => {
+    keyboxdRelayKind: (socketPath, sshGnupg) => {
       scene.keyboxdKindsAsked.push(socketPath);
+      scene.keyboxdKindHosts.push(sshGnupg);
       return {
         kind: 'keyboxd',
         variables: () => ({}),

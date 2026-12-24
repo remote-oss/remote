@@ -5,6 +5,7 @@ import type {
 } from '../../src/engine/engine-host.ts';
 import type {SshHost} from '../../src/connect/ssh-connect.ts';
 import {hostPrecheckPorts} from '../../src/volumes/host-precheck.ts';
+import {unusedSshGnupg} from './connector-ssh.fixture.ts';
 
 /** A host whose `git` answers `outcome`, with the programs it was made for and the runs it was given. */
 function hostAnswering(outcome: EngineRunOutcome) {
@@ -16,6 +17,7 @@ function hostAnswering(outcome: EngineRunOutcome) {
   }> = [];
   const host: SshHost = {
     alias: 'devbox',
+    gnupg: unusedSshGnupg(),
     shutdown: {send: () => Promise.resolve()},
     engineFor: program => {
       made.push(program);

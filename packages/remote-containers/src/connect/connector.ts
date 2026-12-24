@@ -17,6 +17,7 @@ import type {
 } from 'lib-authority';
 import type {ExecServer} from 'lib-server';
 import type {SshHost, SshHostFailed} from './ssh-connect.ts';
+import type {SshGnupg} from '../relays/ssh-gnupg.ts';
 import type {HostChannel} from 'lib-host';
 import type {Logger} from 'lib-log';
 import type {OverrideValue} from 'lib-product';
@@ -25,6 +26,7 @@ import {
   type DevContainerTarget,
   devContainerTargetOf,
   folderTargetOf,
+  windowPayloadOf,
 } from '../authority/payload.ts';
 import type {
   AttachedCliTarget,
@@ -329,8 +331,8 @@ interface RelayLease {
   credentialHelper?: string;
   /** What the Git configuration copy told the steps after it. */
   gitConfig?: GitConfigCopyOutcome;
-  /** Whether phase E set the `gpg` relay up for this connection. */
-  gpgForwarded?: true;
+  /** Starts the GnuPG agent of the host the `gpg` relay of this connection reaches, once phase E has set that relay up. */
+  gpgLaunch?: (cancellation: AbortSignal) => Promise<GpgAgentLaunch>;
 }
 
 /** What the configuration read sets in the container's environment: nothing when it could not be read or sets none. */
@@ -375,9 +377,6 @@ const CANONICAL_READ_MILLISECONDS = 30_000;
 
 /** How long the decline's modal waits for its OK before the folder reopens locally, in milliseconds. */
 const DECLINED_MODAL_MILLISECONDS = 5000;
-
-/** The authority prefix of a dev container window. */
-const AUTHORITY_PREFIX = 'dev-container+';
 
 /** What the connection the window holds says of itself, for the code that shows the window's own container. */
 export interface HeldConnection {
@@ -555,6 +554,15 @@ export interface VolumeConnectDependencies {
     folder: string,
     engine: {host: EngineHost; dockerPath: string},
   ): Promise<'written' | 'left'>;
+  /**
+   * Copies the folder of the external configuration `external` into the bootstrap container `bootstrap` through
+   * `engine`'s program, and gives the copy's configuration file in it, or why the copy failed.
+   */
+  copyConfiguration(
+    bootstrap: string,
+    external: ExternalConfiguration,
+    engine: {host: EngineHost; dockerPath: string},
+  ): Promise<{file: string} | {detail: string}>;
 }
 
 /** The user's picks and the attach warning: a target that was not picked is connected only after the warning is confirmed. */
@@ -727,10 +735,10 @@ export interface ContainerConnectorDependencies {
   randomUuid(): string;
   /** The text of this machine's Docker configuration file, or `undefined` when there is none or it can't be read. */
   hostDockerConfiguration(): Promise<string | undefined>;
-  /** The `gpg` kind, whose container socket is at `socketPath`. */
-  gpgRelayKind(socketPath: string): RelayKind;
-  /** The `keyboxd` kind, whose container socket is at `socketPath`. */
-  keyboxdRelayKind(socketPath: string): RelayKind;
+  /** The `gpg` kind, whose container socket is at `socketPath`; it reaches the agent of `sshGnupg`'s host when given, else this machine's. */
+  gpgRelayKind(socketPath: string, sshGnupg?: SshGnupg): RelayKind;
+  /** The `keyboxd` kind, whose container socket is at `socketPath`; it reaches the keyboxd of `sshGnupg`'s host when given, else this machine's. */
+  keyboxdRelayKind(socketPath: string, sshGnupg?: SshGnupg): RelayKind;
   /** The files of this machine's GnuPG keyring that exist: none when it has no home folder or no `gpgconf`. */
   hostKeyring(cancellation: AbortSignal): Promise<HostGnupg>;
   /** Starts this machine's `gpg-agent` when it has a GnuPG home folder; it never rejects. */
@@ -2042,10 +2050,10 @@ export function containerConnectorOf(
     authority: string,
     path: string,
   ): Promise<string | ContainerCanonical | undefined> {
-    if (!authority.startsWith(AUTHORITY_PREFIX)) {
+    const payload = windowPayloadOf(authority);
+    if (payload === undefined) {
       return undefined;
     }
-    const payload = authority.slice(AUTHORITY_PREFIX.length);
     const target = devContainerTargetOf(payload);
     if ('malformed' in target) {
       return undefined;
@@ -2731,10 +2739,13 @@ export function containerConnectorOf(
     userAsked?.catch(() => undefined);
     const docker = await dockerWanted(tail, personalization, cancellation);
     const gnupg = await gpgTarget(tail, cancellation);
+    const sshGnupg = routeHost?.gnupg;
     const host =
       gnupg === undefined
         ? undefined
-        : await dependencies.hostKeyring(cancellation);
+        : await (sshGnupg === undefined
+            ? dependencies.hostKeyring(cancellation)
+            : sshGnupg.keyring(cancellation));
     const keyboxdSocket =
       host?.keyboxd === true ? gnupg?.keyboxdSocket : undefined;
     const agent = dependencies.agentRelay();
@@ -2749,10 +2760,10 @@ export function containerConnectorOf(
         ...(credentials || docker ? [dependencies.credentialRelayKind()] : []),
         ...(gnupg === undefined
           ? []
-          : [dependencies.gpgRelayKind(gnupg.socket)]),
+          : [dependencies.gpgRelayKind(gnupg.socket, sshGnupg)]),
         ...(keyboxdSocket === undefined
           ? []
-          : [dependencies.keyboxdRelayKind(keyboxdSocket)]),
+          : [dependencies.keyboxdRelayKind(keyboxdSocket, sshGnupg)]),
       ],
       cancellation,
     });
@@ -2784,7 +2795,12 @@ export function containerConnectorOf(
       host !== undefined &&
       started.host.kinds.includes('gpg')
     ) {
-      relays.gpgForwarded = true;
+      relays.gpgLaunch =
+        sshGnupg === undefined
+          ? launchCancellation =>
+              dependencies.launchGpgAgent(launchCancellation)
+          : launchCancellation =>
+              sshGnupg.launch('gpg-agent', launchCancellation);
       const plan = await keyringPlanOf(
         tail.channel,
         gnupg.home,
@@ -2799,7 +2815,9 @@ export function containerConnectorOf(
         cancellation,
       });
       const keys = plan.importKeys
-        ? await dependencies.hostKeys(cancellation)
+        ? await (sshGnupg === undefined
+            ? dependencies.hostKeys(cancellation)
+            : sshGnupg.exportKeys(cancellation))
         : undefined;
       if (keys !== undefined) {
         await importKeys({
@@ -3081,10 +3099,11 @@ export function containerConnectorOf(
    * Starts the host's GnuPG agent for the connection `connection`, and logs one line when that fails: nothing in the
    * connection waits for it or hears of it.
    */
-  async function launchedAgentOf(connection: Held): Promise<void> {
-    const outcome = await dependencies.launchGpgAgent(
-      connection.lifetime.signal,
-    );
+  async function launchedAgentOf(
+    connection: Held,
+    launch: NonNullable<RelayLease['gpgLaunch']>,
+  ): Promise<void> {
+    const outcome = await launch(connection.lifetime.signal);
     if (outcome.kind === 'failed') {
       logger.warn(`the GnuPG agent was not started: ${outcome.detail}`);
     }
@@ -3186,13 +3205,14 @@ export function containerConnectorOf(
       },
       ordinal => {
         const {connection} = owner;
+        const {gpgLaunch} = relays;
         if (
           ordinal === EXTENSION_HOST_CONNECTION &&
-          relays.gpgForwarded === true &&
+          gpgLaunch !== undefined &&
           connection !== undefined &&
           held === connection
         ) {
-          void launchedAgentOf(connection);
+          void launchedAgentOf(connection, gpgLaunch);
         }
       },
     );
@@ -3283,8 +3303,9 @@ export function containerConnectorOf(
     pinned: PinnedEngine,
   ): ContainerRequest {
     return {
-      folder: request.folder,
-      configFile: request.configFile,
+      folder: request.bootstrapConfiguration?.folder ?? request.folder,
+      configFile:
+        request.bootstrapConfiguration?.configFile ?? request.configFile,
       idLabels: request.idLabels,
       ...(request.formerIdLabels === undefined
         ? {}
@@ -3773,6 +3794,11 @@ export function containerConnectorOf(
                 ),
               addConfiguration: (bootstrap, folder) =>
                 volumes.addConfiguration(bootstrap, folder, {
+                  host: engine,
+                  dockerPath: dockerFile,
+                }),
+              copyConfiguration: (bootstrap, external) =>
+                volumes.copyConfiguration(bootstrap, external, {
                   host: engine,
                   dockerPath: dockerFile,
                 }),
@@ -4450,10 +4476,9 @@ export function containerConnectorOf(
             ...(held.podWindow === true ? {podWindow: true as const} : {}),
           },
     announceShutdown: authority => {
+      const payload = windowPayloadOf(authority);
       const decoded =
-        authority?.startsWith(AUTHORITY_PREFIX) === true
-          ? devContainerTargetOf(authority.slice(AUTHORITY_PREFIX.length))
-          : undefined;
+        payload === undefined ? undefined : devContainerTargetOf(payload);
       if (
         decoded !== undefined &&
         !('malformed' in decoded) &&

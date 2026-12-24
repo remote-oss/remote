@@ -30,6 +30,9 @@ const execFileAsync = promisify(execFile);
 /** The file the install scripts of the rows add a line to, as the run's container sees the order of the steps. */
 export const ORDER_FILE = '/tmp/c1007-order';
 
+/** The file whose number is the seconds the `slow` repository's install script sleeps; none means 180. */
+export const SLEEP_FILE = '/tmp/c1007-sleep';
+
 /** The marker the CLI writes when the dotfiles block has run, in the remote user's home. */
 export const MARKER = '.devcontainer/.dotfilesMarker';
 
@@ -118,6 +121,15 @@ export const REPOSITORIES: readonly RepositorySpec[] = [
     },
     executable: ['install.sh'],
   },
+  // An install script that runs for the seconds in `SLEEP_FILE` of the container (180 when it has none), with the time it
+  // started and the time it ended, each in epoch seconds.
+  {
+    name: 'slow',
+    files: {
+      'install.sh': `#!/bin/sh\necho "install-start $(date +%s)" >> ${ORDER_FILE}\nsleep "$(cat ${SLEEP_FILE} 2>/dev/null || echo 180)"\necho "install-end $(date +%s)" >> ${ORDER_FILE}\n`,
+    },
+    executable: ['install.sh'],
+  },
   {
     name: 'environment',
     files: {'install.sh': '#!/bin/sh\nenv > "$HOME/c1007-environment"\n'},
@@ -191,6 +203,30 @@ export async function imageWith(
     context,
   ]);
   return imageTag;
+}
+
+/** The numbers after `word` on the lines of the order file that start with it, in order. */
+export async function stampsOf(
+  containerId: string,
+  word: string,
+): Promise<number[]> {
+  return ((await fileIn(containerId, ORDER_FILE)) ?? '')
+    .split('\n')
+    .filter(line => line.startsWith(`${word} `))
+    .map(line => Number(line.slice(word.length + 1)));
+}
+
+/** Waits until the order file of `containerId` holds a line that starts with `word`. */
+export async function waitForLine(
+  containerId: string,
+  word: string,
+  milliseconds: number,
+): Promise<void> {
+  await waitFor(
+    `the order file to hold ${word}`,
+    async () => (await stampsOf(containerId, word)).length > 0,
+    milliseconds,
+  );
 }
 
 /** The container of the window `name` opened by a row. */
@@ -276,6 +312,11 @@ export interface Dotfiles {
     name: string,
     configuration: Readonly<Record<string, unknown>>,
   ): Promise<{window: string; containerId: string; log: string[]}>;
+  /** Connects a window like `connected`, and gives it as soon as it is connected, while the background commands go on. */
+  opened(
+    name: string,
+    configuration: Readonly<Record<string, unknown>>,
+  ): Promise<{window: string; containerId: string}>;
   /** Closes `window` now. */
   closeNow(window: string): Promise<void>;
 }
@@ -289,6 +330,10 @@ export function dotfilesWindows(): Dotfiles {
       const window = await connectedWith(name, configuration);
       const log = await endedSince(mark);
       return {window, containerId: await containerOf(name), log};
+    },
+    opened: async (name, configuration) => {
+      const window = await connectedWith(name, configuration);
+      return {window, containerId: await containerOf(name)};
     },
     closeNow,
   };
