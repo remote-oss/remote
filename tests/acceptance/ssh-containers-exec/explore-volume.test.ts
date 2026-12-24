@@ -338,7 +338,7 @@ describe('Explore a Volume in a window on an SSH host that is also an engine (ca
    * window records for itself and cannot report through its agent; none while the list holds no such window.
    */
   async function cloneAuthority(): Promise<string | null> {
-    const entry = (await recentlyOpenedIn(ORIGIN).catch(() => [])).find(
+    const entry = (await recentlyOpenedIn('local').catch(() => [])).find(
       each =>
         each.remoteAuthority?.startsWith('dev-container+') === true &&
         each.uri.endsWith(`/workspaces/${BROKEN}`),
