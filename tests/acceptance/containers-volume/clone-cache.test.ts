@@ -173,7 +173,7 @@ describe('Clone Repository in Container Volume and the shared vscode volume (car
     await docker('volume', 'rm', 'vscode').catch(() => '');
     await setUserSetting(CACHE_SETTING, false);
     const before = await dockerLines('volume', 'ls', '--quiet');
-    const [vscode] = await mountsOfClone(CACHE_OFF);
+    const [vscode, workspaces] = await mountsOfClone(CACHE_OFF);
     const after = await dockerLines('volume', 'ls', '--quiet');
     deepStrictEqual(
       {
@@ -181,13 +181,14 @@ describe('Clone Repository in Container Volume and the shared vscode volume (car
         compose,
         cacheOff: {
           vscode,
+          workspaces,
           created: after.includes('vscode') && !before.includes('vscode'),
         },
       },
       {
         image: ['vscode', true],
         compose: ['vscode', true],
-        cacheOff: {vscode: '', created: false},
+        cacheOff: {vscode: '', workspaces: true, created: false},
       },
     );
   });
