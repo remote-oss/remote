@@ -59,9 +59,7 @@ export class DataSocket {
         resolve();
       });
     });
-    if (platform !== 'win32') {
-      await chmod(address, 0o600);
-    }
+    await chmod(address, 0o600);
     return socket;
   }
 
