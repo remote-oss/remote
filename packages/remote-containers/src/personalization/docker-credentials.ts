@@ -43,7 +43,7 @@ export async function dockerOnPath(
   });
   return ended.kind === 'failed'
     ? ended
-    : {kind: 'done', value: ended.status === 0};
+    : {kind: 'done', value: true};
 }
 
 /** The remote user's home folder, as the user's own shell has it. */
