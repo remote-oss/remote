@@ -9,7 +9,9 @@
 
 import {deepStrictEqual} from 'node:assert';
 import {spawn} from 'node:child_process';
-import {readdirSync, readFileSync} from 'node:fs';
+import {readdirSync, readFileSync, writeFileSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import path from 'node:path';
 import {
   appendScript,
   connectedWithin,
@@ -498,6 +500,7 @@ describe('the reconnection loop of a window whose host stops answering (card #27
     const stop =
       process.platform === 'win32' ? await watchProcesses() : watchLinuxSsh();
     const mark = connectionLog().length;
+    writeFileSync(path.join(tmpdir(), 'c6010-hop3.txt'), '');
     let killed: Awaited<ReturnType<typeof killedSsh>> | undefined;
     try {
       killed = await killedSsh(name);
@@ -511,12 +514,15 @@ describe('the reconnection loop of a window whose host stops answering (card #27
           .filter(
             line =>
               !line.includes('Searched for ssh in') &&
-              !line.includes('] [remote] '),
+              (!line.includes('] [remote] ') || line.includes('c6010-stamp')),
           )
           .slice(0, 400)
           .join('\n')}\n`,
       );
     }
+    process.stdout.write(
+      `${name} hop3 since the kill:\n${readFileSync(path.join(tmpdir(), 'c6010-hop3.txt'), 'utf8')}\n`,
+    );
     const {before, toasts, reconnectedAfter, phases} = killed;
     process.stdout.write(
       `${name} progress since the kill: ${JSON.stringify(phases)}\n`,

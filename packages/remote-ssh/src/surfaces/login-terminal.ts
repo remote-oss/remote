@@ -5,7 +5,13 @@
  */
 
 import {execFile} from 'node:child_process';
-import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
+import {
+  appendFileSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {dirname, join} from 'node:path';
 import {promisify} from 'node:util';
@@ -165,6 +171,10 @@ export function loginTerminalsOf(
       };
       const dataSubscription = editor.window.onDidWriteTerminalData(event => {
         if (event.terminal === target.terminal) {
+          appendFileSync(
+            join(tmpdir(), 'c6010-hop3.txt'),
+            `hop3 ${String(Date.now())} ${String(event.data.length)} ${[...event.data.matchAll(/c6010-stamp (\d+) (\w+)/g)].map(found => `${found[1] ?? ''}:${found[2] ?? ''}`).join(',')}\n`,
+          );
           stream.write(event.data);
         }
       });

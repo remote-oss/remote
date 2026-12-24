@@ -36,6 +36,7 @@ const COMMON_FUNCTIONS: readonly string[] = [
   '}',
   'report() {',
   '  { set +x; } 2>/dev/null',
+  '  printf \'c6010-stamp %s %s\\n\' "$(date +%s%N | cut -c1-13)" "$1"',
   `  printf '\\n%s\\n' ${shellQuote(RESULT_BEGIN)}`,
   '  printf \'status=%s\\n\' "$1"',
   '  printf \'%s\' "$RESULT_FACTS"',
