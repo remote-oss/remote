@@ -220,6 +220,7 @@ export async function sshHostOf(
     volume: VolumeConfiguration | undefined,
   ): CliBridge {
     const host: CliHost = {
+      onClient: false,
       run: async (cliArguments, onLine, cancellation, onStdin, extra) => {
         const found = await placed(cancellation);
         return found === undefined

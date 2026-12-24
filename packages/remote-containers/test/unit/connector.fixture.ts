@@ -1108,6 +1108,7 @@ export function sceneOf(
     },
   };
   const bridge: CliBridge = {
+    onClient: true,
     // eslint-disable-next-line id-length -- the bridge's method is named up
     up: () => Promise.reject(new Error('the connector never runs up')),
     runUserCommands: () =>

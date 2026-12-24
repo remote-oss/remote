@@ -59,6 +59,7 @@ function setup(
   const removed: string[] = [];
   const sink = new MemorySink();
   const host: CliHost = {
+    onClient: true,
     run: (cliArguments, onLine, cancellation, onStdin, environment) => {
       stdinOf.push(onStdin);
       environments.push(environment);
@@ -318,7 +319,7 @@ describe('the CLI bridge (card containers-04)', () => {
   it('C3: a failed removal that throws something else is logged as text', async () => {
     const sink = new MemorySink();
     const bridge = cliBridgeOf(
-      {run: ending(UP_LINE)},
+      {onClient: true, run: ending(UP_LINE)},
       {readText: () => Promise.resolve('{"name": "${localEnv:V:d}"}')},
       {
         write: () => Promise.resolve('/store/o.json'),

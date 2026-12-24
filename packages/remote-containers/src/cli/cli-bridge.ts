@@ -72,6 +72,8 @@ type ResultReader<Result> = (
 
 /** What the components call. */
 export interface CliBridge {
+  /** Whether the CLI runs on the client's machine, where the client's own paths are the CLI's too. */
+  readonly onClient: boolean;
   up(
     target: CliTarget,
     options: UpOptions,
@@ -398,6 +400,7 @@ export function cliBridgeOf(
   }
 
   return {
+    onClient: host.onClient,
     // eslint-disable-next-line id-length -- the bridge's method is named up
     up: (target, options, onEvent, cancellation, onStdin) =>
       drive(
