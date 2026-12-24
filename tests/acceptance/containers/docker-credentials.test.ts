@@ -25,6 +25,7 @@ import {
   answerDialog,
   dialogOf,
   waitForDialog,
+  statusBarItemIds,
   windowTitle,
   withoutAdministratorMark,
 } from '../windows/renderer.ts';
@@ -128,6 +129,43 @@ function throwsOf(action: () => unknown): string | undefined {
     return (caught as Error).message;
   }
 }
+
+/** The status bar items in `own` that `without` does not show. */
+function beyond(own: string[], without: string[]): string[] {
+  return own.filter(item => !without.includes(item));
+}
+
+/** The text of the file `file` in container `containerId`; empty when it is no file or holds nothing. */
+async function plainTextOf(containerId: string, file: string): Promise<string> {
+  const {stdout} = await execFileAsync('docker', [
+    'exec',
+    containerId,
+    'sh',
+    '-c',
+    `test -f ${file} && cat ${file}; true`,
+  ]);
+  return stdout;
+}
+
+/** The `.docker` folders anywhere in the container's file system, but its `/proc`, `/sys` and `/dev`, and the helpers: what a connection that wrote nothing leaves. */
+async function leftBy(
+  containerId: string,
+): Promise<{folders: string; helpers: number}> {
+  const {stdout} = await execFileAsync('docker', [
+    'exec',
+    containerId,
+    'sh',
+    '-c',
+    'find / \\( -path /proc -o -path /sys -o -path /dev \\) -prune -o -name .docker -type d -print 2>/dev/null; true',
+  ]);
+  return {
+    folders: stdout.trim(),
+    helpers: (await helpersOf(containerId)).length,
+  };
+}
+
+/** What `leftBy` reads when nothing was written. */
+const NOTHING = {folders: '', helpers: 0};
 
 describe('the launch of the Docker credentials rows (card #5922)', function () {
   this.timeout(60_000);
@@ -320,26 +358,6 @@ describe('the write of the Docker credentials helper into the container (card #5
     settled();
     return containerId;
   }
-
-  /** The `.docker` folders anywhere in the container's file system, but its `/proc`, `/sys` and `/dev`, and the helpers: what a connection that wrote nothing leaves. */
-  async function leftBy(
-    containerId: string,
-  ): Promise<{folders: string; helpers: number}> {
-    const {stdout} = await execFileAsync('docker', [
-      'exec',
-      containerId,
-      'sh',
-      '-c',
-      'find / \\( -path /proc -o -path /sys -o -path /dev \\) -prune -o -name .docker -type d -print 2>/dev/null; true',
-    ]);
-    return {
-      folders: stdout.trim(),
-      helpers: (await helpersOf(containerId)).length,
-    };
-  }
-
-  /** What `leftBy` reads when nothing was written. */
-  const NOTHING = {folders: '', helpers: 0};
 
   const CREDS_STORE = '{"credsStore": "acc-creds"}';
 
@@ -955,6 +973,12 @@ describe('the helper, the host counterpart and the setup failures of the Docker 
     const known = `${HELPER_SERVER}\n`;
     const seen = {
       bare: await helperRun(containerId, helper, 'get', known),
+      bareUnknown: await helperRun(
+        containerId,
+        helper,
+        'get',
+        'other.invalid\n',
+      ),
       known: shown(await helperRunInWindow(window, helper, 'get', known)),
       unknown: notFound(
         await helperRunInWindow(window, helper, 'get', 'other.invalid\n'),
@@ -965,6 +989,7 @@ describe('the helper, the host counterpart and the setup failures of the Docker 
     };
     deepStrictEqual(seen, {
       bare: {exit: 255, stdout: '', stderr: ''},
+      bareUnknown: {exit: 255, stdout: '', stderr: ''},
       known: {exit: 0, printed: KNOWN_ANSWER},
       unknown: {exit: 1, saysNotFound: true},
       logged: [],
@@ -1032,13 +1057,14 @@ describe('the helper, the host counterpart and the setup failures of the Docker 
       image: string,
       read: (containerId: string) => Promise<Value>,
       helpers = 0,
-    ): Promise<[Value, unknown]> {
+    ): Promise<[Value, unknown, string[]]> {
       const {window, containerId} = await connect(name, image);
       await helpersHeld(containerId, helpers);
       const seen = await read(containerId);
       const notices = await noticesOf(window);
+      const items = await statusBarItemIds(window);
       await closeNow(window);
-      return [seen, notices];
+      return [seen, notices, items];
     }
     for (const level of ['info', 'trace']) {
       await setUserSetting('dev.containers.logLevel', level);
@@ -1058,20 +1084,22 @@ describe('the helper, the host counterpart and the setup failures of the Docker 
         ],
       );
       await setUserSetting(SETTING, false);
-      const disabled = await observed(
-        `c5924-log-${level}-off`,
-        script,
-        async held => (await helpersOf(held)).length,
-      );
+      const disabled = await observed(`c5924-log-${level}-off`, script, leftBy);
       await setUserSetting(SETTING, undefined);
-      outcomes.push([level, wrote, kept, disabled]);
+      // With the setting off the feature is absent, so the items another case shows beyond that window's are the feature's.
+      outcomes.push([
+        level,
+        [wrote[0], wrote[1], beyond(wrote[2], disabled[2])],
+        [kept[0], kept[1], beyond(kept[2], disabled[2])],
+        [disabled[0], disabled[1], []],
+      ]);
     }
     function levelOutcome(level: string): unknown {
       return [
         level,
-        [wrote('dev:dev'), NO_NOTICES],
-        [['{"credsStore": "foreign"}', 0], NO_NOTICES],
-        [0, NO_NOTICES],
+        [wrote('dev:dev'), NO_NOTICES, []],
+        [['{"credsStore": "foreign"}', 0], NO_NOTICES, []],
+        [NOTHING, NO_NOTICES, []],
       ];
     }
     deepStrictEqual(outcomes, [levelOutcome('info'), levelOutcome('trace')]);
@@ -1110,21 +1138,22 @@ describe('the helper, the host counterpart and the setup failures of the Docker 
       onCreateCommand: 'exit 1',
     });
     const [containerId = ''] = await devContainersOf(shown.folder);
-    async function held(): Promise<{
-      names: string[];
-      text: string | undefined;
-    }> {
+    async function held(
+      names: () => Promise<string[]>,
+    ): Promise<{names: string[]; text: string | undefined}> {
       return {
-        names: await helpersHeld(containerId, 1),
+        names: await names(),
         text: (await containerDockerFile(containerId, DEV_HOME))?.text,
       };
     }
-    const first = await held();
+    async function heldNow(): Promise<string[]> {
+      return (await helpersOf(containerId)).map(each => each.name);
+    }
+    const first = await held(heldNow);
     await new Promise(resolve => setTimeout(resolve, 5000));
-    const settled = await held();
+    const settled = await held(heldNow);
     await answerDialog(shown.window, 'Retry');
-    await helpersHeld(containerId, 2);
-    const later = await held();
+    const later = await held(() => helpersHeld(containerId, 2));
     function storeOf(text: string | undefined): string {
       return (
         (JSON.parse(text ?? '{}') as {credsStore?: string}).credsStore ?? ''
@@ -1256,17 +1285,26 @@ describe('the helper, the host counterpart and the setup failures of the Docker 
         label,
         await containerDockerFolder(containerId, DEV_HOME),
         await containerDockerFile(containerId, DEV_HOME),
+        await plainTextOf(containerId, `${DEV_HOME}/.docker`),
         (await helpersOf(containerId)).length,
         await noticesOf(window),
       ]);
       await closeNow(window);
     }
     deepStrictEqual(shapes, [
-      ['plain file', {mode: '644', owner: 'dev:dev'}, undefined, 1, NO_NOTICES],
+      [
+        'plain file',
+        {mode: '644', owner: 'dev:dev'},
+        undefined,
+        'plain',
+        1,
+        NO_NOTICES,
+      ],
       [
         'root 444',
         {mode: '755', owner: 'dev:dev'},
         {mode: '444', owner: 'root:root', text: '{}'},
+        '',
         1,
         NO_NOTICES,
       ],
