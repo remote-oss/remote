@@ -57,10 +57,13 @@ import {
   underDevContainers,
   VIEW,
 } from '../windows/dev-containers-view.ts';
+import {
+  localDocker,
+  sampledBootstrapVolumes,
+} from '../windows/bootstrap-volumes.ts';
 import {runFromPalette} from '../windows/palette.ts';
 import {installBrowser, openedUrls} from '../windows/web-ui-support.ts';
 import {
-  bootstrapContainers,
   clonedVolumes,
   dockerLines,
   FOLDER as REPOSITORY_FOLDER,
@@ -538,40 +541,6 @@ describe('The recovery container (card containers-160, part A)', function () {
     );
   });
 
-  /**
-   * Samples, every 200 ms until the returned function is called, the volume each bootstrap container but `skipped`
-   * mounts at `/workspaces`: the volumes an attempt the window starts in the meantime works in, each named once, in
-   * order.
-   */
-  function sampledBootstrapVolumes(
-    skipped: readonly string[],
-  ): () => Promise<string[]> {
-    const seen: string[] = [];
-    const state = {sampling: true};
-    const sampler = (async () => {
-      while (state.sampling) {
-        const containers = await bootstrapContainers().catch(() => []);
-        for (const container of containers.filter(
-          each => !skipped.includes(each),
-        )) {
-          const name = await inspected(
-            container,
-            '{{range .Mounts}}{{if eq .Destination "/workspaces"}}{{.Name}}{{end}}{{end}}',
-          ).catch(() => '');
-          if (name !== '' && !seen.includes(name)) {
-            seen.push(name);
-          }
-        }
-        await new Promise(resolve => setTimeout(resolve, 200));
-      }
-    })();
-    return async () => {
-      state.sampling = false;
-      await sampler;
-      return seen;
-    };
-  }
-
   it('F-0410 AC-19, F-0401 AC-14 (c5965-recovery-reopen): in the recovery window Reopen in Container is in the Palette and not in the remote indicator, and it builds the volume’s tree again with an edit made there and no new clone, failing with the same dialog', async () => {
     await startClone(repository.url);
     const failed = await waitForDialog(FIRST, 900_000);
@@ -610,7 +579,7 @@ describe('The recovery container (card containers-160, part A)', function () {
     ]);
     const mark = containersLog().length;
     // The recovery container runs on the bootstrap image too, and always mounts the volume it recovers.
-    const mountedVolumes = sampledBootstrapVolumes([recovery]);
+    const mountedVolumes = sampledBootstrapVolumes(localDocker, [recovery]);
     // With the entries already wrong the command is not run, so the comparison gives the verdict without a wait.
     const entriesHold = palette && !indicator;
     if (entriesHold) {
