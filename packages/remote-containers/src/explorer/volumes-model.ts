@@ -202,7 +202,14 @@ function rowOf(
 /** The rows of the engine's volumes: the listed ones, newest first, and in one second by raw name (BR-1, BR-6). */
 export function volumeRowsOf(input: VolumesInput): VolumeRow[] {
   return input.volumes
-    .filter(volume => isListedVolume(volume.name))
+    .filter(
+      volume =>
+        isListedVolume(volume.name) &&
+        !(
+          volume.labels[REPOSITORY_LABEL] !== undefined &&
+          volume.labels[UNIQUE_LABEL] !== 'true'
+        ),
+    )
     .sort((left, right) => {
       const newer = (right.createdAt ?? 0) - (left.createdAt ?? 0);
       if (newer !== 0) {
