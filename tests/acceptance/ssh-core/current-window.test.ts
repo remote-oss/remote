@@ -47,6 +47,7 @@ import {PLATFORMS} from '../windows/tunnel-support.ts';
 import {recordedButtons} from '../windows/platform-forms.ts';
 import {clientProcesses} from '../windows/host-processes.ts';
 import {commandArgumentsOf, runsProgram} from '../windows/process-table.ts';
+import {usesLocalServer} from '../windows/client-skips.ts';
 
 /** The command that reloads the window it runs in onto a picked host. */
 const SWITCH = 'opensshremotes.openEmptyWindowInCurrentWindow';
@@ -667,7 +668,16 @@ describe('Connect Current Window to Host', function () {
               leftSsh,
               servers.every(each => after.includes(each)),
             ],
-            [{helpers: 1, sshPids: true, servers: true}, [], [], true],
+            [
+              {
+                helpers: usesLocalServer() ? 1 : 0,
+                sshPids: true,
+                servers: true,
+              },
+              [],
+              [],
+              true,
+            ],
           );
         },
         rowStart,

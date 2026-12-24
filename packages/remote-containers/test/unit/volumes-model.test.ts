@@ -237,6 +237,27 @@ describe('the Dev Volumes rows (card containers-167)', () => {
     );
   });
 
+  it('F-0904 AC-7 (c6080-links): the source line of a GitHub unique volume and of a web one is a link, its address the text with no .git, as the acceptance row c6080-tooltip reads the text', () => {
+    deepStrictEqual(
+      [
+        rows([unique('https://github.com/Octocat/Linguist')])[0]?.tooltip[0],
+        rows([unique('https://example.com/team/app.git')])[0]?.tooltip[0],
+      ],
+      [
+        {
+          icon: 'github',
+          text: 'https://github.com/Octocat/Linguist',
+          link: 'https://github.com/Octocat/Linguist',
+        },
+        {
+          icon: 'source-control',
+          text: 'https://example.com/team/app',
+          link: 'https://example.com/team/app',
+        },
+      ],
+    );
+  });
+
   it('F-0904 BR-4, reading-2027-tooltip-text: a GitHub name holding a parenthesis, a bracket, a space or a newline gets its text without a link, and another web address has them escaped so that none ends a link early', () => {
     const oddity = ['a)b', 'a]b', 'a b', 'a\nb'];
     deepStrictEqual(

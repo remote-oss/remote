@@ -12,6 +12,7 @@ import {
 } from '../windows/harness.ts';
 import {
   answerDialog,
+  hoverCleared,
   notificationCentre,
   paneBodyHeight,
   paneExpanded,
@@ -21,6 +22,7 @@ import {
   rowDetails,
   type RowDetails,
   rowMenuAction,
+  rowTooltipLines,
   waitForDialog,
 } from '../windows/renderer.ts';
 
@@ -169,6 +171,12 @@ async function notified(start: string): Promise<boolean> {
   );
 }
 
+/** The lines of the tooltip of the row `label`, read with no hover of an earlier look still shown. */
+async function tooltipOf(label: string): Promise<string[]> {
+  await hoverCleared('local', VOLUMES);
+  return rowTooltipLines('local', VOLUMES, label);
+}
+
 describe('the Dev Volumes view (card containers-167)', function () {
   this.timeout(600_000);
   const volumes: string[] = [];
@@ -197,6 +205,28 @@ describe('the Dev Volumes view (card containers-167)', function () {
     const volume = await made(base, labels);
     volumes.push(volume);
     return volume;
+  }
+
+  /** Makes the container `name` (run-scoped) that mounts `volume`: created only, or running; its name is kept to be removed. */
+  async function containerMounting(
+    volume: string,
+    name: string,
+    running: boolean,
+  ): Promise<string> {
+    const container = runScopedName(name);
+    containers.push(container);
+    await docker(
+      running ? 'run' : 'create',
+      ...(running ? ['-d'] : []),
+      '--name',
+      container,
+      ...runLabelArguments(),
+      '-v',
+      `${volume}:/data`,
+      variable('HARNESS_DEVCONTAINER_IMAGE'),
+      ...(running ? ['sleep', '600'] : ['true']),
+    );
+    return container;
   }
 
   afterEach(async () => {
@@ -540,5 +570,55 @@ describe('the Dev Volumes view (card containers-167)', function () {
         ],
       ],
     );
+  });
+
+  it('F-0904 AC-7 (c6080-tooltip): the tooltip of a row has the source line of its kind, the age and the container line (none, or the mounting containers newest first), and no other line', async () => {
+    // One second apart, so that no volume of an earlier row ties with these in the view's order.
+    await new Promise(resolve => setTimeout(resolve, 1500));
+    await volumeMade('c6080-github', {
+      [UNIQUE]: 'true',
+      [REPOSITORY]: 'https://github.com/Octocat/Linguist',
+    });
+    const webVolume = await volumeMade('c6080-web', {
+      [UNIQUE]: 'true',
+      [REPOSITORY]: 'https://example.com/team/app.git',
+    });
+    const gitVolume = await volumeMade('c6080-git', {
+      [UNIQUE]: 'true',
+      [REPOSITORY]: 'git://example.com/team/app.git',
+    });
+    const plain = await volumeMade('c6080-plain');
+    const older = await containerMounting(plain, 'c6080-older', false);
+    await new Promise(resolve => setTimeout(resolve, 1500));
+    const newer = await containerMounting(plain, 'c6080-newer', true);
+    const labels = ['Octocat/Linguist', webVolume, gitVolume, plain];
+    await rowsWhen(
+      shown => labels.every(label => shown.some(each => each.label === label)),
+      60_000,
+    );
+    const read: Array<[string, boolean, ...string[]]> = [];
+    for (const label of labels) {
+      const [source = '', created = '', ...rest] = await tooltipOf(label);
+      read.push([source, created.endsWith(' ago'), ...rest]);
+    }
+    deepStrictEqual(read, [
+      ['https://github.com/Octocat/Linguist', true, 'None'],
+      ['https://example.com/team/app', true, 'None'],
+      ['git://example.com/team/app.git)', true, 'None'],
+      [plain, true, `${newer}, ${older}`],
+    ]);
+  });
+
+  it('F-0904 AC-27 (c6080-mounting): the container line of a volume that several containers mount lists every one, the one made last first, a created one and a stopped one included', async () => {
+    const volume = await volumeMade('c6080-mounting');
+    const created = await containerMounting(volume, 'c6080-a', false);
+    await new Promise(resolve => setTimeout(resolve, 1500));
+    const stopped = await containerMounting(volume, 'c6080-b', true);
+    await docker('stop', '-t', '0', stopped);
+    await new Promise(resolve => setTimeout(resolve, 1500));
+    const running = await containerMounting(volume, 'c6080-c', true);
+    await listing(volume);
+    const lines = await tooltipOf(volume);
+    deepStrictEqual(lines.at(-1), [running, stopped, created].join(', '));
   });
 });

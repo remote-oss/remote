@@ -3,12 +3,13 @@
  * script's output becomes a value.
  */
 
-import type {
-  ChannelFailure,
-  HostChannel,
-  Interpreter,
-  ScriptInput,
-  SessionLock,
+import {
+  type ChannelFailure,
+  type HostChannel,
+  type Interpreter,
+  type ScriptInput,
+  type SessionLock,
+  UNDECODED_SCRIPT_STATUS,
 } from 'lib-host';
 import {
   type BootstrapRequest,
@@ -42,6 +43,30 @@ export interface StepOptions {
 /** A variable name that looks secret: it must be marked as such where it is put into the environment. */
 const SECRET_NAME = /TOKEN|SECRET|PASS|KEY|CRED|AUTH|COOKIE|PRIVATE/i;
 
+/**
+ * The steps whose scripts go to the host compressed, once the probe has said it has `gzip`: the long ones of a
+ * reconnect. The probe itself goes as it is, since it is what finds out.
+ */
+const COMPRESSED_STEPS: ReadonlySet<BootstrapRequest['step']> = new Set([
+  'start',
+  'cleanup',
+]);
+
+/** The channels whose host reported `gzip` among its tools. */
+const CHANNELS_WITH_GZIP = new WeakSet<HostChannel>();
+
+/** Notes what the probe of `channel`'s host found: its start and clean-up scripts are sent compressed if it has `gzip`. */
+export function rememberTools(
+  channel: HostChannel,
+  tools: readonly string[],
+): void {
+  if (tools.includes('gzip')) {
+    CHANNELS_WITH_GZIP.add(channel);
+  } else {
+    CHANNELS_WITH_GZIP.delete(channel);
+  }
+}
+
 /** The interpreter a host needs, from what its channel knows of it. */
 export function interpreterOf(channel: HostChannel): Interpreter {
   return channel.platformHint() === 'windows' ? 'powershell' : 'posixShell';
@@ -69,10 +94,15 @@ export async function runStep(
   }
   const interpreter = interpreterOf(channel);
   const lines: string[] = [];
+  const sentCompressed =
+    interpreter === 'posixShell' &&
+    COMPRESSED_STEPS.has(request.step) &&
+    CHANNELS_WITH_GZIP.has(channel);
   const outcome = await channel.runScript(
     {
       script: scriptFor(request, interpreter, parameters),
       interpreter,
+      ...(sentCompressed ? {compressed: true} : {}),
       environment: options.environment ?? {},
       ...(secretVariables.length === 0 ? {} : {secretVariables}),
       input: options.input ?? {kind: 'text', text: ''},
@@ -90,6 +120,15 @@ export async function runStep(
     return {kind: 'channelFailed', failure: outcome.failure};
   }
   const parsed = parseResult(lines);
+  if (
+    sentCompressed &&
+    !('block' in parsed) &&
+    outcome.status === UNDECODED_SCRIPT_STATUS
+  ) {
+    options.onLine?.(
+      `the host could not decode the compressed ${request.step} script (status ${String(outcome.status)})`,
+    );
+  }
   return 'block' in parsed
     ? {kind: 'result', block: parsed.block, exitStatus: outcome.status}
     : {kind: 'noResultBlock', exitStatus: outcome.status};

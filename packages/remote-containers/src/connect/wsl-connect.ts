@@ -5,6 +5,7 @@
  * file system, and its configuration is read through the distro's share.
  */
 
+import {POSIX_DELIMITER} from '../compose/compose-file-list.ts';
 import {
   createWslHostChannel,
   distroToShare,
@@ -124,6 +125,7 @@ export function wslConnectDependenciesOf(
         logLine: logger.info.bind(logger),
       });
       const host: CliHost = {
+        onClient: false,
         run: async (cliArguments, onLine, cancellation, onStdin, extra) => {
           const placed = await placedIn(distro, channel, cancellation);
           return placed === undefined
@@ -151,6 +153,8 @@ export function wslConnectDependenciesOf(
         hostOverrideStoreOf(channel, () => ports.newToken(), NEVER),
         environment,
         logger,
+        undefined,
+        POSIX_DELIMITER,
       );
     },
   };
