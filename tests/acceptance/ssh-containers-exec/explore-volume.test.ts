@@ -385,7 +385,7 @@ describe('Explore a Volume in a window on an SSH host that is also an engine (ca
       await startCloneIn(ORIGIN, served.url);
       const failed = await waitForDialog(BROKEN, CLONE_MILLISECONDS);
       // The first attempt's window carries the hop too, so the recovery window is the one that is another.
-      const firstAuthority = await cloneAuthority();
+      const firstAuthority = await cloneAuthorityAfter(null, 60_000);
       await answerDialog(BROKEN, RECOVERY_BUTTON);
       // A window that does not connect is read as a value below, not waited for until the end of the row.
       const recoveryConnected = await connectedToContainer(
