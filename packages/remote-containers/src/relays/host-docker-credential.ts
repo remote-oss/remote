@@ -24,7 +24,7 @@ export function dockerHomeOf(
   platform: NodeJS.Platform,
   homes: {environment: () => string; profile: () => string},
 ): string {
-  return platform === 'win32' ? homes.profile() : homes.environment();
+  return homes.environment();
 }
 
 /** The text of the host's Docker configuration, `.docker/config.json` in `home`; nothing when it can't be read. */
