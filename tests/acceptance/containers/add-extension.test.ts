@@ -115,6 +115,14 @@ async function pickClosed(name: string): Promise<void> {
   throw new Error(`the quick pick of window ${name} did not close`);
 }
 
+/** What `shown` gives, or none when it ends without it: a row that reads a wait as a value compares it, where a thrown wait would only time out. */
+function shownOrNone<Shown>(shown: Promise<Shown>): Promise<Shown | undefined> {
+  return shown.then(
+    value => value,
+    () => undefined,
+  );
+}
+
 /** What a row sees of the window after the command has ended. */
 interface Aftermath {
   notices: string[];
@@ -332,9 +340,15 @@ describe('Add to devcontainer.json on a single folder (card #5831, F-0809 part 1
 
   it('F-0809 AC-16 (c5831-tabs): a configuration indented with tabs gets the new lines indented with tabs', async () => {
     const result = await ranOn('c5831-tabs', '{\n\t"image": "x"\n}\n');
+    const buffer = result.buffer ?? '';
+    const lines = buffer.split('\n');
     deepStrictEqual(
-      (result.buffer ?? '').split('\n').filter(line => line.startsWith(' ')),
-      [],
+      {
+        listed: listedIn(buffer),
+        spaced: lines.filter(line => line.startsWith(' ')),
+        tabbed: lines.some(line => line.startsWith('\t')),
+      },
+      {listed: [EXTENSION], spaced: [], tabbed: true},
     );
   });
 
@@ -413,17 +427,23 @@ describe('Add to devcontainer.json on a single folder (card #5831, F-0809 part 1
     const window = await openFolderWindow(folder);
     try {
       runCommand(window).catch(() => undefined);
-      const dialog = await waitForDialog(window, 60_000);
-      await answerDialog(window, 'Cancel');
+      const dialog = await shownOrNone(waitForDialog(window, 60_000));
+      await answerDialog(window, 'Cancel').catch(() => undefined);
       const afterCancel = readdirSync(folder);
       runCommand(window).catch(() => undefined);
-      await waitForDialog(window, 60_000);
-      await answerDialog(window, 'Add Files...');
-      const pick = await waitForQuickPick(window);
-      await pressEscape(window);
+      const again = await shownOrNone(waitForDialog(window, 60_000));
+      await answerDialog(window, 'Add Files...').catch(() => undefined);
+      const pick = await shownOrNone(waitForQuickPick(window));
+      await pressEscape(window).catch(() => undefined);
       deepStrictEqual(
-        [dialog.details, dialog.buttons, afterCancel, pick.items.length > 0],
-        [NO_FILE, ['Cancel', 'Add Files...'], [], true],
+        [
+          dialog?.details,
+          dialog?.buttons,
+          again?.details,
+          afterCancel,
+          pick === undefined ? 0 : pick.items.length > 0 ? 1 : 0,
+        ],
+        [NO_FILE, ['Cancel', 'Add Files...'], NO_FILE, [], 1],
       );
     } finally {
       await closeWindow(window).catch(() => undefined);
