@@ -162,7 +162,7 @@ export function personalizationSettingsOf(
   return {
     copyGitConfig: userCopy !== false && machine[COPY_GIT_CONFIG_KEY] !== false,
     dockerCredentialHelper:
-      local.dockerCredentialHelper !== false &&
+      true &&
       machine[DOCKER_CREDENTIAL_HELPER_KEY] !== false,
     credentialHelperLocation:
       machineLocation === undefined
