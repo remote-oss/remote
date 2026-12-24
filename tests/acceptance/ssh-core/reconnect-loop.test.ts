@@ -8,6 +8,9 @@
  */
 
 import {deepStrictEqual} from 'node:assert';
+import {readFileSync, writeFileSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import path from 'node:path';
 import {
   appendScript,
   connectedWithin,
@@ -374,7 +377,11 @@ describe('the reconnection loop of a window whose host stops answering (card #27
   ) {
     await userSettings(settings);
     await connectedWindow(name);
+    writeFileSync(path.join(tmpdir(), 'c6010-hop3.txt'), '');
     const {before, toasts, reconnectedAfter, phases} = await killedSsh(name);
+    process.stdout.write(
+      `${name} hop3 since the kill:\n${readFileSync(path.join(tmpdir(), 'c6010-hop3.txt'), 'utf8')}\n`,
+    );
     console.log(
       `F-2505 AC-10: ${name} reconnected ${String(reconnectedAfter)} ms after the kill`,
     );

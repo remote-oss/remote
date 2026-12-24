@@ -793,6 +793,9 @@ export function posixScript(
   const body = stepBody(request, parameters);
   return [
     ...preambleOf(parameters),
+    `C6010_STEP=${request.step}`,
+    'read C6010_UP C6010_IDLE </proc/uptime',
+    `printf 'c6010-host %s start %s\\n' "$C6010_STEP" "$C6010_UP"`,
     'if [ "$DEBUG_TRACE" = yes ]; then',
     '  set -x',
     'fi',
