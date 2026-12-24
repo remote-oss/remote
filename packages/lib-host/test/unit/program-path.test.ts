@@ -3,6 +3,7 @@ import {
   configuredProgram,
   NODE_PROGRAM_LOOKUP,
   type ProgramLookup,
+  programFoundOnPath,
   programOnPath,
   systemProgramPath,
   systemRootOf,
@@ -306,6 +307,69 @@ describe('Windows programs by absolute path (card #5277, ADR-0018)', () => {
         windows: NODE_PROGRAM_LOOKUP.windows === (process.platform === 'win32'),
       },
       {file: true, folder: false, missing: false, windows: true},
+    );
+  });
+
+  it('c5952-found-second: a file in the second absolute folder of PATH is found on a client that is not Windows', () => {
+    const {lookup, asked} = lookupOver(['/usr/bin/docker-credential-x'], false);
+    deepStrictEqual(
+      [
+        programFoundOnPath(
+          'docker-credential-x',
+          {PATH: '/opt/bin:/usr/bin'},
+          lookup,
+        ),
+        asked,
+      ],
+      [true, ['/opt/bin/docker-credential-x', '/usr/bin/docker-credential-x']],
+    );
+  });
+
+  it('c5952-found-missing: a name that no folder of PATH holds is not found', () => {
+    const {lookup} = lookupOver(['/elsewhere/docker-credential-x'], false);
+    deepStrictEqual(
+      programFoundOnPath(
+        'docker-credential-x',
+        {PATH: '/opt/bin:/usr/bin'},
+        lookup,
+      ),
+      false,
+    );
+  });
+
+  it('c5952-found-relative: an empty entry and a relative entry of PATH are skipped even when the lookup would say yes', () => {
+    const {lookup, asked} = lookupOver(
+      ['bin/tool', 'tool', '/tool', './tool'],
+      false,
+    );
+    deepStrictEqual(
+      [programFoundOnPath('tool', {PATH: ':bin::.'}, lookup), asked],
+      [false, []],
+    );
+  });
+
+  it('c5952-found-name: a name that is empty or holds a slash is never found, and an unset or empty PATH finds nothing', () => {
+    const {lookup, asked} = lookupOver(['/bin/a/b', '/bin/'], false);
+    deepStrictEqual(
+      [
+        programFoundOnPath('a/b', {PATH: '/bin'}, lookup),
+        programFoundOnPath('', {PATH: '/bin'}, lookup),
+        programFoundOnPath('tool', {}, lookup),
+        programFoundOnPath('tool', {PATH: ''}, lookup),
+        asked,
+      ],
+      [false, false, false, false, []],
+    );
+  });
+
+  it('c5952-found-windows: on a Windows client it is the program programOnPath finds', () => {
+    const {lookup} = lookupOver(['C:\\a\\tool.exe']);
+    deepStrictEqual(
+      [
+        programFoundOnPath('tool', {PATH: 'C:\\b;C:\\a'}, lookup),
+        programFoundOnPath('other', {PATH: 'C:\\b;C:\\a'}, lookup),
+      ],
+      [true, false],
     );
   });
 });

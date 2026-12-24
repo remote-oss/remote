@@ -73,9 +73,12 @@ describe('A failed build from a Remote - WSL window (card #6024)', function () {
     try {
       name = await failedBuildWindow(folder);
       await answerDialog(name, 'Edit devcontainer.json in WSL');
+      // The agent runs on the client and reads the distro file's path with the client's separators: only those change, so a wrong file still differs.
       await waitFor(
         `window ${name} to show the configuration`,
-        async () => (await activeEditorOf(name)) === configurationOf(folder),
+        async () =>
+          (await activeEditorOf(name))?.replaceAll('\\', '/') ===
+          configurationOf(folder),
         EDIT_MILLISECONDS,
       );
       // A value, not a throw: the one comparison then shows the remote even when the log never comes beside it.

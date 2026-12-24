@@ -40,6 +40,7 @@ import {
 import {
   containerDockerFile,
   containerDockerFolder,
+  helperRun,
   helperRunInWindow,
   HELPER_CREDENTIAL,
   HELPER_NOT_FOUND,
@@ -1044,6 +1045,37 @@ describe('the Docker credentials of a connection: the setting, reconnects, a rea
         lookupError: printed.includes('error getting credentials'),
       },
       {exit: 1, notFoundThenRegistry: true, lookupError: false},
+    );
+  });
+
+  it('F-1005 AC-44 (c5925-helper-calls): each other subcommand of a helper, bare, exits 255 with no output, and from an integrated terminal with a credsStore that is not on the PATH exits 1 naming that program', async () => {
+    writeHostConfig(HOST_STORE);
+    const window = await connectedWith('c5925-helper-calls', {image: withCli});
+    const containerId = await containerOf('c5925-helper-calls');
+    const [helper] = await helpersOf(containerId);
+    const name = helper?.name ?? '';
+    const subcommands = ['list', 'erase', 'version', 'frobnicate', ''];
+    const bare = [];
+    for (const subcommand of subcommands) {
+      bare.push(await helperRun(containerId, name, subcommand, ''));
+    }
+    writeHostConfig(JSON.stringify({credsStore: 'absent-prog'}));
+    await openedTerminal(window);
+    const terminal = [];
+    for (const subcommand of subcommands) {
+      const run = await helperRunInWindow(window, name, subcommand, '');
+      terminal.push({
+        exit: run.exit,
+        names: `${run.stdout} ${run.stderr}`.includes('absent-prog'),
+      });
+    }
+    console.log(`c5925-helper-calls: ${JSON.stringify({bare, terminal})}`);
+    deepStrictEqual(
+      {bare, terminal},
+      {
+        bare: subcommands.map(() => ({exit: 255, stdout: '', stderr: ''})),
+        terminal: subcommands.map(() => ({exit: 1, names: true})),
+      },
     );
   });
 

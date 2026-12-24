@@ -156,6 +156,13 @@ export async function fileIn(
   );
 }
 
+/** The `install` lines of the order file of `containerId`: how many times the install script ran in that container. */
+export async function installsIn(containerId: string): Promise<number> {
+  return ((await fileIn(containerId, ORDER_FILE)) ?? '')
+    .split('\n')
+    .filter(line => line === 'install').length;
+}
+
 /** Stops the container `containerId`, as the daemon's `stop` does. */
 export async function stopContainer(containerId: string): Promise<void> {
   await execFileAsync('docker', ['stop', containerId]);
@@ -203,6 +210,30 @@ export async function imageWith(
     context,
   ]);
   return imageTag;
+}
+
+/** The numbers after `word` on the lines of the order file that start with it, in order. */
+export async function stampsOf(
+  containerId: string,
+  word: string,
+): Promise<number[]> {
+  return ((await fileIn(containerId, ORDER_FILE)) ?? '')
+    .split('\n')
+    .filter(line => line.startsWith(`${word} `))
+    .map(line => Number(line.slice(word.length + 1)));
+}
+
+/** Waits until the order file of `containerId` holds a line that starts with `word`. */
+export async function waitForLine(
+  containerId: string,
+  word: string,
+  milliseconds: number,
+): Promise<void> {
+  await waitFor(
+    `the order file to hold ${word}`,
+    async () => (await stampsOf(containerId, word)).length > 0,
+    milliseconds,
+  );
 }
 
 /** The container of the window `name` opened by a row. */

@@ -11,6 +11,7 @@ import {homedir} from 'node:os';
 import path from 'node:path';
 import {
   dockerWith,
+  ownEngineDocker,
   sshClientEnvironment,
   sshEngine,
   type SshEngine,
@@ -76,6 +77,67 @@ async function factsOf(
     mounts: inspected.Mounts.map(each => each.Destination).sort(),
     user: inspected.Config.User,
   };
+}
+
+/** The creation time of the `vscode` volume on the run's own engine, whatever context is current, or `absent`. */
+function localVolumeCreation(): Promise<string> {
+  return ownEngineDocker(
+    'volume',
+    'inspect',
+    '--format',
+    '{{.CreatedAt}}',
+    'vscode',
+  ).catch(() => 'absent');
+}
+
+/** The name of the volume that the dev container of `folder`, on the engine `client` reaches, mounts at /vscode. */
+async function vscodeMountOf(
+  client: Readonly<Record<string, string>>,
+  folder: string,
+): Promise<string> {
+  const [found = ''] = (
+    await dockerWith(
+      client,
+      'ps',
+      '-aq',
+      '--filter',
+      `label=devcontainer.local_folder=${folder}`,
+    )
+  ).split('\n');
+  if (found === '') {
+    return 'no container';
+  }
+  const mounts = JSON.parse(
+    await dockerWith(client, 'inspect', '--format', '{{json .Mounts}}', found),
+  ) as Array<{Destination: string; Name?: string}>;
+  return (
+    mounts.find(each => each.Destination === '/vscode')?.Name ?? 'no mount'
+  );
+}
+
+/**
+ * Removes the containers that mount the `vscode` volume on the engine `docker` reaches, those that also match `filters`,
+ * and then the volume itself, which stays when something else mounts it.
+ */
+async function freeVscodeVolume(
+  docker: (...argv: string[]) => Promise<string>,
+  ...filters: string[]
+): Promise<void> {
+  const mounting = (
+    await docker(
+      'ps',
+      '-aq',
+      '--filter',
+      'volume=vscode',
+      ...filters.flatMap(filter => ['--filter', filter]),
+    ).catch(() => '')
+  )
+    .split('\n')
+    .filter(line => line !== '');
+  if (mounting.length > 0) {
+    await docker('rm', '-f', ...mounting).catch(() => undefined);
+  }
+  await docker('volume', 'rm', 'vscode').catch(() => undefined);
 }
 
 /** What window `name` shows besides its editor: whether a dialog or an input box is open, and its toasts. */
@@ -171,6 +233,79 @@ describe('F-0205, the commands on an engine reached over SSH (card tooling-123)'
         {shown: localShown, facts: localFacts},
       );
     } finally {
+      await removeContainers(folder).catch(() => undefined);
+    }
+  });
+
+  it('F-0419 AC-38 (c6091-other-daemon): with the ssh:// context current, a dev container made with the cache volume at its default and the volume it mounts at /vscode are on that engine, and the local engine gets no container and no new vscode volume', async () => {
+    const folder = path.join(shared, 'c6091-other-daemon');
+    mkdirSync(path.join(folder, '.devcontainer'), {recursive: true});
+    writeFileSync(
+      path.join(folder, '.devcontainer', 'devcontainer.json'),
+      JSON.stringify({
+        name: 'Other daemon',
+        image: variable('HARNESS_DEVCONTAINER_IMAGE'),
+        runArgs: runLabelArguments(),
+      }),
+    );
+    // The run's own containers that mount a vscode volume, and the volume, are removed on both engines first, so that what the
+    // row reads afterwards was created by it; the comparison holds that this succeeded.
+    await freeVscodeVolume(
+      ownEngineDocker,
+      `label=remote-oss.acceptance.run=${variable('HARNESS_RUN_ID')}`,
+    );
+    await freeVscodeVolume((...argv) => dockerWith(remote, ...argv));
+    const localBefore = await localVolumeCreation();
+    const remoteBefore = await dockerWith(
+      remote,
+      'volume',
+      'inspect',
+      'vscode',
+    ).then(
+      () => 'present',
+      () => 'absent',
+    );
+    let window: string | undefined;
+    try {
+      await dockerWith({}, 'context', 'use', context);
+      window = await openFolderWindow(folder);
+      await reopenInContainer(window);
+      const remoteMount = await vscodeMountOf(remote, folder);
+      const remoteVolume = await dockerWith(
+        remote,
+        'volume',
+        'inspect',
+        'vscode',
+      ).then(
+        () => true,
+        () => false,
+      );
+      deepStrictEqual(
+        {
+          before: {local: localBefore, remote: remoteBefore},
+          remoteMount,
+          remoteVolume,
+          localSame: (await localVolumeCreation()) === localBefore,
+          localContainer:
+            (await ownEngineDocker(
+              'ps',
+              '-aq',
+              '--filter',
+              `label=devcontainer.local_folder=${folder}`,
+            )) !== '',
+        },
+        {
+          before: {local: 'absent', remote: 'absent'},
+          remoteMount: 'vscode',
+          remoteVolume: true,
+          localSame: true,
+          localContainer: false,
+        },
+      );
+    } finally {
+      if (window !== undefined) {
+        await closeWindow(window).catch(() => undefined);
+      }
       await removeContainers(folder).catch(() => undefined);
     }
   });

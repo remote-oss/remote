@@ -57,19 +57,29 @@ import {
   underDevContainers,
   VIEW,
 } from '../windows/dev-containers-view.ts';
+import {
+  localDocker,
+  sampledBootstrapVolumes,
+} from '../windows/bootstrap-volumes.ts';
 import {runFromPalette} from '../windows/palette.ts';
 import {installBrowser, openedUrls} from '../windows/web-ui-support.ts';
 import {
+  bootstrapContainers,
   clonedVolumes,
+  containersWith,
   dockerLines,
   FOLDER as REPOSITORY_FOLDER,
   recoveryContainers,
   REPOSITORY,
   removeClone,
+  sampledWindow,
   startClone,
 } from './volume-clones.ts';
 
 const execFileAsync = promisify(execFile);
+
+/** What a window that shows no dialog reads as, for a wait that is a value. */
+const NO_DIALOG: ShownDialog = {message: '', details: '', buttons: []};
 
 /** The folder of the clone of `broken.git`, and of `broken-two.git`: the windows' names. */
 const FIRST = 'broken';
@@ -262,6 +272,53 @@ async function mountsOf(container: string): Promise<{
  * so on a Windows client the path has that platform's separators.
  */
 const CONFIGURATION_END = `${path.sep}${path.join('.devcontainer', 'devcontainer.json')}`;
+
+/**
+ * Reaches a connected recovery window for `source`, stops its recovery container from outside, reloads the window by
+ * Developer: Reload Window after Cancel on core's dialog (when core draws it), and compares what the reload left with
+ * what it must leave: the same container, running, connected, and nothing new made.
+ */
+async function assertReloadAfterStop(source: string): Promise<void> {
+  await reachRecovery(source, FIRST);
+  const volume = await volumeOf(source);
+  const [container = ''] = await recoveryContainers(volume);
+  const image = await inspected(container, '{{.Image}}');
+  const allBefore = await containersWith(`vsch.local.volume=${volume}`);
+  const volumesBefore = await clonedVolumes(source);
+  await execFileAsync('docker', ['stop', container]);
+  await waitForDialog(FIRST, 30_000).catch(() => NO_DIALOG);
+  await answerDialog(FIRST, 'Cancel').catch(() => undefined);
+  const stop = sampledWindow(FIRST);
+  await reloadWindow(FIRST).catch(() => undefined);
+  const connected = await connectedToContainer(FIRST, 900_000).then(
+    () => true,
+    () => false,
+  );
+  const seen = await stop();
+  deepStrictEqual(
+    {
+      connected,
+      containers: await recoveryContainers(volume),
+      running: await inspected(container, '{{.State.Running}}'),
+      image: await inspected(container, '{{.Image}}'),
+      all: await containersWith(`vsch.local.volume=${volume}`),
+      volumes: await clonedVolumes(source),
+      bootstraps: (await bootstrapContainers()).length,
+      dialogs: seen.dialogs,
+    },
+    {
+      connected: true,
+      containers: [container],
+      running: 'true',
+      image,
+      all: allBefore,
+      volumes: volumesBefore,
+      bootstraps: 0,
+      dialogs: [],
+    },
+  );
+  await closeWindow(FIRST);
+}
 
 describe('The recovery container (card containers-160, part A)', function () {
   this.timeout(2_400_000);
@@ -534,6 +591,104 @@ describe('The recovery container (card containers-160, part A)', function () {
         },
         restarted: {containers: [container], running: 'true'},
       },
+    );
+  });
+
+  it('F-0410 AC-19, F-0401 AC-14 (c5965-recovery-reopen): in the recovery window Reopen in Container is in the Palette and not in the remote indicator, and it builds the volume’s tree again with an edit made there and no new clone, failing with the same dialog', async () => {
+    await startClone(repository.url);
+    const failed = await waitForDialog(FIRST, 900_000);
+    await recover(FIRST);
+    // The window opens the failed attempt's log at a time of its own, and an editor that takes the focus closes a palette
+    // that is open, so the keys come after the log has opened.
+    await waitFor(
+      'the failed attempt’s log to open beside the configuration',
+      async () =>
+        (await editorTabNames(FIRST))
+          .flat()
+          .some(label => label.startsWith('dev-containers-attempt-')),
+      60_000,
+    );
+    const palette = (
+      await paletteRows(FIRST, 'Dev Containers: Reopen in Container')
+    ).includes('Dev Containers: Reopen in Container');
+    void inWindow(FIRST, 'workbench.action.remote.showMenu').catch(
+      () => undefined,
+    );
+    await waitForQuickPick(FIRST, 30_000);
+    const indicator = (await quickPickRows(FIRST)).some(
+      entry => entry.label === 'Reopen in Container',
+    );
+    await pressEscape(FIRST);
+    const volume = await volumeOf(repository.url);
+    const [recovery = ''] = await recoveryContainers(volume);
+    const image = await inspected(recovery, '{{.Config.Image}}');
+    // An edit of the working tree, never committed, which the build that follows must find in the volume.
+    await execFileAsync('docker', [
+      'exec',
+      recovery,
+      'sh',
+      '-c',
+      `echo c5965 > /workspaces/${FIRST}/c5965-edit.txt`,
+    ]);
+    const mark = containersLog().length;
+    // The recovery container runs on the bootstrap image too, and always mounts the volume it recovers.
+    const mountedVolumes = sampledBootstrapVolumes(localDocker, [recovery]);
+    // With the entries already wrong the command is not run, so the comparison gives the verdict without a wait.
+    const entriesHold = palette && !indicator;
+    if (entriesHold) {
+      await startInWindow(FIRST, 'remote-containers.reopenInContainer');
+    }
+    const again = entriesHold
+      ? await waitForDialog(FIRST, 900_000)
+      : {buttons: [], details: ''};
+    const lines = containersLogSince(mark);
+    // The volumes the retried attempt worked in, read from its own container's mount; the edit is read from the last.
+    const mounted = await mountedVolumes();
+    const attempted = mounted.at(-1);
+    const edit =
+      attempted === undefined
+        ? {stdout: ''}
+        : await execFileAsync('docker', [
+            'run',
+            '--rm',
+            '--entrypoint',
+            'cat',
+            '-v',
+            `${attempted}:/workspaces`,
+            image,
+            `/workspaces/${FIRST}/c5965-edit.txt`,
+          ]).catch(() => ({stdout: ''}));
+    // A clone into a new volume is seen here; one into the same volume can't be, since its folder holds files.
+    const volumes = (await clonedVolumes(repository.url)).map(
+      entry => entry.split(' ')[0],
+    );
+    await closeWindow(FIRST);
+    deepStrictEqual(
+      {
+        palette,
+        indicator,
+        openedAsItIs: lines.some(line =>
+          line.includes(
+            `the folder /workspaces/${FIRST} holds files already and is opened as it is`,
+          ),
+        ),
+        volumes,
+        mounted,
+        edit: edit.stdout.trim(),
+        buttons: again.buttons,
+        details: again.details,
+      },
+      {
+        palette: true,
+        indicator: false,
+        openedAsItIs: true,
+        volumes: [volume],
+        mounted: [volume],
+        edit: 'c5965',
+        buttons: cloneFailureButtons(),
+        details: failed.details,
+      },
+      `the log of the retry: ${JSON.stringify(lines.slice(-40))}`,
     );
   });
 
@@ -910,5 +1065,9 @@ describe('The recovery container (card containers-160, part A)', function () {
   it('F-0404 AC-32 (c3256-volume-recovery): in a Recovery Container window, Open Workspace in Container starts its file dialog at the local home and lists its entries, never /workspaces, and Escape changes nothing', async () => {
     await reachRecovery(repository.url, FIRST);
     deepStrictEqual(await volumeStartIn(FIRST), expectedVolumeStart());
+  });
+
+  it('F-0410 AC-32 (c6018-stopped-reload-command): a recovery container stopped from outside is started again by Developer: Reload Window, with no new container, volume, clone, build or dialog', async () => {
+    await assertReloadAfterStop(repository.url);
   });
 });

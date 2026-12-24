@@ -22,6 +22,7 @@ import {
   windowTitle,
 } from '../windows/renderer.ts';
 import {extensionStateOf} from '../windows/global-state.ts';
+import {BOOTSTRAP_LISTING} from '../windows/bootstrap-volumes.ts';
 import {CLONE_TRUST_KEY} from '../../../packages/remote-containers/src/volumes/clone-command.ts';
 import {runDocker} from '../windows/distro-engine.ts';
 
@@ -138,13 +139,7 @@ export async function startClone(source: string): Promise<StartedClone> {
 
 /** The bootstrap containers, in any state, by the image they run. */
 export function bootstrapContainers(): Promise<string[]> {
-  return dockerLines(
-    'ps',
-    '-a',
-    '-q',
-    '--filter',
-    'ancestor=vsc-volume-bootstrap:latest',
-  );
+  return dockerLines(...BOOTSTRAP_LISTING);
 }
 
 /** The name of the one volume the clone of `repository` made. */

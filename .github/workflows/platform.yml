@@ -119,10 +119,11 @@ jobs:
           fi
           windows=$(groups_of "$WINDOWS_TEXT")
           macos=$(groups_of "$MACOS_TEXT")
-          # Docker Desktop's engine replaces the WSL distro's in the job of containers-desktop, so it is a group of its
-          # own; so is a hostless launch, which --platform-groups itself refuses beside another (#4465)
-          if printf '%s' "$windows" | jq -e 'any(.[]; .launches | contains("containers-desktop") and (split(",") | length) > 1)' > /dev/null; then
-            echo "containers-desktop needs a group of its own: Docker Desktop's engine replaces the WSL distro's in its job"
+          # Docker Desktop's engine replaces the WSL distro's in the job of a launch on it, so each is a group of its own:
+          # containers-desktop and containers-desktop-tr by their shared name, containers-dwsl by its exact label (#5944);
+          # so is a hostless launch, which --platform-groups itself refuses beside another (#4465)
+          if printf '%s' "$windows" | jq -e 'any(.[]; (.launches | split(",")) as $names | ($names | length) > 1 and any($names[]; split(":")[0] | contains("containers-desktop") or . == "containers-dwsl"))' > /dev/null; then
+            echo "a launch on Docker Desktop's engine (containers-desktop, containers-desktop-tr, containers-dwsl) needs a group of its own: Desktop's engine replaces the WSL distro's in its job"
             exit 1
           fi
           echo "windows=$windows" >> "$GITHUB_OUTPUT"
@@ -176,6 +177,13 @@ jobs:
       WSL_UTF8: '1'
       # 'true' in a hostless launch's group, which the groups step keeps to that launch alone (#4465)
       HOSTLESS: ${{ contains(matrix.group.launches, 'wsl-absent') || contains(matrix.group.launches, 'wsl-nodistro') }}
+      # 'true' in the group of a launch on Docker Desktop's engine, which the groups step keeps to that launch alone:
+      # containers-desktop and containers-desktop-tr by their shared name, containers-dwsl by its exact label, alone or
+      # with its files (#5944)
+      DESKTOP: ${{ contains(matrix.group.launches, 'containers-desktop') || matrix.group.launches == 'containers-dwsl' || startsWith(matrix.group.launches, 'containers-dwsl:') }}
+      # 'true' in containers-dwsl's group alone, by its exact label: its rows' Given is Desktop's integration with the
+      # default distro, which only its job turns on (#5944)
+      DESKTOP_WSL: ${{ matrix.group.launches == 'containers-dwsl' || startsWith(matrix.group.launches, 'containers-dwsl:') }}
     steps:
       # wsl-absent's rows read a machine without WSL: the job uninstalls it before anything else, with no restart, and
       # goes on only once wsl.exe --status ends non-zero with the not-installed sentence. Without WSL, wsl.exe prints
@@ -212,7 +220,7 @@ jobs:
       - id: install
         run: pnpm install --frozen-lockfile
       - name: The Linux side, an Ubuntu distro in WSL2 with its own Docker engine
-        if: ${{ !contains(env.LAUNCHES, 'containers-desktop') && env.HOSTLESS != 'true' }}
+        if: ${{ env.DESKTOP != 'true' && env.HOSTLESS != 'true' }}
         timeout-minutes: 30
         run: |
           wsl --install Ubuntu-24.04 --no-launch --web-download
@@ -242,7 +250,7 @@ jobs:
       # the image's Docker CLI has no buildx plugin, and the harness builds its images with `docker build --load`; Docker
       # Desktop brings its own, which a plugin in the user's folder would shadow
       - name: Docker's buildx plugin for the Windows CLI
-        if: ${{ !contains(env.LAUNCHES, 'containers-desktop') && env.HOSTLESS != 'true' }}
+        if: ${{ env.DESKTOP != 'true' && env.HOSTLESS != 'true' }}
         run: |
           $plugins = Join-Path $env:USERPROFILE '.docker\cli-plugins'
           New-Item -ItemType Directory -Force $plugins | Out-Null
@@ -290,13 +298,13 @@ jobs:
             "podman machine $action took $seconds s"
           }
           & $podman machine list
-      # Docker Desktop for the containers-desktop launch, its WSL 2 engine pinned by build and sha256 (the probe on #3020:
+      # Docker Desktop for a launch on its engine, its WSL 2 engine pinned by build and sha256 (the probe on #3020:
       # download 3 s, install 55 s, engine 50 s on windows-2025), installed and started as a user does: the CLI's current
       # context is Desktop's own, desktop-linux, and no DOCKER_HOST is set. Its resources\bin, with its CLI and buildx,
       # leads the job's PATH. The user accepted Desktop's licence for these runs (#3020). It comes before the download
       # host's rule, whose WSL adapter exists only once a WSL VM runs.
-      - name: Docker Desktop's WSL 2 engine, for the containers-desktop launch
-        if: contains(env.LAUNCHES, 'containers-desktop')
+      - name: Docker Desktop's WSL 2 engine, for a launch on it
+        if: env.DESKTOP == 'true'
         timeout-minutes: 20
         env:
           # Docker Desktop 4.99.0, build 245822 (2026-11-09), and the sha256 its checksums.txt gives for the installer
@@ -353,8 +361,8 @@ jobs:
       # the only one and the default, so an Ubuntu distro is added and made the default. Where WSLg runs, it gives the
       # distro DISPLAY=:0 and an X server on :0; otherwise an Xvfb is started on :0, by a wsl.exe that stays, so the
       # server outlives this step. The step prints the distro's DISPLAY and X socket as the extension's probe sees them.
-      - name: An X server in the default WSL distro, for the containers-desktop launch
-        if: contains(env.LAUNCHES, 'containers-desktop')
+      - name: An X server in the default WSL distro, for a launch on Docker Desktop
+        if: env.DESKTOP == 'true'
         timeout-minutes: 15
         run: |
           wsl --install Ubuntu-24.04 --no-launch --web-download
@@ -391,6 +399,61 @@ jobs:
             # the other rows of the launch still run; the X11 rows say what they found
             "::warning::the default distro's DISPLAY in a wsl.exe --exec session is not :0 ($($after -match '^DISPLAY=')), so the Windows-local X11 rows find no display there (#4816)"
           }
+      # Docker Desktop's integration with the default distro, for the rows whose Given is a default distro whose `docker`
+      # reaches Desktop's engine (#5927, #5943; athena on #5927). Desktop's own default leaves it off: with a settings
+      # file that holds no integration key, its backend logs `EnableIntegrationWithDefaultWslDistro:false,
+      # IntegratedWslDistros:[]`, and a restart keeps it so (#6000). The step turns it on for Ubuntu-24.04 as Desktop's
+      # WSL Integration settings do: it quits Desktop, its service included, so that nothing rewrites the file meanwhile;
+      # it adds the distro to `IntegratedWslDistros`, the name Desktop's own settings file keeps it under, and changes no
+      # other key; then it starts Desktop again and waits for the distro's `docker` to answer Desktop's engine. It prints
+      # what that `docker` answers before and after, and the key as the file holds it. The rows read this state and never
+      # change it. Only containers-dwsl's job runs it, so the other launches on Desktop keep Desktop as it starts.
+      - name: Docker Desktop's integration with the default WSL distro, for containers-dwsl
+        if: env.DESKTOP_WSL == 'true'
+        timeout-minutes: 20
+        run: |
+          $distro = 'Ubuntu-24.04'
+          $key = 'IntegratedWslDistros'
+          $file = Join-Path $env:APPDATA 'Docker\settings-store.json'
+          function Get-DistroEngine { "$(wsl -d $distro --exec docker info --format '{{.OperatingSystem}}' 2>&1)".Trim() }
+          function Get-DesktopProcesses { @(Get-Process 'Docker Desktop', 'com.docker.backend' -ErrorAction SilentlyContinue) }
+          # the rows' Given is WSL's default distro, so the distro this step integrates must be the one WSL starts by default
+          $env:WSL_UTF8 = '1'
+          $starred = @(wsl --list --verbose | ForEach-Object { ($_ -replace "`0", '').Trim() } | Where-Object { $_.StartsWith('*') })
+          $default = if ($starred) { ($starred[0].TrimStart('*').Trim() -split '\s+')[0] } else { '' }
+          "WSL's default distro: '$default'"
+          if ($default -ne $distro) { "::error::WSL's default distro is '$default', not $distro, the distro this step integrates"; exit 1 }
+          $before = Get-DistroEngine
+          "the default distro's docker before: '$before'"
+          if ($before -eq 'Docker Desktop') { exit 0 }
+          # Desktop's resources\bin leads the PATH since Desktop's step, so this is Desktop's own CLI
+          docker desktop stop | Out-Host
+          $clock = [Diagnostics.Stopwatch]::StartNew()
+          while ((Get-DesktopProcesses).Count -gt 0 -and $clock.Elapsed.TotalSeconds -lt 90) { Start-Sleep 3 }
+          $left = Get-DesktopProcesses
+          if ($left.Count -gt 0) { "still running after Desktop's CLI stopped it: $(($left.ProcessName | Sort-Object -Unique) -join ', ')"; $left | Stop-Process -Force; Start-Sleep 5 }
+          $service = Get-Service com.docker.service -ErrorAction SilentlyContinue
+          $serviceWasRunning = $service -and $service.Status -eq 'Running'
+          if ($serviceWasRunning) { Stop-Service com.docker.service -Force }
+          "Desktop quit after {0:n0} s: processes left {1}, its service {2}" -f $clock.Elapsed.TotalSeconds, (Get-DesktopProcesses).Count, ($(if ($service) { (Get-Service com.docker.service).Status } else { 'absent' }))
+          # System.Text.Json's nodes keep every other key as its text was; ConvertFrom-Json reads a date-like string as a date
+          $settings = [System.Text.Json.Nodes.JsonNode]::Parse((Get-Content $file -Raw))
+          [string[]] $distros = @(@($settings[$key] | Where-Object { $_ } | ForEach-Object { $_.GetValue[string]() }) + $distro | Select-Object -Unique)
+          $list = [System.Text.Json.Nodes.JsonArray]::new()
+          foreach ($name in $distros) { $list.Add([System.Text.Json.Nodes.JsonValue]::Create($name)) }
+          $settings[$key] = $list
+          [IO.File]::WriteAllText($file, $settings.ToJsonString([System.Text.Json.JsonSerializerOptions]@{ WriteIndented = $true }), [Text.UTF8Encoding]::new($false))
+          "${key} in ${file}: $([System.Text.Json.Nodes.JsonNode]::Parse((Get-Content $file -Raw))[$key].ToJsonString())"
+          if ($serviceWasRunning) { Start-Service com.docker.service }
+          $clock.Restart()
+          Start-Process 'C:\Program Files\Docker\Docker\Docker Desktop.exe'
+          $engine = Get-DistroEngine
+          while ($engine -ne 'Docker Desktop' -and $clock.Elapsed.TotalMinutes -lt 8) { Start-Sleep 5; $engine = Get-DistroEngine }
+          "the default distro's docker after Desktop started again ({0:n0} s): '{1}'" -f $clock.Elapsed.TotalSeconds, $engine
+          if ($engine -ne 'Docker Desktop') {
+            "::error::with ${key} = $($distros | ConvertTo-Json -Compress -AsArray) written to Desktop's settings file, the default distro's docker still answers '$engine', not Desktop's engine"
+            exit 1
+          }
       # the run's download host listens on the Windows side's WSL adapter, where the distro's containers reach it: inbound
       # to Node on that adapter only
       - name: The download host is reached from the WSL distro
@@ -400,7 +463,7 @@ jobs:
       # containers host-gateway as its address (clientReachOf), which Desktop forwards to the client's loopback. A listener
       # there and a container that fetches from it through that name show both, in one line, before any row needs them.
       - name: Docker Desktop's containers reach the download host's address
-        if: contains(env.LAUNCHES, 'containers-desktop')
+        if: env.DESKTOP == 'true'
         timeout-minutes: 5
         run: |
           # Start-Process joins its arguments with spaces and quotes none, so the listener is a file
@@ -548,8 +611,8 @@ jobs:
             "The Windows launches ended with exit code ${launched}, with no SSH host and no engine: $env:LAUNCHES is hostless.`n" >> $env:GITHUB_STEP_SUMMARY
             exit $launched
           }
-          # Docker Desktop's own engine for containers-desktop: no stand-in in front of it
-          if ($env:LAUNCHES -like '*containers-desktop*') {
+          # Docker Desktop's own engine for a launch on it: no stand-in in front of it
+          if ($env:DESKTOP -eq 'true') {
             $desktop = "$(docker context show), $(docker info --format '{{.OperatingSystem}}')"
             "Docker Desktop's engine: $desktop"
             pnpm test:acceptance:vscodium --launches "$env:LAUNCHES"

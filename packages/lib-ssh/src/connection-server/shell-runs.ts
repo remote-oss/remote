@@ -10,6 +10,11 @@ import type {Scheduler} from 'lib-helper';
 import {type Interpreter, posixQuote, type SessionLock} from 'lib-host';
 import {base64Lines, environmentPrefix} from '../process/remote-program.ts';
 import {powershellCommandsFor} from './powershell-session.ts';
+import {
+  DECODED_SCRIPT_WORD,
+  decodingCommand,
+  FORGETTING_COMMAND,
+} from './script-compression.ts';
 
 const SESSION_ENDED: RunEnd = {
   kind: 'failed',
@@ -31,6 +36,8 @@ export interface ShellRun {
   deadlineMilliseconds: number;
   /** The session-wide host lock of this run; absent for a run that takes none. */
   sessionLock?: SessionLock;
+  /** Whether the script is sent gzip-compressed and decoded on the host: only a POSIX session's run that has a script. */
+  compressed?: boolean;
 }
 
 /** How a run ended: the script's exit status, or why there is none. */
@@ -93,15 +100,32 @@ function releaseLockCommands(path: string): string {
   ].join('; ');
 }
 
+/**
+ * The command that decodes the compressed script of `request`; empty for a run that sends its script as it is, and for
+ * the release of a lock, which runs no script.
+ */
+export function decodingOf(request: ShellRun): string {
+  return request.compressed === true &&
+    request.sessionLock?.action !== 'release'
+    ? decodingCommand(request.script)
+    : '';
+}
+
 /** The commands of one run: the start marker, the script with its input, and the end marker with the status. */
-export function commandsFor(marker: string, request: ShellRun): string {
+export function commandsFor(
+  marker: string,
+  request: ShellRun,
+  decoding = decodingOf(request),
+): string {
   const {sessionLock} = request;
+  const compressed = decoding !== '';
   const opening =
     sessionLock?.action === 'open' ? `${openLockLine(sessionLock.path)}\n` : '';
   const start = `printf '%s%s\\n' ${posixQuote(`${marker}:st`)} 'art'`;
   // Only the run that takes the lock keeps the descriptor: a process another run leaves behind must not hold the lock.
   const closing = sessionLock?.action === 'open' ? '' : ' 9>&-';
-  const script = `${environmentPrefix(request.environment)}sh -c ${posixQuote(request.script)}${closing}`;
+  const word = compressed ? DECODED_SCRIPT_WORD : posixQuote(request.script);
+  const script = `${environmentPrefix(request.environment)}sh -c ${word}${closing}`;
   const body =
     sessionLock?.action === 'release'
       ? releaseLockCommands(sessionLock.path)
@@ -113,7 +137,9 @@ export function commandsFor(marker: string, request: ShellRun): string {
             `${marker}_input`,
           ].join('\n');
   const end = `printf '%s%s %s\\n' ${posixQuote(`${marker}:e`)} 'nd' "$?"`;
-  return `${opening}${start}\n${body}\n${end}\n`;
+  const decoded = compressed ? `${decoding}\n` : '';
+  const forgetting = compressed ? `${FORGETTING_COMMAND}\n` : '';
+  return `${opening}${start}\n${decoded}${body}\n${end}\n${forgetting}`;
 }
 
 /** The runs of one session. */
@@ -126,6 +152,8 @@ export class ShellRuns {
         marker: string;
         started: boolean;
         taken: boolean;
+        /** The lines of the decoding command: the terminal echoes them, and they are not the script's output. */
+        echoed: ReadonlySet<string>;
         cancel: () => void;
       }
     | undefined;
@@ -167,7 +195,9 @@ export class ShellRuns {
     const endAt = line.indexOf(endMark);
     if (endAt < 0) {
       active.taken ||= line === SESSION_LOCK_TAKEN;
-      active.queued.onLine(line);
+      if (!active.echoed.has(line.replace(/\r$/u, ''))) {
+        active.queued.onLine(line);
+      }
       return;
     }
     // The last words of a script that wrote no line end are in front of the marker.
@@ -213,11 +243,20 @@ export class ShellRuns {
         this.options.onWedged();
       },
     );
-    this.active = {queued, marker, started: false, taken: false, cancel};
+    const posix = this.options.interpreter !== 'powershell';
+    const decoding = posix ? decodingOf(queued.request) : '';
+    this.active = {
+      queued,
+      marker,
+      started: false,
+      taken: false,
+      echoed: new Set(decoding === '' ? [] : decoding.split('\n')),
+      cancel,
+    };
     this.options.write(
-      this.options.interpreter === 'powershell'
-        ? powershellCommandsFor(marker, queued.request)
-        : commandsFor(marker, queued.request),
+      posix
+        ? commandsFor(marker, queued.request, decoding)
+        : powershellCommandsFor(marker, queued.request),
     );
   }
 

@@ -11,9 +11,8 @@ import {
   closeWindow,
   connectedWithin,
   connectionLog,
-  hostAnswer,
+  endHostSsh,
   hostPassword,
-  inWindow,
   openWindow,
   readUserSettings,
   recordLines,
@@ -70,7 +69,7 @@ describe('a reconnection that is refused its password (card #2663, F-2505 AC-12)
     restoreUserSettings(saved);
   });
 
-  /** Connects window `name` with the right password, ends the shared connection, and answers the reconnection's input with `answers`. */
+  /** Connects window `name` with the right password, ends its connection's ssh, and answers the reconnection's input with `answers`. */
   async function reconnectionAnswered(
     name: string,
     answers: ReadonlyArray<{text: string} | 'dismiss'>,
@@ -82,7 +81,6 @@ describe('a reconnection that is refused its password (card #2663, F-2505 AC-12)
         answer: {text: hostPassword()},
         window: name,
       },
-      hostAnswer(name, {label: 'password-retry'}),
       ...answers.map(answer => ({
         surface: 'maskedInput' as const,
         match: 'Enter password',
@@ -100,7 +98,7 @@ describe('a reconnection that is refused its password (card #2663, F-2505 AC-12)
     const readStarted = Date.now();
     await statusBarText(name, 'status.host');
     const readEnded = Date.now();
-    await inWindow(name, 'opensshremotes.cleanLocalServer');
+    await endHostSsh();
     const outageDone = Date.now();
     // What the window shows of dialogs and notifications over the next seconds, a read every 250 ms, for a red to tell a
     // dialog that was drawn and closed again from one that never was.

@@ -229,6 +229,7 @@ import {configWatchOf} from './config-watch/config-watch.ts';
 import {engineBaseOf, executableOf, fileOf} from './engine/executable.ts';
 import {PODMAN_PROGRAM} from './engine/offer-podman.ts';
 import {RANCHER_ENGINE_DOCUMENTATION} from './engine/offer-rancher.ts';
+import {podmanPortsOf} from './engine/podman-machine-host.ts';
 import {rancherPortsOf} from './engine/rancher-host.ts';
 import {
   type FirstCheckHost,
@@ -309,6 +310,7 @@ import {bootstrapSettingsOf, recoveryImageTag} from './volumes/bootstrap.ts';
 import {
   bootstrapFilesOf,
   bootstrapOverrideStoreOf,
+  bootstrapPlace,
 } from './volumes/bootstrap-files.ts';
 import {
   type ContextSources,
@@ -316,6 +318,7 @@ import {
 } from './volumes/build-context.ts';
 import {volumeRewriteOf} from './volumes/volume-rewrite.ts';
 import {bootstrapAuthoringFiles} from './volumes/bootstrap-authoring-files.ts';
+import {copiedExternal, hostFilesUnder} from './volumes/external-copy.ts';
 import {configurationAdded} from './volumes/volume-configuration.ts';
 import {containerCliHost} from './cli/container-cli-host.ts';
 import {clientDisplayOf} from './relays/client-display.ts';
@@ -343,6 +346,7 @@ import {answerDockerCredential} from './relays/docker-credential-relay.ts';
 import {
   dockerHomeOf,
   readHostDockerConfiguration,
+  hostDockerHelperFound,
   runHostDockerHelper,
 } from './relays/host-docker-credential.ts';
 import {runHostGitCredential} from './relays/host-git-credential.ts';
@@ -359,7 +363,10 @@ import {runHostProgram} from './volumes/host-program.ts';
 import {precheck} from './volumes/precheck.ts';
 import {sourceRowsOf} from './volumes/source-pick.ts';
 import {githubOfferOf, pickGithubRepository} from './volumes/github-source.ts';
-import {openRecoveryContainer} from './volumes/recovery-open.ts';
+import {
+  openRecoveryContainer,
+  recoveryRetryUriOf,
+} from './volumes/recovery-open.ts';
 import {
   isRecoveryLog,
   leaveRecoveryLog,
@@ -367,7 +374,10 @@ import {
   takeRecoveryLog,
 } from './volumes/recovery-log.ts';
 import {recordRecoveryPick, recoveryPicked} from './volumes/recovery-record.ts';
-import {recoveryConfigFileOf} from './volumes/recovery-container.ts';
+import {
+  recoveryConfigFileOf,
+  recoveryWindowTargetOf,
+} from './volumes/recovery-container.ts';
 import {volumeTargetOf, windowOnVolume} from './volumes/volume-payload.ts';
 import {
   type AttachPicker,
@@ -456,6 +466,7 @@ import {
 import {helpHandlersOf} from './help/help-commands.ts';
 import {cacheVolumeOf} from './lifecycle/cache-volume.ts';
 import {moveInstallIfLocal} from './extensions/install-if-local.ts';
+import {POSIX_DELIMITER} from './compose/compose-file-list.ts';
 import {composeResolverOf} from './compose/resolver.ts';
 import {MOUNT_PERFORMANCE_PAGE} from './surfaces/recovery-presenter.ts';
 
@@ -1621,7 +1632,8 @@ export async function activate(
       overrideStoreOf(context.globalStorageUri.fsPath),
       environment,
       logger,
-      ...(volume === undefined ? [] : [volume.rewrite]),
+      volume?.rewrite,
+      volume === undefined ? path.delimiter : undefined,
     );
   }
   /** The clone's trust confirmation over the editor: the profile's record, its modal, and our page about it. */
@@ -2053,6 +2065,7 @@ export async function activate(
                 vscode.ConfigurationTarget.Global,
               ),
         },
+        podmanMachine: program => podmanPortsOf(process.platform, program),
         ...(rancher === undefined
           ? {}
           : {
@@ -3132,7 +3145,11 @@ export async function activate(
           window: {
             remoteName: () => vscode.env.remoteName,
             admits: commandId =>
-              admitsWindow(manifest, commandId, vscode.env.remoteName),
+              admitsWindow(manifest, commandId, vscode.env.remoteName, {
+                [contextKeys.isRecoveryContainer.id]:
+                  recoveryWindowTargetOf(vscode.env.remoteAuthority) !==
+                  undefined,
+              }),
             folders: windowFolders,
             workspaceFile: () => {
               const file = vscode.workspace.workspaceFile;
@@ -3141,6 +3158,13 @@ export async function activate(
                 : {scheme: file.scheme, fsPath: file.fsPath, path: file.path};
             },
             serializedFile: over.serializedFile,
+            recoveryRetry: () => recoveryRetryUriOf(vscode.env.remoteAuthority),
+            reopenAt: uri =>
+              vscode.commands.executeCommand(
+                'vscode.openFolder',
+                vscode.Uri.parse(uri),
+                {forceReuseWindow: true},
+              ),
           },
           informModal: text =>
             vscode.window.showInformationMessage(...modalArguments('', text)),
@@ -4759,6 +4783,7 @@ export async function activate(
             environment,
             logger,
             volumeRewriteOf(environment, workspace, logger),
+            POSIX_DELIMITER,
           );
         },
         hostBridge: (configText, workspace, environment) =>
@@ -4778,6 +4803,24 @@ export async function activate(
         consent: async repositoryPath => {
           return resolveConsented(cloneTrustPorts(), repositoryPath);
         },
+        copyConfiguration: (bootstrap, external, engine) =>
+          copiedExternal(
+            {
+              filesUnder: hostFilesUnder,
+              place: (file, localFile, executable) =>
+                bootstrapPlace(
+                  {
+                    engine: engine.host,
+                    options: {cancellation: new AbortController().signal},
+                  },
+                  bootstrap,
+                  file,
+                  localFile,
+                  executable,
+                ),
+            },
+            external,
+          ),
         addConfiguration: async (bootstrap, folder, engine) => {
           const files = routedFiles(
             hostFiles(),
@@ -5059,6 +5102,11 @@ export async function activate(
                     helperCancellation,
                     {home: os.homedir(), environment: process.env},
                   ),
+                helperFound: name =>
+                  hostDockerHelperFound(name, {
+                    home: os.homedir(),
+                    environment: process.env,
+                  }),
               },
               operation,
               input,
@@ -5197,6 +5245,13 @@ export async function activate(
       served.missing.includes('resolvers')
         ? false
         : canReopenLocallyOf(vscode.env.remoteAuthority, process.platform),
+    );
+    void vscode.commands.executeCommand(
+      'setContext',
+      contextKeys.isRecoveryContainer.id,
+      served.missing.includes('resolvers')
+        ? false
+        : recoveryWindowTargetOf(vscode.env.remoteAuthority) !== undefined,
     );
     void vscode.commands.executeCommand(
       'setContext',

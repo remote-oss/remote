@@ -99,6 +99,10 @@ const REBUILD_REOPEN_WHEN =
 const REOPEN_WHEN =
   '!hideConnectCommands && workspaceFolderCount != 0 && remoteName =~ /^(wsl|ssh-remote|tunnel)?$/ && !virtualWorkspace && !remote-containers:standingDown';
 
+/** The palette clause of Reopen in Container in a Recovery Container window, which no remote-indicator clause matches (F-0401 BR-2). */
+const RECOVERY_REOPEN_WHEN =
+  '!hideConnectCommands && workspaceFolderCount != 0 && remoteName == dev-container && isRecoveryContainer && !remote-containers:standingDown';
+
 const STANDING_DOWN = '!remote-containers:standingDown';
 
 /** The welcome texts of the view as 0.4 contributes them: the links to commands the package registers stay, and the other links are gone. */
@@ -1210,7 +1214,7 @@ describe('the manifest', () => {
         clausesOf('statusBar/remoteIndicator', reopen),
         clausesOf('commandPalette', reopen).length,
       ],
-      [labelOf(reopen), ['false'], [REOPEN_WHEN], [], 1],
+      [labelOf(reopen), ['false'], [REOPEN_WHEN], [], 2],
     );
   });
 
@@ -1932,6 +1936,10 @@ describe('the manifest', () => {
       {
         commandPalette: [
           {command: 'remote-containers.reopenInContainer', when: REOPEN_WHEN},
+          {
+            command: 'remote-containers.reopenInContainer',
+            when: RECOVERY_REOPEN_WHEN,
+          },
           {
             command: 'remote-containers.reopenInContainerFromRemoteIndicator',
             when: 'false',
@@ -2657,6 +2665,7 @@ describe('the manifest', () => {
         {id: 'canReopenInWSL', setter: 'extension'},
         {id: 'canReopenInSSH', setter: 'extension'},
         {id: 'canReopenInTunnel', setter: 'extension'},
+        {id: 'isRecoveryContainer', setter: 'extension'},
         {
           id: 'remote-containers:needsDockerStartOrInstall',
           setter: 'extension',

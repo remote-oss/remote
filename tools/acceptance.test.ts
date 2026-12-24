@@ -1963,6 +1963,13 @@ describe('acceptance', () => {
           },
           containersOnly('containers-desktop'),
           containersOnly('containers-desktop-tr'),
+          {
+            ...containersOnly('containers-dwsl'),
+            files: [
+              ...containersOnly('containers-dwsl').files,
+              path.join(workspace.root, 'dist', 'remote-wsl-0.0.0.vsix'),
+            ],
+          },
           wslOnly('wsl-linux-standdown'),
           ...[
             'explorer',
@@ -2090,6 +2097,15 @@ describe('acceptance', () => {
           },
           {
             folder: path.join('/run', 'extensions-containers-podman'),
+            files: [
+              '/dist/remote-ssh.vsix',
+              '/run/window-agent.vsix',
+              path.join(workspace.root, 'dist', 'remote-containers-0.1.0.vsix'),
+            ],
+            client: 'vscodium',
+          },
+          {
+            folder: path.join('/run', 'extensions-containers-podman-machine'),
             files: [
               '/dist/remote-ssh.vsix',
               '/run/window-agent.vsix',

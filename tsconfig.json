@@ -260,13 +260,16 @@
       "path": "tests/acceptance/containers-wsl-distro-only"
     },
     {
+      "path": "tests/acceptance/containers-wsl-window"
+    },
+    {
       "path": "tests/acceptance/containers-desktop"
     },
     {
       "path": "tests/acceptance/containers-desktop-trust"
     },
     {
-      "path": "tests/acceptance/containers-wsl-window"
+      "path": "tests/acceptance/containers-desktop-wsl"
     },
     {
       "path": "tests/acceptance/explorer-alone"
@@ -429,6 +432,9 @@
     },
     {
       "path": "tests/acceptance/containers-podman"
+    },
+    {
+      "path": "tests/acceptance/containers-podman-machine"
     },
     {
       "path": "tests/acceptance/extensionpack"

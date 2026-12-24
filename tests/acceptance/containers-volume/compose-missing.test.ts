@@ -1,21 +1,27 @@
 /**
- * @fileoverview Clone Repository in Container Volume on a repository whose Compose file is missing (card #5957, F-0413
- * AC-12, AC-52, AC-62): the failure's dialog has the clone flow's buttons and the generic detail, the bootstrap
- * container is gone whichever button or Escape follows, and the recovery container opens the configuration in a window
- * of its own.
+ * @fileoverview Clone Repository in Container Volume on a repository whose Compose file is missing, and the same
+ * repository once the file is added (card #5957, F-0413 AC-12, AC-52, AC-62, AC-48): the failure's dialog has the clone
+ * flow's buttons and the generic detail, the bootstrap container is gone whichever button or Escape follows, the
+ * recovery container opens the configuration in a window of its own, and Reopen in Container there connects the Compose
+ * service from its own image with the labels of a clone.
  */
 
 import {deepStrictEqual} from 'node:assert';
+import {execFile} from 'node:child_process';
+import {promisify} from 'node:util';
 import {
   type ServedRepository,
   startServedRepository,
 } from '../windows/broken-repository.ts';
+import {forbiddenShown} from '../windows/compose-forbidden.ts';
 import {cloneFailureButtons} from '../windows/dialog-reading.ts';
 import {
   connectedToContainer,
   containersLog,
   containersLogSince,
   openEmptyWindows,
+  reopenInContainer,
+  variable,
   waitFor,
   windowState,
 } from '../windows/harness.ts';
@@ -25,17 +31,21 @@ import {
   editorTabs,
   pressEscape,
   quickPickOf,
+  type ShownDialog,
   waitForDialog,
   windowTitle,
 } from '../windows/renderer.ts';
 import {closeWindowsBut, openWindowNames} from './leftover-windows.ts';
 import {
   bootstrapContainers,
+  dockerLines,
   recoveryContainers,
   removeClone,
   startClone,
   volumeOf,
 } from './volume-clones.ts';
+
+const execFileAsync = promisify(execFile);
 
 /** The repository's name: the folder under `/workspaces`, and the clone window's name. */
 const NAME = 'compose-missing';
@@ -56,6 +66,34 @@ const CONFIGURATION = JSON.stringify({
   service: 'app',
   workspaceFolder: `/workspaces/${NAME}`,
 });
+
+/** The Compose file the row adds to the clone: the service runs from the run's image. */
+function composeFile(): string {
+  return `services:\n  app:\n    image: ${variable('HARNESS_DEVCONTAINER_IMAGE')}\n    command: sleep infinity\n`;
+}
+
+/** The path of a folder the window agent reports: it gives a remote window's folders as URIs, and a failed read as text. */
+function pathOf(folder: string): string {
+  return URL.canParse(folder)
+    ? decodeURIComponent(new URL(folder).pathname)
+    : folder;
+}
+
+/** The labels of container `container`, its image and the volume it mounts at `/workspaces`, as `docker inspect` gives them. */
+async function inspected(container: string): Promise<{
+  labels: Record<string, string>;
+  image: string;
+  mounted: string;
+}> {
+  const {stdout} = await execFileAsync('docker', [
+    'inspect',
+    '--format',
+    '{{json .Config.Labels}}|{{.Config.Image}}|{{range .Mounts}}{{if eq .Destination "/workspaces"}}{{.Name}}{{end}}{{end}}',
+    container,
+  ]);
+  const [labels = '{}', image = '', mounted = ''] = stdout.trim().split('|');
+  return {labels: JSON.parse(labels) as Record<string, string>, image, mounted};
+}
 
 /**
  * The value `read` gives once `settled` accepts it, or its last value when `milliseconds` have passed: the bound ends
@@ -113,7 +151,7 @@ describe('Clone Repository in Container Volume with a missing Compose file (card
     const mark = containersLog().length;
     await startClone(repository.url);
     const dialog = await waitForDialog(NAME, 900_000);
-    return {dialog, log: containersLogSince(mark)};
+    return {dialog, log: containersLogSince(mark), mark};
   }
 
   /**
@@ -141,23 +179,27 @@ describe('Clone Repository in Container Volume with a missing Compose file (card
   }
 
   it('F-0413 AC-12 (c5957-dialog): the clone of a repository whose Compose file is missing fails with the generic detail and the clone flow’s buttons, and the CLI’s words about the file are not in the log', async () => {
-    const {dialog, log} = await failed();
+    const {dialog, log, mark} = await failed();
     deepStrictEqual(
       {
         detail: dialog.details,
         buttons: dialog.buttons,
         logsFile: log.some(line => line.includes(MISSING)),
+        forbidden: await forbiddenShown(NAME, mark, dialog),
       },
       {
         detail: SETUP_FAILED,
         buttons: cloneFailureButtons(),
         logsFile: false,
+        forbidden: false,
       },
     );
   });
 
   it('F-0413 AC-62 (c5957-buttons): after Retry, Edit devcontainer.json in Recovery Container, More Actions..., Escape on the dialog, and Close Remote, no bootstrap container is left, and the window is still a remote window except after Close Remote, which leaves the plain local window', async () => {
-    const reads: Array<[string, string[], string | null, string[] | null]> = [];
+    const reads: Array<
+      [string, string[], string | null, string[] | null, boolean]
+    > = [];
     for (const button of [
       'Retry',
       RECOVERY,
@@ -166,7 +208,7 @@ describe('Clone Repository in Container Volume with a missing Compose file (card
       'Close Remote',
     ]) {
       const known = openEmptyWindows();
-      await failed();
+      const {dialog, mark} = await failed();
       if (button === 'Escape') {
         await pressEscape(NAME);
       } else {
@@ -201,28 +243,34 @@ describe('Clone Repository in Container Volume with a missing Compose file (card
         after.bootstrap,
         after.remoteName,
         button === 'Close Remote' ? (await windowState(window)).folders : null,
+        await forbiddenShown(
+          button === 'Close Remote' ? undefined : window,
+          mark,
+          dialog,
+        ),
       ]);
       await closeWindowsBut(kept, pressEscape);
       await removeClone(repository.url);
     }
     deepStrictEqual(reads, [
-      ['Retry', [], 'dev-container', null],
-      [RECOVERY, [], 'dev-container', null],
-      ['More Actions...', [], 'dev-container', null],
-      ['Escape', [], 'dev-container', null],
-      ['Close Remote', [], null, []],
+      ['Retry', [], 'dev-container', null, false],
+      [RECOVERY, [], 'dev-container', null, false],
+      ['More Actions...', [], 'dev-container', null, false],
+      ['Escape', [], 'dev-container', null, false],
+      ['Close Remote', [], null, [], false],
     ]);
   });
 
   /** Clones, takes the recovery container, and gives its window once it is connected. */
-  async function recovered(): Promise<void> {
-    await failed();
+  async function recovered(): Promise<{dialog: ShownDialog; mark: number}> {
+    const {dialog, mark} = await failed();
     await answerDialog(NAME, RECOVERY);
     await connectedToContainer(NAME, 900_000);
+    return {dialog, mark};
   }
 
   it('F-0413 AC-52 (c5957-recovery): Edit devcontainer.json in Recovery Container opens a window titled for the repository and the recovery container, with the Recovery Container indicator and devcontainer.json in a preview tab', async () => {
-    await recovered();
+    const {dialog, mark} = await recovered();
     const title = await settledValue(
       () => windowTitle(NAME),
       read => read.includes('[Recovery Container]'),
@@ -237,9 +285,77 @@ describe('Clone Repository in Container Volume with a missing Compose file (card
           shown => shown,
           60_000,
         ),
+        await forbiddenShown(NAME, mark, dialog),
       ],
-      [true, true, true],
+      [true, true, true, false],
       `the title ${title}, the indicator ${await connectedIndicator(NAME)}, the tabs ${JSON.stringify(await editorTabs(NAME))}`,
+    );
+  });
+
+  it('F-0413 AC-48 (c5957-reopen): once the Compose file is added in the recovery window, Reopen in Container connects with the repository folder as the root, the clone’s labels beside the Compose ones, and the service from its own image', async () => {
+    await recovered();
+    const [recovery = ''] = await recoveryContainers(
+      await volumeOf(repository.url),
+    );
+    await execFileAsync('docker', [
+      'exec',
+      recovery,
+      'sh',
+      '-c',
+      `printf '%s' '${composeFile()}' > /workspaces/${NAME}/docker-compose.yml`,
+    ]);
+    const mark = containersLog().length;
+    const reopened = await reopenInContainer(NAME, 600_000).then(
+      () => 'connected',
+      (caught: unknown) => String(caught),
+    );
+    const [service = ''] = await settledValue(
+      () =>
+        dockerLines(
+          'ps',
+          '-q',
+          '--filter',
+          'label=com.docker.compose.service=app',
+          '--filter',
+          `label=com.docker.compose.project=${NAME}`,
+        ),
+      found => found.length > 0,
+      120_000,
+    );
+    const {labels, image, mounted}: Awaited<ReturnType<typeof inspected>> =
+      service === ''
+        ? {labels: {}, image: '', mounted: ''}
+        : await inspected(service);
+    const configFiles = labels['com.docker.compose.project.config_files'] ?? '';
+    deepStrictEqual(
+      {
+        reopened,
+        folders: (await windowState(NAME)).folders.map(pathOf),
+        repository: labels['vsch.local.repository'],
+        volume: labels['vsch.local.repository.volume'],
+        folder: labels['vsch.local.repository.folder'],
+        project: labels['com.docker.compose.project'],
+        workingDirectory: labels['com.docker.compose.project.working_dir'],
+        generated: configFiles
+          .split(',')
+          .at(-1)
+          ?.startsWith('/tmp/devcontainercli-root/docker-compose/'),
+        image,
+        mounted,
+      },
+      {
+        reopened: 'connected',
+        folders: [`/workspaces/${NAME}`],
+        repository: repository.url,
+        volume: await volumeOf(repository.url),
+        folder: NAME,
+        project: NAME,
+        workingDirectory: `/workspaces/${NAME}`,
+        generated: true,
+        image: variable('HARNESS_DEVCONTAINER_IMAGE'),
+        mounted: await volumeOf(repository.url),
+      },
+      `the log of the reopen:\n${containersLogSince(mark).slice(-40).join('\n')}`,
     );
   });
 });

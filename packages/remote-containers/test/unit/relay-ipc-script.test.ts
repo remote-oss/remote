@@ -213,18 +213,47 @@ describe('the relay’s client in the container (card containers-181)', function
       );
     });
 
-    it('F-1005 AC-44 (the Docker client): a subcommand the protocol does not have, none at all, or a name that only the Object prototype has, sends nothing and ends with 255', async () => {
+    it('F-1005 AC-44 (c5952-other-sent): a subcommand the protocol does not have, none at all, or a name that only the Object prototype has, sends the operation other and never the subcommand, and ends with the status of the answer', async () => {
       const socketPath = await listening(
-        '{"stdout":"x","stderr":"","status":0}\n',
+        '{"stdout":"","stderr":"no","status":1}\n',
       );
       const runs = [];
       for (const argv of [
         ['docker-credential', 'version'],
+        ['docker-credential', 'frobnicate'],
         ['docker-credential', 'fill'],
         ['docker-credential', 'constructor'],
         ['docker-credential'],
       ]) {
-        runs.push(await client(argv, '', socketPath));
+        runs.push(await client(argv, 'in', socketPath));
+      }
+      deepStrictEqual(
+        [requests, runs],
+        [
+          [1, 2, 3, 4, 5].map(
+            () =>
+              '{"tool":"docker-credential","operation":"other","input":"in"}',
+          ),
+          [1, 2, 3, 4, 5].map(() => ({stdout: '', stderr: 'no', status: 1})),
+        ],
+      );
+    });
+
+    it('F-1005 AC-44 (c5952-other-no-variable): version, an unknown subcommand and none, with no variable, an empty one or one that names no listening socket, send nothing and print nothing and end with 255', async () => {
+      await listening('{"stdout":"x","stderr":"","status":0}\n');
+      const runs = [];
+      for (const variable of [
+        undefined,
+        '',
+        path.join(folder, 'nobody.sock'),
+      ]) {
+        for (const argv of [
+          ['docker-credential', 'version'],
+          ['docker-credential', 'frobnicate'],
+          ['docker-credential'],
+        ]) {
+          runs.push(await client(argv, '', variable));
+        }
       }
       deepStrictEqual(
         [requests, runs],
