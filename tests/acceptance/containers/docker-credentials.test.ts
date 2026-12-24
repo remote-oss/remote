@@ -579,9 +579,9 @@ describe('the Docker credentials of a connection: the setting, reconnects, a rea
   });
 
   /**
-   * Connects the folder `name` and waits until the connection has left a helper, then up to 15 s for the remote user's
-   * file in `home`: a connection that writes the file elsewhere then shows as a difference in what a row reads, not as
-   * a timeout. Gives the window and the container.
+   * Connects the folder `name` and waits up to 60 s for the connection to leave a helper, then up to 15 s for the
+   * remote user's file in `home`: a connection that leaves either elsewhere or not at all then shows as a difference in
+   * what a row reads, not as a timeout. Gives the window and the container.
    */
   async function connectedConfigured(
     name: string,
@@ -594,7 +594,7 @@ describe('the Docker credentials of a connection: the setting, reconnects, a rea
       `the helper of the connection in ${name}`,
       async () => (await helpersOf(containerId)).length > 0,
       60_000,
-    );
+    ).catch(() => undefined);
     await waitFor(
       `the file of the connection in ${home} of ${name}`,
       async () => (await containerDockerFile(containerId, home)) !== undefined,
@@ -707,7 +707,7 @@ describe('the Docker credentials of a connection: the setting, reconnects, a rea
     const printed = await terminalOutput(
       window,
       containerId,
-      '{ docker pull other.invalid/none 2>&1; echo "exit:$?"; }',
+      'printed=$(docker pull other.invalid/none 2>&1; echo "exit:$?"); echo "$printed"',
     );
     const notFound = printed.indexOf(HELPER_NOT_FOUND);
     deepStrictEqual(
