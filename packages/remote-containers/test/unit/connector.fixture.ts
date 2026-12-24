@@ -595,6 +595,12 @@ function volumeDependenciesOf(
       scene.volumeCalls.push(`addConfiguration ${bootstrap} ${folder}`);
       return Promise.resolve('written');
     },
+    copyConfiguration: (bootstrap, external) => {
+      scene.volumeCalls.push(`copyConfiguration ${bootstrap} ${external.file}`);
+      return Promise.resolve({
+        file: '/tmp/external-configuration/.devcontainer/devcontainer.json',
+      });
+    },
   };
 }
 

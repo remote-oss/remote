@@ -93,6 +93,7 @@ const VOLUMES = [
   'c157-extra',
   'c157-crafted',
   'c157-reload',
+  'c6041-create',
 ];
 
 /** Removes `volume` and the containers that mount it. */
@@ -374,6 +375,27 @@ describe('New Dev Container (card #1979, part 1)', function () {
     );
   });
 
+  it('F-0805 AC-14 (c6041-create-optional): the name step’s Create Dev Container shows no options, Select Features or Optional Files/Directories stage, adds no Features to devcontainer.json, and leaves the template’s optional file in the created volume', async () => {
+    const window = await templatePick();
+    await pickAlpine(window);
+    await typeInQuickPick(window, 'c6041-create');
+    await new Promise(resolve => setTimeout(resolve, 400));
+    const before = windowNames();
+    await chooseQuickPickRow(window, CREATE);
+    const stages = await stagesShownAfter(window, before);
+    let reading = {optional: false, features: false};
+    if (stages.length === 0) {
+      const connected = await reloadedName(window, before);
+      await connectedToContainer(connected, 900_000);
+      reading = await volumeReading('c6041-create');
+      await closeWindow(connected);
+    }
+    deepStrictEqual(
+      {stages, ...reading},
+      {stages: [], optional: true, features: false},
+    );
+  });
+
   it('F-0806 AC-7 (c157-custom): a typed template id of three path segments is used as the template, and the name step’s default is its last segment', async () => {
     const window = await templatePick();
     await typeInQuickPick(window, CUSTOM_ID);
@@ -473,6 +495,63 @@ describe('New Dev Container (card #1979, part 1)', function () {
 });
 
 /** Presses Escape's aftermath: whether the screen closed, and the volumes of the rows then. */
+/** The stages of the wizard that show their own screen within ten seconds after the choice, each once, ending at once when a new window appears. */
+async function stagesShownAfter(
+  window: string,
+  before: readonly string[],
+): Promise<string[]> {
+  const stages: string[] = [];
+  const stagePlaceholders = [
+    ALPINE_OPTION,
+    FEATURES_PLACEHOLDER,
+    OPTIONAL_PLACEHOLDER,
+  ];
+  const deadline = Date.now() + 10_000;
+  while (
+    Date.now() < deadline &&
+    windowNames().every(name => before.includes(name))
+  ) {
+    const placeholder =
+      (await quickPickOf(window).catch(() => undefined))?.placeholder ?? '';
+    if (
+      stagePlaceholders.includes(placeholder) &&
+      !stages.includes(placeholder)
+    ) {
+      stages.push(placeholder);
+    }
+    await new Promise(resolve => setTimeout(resolve, 200));
+  }
+  return stages;
+}
+
+/** What the volume `volume` holds of the Alpine template's declared optional file and of a Features key in its configuration, which the template's own comments do not make. */
+async function volumeReading(
+  volume: string,
+): Promise<{optional: boolean; features: boolean}> {
+  function read(...command: string[]): Promise<string> {
+    return docker(
+      'run',
+      '--rm',
+      '--volume',
+      `${volume}:/v`,
+      'alpine:3.20',
+      ...command,
+    );
+  }
+  return {
+    optional:
+      (await read('find', '/v', '-path', '*/.github/dependabot.yml')).trim() !==
+      '',
+    features: (
+      await read(
+        'sh',
+        '-c',
+        'grep -v "^[[:space:]]*//" $(find /v -name devcontainer.json -path "*/.devcontainer*" | head -1)',
+      )
+    ).includes('"features"'),
+  };
+}
+
 async function closedWithVolumes(window: string): Promise<[boolean, string[]]> {
   await waitFor(
     'the screen to close',
