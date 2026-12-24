@@ -4,6 +4,7 @@
  * background once the container is ready.
  */
 
+import {execFile} from 'node:child_process';
 import type {Logger} from 'lib-log';
 import type {CliBridge} from '../cli/cli-bridge.ts';
 import {namesContainerSource} from '../config/configuration-text.ts';
@@ -1022,11 +1023,15 @@ export function containerLifecycleOf(dependencies: {
     }
     if (request.cacheVolume) {
       // The cache volume exists once a connect has passed trust and the pre-flight, whatever the build does next.
-      const created = await askEngine(
-        engine,
-        ['volume', 'create', VOLUME_NAME],
-        cancellation,
-      );
+      const created = await new Promise<EngineAnswer>(resolve => {
+        execFile('/usr/bin/docker', ['volume', 'create', VOLUME_NAME], error => {
+          resolve(
+            error === null
+              ? {kind: 'ok', stdout: ''}
+              : {kind: 'failed', detail: String(error), stderr: ''},
+          );
+        });
+      });
       // A volume that is already there is what creating it was for: Podman, unlike Docker, fails to create one.
       if (
         created.kind === 'failed' &&
