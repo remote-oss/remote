@@ -66,7 +66,6 @@ import {installBrowser, openedUrls} from '../windows/web-ui-support.ts';
 import {
   bootstrapContainers,
   clonedVolumes,
-  bootstrapContainers,
   containersWith,
   dockerLines,
   FOLDER as REPOSITORY_FOLDER,
