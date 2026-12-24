@@ -8,6 +8,7 @@ import {
   hasContainerSource,
   isComposeConfiguration,
   namesContainerSource,
+  namesNoComposeFile,
   namesNonComposeSource,
   labelOf,
   parseConfiguration,
@@ -255,6 +256,21 @@ describe('which configurations are Compose ones (brief-compose §3.6)', () => {
         }),
       ],
       [true, true, false, false, false, false],
+    );
+  });
+
+  it('F-0413 6.4a (c6013-names-none): only a Compose configuration whose list of files is empty names no Compose file', () => {
+    deepStrictEqual(
+      [
+        '{"dockerComposeFile": [], "service": "app"}',
+        '{"dockerComposeFile": ["c.yml"], "service": "app"}',
+        '{"dockerComposeFile": "c.yml", "service": "app"}',
+        '{"dockerComposeFile": [], "service": "app", "image": "x"}',
+        '{"dockerComposeFile": []}',
+        '{"dockerComposeFile": "", "service": "app"}',
+        'not json',
+      ].map(namesNoComposeFile),
+      [true, false, false, false, false, false, false],
     );
   });
 });
