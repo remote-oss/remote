@@ -2732,7 +2732,7 @@ export function containerConnectorOf(
     userAsked?.catch(() => undefined);
     const docker = await dockerWanted(tail, personalization, cancellation);
     const gnupg = await gpgTarget(tail, cancellation);
-    const sshGnupg = routeHost?.gnupg;
+    const sshGnupg = undefined as SshGnupg | undefined;
     const host =
       gnupg === undefined
         ? undefined
