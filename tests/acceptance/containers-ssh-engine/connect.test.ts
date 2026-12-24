@@ -115,6 +115,31 @@ async function vscodeMountOf(
   );
 }
 
+/**
+ * Removes the containers that mount the `vscode` volume on the engine `docker` reaches, those that also match `filters`,
+ * and then the volume itself, which stays when something else mounts it.
+ */
+async function freeVscodeVolume(
+  docker: (...argv: string[]) => Promise<string>,
+  ...filters: string[]
+): Promise<void> {
+  const mounting = (
+    await docker(
+      'ps',
+      '-aq',
+      '--filter',
+      'volume=vscode',
+      ...filters.flatMap(filter => ['--filter', filter]),
+    ).catch(() => '')
+  )
+    .split('\n')
+    .filter(line => line !== '');
+  if (mounting.length > 0) {
+    await docker('rm', '-f', ...mounting).catch(() => undefined);
+  }
+  await docker('volume', 'rm', 'vscode').catch(() => undefined);
+}
+
 /** What window `name` shows besides its editor: whether a dialog or an input box is open, and its toasts. */
 async function shownBy(
   name: string,
@@ -223,10 +248,23 @@ describe('F-0205, the commands on an engine reached over SSH (card tooling-123)'
         runArgs: runLabelArguments(),
       }),
     );
-    // An unused vscode volume is removed on both engines first, so that what the row reads afterwards was created by it.
-    await ownEngineDocker('volume', 'rm', 'vscode').catch(() => undefined);
-    await dockerWith(remote, 'volume', 'rm', 'vscode').catch(() => undefined);
+    // The run's own containers that mount a vscode volume, and the volume, are removed on both engines first, so that what the
+    // row reads afterwards was created by it; the comparison holds that this succeeded.
+    await freeVscodeVolume(
+      ownEngineDocker,
+      `label=remote-oss.acceptance.run=${variable('HARNESS_RUN_ID')}`,
+    );
+    await freeVscodeVolume((...argv) => dockerWith(remote, ...argv));
     const localBefore = await localVolumeCreation();
+    const remoteBefore = await dockerWith(
+      remote,
+      'volume',
+      'inspect',
+      'vscode',
+    ).then(
+      () => 'present',
+      () => 'absent',
+    );
     let window: string | undefined;
     try {
       await dockerWith({}, 'context', 'use', context);
@@ -244,6 +282,7 @@ describe('F-0205, the commands on an engine reached over SSH (card tooling-123)'
       );
       deepStrictEqual(
         {
+          before: {local: localBefore, remote: remoteBefore},
           remoteMount,
           remoteVolume,
           localSame: (await localVolumeCreation()) === localBefore,
@@ -256,6 +295,7 @@ describe('F-0205, the commands on an engine reached over SSH (card tooling-123)'
             )) !== '',
         },
         {
+          before: {local: 'absent', remote: 'absent'},
           remoteMount: 'vscode',
           remoteVolume: true,
           localSame: true,
