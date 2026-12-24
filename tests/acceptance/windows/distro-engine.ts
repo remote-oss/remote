@@ -34,6 +34,32 @@ export async function inDistro(...dockerArguments: string[]): Promise<string> {
   return stdout.trim();
 }
 
+/**
+ * Runs `docker` with `dockerArguments` where the run has it: this machine's program, or, on a Windows client that has
+ * none, the distro's through wsl.exe. Gives what the program printed.
+ */
+export async function runDocker(
+  dockerArguments: string[],
+): Promise<{stdout: string}> {
+  try {
+    return await execFileAsync('docker', dockerArguments);
+  } catch (failure) {
+    if (
+      (failure as NodeJS.ErrnoException).code !== 'ENOENT' ||
+      process.platform !== 'win32'
+    ) {
+      throw failure;
+    }
+    return execFileAsync('wsl', [
+      '-d',
+      DISTRO,
+      '--exec',
+      'docker',
+      ...dockerArguments,
+    ]);
+  }
+}
+
 /** The ids of the distro's containers, running or not, of the Windows folder `folder`; empty when it has none. */
 export async function distroContainersOf(folder: string): Promise<string> {
   return inDistro(

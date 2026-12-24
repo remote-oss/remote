@@ -1,6 +1,7 @@
 import {execFile} from 'node:child_process';
 import {networkInterfaces} from 'node:os';
 import {promisify} from 'node:util';
+import {runDocker} from './distro-engine.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -180,7 +181,7 @@ async function waitForDaemon(name: string, repository: string): Promise<void> {
   const until = Date.now() + 60_000;
   for (;;) {
     try {
-      await execFileAsync('docker', [
+      await runDocker([
         'exec',
         name,
         'git',
@@ -206,7 +207,7 @@ const DAEMON_PORT = '9418';
  * network of the engine's host has.
  */
 async function engineHostAddress(): Promise<string> {
-  const {stdout} = await execFileAsync('docker', [
+  const {stdout} = await runDocker([
     'run',
     '--rm',
     '--network',
@@ -243,11 +244,7 @@ export async function serverAddressOf(
   containerPort = DAEMON_PORT,
 ): Promise<string> {
   if (PUBLISHED) {
-    const {stdout} = await execFileAsync('docker', [
-      'port',
-      name,
-      `${containerPort}/tcp`,
-    ]);
+    const {stdout} = await runDocker(['port', name, `${containerPort}/tcp`]);
     const port = stdout.trim().split('\n')[0]?.split(':').at(-1) ?? '';
     const address =
       process.platform === 'win32'
@@ -255,7 +252,7 @@ export async function serverAddressOf(
         : clientAddress();
     return `${address}:${port}`;
   }
-  const {stdout} = await execFileAsync('docker', [
+  const {stdout} = await runDocker([
     'inspect',
     '--format',
     '{{.NetworkSettings.Networks.bridge.IPAddress}}',
@@ -266,11 +263,7 @@ export async function serverAddressOf(
 
 /** The address on this machine's loopback that the daemon of the container `name` is published on. */
 async function loopbackAddressOf(name: string): Promise<string> {
-  const {stdout} = await execFileAsync('docker', [
-    'port',
-    name,
-    `${DAEMON_PORT}/tcp`,
-  ]);
+  const {stdout} = await runDocker(['port', name, `${DAEMON_PORT}/tcp`]);
   return `127.0.0.1:${stdout.trim().split('\n')[0]?.split(':').at(-1) ?? ''}`;
 }
 
@@ -307,8 +300,8 @@ async function startServing(
   loopbackOnly = false,
 ): Promise<{name: string; address: string; stop: () => Promise<void>}> {
   const name = containerName(kind);
-  await execFileAsync('docker', ['rm', '-f', name]);
-  await execFileAsync('docker', [
+  await runDocker(['rm', '-f', name]);
+  await runDocker([
     'run',
     '--detach',
     '--name',
@@ -348,14 +341,14 @@ async function startServing(
   try {
     await requireReach(`git://${address}/${checked}.git`);
   } catch (failure) {
-    await execFileAsync('docker', ['rm', '-f', name]);
+    await runDocker(['rm', '-f', name]);
     throw failure;
   }
   return {
     name,
     address,
     stop: async () => {
-      await execFileAsync('docker', ['rm', '-f', name]);
+      await runDocker(['rm', '-f', name]);
     },
   };
 }
@@ -381,7 +374,7 @@ export async function startBrokenRepository(): Promise<BrokenRepository> {
     noConfigUrl: `git://${address}/no-config.git`,
     refusedUrl: `git://${address}/history-refused.git`,
     tipOf: async repositoryName => {
-      const {stdout} = await execFileAsync('docker', [
+      const {stdout} = await runDocker([
         'exec',
         name,
         'git',
@@ -392,7 +385,7 @@ export async function startBrokenRepository(): Promise<BrokenRepository> {
       return stdout.trim();
     },
     allowAgain: async () => {
-      await execFileAsync('docker', ['exec', name, 'rm', '-f', '/tmp/count']);
+      await runDocker(['exec', name, 'rm', '-f', '/tmp/count']);
     },
     stop,
   };
