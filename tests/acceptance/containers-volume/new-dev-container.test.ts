@@ -37,11 +37,13 @@ import {
   waitForDialog,
   pageCount,
   pressQuickPickBackKey,
+  pressQuickPickOk,
   pressEscape,
   quickPickFacts,
   quickPickOf,
   quickPickValue,
   statusBarText,
+  toggleQuickPickRow,
   typeInQuickPick,
   waitForQuickPick,
   windowTitle,
@@ -94,6 +96,7 @@ const VOLUMES = [
   'c157-crafted',
   'c157-reload',
   'c6041-create',
+  'c6042-checked',
 ];
 
 /** Removes `volume` and the containers that mount it. */
@@ -393,6 +396,47 @@ describe('New Dev Container (card #1979, part 1)', function () {
     deepStrictEqual(
       {stages, ...reading},
       {stages: [], optional: true, features: false},
+    );
+  });
+
+  it('F-0805 AC-8 (c6042-optional-checked): the Optional Files/Directories stage as the last stage, with its entry checked and OK, leaves that entry in the labelled volume and no container but the dev container, and the window connects', async () => {
+    const window = await templatePick();
+    await pickAlpine(window);
+    await typeInQuickPick(window, 'c6042-checked');
+    await new Promise(resolve => setTimeout(resolve, 400));
+    await chooseQuickPickRow(window, ADDITIONAL);
+    await takeOptionScreen(window, ALPINE_OPTION);
+    await takeOptionScreen(window, FEATURES_PLACEHOLDER);
+    await waitFor(
+      'Optional Files/Directories',
+      async () =>
+        (await quickPickOf(window))?.placeholder === OPTIONAL_PLACEHOLDER,
+      60_000,
+    );
+    await toggleQuickPickRow(window, '.github/dependabot.yml');
+    const before = windowNames();
+    await pressQuickPickOk(window);
+    const connected = await reloadedName(window, before);
+    await connectedToContainer(connected, 900_000);
+    const {optional} = await volumeReading('c6042-checked');
+    const volumeLabel = (
+      await docker(
+        'volume',
+        'inspect',
+        '--format',
+        '{{index .Labels "dev.container.volume"}}',
+        'c6042-checked',
+      )
+    ).trim();
+    const containers = (
+      await docker('ps', '-a', '-q', '--filter', 'volume=c6042-checked')
+    )
+      .split('\n')
+      .filter(line => line.trim() !== '').length;
+    await closeWindow(connected);
+    deepStrictEqual(
+      {optional, volumeLabel, containers},
+      {optional: true, volumeLabel: 'true', containers: 1},
     );
   });
 
