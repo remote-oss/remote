@@ -35,6 +35,7 @@ import {
   runLabelArguments,
   connectedToContainer,
   openWindowNames,
+  recentlyOpenedIn,
   runScopedName,
   startInWindow,
   variable,
@@ -332,6 +333,35 @@ describe('Explore a Volume in a window on an SSH host that is also an engine (ca
     return (authority ?? '').split('@').slice(1).join('@');
   }
 
+  /**
+   * The authority of the newest window on the clone's folder in the editor's Open Recent list, which a dev container
+   * window records for itself and cannot report through its agent; none while the list holds no such window.
+   */
+  async function cloneAuthority(): Promise<string | null> {
+    const entry = (await recentlyOpenedIn(ORIGIN).catch(() => [])).find(
+      each =>
+        each.remoteAuthority?.startsWith('dev-container+') === true &&
+        each.uri.endsWith(`/workspaces/${BROKEN}`),
+    );
+    return entry?.remoteAuthority ?? null;
+  }
+
+  /** Waits, up to `milliseconds`, until the newest authority of the clone's folder is another than `previous`; a wait that gives up is read as the value it has. */
+  async function cloneAuthorityAfter(
+    previous: string | null,
+    milliseconds: number,
+  ): Promise<string | null> {
+    await waitFor(
+      'the clone folder’s window in the Open Recent list',
+      async () => {
+        const current = await cloneAuthority();
+        return current !== null && current !== previous;
+      },
+      milliseconds,
+    ).catch(() => undefined);
+    return cloneAuthority();
+  }
+
   it('F-0410 AC-16, AC-19 (c6003-ssh-recovery): a volume cloned from a window on the SSH host whose build fails opens its Recovery Container window, and the build retried from it, on the same host: the windows keep the host in their authority, the retry runs on the host’s engine with the edit made in the recovery window, and the failure dialog has the same four buttons', async function () {
     this.timeout(2_400_000);
     const engine = engineHost();
@@ -363,7 +393,7 @@ describe('Explore a Volume in a window on an SSH host that is also an engine (ca
         () => true,
         () => false,
       );
-      const recoveryAuthority = (await windowState(BROKEN)).remoteAuthority;
+      const recoveryAuthority = await cloneAuthorityAfter(null, 60_000);
       const [volume = ''] = await hostLinesOf(
         'volume',
         'ls',
@@ -403,7 +433,10 @@ describe('Explore a Volume in a window on an SSH host that is also an engine (ca
             details: '',
           }))
         : {buttons: [], details: ''};
-      const retryAuthority = (await windowState(BROKEN)).remoteAuthority;
+      const retryAuthority = await cloneAuthorityAfter(
+        recoveryAuthority,
+        120_000,
+      );
       const mounted = await mountedVolumes();
       const attempted = mounted.at(-1);
       const edit =
