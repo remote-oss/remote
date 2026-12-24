@@ -5,14 +5,12 @@
  */
 
 import type {Logger} from 'lib-log';
+import {windowPayloadOf} from '../authority/payload.ts';
 import {
   type RebuildHandoffs,
   type RebuildOptions,
   storeRebuildIntent,
 } from './rebuild-intent.ts';
-
-/** The prefix of a dev-container window's remote authority. */
-const AUTHORITY_PREFIX = 'dev-container+';
 
 /** What the commands read of the window and what they write. */
 export interface RebuildPorts {
@@ -42,24 +40,20 @@ export function rebuildContainer(
   let running = false;
 
   async function rebuild(): Promise<void> {
-    const authority = window.remoteAuthority();
+    const payload = windowPayloadOf(window.remoteAuthority());
     if (
       !window.admits(
         options.buildNoCache
           ? 'remote-containers.rebuildContainerNoCache'
           : 'remote-containers.rebuildContainer',
       ) ||
-      authority?.startsWith(AUTHORITY_PREFIX) !== true
+      payload === undefined
     ) {
       logger.info('Rebuild Container does nothing in this window');
       return;
     }
     try {
-      await storeRebuildIntent(
-        ports.intents,
-        authority.slice(AUTHORITY_PREFIX.length),
-        options,
-      );
+      await storeRebuildIntent(ports.intents, payload, options);
     } catch (error) {
       logger.warn(
         `the rebuild intent could not be stored: ${messageOf(error)}`,
