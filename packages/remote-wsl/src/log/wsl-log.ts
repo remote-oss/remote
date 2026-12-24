@@ -56,9 +56,7 @@ export function wslLogOf(
       minimumLevel: () => 'info',
       ...(clock === undefined ? {} : {clock}),
     }),
-    reveal: preserveFocus => {
-      sink.show(preserveFocus);
-    },
+    reveal: () => undefined,
     dispose: () => {
       sink.dispose();
     },
