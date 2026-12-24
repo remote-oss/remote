@@ -272,7 +272,6 @@ import {
   resolveConsented,
   cloneTrustAnswerOf,
   type CloneTrustPorts,
-  volumeWindowUriOf,
 } from './volumes/clone-command.ts';
 import {cloneInNamedVolume} from './volumes/clone-named-volume.ts';
 import {newDevContainer} from './volumes/new-dev-container.ts';
@@ -357,7 +356,10 @@ import {runHostProgram} from './volumes/host-program.ts';
 import {precheck} from './volumes/precheck.ts';
 import {sourceRowsOf} from './volumes/source-pick.ts';
 import {githubOfferOf, pickGithubRepository} from './volumes/github-source.ts';
-import {openRecoveryContainer} from './volumes/recovery-open.ts';
+import {
+  openRecoveryContainer,
+  recoveryRetryUriOf,
+} from './volumes/recovery-open.ts';
 import {
   isRecoveryLog,
   leaveRecoveryLog,
@@ -368,7 +370,6 @@ import {recordRecoveryPick, recoveryPicked} from './volumes/recovery-record.ts';
 import {
   recoveryConfigFileOf,
   recoveryWindowTargetOf,
-  retryTargetOf,
 } from './volumes/recovery-container.ts';
 import {volumeTargetOf, windowOnVolume} from './volumes/volume-payload.ts';
 import {
@@ -3137,14 +3138,7 @@ export async function activate(
                 : {scheme: file.scheme, fsPath: file.fsPath, path: file.path};
             },
             serializedFile: over.serializedFile,
-            recoveryRetry: () => {
-              const recovery = recoveryWindowTargetOf(
-                vscode.env.remoteAuthority,
-              );
-              return recovery === undefined
-                ? undefined
-                : volumeWindowUriOf(retryTargetOf(recovery));
-            },
+            recoveryRetry: () => recoveryRetryUriOf(vscode.env.remoteAuthority),
             reopenAt: uri =>
               vscode.commands.executeCommand(
                 'vscode.openFolder',

@@ -234,6 +234,23 @@ export function windowPayloadOf(
   return payload;
 }
 
+/**
+ * The outer hop of a dev container window reached through another remote: the authority chain after the window's own
+ * segment, which a window opened from it keeps so that it reaches the same host. None for a window on this machine, or
+ * for another authority.
+ */
+export function windowOuterHopOf(
+  authority: string | undefined,
+): string | undefined {
+  if (authority?.startsWith(AUTHORITY_PREFIX) !== true) {
+    return undefined;
+  }
+  const chain = /@|%40/u.exec(authority.slice(AUTHORITY_PREFIX.length));
+  return chain === null
+    ? undefined
+    : authority.slice(AUTHORITY_PREFIX.length + chain.index + chain[0].length);
+}
+
 /** Reads a payload: a folder target, the legacy host path, or why it is neither. */
 export function devContainerTargetOf(
   payload: string,
