@@ -341,6 +341,7 @@ import {answerDockerCredential} from './relays/docker-credential-relay.ts';
 import {
   dockerHomeOf,
   readHostDockerConfiguration,
+  hostDockerHelperFound,
   runHostDockerHelper,
 } from './relays/host-docker-credential.ts';
 import {runHostGitCredential} from './relays/host-git-credential.ts';
@@ -5052,6 +5053,11 @@ export async function activate(
                     helperCancellation,
                     {home: os.homedir(), environment: process.env},
                   ),
+                helperFound: name =>
+                  hostDockerHelperFound(name, {
+                    home: os.homedir(),
+                    environment: process.env,
+                  }),
               },
               operation,
               input,
