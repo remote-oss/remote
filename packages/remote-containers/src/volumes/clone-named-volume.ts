@@ -124,7 +124,7 @@ async function cloneIntoVolume(
   alreadyThere: (folder: string) => boolean,
 ): Promise<void> {
   const folder = await ports.folderName(folderDefaultOf(source));
-  if (folder === undefined || folder === '') {
+  if (folder === undefined) {
     return;
   }
   if (alreadyThere(folder)) {
