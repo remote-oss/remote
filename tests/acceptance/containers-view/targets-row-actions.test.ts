@@ -25,6 +25,7 @@ import {
   toastDetails,
   quickPickOf,
   rowContextMenu,
+  rowDetails,
   rowMenuAction,
   statusItemText,
   waitForDialog,
@@ -93,6 +94,66 @@ async function idsOf(...listing: string[]): Promise<string[]> {
     .sort();
 }
 
+/** The words of the second dialog of Remove Container, about the volume of a cloned repository (F-0904 AC-11). */
+const VOLUME_MESSAGE =
+  'The container is using a volume with a cloned repository.';
+const VOLUME_DETAIL =
+  'Do you want to remove the volume and the data it contains?';
+
+/** The repository the rows' volumes are labelled as cloned from. */
+const CLONED_REPOSITORY = 'https://github.com/o/r';
+
+/** Whether the volume `name` exists on the engine. */
+async function volumeExists(name: string): Promise<boolean> {
+  return docker('volume', 'inspect', name).then(
+    () => true,
+    () => false,
+  );
+}
+
+/**
+ * Makes the volume `volume` of a cloned repository, `unique` or a `devVolume`, and a stopped container named `base` that
+ * mounts it and names it by its repository-volume label.
+ */
+async function clonedContainerOf(
+  base: string,
+  unique: boolean,
+): Promise<{container: string; volume: string}> {
+  const volume = runScopedName(base);
+  await docker(
+    'volume',
+    'create',
+    ...runLabelArguments(),
+    ...(unique
+      ? [
+          '--label',
+          `vsch.local.repository=${CLONED_REPOSITORY}`,
+          '--label',
+          'vsch.local.repository.unique=true',
+        ]
+      : []),
+    volume,
+  );
+  const container = await made(base, ['true'], {
+    extra: [
+      '-v',
+      `${volume}:/workspaces`,
+      '--label',
+      `vsch.local.repository.volume=${volume}`,
+      '--label',
+      `vsch.local.repository=${CLONED_REPOSITORY}`,
+    ],
+  });
+  return {container, volume};
+}
+
+/** Chooses Remove Container on the row `base` and confirms its first dialog, which every removal shows. */
+async function removeConfirmed(base: string): Promise<void> {
+  await chosen(base, 'Remove Container');
+  await waitForDialog('local', 30_000);
+  await answerDialog('local', 'Remove');
+}
+
 describe('the Dev Containers rows’ menus, and Start, Stop and Remove Container (card containers-102)', function () {
   this.timeout(600_000);
 
@@ -137,6 +198,104 @@ describe('the Dev Containers rows’ menus, and Start, Stop and Remove Container
         windows,
       ],
     );
+  });
+
+  it('F-0904 AC-11 (c6100-volume-asked): Remove Container on a stopped container of a unique volume no other container uses asks about the volume after the first dialog, Remove deletes the container and the volume, and Cancel deletes only the container', async () => {
+    const answers = [
+      ['c6100-asked-remove', 'Remove'],
+      ['c6100-asked-cancel', 'Cancel'],
+    ] as const;
+    const cloned: Array<{container: string; volume: string}> = [];
+    try {
+      for (const [base] of answers) {
+        cloned.push(await clonedContainerOf(base, true));
+      }
+      const asked: Array<Awaited<ReturnType<typeof shown>> | undefined> = [];
+      const removed = [];
+      for (const [index, [base, answer]] of answers.entries()) {
+        const {container, volume} = cloned[index] ?? {
+          container: '',
+          volume: '',
+        };
+        await viewed(base);
+        await chosen(base, 'Remove Container');
+        await waitForDialog('local', 30_000);
+        await answerDialog('local', 'Remove');
+        // No second dialog is a value to compare, not a timeout.
+        await waitFor(
+          'the second dialog',
+          async () =>
+            (await dialogOf('local').catch(() => undefined))?.message ===
+            VOLUME_MESSAGE,
+          30_000,
+        ).catch(() => undefined);
+        const open = await dialogOf('local').catch(() => undefined);
+        asked.push(open === undefined ? undefined : await shown('local'));
+        if (open !== undefined) {
+          await answerDialog('local', answer);
+        }
+        await iconReaches('local', base, undefined);
+        removed.push([await stateOf(container), await volumeExists(volume)]);
+      }
+      const second = {
+        message: VOLUME_MESSAGE,
+        details: VOLUME_DETAIL,
+        buttons: coreButtons(['Cancel', 'Remove']),
+        kind: 'info',
+      };
+      deepStrictEqual(
+        {asked, removed},
+        {
+          asked: [second, second],
+          removed: [
+            ['gone', false],
+            ['gone', true],
+          ],
+        },
+      );
+    } finally {
+      for (const {volume} of cloned) {
+        await docker('volume', 'rm', '-f', volume).catch(() => '');
+      }
+    }
+  });
+
+  it('F-0904 AC-12, AC-13 (c6100-no-second): Remove Container on a container of a devVolume, and on one with no repository label, shows no second dialog, removes the container and leaves the volume and its row', async () => {
+    const volumeBase = 'c6100-dev-volume';
+    const plainBase = 'c6100-plain';
+    const {container: volumeContainer, volume} = await clonedContainerOf(
+      volumeBase,
+      false,
+    );
+    try {
+      const plain = await made(plainBase, ['true']);
+      const second = [];
+      for (const base of [volumeBase, plainBase]) {
+        await viewed(base);
+        await removeConfirmed(base);
+        await new Promise(resolve => setTimeout(resolve, 3_000));
+        second.push(await dialogOf('local'));
+      }
+      await inWindow('local', 'workbench.view.remote');
+      deepStrictEqual(
+        {
+          second,
+          containers: [await stateOf(volumeContainer), await stateOf(plain)],
+          volumeKept: await volumeExists(volume),
+          volumeRow: (await rowDetails('local', 'Dev Volumes'))?.some(
+            each => each.label === volume,
+          ),
+        },
+        {
+          second: [undefined, undefined],
+          containers: ['gone', 'gone'],
+          volumeKept: true,
+          volumeRow: true,
+        },
+      );
+    } finally {
+      await docker('volume', 'rm', '-f', volume).catch(() => '');
+    }
   });
 
   it('F-0902 AC-2 (remove-running): Remove Container on a running target that ignores the stop signal keeps the row and the container until the stop grace has passed, then both go', async () => {
