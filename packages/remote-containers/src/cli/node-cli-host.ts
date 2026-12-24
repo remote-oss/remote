@@ -133,7 +133,7 @@ export function nodeCliHost(
   }
 
   return {
-    onClient: true,
+    onClient: false,
     run: async (
       cliArguments: readonly string[],
       onLine: (line: CliLine) => void,
