@@ -220,10 +220,7 @@ export function sshRelayPartsOf(
     connectUnix: (socket, cancellation) =>
       sshGnupg.connect(socket, cancellation),
     launchHost: async cancellation => {
-      const outcome = await sshGnupg.launch(
-        kind === 'gpg' ? 'gpg-agent' : 'keyboxd',
-        cancellation,
-      );
+      const outcome = await sshGnupg.launch('gpg-agent', cancellation);
       return kind === 'keyboxd' || outcome.kind === 'launched';
     },
   };
