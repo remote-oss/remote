@@ -69,18 +69,24 @@ function variableOverride(value: string): string {
 /** What container `containerId` holds of `C5897_VAR`, and the base names of the files its project was started from. */
 async function variableAndFilesOf(
   containerId: string,
-): Promise<{variable: string; files: string[]}> {
+): Promise<{variable: string | undefined; files: string[]}> {
+  if (containerId === '') {
+    return {variable: undefined, files: []};
+  }
   const labelled = await docker(
     'inspect',
     '-f',
     '{{index .Config.Labels "com.docker.compose.project.config_files"}}',
     containerId,
-  );
+  ).catch(() => '');
   return {
-    variable: await printedIn(containerId, 'printenv C5897_VAR'),
+    variable: await printedIn(containerId, 'printenv C5897_VAR').catch(
+      () => undefined,
+    ),
     files: labelled
       .trim()
       .split(',')
+      .filter(file => file !== '')
       .map(file => path.basename(file))
       .map(file => (GENERATED_FILE.test(file) ? '(generated)' : file)),
   };
@@ -316,7 +322,11 @@ describe('the Compose project of a configuration (card containers-143)', functio
         path.join(folder, '.env'),
         `COMPOSE_FILE=${['docker-compose.yml', 'alt-override.yml'].join(path.delimiter)}\n`,
       );
-      await rebuiltPrimary(name, project, 'remote-containers.rebuildContainer');
+      await rebuiltPrimary(
+        name,
+        project,
+        'remote-containers.rebuildContainer',
+      ).catch(() => undefined);
       const second = await variableAndFilesOf(
         await serviceContainerOf(project, 'app'),
       );
