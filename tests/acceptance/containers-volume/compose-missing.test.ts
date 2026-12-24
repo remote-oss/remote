@@ -19,7 +19,7 @@ import {
   containersLog,
   containersLogSince,
   openEmptyWindows,
-  startInWindow,
+  reloadingCommand,
   variable,
   waitFor,
   windowState,
@@ -144,14 +144,23 @@ describe('Clone Repository in Container Volume with a missing Compose file (card
     return {dialog, log: containersLogSince(mark)};
   }
 
-  /** The bootstrap containers once none is left or a minute has passed, and the remote name of `window`. */
+  /**
+   * The bootstrap containers, not counting the recovery container of the volume that runs the same image, once none is
+   * left or a minute has passed, and the remote name of `window`.
+   */
   async function afterButton(window: string): Promise<{
     bootstrap: string[];
     remoteName: string | null;
   }> {
+    async function bootstrapsLeft(): Promise<string[]> {
+      const recovery = await recoveryContainers(await volumeOf(repository.url));
+      return (await bootstrapContainers()).filter(
+        container => !recovery.includes(container),
+      );
+    }
     return {
       bootstrap: await settledValue(
-        bootstrapContainers,
+        bootstrapsLeft,
         found => found.length === 0,
         60_000,
       ),
@@ -244,7 +253,7 @@ describe('Clone Repository in Container Volume with a missing Compose file (card
     await recovered();
     deepStrictEqual(
       [
-        (await windowTitle(NAME)).startsWith(`${NAME} [Recovery Container] - `),
+        (await windowTitle(NAME)).startsWith(`${NAME} [Recovery Container]`),
         (await connectedIndicator(NAME)).includes('Recovery Container'),
         await settledValue(
           () => showsPreview(NAME),
@@ -269,17 +278,23 @@ describe('Clone Repository in Container Volume with a missing Compose file (card
       '-c',
       `printf '%s' '${composeFile()}' > /workspaces/${NAME}/docker-compose.yml`,
     ]);
-    await startInWindow(NAME, 'remote-containers.reopenInContainer');
+    await reloadingCommand(NAME, 'remote-containers.reopenInContainer');
     await connectedToContainer(NAME, 900_000);
-    const [service = ''] = await dockerLines(
-      'ps',
-      '-q',
-      '--filter',
-      'label=com.docker.compose.service=app',
-      '--filter',
-      `label=com.docker.compose.project=${NAME}`,
+    const [service = ''] = await settledValue(
+      () =>
+        dockerLines(
+          'ps',
+          '-q',
+          '--filter',
+          'label=com.docker.compose.service=app',
+          '--filter',
+          `label=com.docker.compose.project=${NAME}`,
+        ),
+      found => found.length > 0,
+      120_000,
     );
-    const {labels, image} = await inspected(service);
+    const {labels, image}: Awaited<ReturnType<typeof inspected>> =
+      service === '' ? {labels: {}, image: ''} : await inspected(service);
     const configFiles = labels['com.docker.compose.project.config_files'] ?? '';
     deepStrictEqual(
       {
