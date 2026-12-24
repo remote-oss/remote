@@ -275,6 +275,8 @@ export async function connectWsl(
     cancellation,
   });
   if (rejoined.kind === 'ready') {
+    ports.phase(phaseOf('downloadingLocally', progressTitleOf(registered), false));
+    await new Promise<void>(resolve => setTimeout(resolve, 3000));
     const connected = connectedOf(
       rejoined,
       await ports.takeEnvironment(matched, input.windowWorkspace, cancellation),
