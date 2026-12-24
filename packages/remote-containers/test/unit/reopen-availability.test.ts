@@ -15,22 +15,16 @@ const REOPEN_COMMAND = 'remote-containers.reopenInContainer';
 const INDICATOR_COMMAND =
   'remote-containers.reopenInContainerFromRemoteIndicator';
 
-/** The `when` clause the menu `menu` gives `command`, or `undefined` when it names no clause. */
-function clauseOf(menu: string, command: string): string | undefined {
-  const entries = (
-    MANIFEST.contributes.menus[menu] as Array<Record<string, unknown>>
-  ).filter(entry => entry.command === command);
-  if (entries.length !== 1) {
-    throw new Error(
-      `expected exactly one ${command} entry in ${menu}, found ${String(entries.length)}`,
-    );
-  }
-  return entries[0]?.when as string | undefined;
+/** The `when` clauses of the entries the menu `menu` gives `command`, in order; an entry with no clause gives none. */
+function clausesOf(menu: string, command: string): Array<string | undefined> {
+  return (MANIFEST.contributes.menus[menu] as Array<Record<string, unknown>>)
+    .filter(entry => entry.command === command)
+    .map(entry => entry.when as string | undefined);
 }
 
 /**
- * Whether `clause` holds in `context`: the terms are joined by ` && `; a term is `!name`, `name != number` or
- * `name =~ /pattern/`. Any other term throws.
+ * Whether `clause` holds in `context`: the terms are joined by ` && `; a term is `name`, `!name`, `name == value`,
+ * `name != number` or `name =~ /pattern/`. Any other term throws.
  */
 function holds(
   clause: string,
@@ -60,6 +54,19 @@ function holds(
       }
       continue;
     }
+    if (/^[\w.:-]+$/.test(term)) {
+      if (context[term] !== true) {
+        return false;
+      }
+      continue;
+    }
+    const equality = /^(\S+) == (\S+)$/.exec(term);
+    if (equality !== null) {
+      if (String(context[equality[1] ?? ''] ?? '') !== equality[2]) {
+        return false;
+      }
+      continue;
+    }
     const comparison = /^(\S+) != (\S+)$/.exec(term);
     if (comparison !== null) {
       const name = comparison[1] ?? '';
@@ -81,17 +88,22 @@ const BASE = {
   'remote-containers:standingDown': false,
 };
 
-const PALETTE = clauseOf('commandPalette', REOPEN_COMMAND);
-const INDICATOR = clauseOf('statusBar/remoteIndicator', INDICATOR_COMMAND);
+const PALETTE = clausesOf('commandPalette', REOPEN_COMMAND);
+const INDICATOR = clausesOf('statusBar/remoteIndicator', INDICATOR_COMMAND);
+
+/** Whether one of `clauses` holds in `context`; a missing clause holds nowhere, as these entries all name one. */
+function anyHolds(
+  clauses: ReadonlyArray<string | undefined>,
+  context: Readonly<Record<string, boolean | number | string>>,
+): boolean {
+  return clauses.some(clause => clause !== undefined && holds(clause, context));
+}
 
 /** Whether the reopen command lists in both menus of `context`. */
 function listings(
   context: Readonly<Record<string, boolean | number | string>>,
 ): [boolean, boolean] {
-  return [
-    PALETTE !== undefined && holds(PALETTE, context),
-    INDICATOR !== undefined && holds(INDICATOR, context),
-  ];
+  return [anyHolds(PALETTE, context), anyHolds(INDICATOR, context)];
 }
 
 describe('F-0401 availability of Reopen in Container (card containers-40)', () => {
@@ -145,9 +157,39 @@ describe('F-0401 availability of Reopen in Container (card containers-40)', () =
     }
   });
 
+  it('F-0401 AC-14, BR-2 (c5965-recovery-palette): a Recovery Container window lists the command in the palette only, and a dev container window that is not one lists it nowhere', () => {
+    deepStrictEqual(
+      [
+        listings({
+          ...BASE,
+          remoteName: 'dev-container',
+          isRecoveryContainer: true,
+        }),
+        listings({
+          ...BASE,
+          remoteName: 'dev-container',
+          isRecoveryContainer: false,
+        }),
+        listings({...BASE, isRecoveryContainer: true}),
+        listings({
+          ...BASE,
+          remoteName: 'dev-container',
+          isRecoveryContainer: true,
+          workspaceFolderCount: 0,
+        }),
+      ],
+      [
+        [true, false],
+        [false, false],
+        [true, true],
+        [false, false],
+      ],
+    );
+  });
+
   it('F-0401 AC-1: holds throws on a term it does not know', () => {
-    throws(() => holds('a == 1', {}), {
-      message: 'unsupported term: a == 1',
+    throws(() => holds('a < 1', {}), {
+      message: 'unsupported term: a < 1',
     });
   });
 });

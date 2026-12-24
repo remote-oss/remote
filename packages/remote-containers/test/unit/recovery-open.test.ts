@@ -12,7 +12,10 @@ import {
 } from '../../src/volumes/clone-source.ts';
 import {pullRequestTextOf} from '../../src/volumes/pull-request-url.ts';
 import {uniqueVolumeName} from '../../src/volumes/volume-name.ts';
-import {openRecoveryContainer} from '../../src/volumes/recovery-open.ts';
+import {
+  openRecoveryContainer,
+  recoveryRetryUriOf,
+} from '../../src/volumes/recovery-open.ts';
 import {
   type DevContainerVolume,
   volumePayloadOf,
@@ -87,6 +90,20 @@ describe('Edit devcontainer.json in Recovery Container from a failing volume win
     deepStrictEqual(
       (await openedFrom(`dev-container+${volumePayloadOf(CLONE)}`)).calls,
       ['pick r-volume', `open ${recoveryUri}`],
+    );
+  });
+
+  it('F-0410 AC-16 (c5965-recovery-hop): a clone window on another host opens the recovery container’s window through the same host', async () => {
+    deepStrictEqual(
+      (
+        await openedFrom(
+          `dev-container+${volumePayloadOf(CLONE)}@ssh-remote+devbox`,
+        )
+      ).calls,
+      [
+        'pick r-volume',
+        `open ${volumeWindowUriOf(RECOVERY, 'ssh-remote+devbox')}`,
+      ],
     );
   });
 
@@ -209,6 +226,33 @@ describe('Edit devcontainer.json in Recovery Container from a failing volume win
     deepStrictEqual(
       opened,
       sources.map(source => `pick ${uniqueVolumeName(source)}`),
+    );
+  });
+});
+
+describe('the window a build retried from a recovery window opens (card #5965)', () => {
+  const RETRY: DevContainerVolume = {...RECOVERY, inspectVolume: false};
+  delete RETRY.recovery;
+
+  it('F-0410 AC-19 (c5965-retry-hop): the volume’s own folder, through the recovery window’s outer hop when it has one', () => {
+    const payload = volumePayloadOf(RECOVERY);
+    deepStrictEqual(
+      [
+        recoveryRetryUriOf(`dev-container+${payload}`),
+        recoveryRetryUriOf(`dev-container+${payload}@ssh-remote+devbox`),
+      ],
+      [volumeWindowUriOf(RETRY), volumeWindowUriOf(RETRY, 'ssh-remote+devbox')],
+    );
+  });
+
+  it('F-0410 AC-19 (c5965-retry-hop): a window that is no recovery window retries nothing', () => {
+    deepStrictEqual(
+      [
+        recoveryRetryUriOf(`dev-container+${volumePayloadOf(CLONE)}`),
+        recoveryRetryUriOf('ssh-remote+devbox'),
+        recoveryRetryUriOf(undefined),
+      ],
+      [undefined, undefined, undefined],
     );
   });
 });
