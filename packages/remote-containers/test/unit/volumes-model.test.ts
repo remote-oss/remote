@@ -211,6 +211,28 @@ describe('the Dev Volumes rows (card containers-167)', () => {
     );
   });
 
+  it('F-0904 AC-23 (c6070-pull-link): the #n line of a GitHub unique volume with a pull request label links to the pull request page of its repository, after the source line and before the time line', () => {
+    const [entry] = rows([
+      unique('https://github.com/Octocat/Linguist', {
+        'vsch.local.repository.pullRequestId': '42',
+      }),
+    ]);
+    deepStrictEqual(entry?.tooltip, [
+      {
+        icon: 'github',
+        text: 'https://github.com/Octocat/Linguist',
+        link: 'https://github.com/Octocat/Linguist',
+      },
+      {
+        icon: 'git-pull-request',
+        text: '#42',
+        link: 'https://github.com/Octocat/Linguist/pull/42',
+      },
+      {icon: 'history', text: '5 minutes ago'},
+      {icon: 'vm', text: 'None'},
+    ]);
+  });
+
   it('F-0904 AC-7, BR-4: another web source is its address without .git as a link, a git:// source or a non-URL is plain text ending in a parenthesis with .git kept, a web address that does not parse is plain text, and a devVolume names its raw volume', () => {
     deepStrictEqual(
       [

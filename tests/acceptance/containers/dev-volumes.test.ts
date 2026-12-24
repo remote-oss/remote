@@ -36,6 +36,10 @@ const VOLUMES = 'Dev Volumes';
 const UNIQUE = 'vsch.local.repository.unique';
 const REPOSITORY = 'vsch.local.repository';
 
+/** The labels that carry a volume's pull request and branch. */
+const PULL_REQUEST = 'vsch.local.repository.pullRequestId';
+const BRANCH = 'vsch.local.repository.branch';
+
 /** What `docker <argv>` printed, trimmed. */
 async function docker(...argv: string[]): Promise<string> {
   const {stdout} = await execFileAsync('docker', argv);
@@ -187,6 +191,11 @@ async function tooltipOf(label: string): Promise<string[]> {
   return rowTooltipLines('local', VOLUMES, label);
 }
 
+/** `lines` with the time line, which names how long ago the volume was made, as `<age>`. */
+function agedAs(lines: readonly string[]): string[] {
+  return lines.map(line => (line.endsWith(' ago') ? '<age>' : line));
+}
+
 describe('the Dev Volumes view (card containers-167)', function () {
   this.timeout(600_000);
   const volumes: string[] = [];
@@ -334,6 +343,162 @@ describe('the Dev Volumes view (card containers-167)', function () {
         shapes.map(() => 'Octocat/Linguist'),
         keptSpecs.map(([base]) => runScopedName(base)).sort(),
       ],
+    );
+  });
+
+  it('F-0904 AC-23 (c6070-pull-request): a GitHub unique volume with a pull request label, and a branch label too, is labelled owner/repo with the description #<n> from the label, and its tooltip has the #<n> line after the source line and before the time line', async () => {
+    await new Promise(resolve => setTimeout(resolve, 1500));
+    await volumeMade('c6070-pull-request', {
+      [UNIQUE]: 'true',
+      [REPOSITORY]: 'https://github.com/Octocat/Linguist',
+      [BRANCH]: 'feature/y',
+      [PULL_REQUEST]: '42',
+    });
+    const rows = await listing('Octocat/Linguist');
+    const own = rows.find(each => each.label === 'Octocat/Linguist');
+    const lines = await tooltipOf('Octocat/Linguist');
+    deepStrictEqual(
+      {
+        label: own?.label,
+        description: own?.description,
+        lines: agedAs(lines),
+      },
+      {
+        label: 'Octocat/Linguist',
+        description: '#42',
+        lines: [
+          'https://github.com/Octocat/Linguist',
+          'feature/y',
+          '#42',
+          '<age>',
+          'None',
+        ],
+      },
+    );
+  });
+
+  it('F-0904 AC-31 (c6070-branch): a unique volume with a branch label and no pull request has the branch as its description when GitHub-recognized and none otherwise, a branch line after the source line for both, and a devVolume has neither', async () => {
+    await new Promise(resolve => setTimeout(resolve, 1500));
+    const branch = {[BRANCH]: 'feature/x'};
+    await volumeMade('c6070-branch-github', {
+      [UNIQUE]: 'true',
+      [REPOSITORY]: 'https://github.com/Octocat/Linguist',
+      ...branch,
+    });
+    const elsewhere = await volumeMade('c6070-branch-elsewhere', {
+      [UNIQUE]: 'true',
+      [REPOSITORY]: 'https://example.com/team/app.git',
+      ...branch,
+    });
+    const plain = await volumeMade('c6070-branch-plain', {
+      [REPOSITORY]: 'https://github.com/Octocat/Linguist',
+      ...branch,
+    });
+    const labels = ['Octocat/Linguist', elsewhere, plain];
+    const rows = await rowsWhen(shown =>
+      labels.every(label => shown.some(each => each.label === label)),
+    );
+    const tooltips: string[][] = [];
+    for (const label of labels) {
+      tooltips.push(agedAs(await tooltipOf(label)));
+    }
+    deepStrictEqual(
+      {
+        descriptions: labels.map(
+          label => rows.find(each => each.label === label)?.description,
+        ),
+        tooltips,
+      },
+      {
+        descriptions: ['feature/x', '', ''],
+        tooltips: [
+          ['https://github.com/Octocat/Linguist', 'feature/x', '<age>', 'None'],
+          ['https://example.com/team/app', 'feature/x', '<age>', 'None'],
+          [plain, '<age>', 'None'],
+        ],
+      },
+    );
+  });
+
+  it('F-0904 AC-32 (c6070-age): a volume made seconds ago has a tooltip time line of seconds below 30, and starting a container on it does not reset the age', async () => {
+    await new Promise(resolve => setTimeout(resolve, 1500));
+    // The Explorer is shown while the volume ages, so that the Remote Explorer draws its row only three seconds on.
+    await inWindow('local', 'workbench.view.explorer');
+    const volume = await volumeMade('c6070-age');
+    const created = Date.parse(
+      await docker('volume', 'inspect', '-f', '{{.CreatedAt}}', volume),
+    );
+    function ageSeconds(): number {
+      return (Date.now() - created) / 1000;
+    }
+    await new Promise(resolve => setTimeout(resolve, 3000));
+    const ageBeforeDrawn = ageSeconds();
+    await listing(volume);
+    function ageLine(lines: readonly string[]): string {
+      return lines.find(line => line.endsWith(' ago')) ?? '';
+    }
+    function secondsOf(line: string): number {
+      return Number(/^(\d+) seconds ago$/u.exec(line)?.[1] ?? Number.NaN);
+    }
+    /** Whether `line` is a phrase of an age between `earliest` and `latest` seconds, give or take a second: seconds, or one minute from 30 seconds. */
+    function fits(line: string, earliest: number, latest: number): boolean {
+      const seconds = /^(\d+) seconds? ago$/u.exec(line)?.[1];
+      return seconds === undefined
+        ? line === '1 minute ago' && latest + 1 >= 30 && earliest - 1 < 90
+        : Number(seconds) >= Math.floor(earliest) - 1 &&
+            Number(seconds) <= Math.ceil(latest) + 1;
+    }
+    const first = ageLine(await tooltipOf(volume));
+    const ageAfterRead = ageSeconds();
+    const ageAtStart = ageSeconds();
+    const started = (
+      await docker(
+        'run',
+        '-d',
+        '--rm',
+        ...runLabelArguments(),
+        '-v',
+        `${volume}:/data`,
+        variable('HARNESS_DEVCONTAINER_IMAGE'),
+        'sleep',
+        '60',
+      )
+    ).split('\n')[0];
+    containers.push(String(started));
+    const container = (
+      await docker('inspect', '-f', '{{.Name}}', String(started))
+    ).replace(/^\//u, '');
+    // The row is redrawn once its containers line names the started container; a wait that never sees it reads as a value.
+    let lines = await tooltipOf(volume);
+    let ageAfterSecond = ageSeconds();
+    for (
+      let attempt = 0;
+      attempt < 15 && !lines.at(-1)?.includes(container);
+      attempt += 1
+    ) {
+      await new Promise(resolve => setTimeout(resolve, 2000));
+      lines = await tooltipOf(volume);
+      ageAfterSecond = ageSeconds();
+    }
+    const second = ageLine(lines);
+    deepStrictEqual(
+      {
+        phrase: /^\d+ seconds ago$/u.test(first),
+        bounded: [
+          secondsOf(first) >= Math.floor(ageBeforeDrawn) - 1,
+          secondsOf(first) <= Math.ceil(ageAfterRead) + 1,
+        ],
+        underThirty: secondsOf(first) < 30,
+        notReset: fits(second, ageAtStart, ageAfterSecond),
+        redrawn: lines.at(-1)?.includes(container),
+      },
+      {
+        phrase: true,
+        bounded: [true, true],
+        underThirty: true,
+        notReset: true,
+        redrawn: true,
+      },
     );
   });
 

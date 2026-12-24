@@ -8,6 +8,7 @@ const SECOND = 1000;
 const MINUTE = 60 * SECOND;
 const HOUR = 60 * MINUTE;
 const ONE_DAY = 24 * HOUR;
+const YEAR = 365 * ONE_DAY;
 
 /** The phrase of an elapsed time given as `[days, hours, minutes, seconds]`. */
 function phrase(
@@ -145,6 +146,69 @@ describe('the elapsed-time phrase (card containers-29)', () => {
         agoPhraseOf(-3 * SECOND, template => template),
       ],
       ['2 hours ago', '-3 seconds ago', '0 seconds ago'],
+    );
+  });
+
+  /** The phrase with "ago" of an elapsed time, as a row's tooltip shows it. */
+  function agoOf(milliseconds: number): string {
+    return agoPhraseOf(milliseconds, template => template);
+  }
+
+  it('F-0904 AC-32: seconds below 30 seconds, with "1 second ago" in the singular', () => {
+    deepStrictEqual(
+      [agoOf(0), agoOf(SECOND), agoOf(2 * SECOND), agoOf(29 * SECOND)],
+      ['0 seconds ago', '1 second ago', '2 seconds ago', '29 seconds ago'],
+    );
+  });
+
+  it('F-0904 AC-32: minutes from 30 seconds, rounded to the nearest minute, with "1 minute ago" in the singular', () => {
+    deepStrictEqual(
+      [
+        agoOf(30 * SECOND),
+        agoOf(MINUTE),
+        agoOf(90 * SECOND),
+        agoOf(29 * MINUTE),
+      ],
+      ['1 minute ago', '1 minute ago', '2 minutes ago', '29 minutes ago'],
+    );
+  });
+
+  it('F-0904 AC-32: hours from 30 minutes, rounded to the nearest hour, with "1 hour ago" in the singular', () => {
+    deepStrictEqual(
+      [agoOf(30 * MINUTE), agoOf(HOUR), agoOf(90 * MINUTE), agoOf(11 * HOUR)],
+      ['1 hour ago', '1 hour ago', '2 hours ago', '11 hours ago'],
+    );
+  });
+
+  it('F-0904 AC-32: days from 12 hours, rounded to the nearest day, with "1 day ago" in the singular and no week or month unit', () => {
+    deepStrictEqual(
+      [
+        agoOf(12 * HOUR),
+        agoOf(ONE_DAY),
+        agoOf(36 * HOUR),
+        agoOf(30 * ONE_DAY),
+        agoOf(182 * ONE_DAY),
+      ],
+      ['1 day ago', '1 day ago', '2 days ago', '30 days ago', '182 days ago'],
+    );
+  });
+
+  it('F-0904 AC-32: years from 183 days, rounded to the nearest 365-day year, with "1 year ago" in the singular', () => {
+    deepStrictEqual(
+      [
+        agoOf(183 * ONE_DAY),
+        agoOf(YEAR),
+        agoOf(1.5 * YEAR),
+        agoOf(2 * YEAR),
+        agoOf(10 * YEAR),
+      ],
+      [
+        '1 year ago',
+        '1 year ago',
+        '2 years ago',
+        '2 years ago',
+        '10 years ago',
+      ],
     );
   });
 });
