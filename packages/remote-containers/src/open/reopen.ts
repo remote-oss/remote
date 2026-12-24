@@ -129,6 +129,15 @@ export function reopenHandlersOf(
       logger.info(`${title} does nothing in this window`);
       return;
     }
+    const retry = rebuild === undefined ? window.recoveryRetry() : undefined;
+    if (retry !== undefined) {
+      logger.info(
+        `${title} builds the volume's dev container again from its working tree`,
+      );
+      await ports.shutdown.leave();
+      await window.reopenAt(retry);
+      return;
+    }
     // The window's host is reached before anything else, so a refusal leaves the window as it was.
     const remoteName = window.remoteName();
     const hostRouted =
