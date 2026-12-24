@@ -990,7 +990,7 @@
           "id": "devVolumes",
           "name": "%views.devVolumes.name%",
           "group": "details@2",
-          "when": "!hideConnectCommands",
+          "when": "!hideConnectCommands && !remoteName",
           "remoteName": [
             "dev-container",
             "attached-container"
