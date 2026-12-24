@@ -370,7 +370,7 @@
       "worktree-trust.test.ts": 0.6
     },
     "containers-view": {
-      "clean-up.test.ts": 0.9,
+      "clean-up.test.ts": 1.1,
       "install-docker.test.ts": 0.7,
       "palette-install-items.test.ts": 0.1,
       "surfaces.test.ts": 0.2,
