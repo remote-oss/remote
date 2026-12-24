@@ -199,12 +199,17 @@ describe('the WSL log in a connected WSL window (card #5655, F-6002)', function 
       await startInWindow(name, 'workbench.action.remote.showMenu');
       await waitForQuickPick(name, 30_000);
       await chooseQuickPickItem(name, 'Show Log');
-      await waitForWslActive(name);
+      // A wait that gives up is not the red: what it waited for is read below and compared with what the criterion says.
+      await waitForWslActive(name).catch(() => undefined);
+      const facts = await wslFacts(name);
       const names = await terminalNames(name);
       const buffer = await terminalBuffer(name);
       deepStrictEqual(
         {
           localLogged: fromLocal.length > 0,
+          panel: facts.panel,
+          active: (facts.active ?? '').startsWith(TERMINAL),
+          focused: facts.focused,
           // A terminal's title changes from '' to the shell's name once the shell starts, so the existing ones are counted, not named.
           existing: names.length - 1,
           added: names.slice(before.length),
@@ -213,6 +218,9 @@ describe('the WSL log in a connected WSL window (card #5655, F-6002)', function 
         },
         {
           localLogged: true,
+          panel: true,
+          active: true,
+          focused: true,
           existing: before.length,
           added: [TERMINAL],
           connectPhases: true,
