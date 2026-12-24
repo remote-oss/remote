@@ -9,7 +9,7 @@ import {
 } from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
-import {KEEPS_MODES} from '../../../../tools/platform-scope.ts';
+import {describePosixClientPaths} from '../../../../tools/platform-scope.ts';
 import {
   readStateFile,
   readTunnelRecord,
@@ -39,20 +39,6 @@ describe("the agent's state folder", () => {
 
   it('is the hidden folder named after the agent in the home folder', () => {
     deepStrictEqual(folder, path.join(home, '.remote-oss-tunnel-agent'));
-  });
-
-  it('is made at mode 0700, and an existing folder is given that mode, with each file written at 0600', () => {
-    writeStateFile(folder, 'credential', 'secret');
-    const made = modeOf(folder);
-    rmSync(folder, {recursive: true});
-    mkdirSync(folder, {mode: 0o755});
-    writeStateFile(folder, 'host-key', 'key');
-    const modes = [made, modeOf(folder), modeOf(path.join(folder, 'host-key'))];
-    // Node reports a mode of 0666 for every file of a Windows client, which keeps no modes.
-    deepStrictEqual(
-      KEEPS_MODES ? modes : undefined,
-      KEEPS_MODES ? [0o700, 0o700, 0o600] : undefined,
-    );
   });
 
   it('replaces a file whole and leaves no temporary file behind', () => {
@@ -106,5 +92,33 @@ describe("the agent's state folder", () => {
     removeStateFile(folder, 'credential');
     removeStateFile(folder, 'credential');
     deepStrictEqual(readStateFile(folder, 'credential'), undefined);
+  });
+});
+
+// The agent runs on Linux x64 and arm64 only (docs/adr/0016-host-agent-build.md §1), and Node reports a mode of 0666 for every
+// file of a Windows client, so the modes of its state files are read on the Linux and macOS jobs.
+describePosixClientPaths("the agent's state folder: its modes", () => {
+  let home = '';
+  let folder = '';
+
+  beforeEach(() => {
+    home = mkdtempSync(path.join(tmpdir(), 'agent-state-'));
+    folder = stateFolderOf(home);
+  });
+
+  afterEach(() => {
+    rmSync(home, {recursive: true, force: true});
+  });
+
+  it('is made at mode 0700, and an existing folder is given that mode, with each file written at 0600', () => {
+    writeStateFile(folder, 'credential', 'secret');
+    const made = modeOf(folder);
+    rmSync(folder, {recursive: true});
+    mkdirSync(folder, {mode: 0o755});
+    writeStateFile(folder, 'host-key', 'key');
+    deepStrictEqual(
+      [made, modeOf(folder), modeOf(path.join(folder, 'host-key'))],
+      [0o700, 0o700, 0o600],
+    );
   });
 });

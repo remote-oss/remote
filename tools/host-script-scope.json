@@ -92,6 +92,12 @@
         "F-1008 AC-6, AC-14, AC-20: the setting off, or an engine that cannot see the path, gives no mount"
       ]
     },
+    "packages/tunnel-agent/test/unit/state.test.ts": {
+      "rows": 1,
+      "windowsBranch": [
+        "replaces a file whole and leaves no temporary file behind"
+      ]
+    },
     "packages/remote-ssh/test/unit/login-terminal.test.ts": {
       "rows": 1,
       "windowsBranch": [
