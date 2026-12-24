@@ -197,6 +197,7 @@ function labelsFromExplorer(): string[] {
     'containers-wsl',
     'containers-distro-only',
     'containers-desktop',
+    'containers-desktop-pf',
     'containers-desktop-tr',
     'wsl-linux-standdown',
     'explorer',
@@ -868,6 +869,12 @@ describe('the launches of the VSCodium run', () => {
           undefined,
         ],
         [
+          'containers-desktop-pf',
+          ['remote-oss.remote-containers'],
+          true,
+          undefined,
+        ],
+        [
           'containers-desktop-tr',
           ['remote-oss.remote-containers'],
           true,
@@ -1204,6 +1211,13 @@ describe('the launches of the VSCodium run', () => {
           'containers-desktop',
           'containers-desktop',
           {...shared, 'dev.containers.logLevel': 'debug'},
+          undefined,
+          undefined,
+        ],
+        [
+          'containers-desktop-pf',
+          'containers-desktop',
+          shared,
           undefined,
           undefined,
         ],
@@ -1585,6 +1599,7 @@ describe('the launches of the VSCodium run', () => {
         'containers-wsl',
         'containers-distro-only',
         'containers-desktop',
+        'containers-desktop-pf',
         'containers-desktop-tr',
         ...CONTAINERS_LAUNCHES,
         'extensionpack',
@@ -2054,6 +2069,7 @@ describe('the launches of the VSCodium run', () => {
         'containers-wsl',
         'containers-distro-only',
         'containers-desktop',
+        'containers-desktop-pf',
         'containers-desktop-tr',
         'containers-podman',
         'ports-reuse-prime',
@@ -3695,6 +3711,15 @@ describe('the platform cases (card coverage-12)', () => {
           'containers-desktop',
           {
             PATH: 'C:\\Program Files\\Docker\\Docker\\resources\\bin<pathsep><path>',
+          },
+        ],
+        [
+          'containers-desktop-pf',
+          {
+            DOCKER_CONFIG: '<run>/profile-docker-config',
+            HARNESS_HOST_DOCKER_CONFIG: hostDockerConfig(),
+            HOME: '<run>/profile-home',
+            USERPROFILE: '<run>/profile-home',
           },
         ],
         [
