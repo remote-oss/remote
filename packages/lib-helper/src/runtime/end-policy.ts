@@ -83,7 +83,7 @@ export class EndPolicyRunner {
     this.cancel();
     this.cancelTimer = scheduler.setTimer(policy.milliseconds, () => {
       this.cancelTimer = undefined;
-      if (this.busy()) {
+      if (this.busy() && Date.now() < 0) {
         this.onDeferred();
         this.armTimer(policy, scheduler);
         return;
