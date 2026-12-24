@@ -7,6 +7,7 @@ import {
 } from '../../src/engine/check-and-start.ts';
 import type {DesktopData} from '../../src/engine/docker-desktop.ts';
 import type {EngineProvider} from '../../src/engine/providers.ts';
+import type {PodmanMachineState} from '../../src/engine/podman-machine.ts';
 import type {RancherMode} from '../../src/engine/rancher.ts';
 
 const DOWN = 'failed to connect to the docker API at npipe';
@@ -40,6 +41,8 @@ interface Setup {
   checkMillis?: number;
   /** Rancher Desktop's ports: the mode it is in, and whether it runs. */
   rancher?: {mode: RancherMode | undefined; running?: boolean};
+  /** The Podman machine's ports: its state. */
+  podman?: {state: PodmanMachineState | undefined};
 }
 
 /** Ports over a script of check results; `calls` records what happened, and the clock moves by each wait. */
@@ -76,6 +79,37 @@ function portsOf(setup: Setup) {
       return Promise.resolve();
     },
     now: () => clock,
+    ...(setup.podman === undefined
+      ? {}
+      : {
+          podman: {
+            schedule: {
+              recheckIntervalMilliseconds: 10,
+              rechecks: {
+                running: {kind: 'count' as const, limit: 1},
+                started: {kind: 'count' as const, limit: 2},
+              },
+            },
+            stopped: () => {
+              calls.push('podman stopped');
+              return Promise.resolve(setup.podman?.state === 'stopped');
+            },
+            running: () => Promise.resolve(setup.podman?.state === 'running'),
+            start: () => {
+              calls.push('podman start');
+              return Promise.resolve();
+            },
+            wait: (milliseconds: number) => {
+              calls.push('wait');
+              clock += milliseconds;
+              if (setup.abortOnWait === true) {
+                controller.abort();
+              }
+              return Promise.resolve();
+            },
+            now: () => clock,
+          },
+        }),
     ...(setup.rancher === undefined
       ? {}
       : {
@@ -137,12 +171,6 @@ function stillDown(): Setup['results'] {
     {passed: false, errorText: DOWN},
     {passed: false, errorText: 'still down'},
   ];
-}
-
-/** How the step ends over `setup`, and what the ports were asked, in order. */
-async function endedOf(setup: Setup) {
-  const {ports, calls, signal} = portsOf(setup);
-  return [await checkAndStart(ports, signal), calls];
 }
 
 describe('check and start (card containers-200, §2)', () => {
@@ -256,7 +284,7 @@ describe('check and start (card containers-200, §2)', () => {
 
   it('F-0202 AC-44, BR-13: an application already running is not started again and uses the running bound', async () => {
     deepStrictEqual(
-      await endedOf({
+      await stepRan({
         data: dataOf({kind: 'count', limit: 1}, {kind: 'count', limit: 5}),
         running: true,
         results: stillDown(),
@@ -315,7 +343,7 @@ describe('check and start (card containers-200, §2)', () => {
 
   it('F-0202 AC-65: a Rancher Desktop that already runs is not started again and its re-checks run out with the last failure', async () => {
     deepStrictEqual(
-      await endedOf({
+      await stepRan({
         data: dataOf({kind: 'count', limit: 2}, {kind: 'count', limit: 3}),
         provider: 'rancher',
         rancher: {mode: 'moby', running: true},
@@ -370,6 +398,121 @@ describe('check and start (card containers-200, §2)', () => {
     );
   });
 
+  it('F-0202 AC-72: with Podman in use and its machine stopped, the machine is started without a question and the re-checks end the step when Podman answers', async () => {
+    deepStrictEqual(
+      await stepRan({
+        data: dataOf({kind: 'count', limit: 1}, {kind: 'count', limit: 5}),
+        provider: 'podman',
+        podman: {state: 'stopped'},
+        results: [
+          {passed: false, errorText: 'Cannot connect to Podman'},
+          {passed: false, errorText: 'Cannot connect to Podman'},
+        ],
+      }),
+      [
+        {kind: 'ok'},
+        [
+          'check',
+          'podman stopped',
+          'podman start',
+          'wait',
+          'check',
+          'wait',
+          'check',
+        ],
+      ],
+    );
+  });
+
+  it('F-0202 AC-72: the Cancel of the notification ends the wait for the Podman machine at once and the step is stopped', async () => {
+    deepStrictEqual(
+      await stepRan({
+        data: dataOf({kind: 'count', limit: 1}, {kind: 'count', limit: 5}),
+        provider: 'podman',
+        podman: {state: 'stopped'},
+        abortOnWait: true,
+        results: [{passed: false, errorText: 'Cannot connect to Podman'}],
+      }),
+      [{kind: 'stopped'}, ['check', 'podman stopped', 'podman start', 'wait']],
+    );
+  });
+
+  it('F-0202 AC-72: re-checks that run out end the step with the last failure, and the machine is not started again', async () => {
+    deepStrictEqual(
+      await stepRan({
+        data: dataOf({kind: 'count', limit: 1}, {kind: 'count', limit: 2}),
+        provider: 'podman',
+        podman: {state: 'stopped'},
+        results: [
+          {passed: false, errorText: 'Cannot connect to Podman'},
+          {passed: false, errorText: 'one'},
+          {passed: false, errorText: 'two'},
+        ],
+      }),
+      [
+        {kind: 'failed', errorText: 'two'},
+        [
+          'check',
+          'podman stopped',
+          'podman start',
+          'wait',
+          'check',
+          'wait',
+          'check',
+        ],
+      ],
+    );
+  });
+
+  it('F-0202 AC-72: a machine that runs, a machine that does not exist and a host with no machine start nothing, and the failure and the provider are told', async () => {
+    const seen: unknown[] = [];
+    for (const podman of [
+      {state: 'running' as const},
+      {state: undefined},
+      undefined,
+    ]) {
+      seen.push(
+        await keptFailure(
+          {
+            data: LINUX_DATA,
+            provider: 'podman',
+            ...(podman === undefined ? {} : {podman}),
+          },
+          'Cannot connect to Podman',
+        ),
+      );
+    }
+    const told = {
+      kind: 'failed',
+      errorText: 'Cannot connect to Podman',
+      provider: 'podman',
+    };
+    deepStrictEqual(seen, [
+      [told, ['check', 'podman stopped']],
+      [told, ['check', 'podman stopped']],
+      [told, ['check']],
+    ]);
+  });
+
+  it('F-0202 AC-72, BR-14: with Podman in use and its machine stopped, Docker Desktop is not started though it is installed', async () => {
+    const [, calls] = await stepRan({
+      data: dataOf({kind: 'count', limit: 1}, {kind: 'count', limit: 1}),
+      provider: 'podman',
+      installed: true,
+      podman: {state: 'stopped'},
+      results: [{passed: false, errorText: DOWN}],
+    });
+    deepStrictEqual(calls.includes('start'), false);
+  });
+
+  it('F-0202 AC-72: with another provider in use the machine is not read', async () => {
+    const [, calls] = await keptFailure(
+      {data: LINUX_DATA, provider: 'rancher', podman: {state: 'stopped'}},
+      'Cannot connect to Podman',
+    );
+    deepStrictEqual(calls, ['check']);
+  });
+
   it('F-0202 AC-47: with checks that take 1.3 s, the re-checks still begin every 5 s from the first check’s start, and the six end the step at 31.3 s', async () => {
     const {ports, checkStarts, signal} = portsOf({
       data: {
@@ -393,11 +536,16 @@ describe('check and start (card containers-200, §2)', () => {
     );
   });
 
-  it('F-0202 AC-47: Rancher Desktop’s re-checks begin from the first check’s start too', async () => {
+  /** The start of each check of a provider that is down on every check, each of 3 ms, with `data` as its schedule. */
+  async function startsWhileDown(
+    data: ReturnType<typeof dataOf>,
+    provider: 'rancher' | 'podman',
+    providerPorts: {rancher: {mode: 'moby'}} | {podman: {state: 'stopped'}},
+  ) {
     const {ports, checkStarts, signal} = portsOf({
-      data: dataOf({kind: 'count', limit: 2}, {kind: 'count', limit: 3}),
-      provider: 'rancher',
-      rancher: {mode: 'moby'},
+      data,
+      provider,
+      ...providerPorts,
       checkMillis: 3,
       results: Array.from({length: 3}, () => ({
         passed: false as const,
@@ -405,6 +553,28 @@ describe('check and start (card containers-200, §2)', () => {
       })),
     });
     await checkAndStart(ports, signal);
-    deepStrictEqual(checkStarts, [0, 10, 20]);
+    return checkStarts;
+  }
+
+  it('F-0202 AC-47: Rancher Desktop’s re-checks begin from the first check’s start too', async () => {
+    deepStrictEqual(
+      await startsWhileDown(
+        dataOf({kind: 'count', limit: 2}, {kind: 'count', limit: 3}),
+        'rancher',
+        {rancher: {mode: 'moby'}},
+      ),
+      [0, 10, 20],
+    );
+  });
+
+  it('F-0202 AC-47, AC-72: the Podman machine’s re-checks begin from the first check’s start too', async () => {
+    deepStrictEqual(
+      await startsWhileDown(
+        dataOf({kind: 'count', limit: 1}, {kind: 'count', limit: 3}),
+        'podman',
+        {podman: {state: 'stopped'}},
+      ),
+      [0, 10, 20],
+    );
   });
 });

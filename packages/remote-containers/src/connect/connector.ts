@@ -554,6 +554,15 @@ export interface VolumeConnectDependencies {
     folder: string,
     engine: {host: EngineHost; dockerPath: string},
   ): Promise<'written' | 'left'>;
+  /**
+   * Copies the folder of the external configuration `external` into the bootstrap container `bootstrap` through
+   * `engine`'s program, and gives the copy's configuration file in it, or why the copy failed.
+   */
+  copyConfiguration(
+    bootstrap: string,
+    external: ExternalConfiguration,
+    engine: {host: EngineHost; dockerPath: string},
+  ): Promise<{file: string} | {detail: string}>;
 }
 
 /** The user's picks and the attach warning: a target that was not picked is connected only after the warning is confirmed. */
@@ -3294,8 +3303,9 @@ export function containerConnectorOf(
     pinned: PinnedEngine,
   ): ContainerRequest {
     return {
-      folder: request.folder,
-      configFile: request.configFile,
+      folder: request.bootstrapConfiguration?.folder ?? request.folder,
+      configFile:
+        request.bootstrapConfiguration?.configFile ?? request.configFile,
       idLabels: request.idLabels,
       ...(request.formerIdLabels === undefined
         ? {}
@@ -3722,9 +3732,13 @@ export function containerConnectorOf(
     };
     if (target.recovery === true) {
       // A reload of a recovery window finds its container running; the helper learns of the connection now, so that the
-      // check of the old connection finds the new one using it.
+      // check of the old connection finds the new one using it. The identity is the recovery container's own labels, so
+      // the dev container a reopen connects to is never taken for it.
       registerConnection(
-        {volumeName: target.volumeName, folder: target.folder},
+        {
+          volumeName: target.volumeName,
+          configFile: volumes.recoveryConfigFile(target.volumeName),
+        },
         {dockerPath: dockerFile, environment},
       );
     }
@@ -3784,6 +3798,11 @@ export function containerConnectorOf(
                 ),
               addConfiguration: (bootstrap, folder) =>
                 volumes.addConfiguration(bootstrap, folder, {
+                  host: engine,
+                  dockerPath: dockerFile,
+                }),
+              copyConfiguration: (bootstrap, external) =>
+                volumes.copyConfiguration(bootstrap, external, {
                   host: engine,
                   dockerPath: dockerFile,
                 }),

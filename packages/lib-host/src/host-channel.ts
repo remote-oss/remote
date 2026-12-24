@@ -45,6 +45,12 @@ export interface SessionLock {
   action: 'open' | 'release';
 }
 
+/**
+ * The status of a run whose compressed script could not be decoded on the host: nothing ran. It is the one a shell
+ * gives a command it cannot run, less two, so that no script of ours ends with it.
+ */
+export const UNDECODED_SCRIPT_STATUS = 125;
+
 /** A script to run on the remote side. */
 export interface ScriptRequest {
   script: string;
@@ -60,6 +66,11 @@ export interface ScriptRequest {
   input: ScriptInput;
   /** The session-wide host lock of this run; absent for a run that takes none. */
   sessionLock?: SessionLock;
+  /**
+   * Whether a channel that has a shell session may send the script gzip-compressed and base64-encoded, to be decoded
+   * on the host into the same text: only for a host whose probe reported `gzip`. A channel that cannot ignores it.
+   */
+  compressed?: boolean;
   cancellation: AbortSignal;
 }
 

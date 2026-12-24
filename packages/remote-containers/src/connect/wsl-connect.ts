@@ -125,6 +125,7 @@ export function wslConnectDependenciesOf(
         logLine: logger.info.bind(logger),
       });
       const host: CliHost = {
+        onClient: false,
         run: async (cliArguments, onLine, cancellation, onStdin, extra) => {
           const placed = await placedIn(distro, channel, cancellation);
           return placed === undefined
